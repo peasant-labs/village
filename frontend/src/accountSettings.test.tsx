@@ -1,5 +1,8 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { userPromptSettingsKey } from "@/lib/queries/pulls";
 import {
   installSettingsRouteREST,
   installSettingsRouteTeardown,
@@ -90,17 +93,39 @@ describe("mounted settings route", () => {
   for (const c of cases) {
     it(c.name, async () => {
       const backend = installSettingsRouteREST(c);
-      await renderSettingsRoute();
+      const client = await renderSettingsRoute();
       await screen.findByTestId("settings-page");
       // The connection row has read the keys before anything is pressed.
       await waitFor(() =>
         expect(text(row("settings-peasant"))).not.toContain("checking where peasant is signed in"),
       );
+      const settingsKey = userPromptSettingsKey(SETTINGS_VIEWER);
+      if (c.action === "toggle-discoverable") {
+        await waitFor(() => expect(client.getQueryData(settingsKey)).toBeDefined());
+        client.setQueryData(["transcripts"], []);
+        client.setQueryData(["group"], {});
+      }
+      const meReadsBefore = backend.meReads;
 
       await act_(c);
 
       // Every write the page sent, in order, and nothing more.
       await waitFor(() => expect(backend.writes).toEqual(c.expectWrites));
+
+      if (c.action === "toggle-discoverable") {
+        await waitFor(() => {
+          expect(client.getQueryData(settingsKey)).toMatchObject({ is_discoverable: c.expectDiscoverable });
+          expect(client.getQueryData(["me"])).toMatchObject({ is_discoverable: c.expectDiscoverable });
+        });
+        if (c.server === "ok") {
+          await waitFor(() => expect(backend.meReads).toBeGreaterThan(meReadsBefore));
+          expect(client.getQueryState(["transcripts"])?.isInvalidated).toBe(true);
+          expect(client.getQueryState(["group"])?.isInvalidated).toBe(true);
+        } else {
+          expect(client.getQueryState(["transcripts"])?.isInvalidated).toBe(false);
+          expect(client.getQueryState(["group"])?.isInvalidated).toBe(false);
+        }
+      }
 
       await waitFor(() =>
         expect(text(row("settings-handle").querySelector(".srow-text-value"))).toBe(c.expectHandle),
@@ -197,5 +222,29 @@ describe("the account menu", () => {
     });
     fireEvent.click(screen.getByRole("menuitem", { name: "settings" }));
     expect(routePush).toHaveBeenCalledWith("/settings");
+  });
+});
+
+function walkSourceFiles(dir: string): string[] {
+  const files: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...walkSourceFiles(full));
+    } else if (/\.(ts|tsx|js|jsx|mjs)$/.test(entry.name)) {
+      files.push(full);
+    }
+  }
+  return files;
+}
+
+describe("deprecated auth settings route guard", () => {
+  it("has no frontend source or script call site for the deprecated auth settings path", () => {
+    const deprecatedPath = ["", "auth", "me", "settings"].join("/");
+    const roots = [resolve(process.cwd(), "src"), resolve(process.cwd(), "scripts")];
+    const offenders = roots
+      .flatMap(walkSourceFiles)
+      .filter((file) => readFileSync(file, "utf8").includes(deprecatedPath));
+    expect(offenders).toEqual([]);
   });
 });
