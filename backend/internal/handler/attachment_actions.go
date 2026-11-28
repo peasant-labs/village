@@ -161,18 +161,30 @@ func (h *Handler) applyPromptCommand(ctx context.Context, command matcher.Comman
 		return h.ensureRequestRecorded(ctx, attachment, senderID)
 	}
 
-	switch command {
-	case matcher.CommandDetach:
-		if !promptattach.CanTransition(promptattach.State(attachment.State), promptattach.Detached) {
+	// A command moves or reposts the attachment, so it takes the same lock and
+	// re-read every other caller takes: a delivery that read the row as it was
+	// at T0 must not race a concurrent completion into posting a second comment
+	// or storing a T0 digest over what the completion wrote. The re-read inside
+	// the lock also re-checks what the click may act on, so a state the
+	// snapshot showed that the row no longer holds is honored, not overwritten.
+	return h.withAttachmentLock(ctx, attachment.ID, func() error {
+		fresh, err := h.queries.GetPullRequestAttachment(ctx, attachment.ID)
+		if err != nil {
+			return err
+		}
+		switch command {
+		case matcher.CommandDetach:
+			if !promptattach.CanTransition(promptattach.State(fresh.State), promptattach.Detached) {
+				return nil
+			}
+			_, err := h.detachAttachment(ctx, fresh)
+			return err
+		case matcher.CommandAttach:
+			return h.authorAttachOrPreview(ctx, fresh, repo, pull.headSHA, false)
+		default:
 			return nil
 		}
-		_, err := h.detachAttachment(ctx, attachment)
-		return err
-	case matcher.CommandAttach:
-		return h.authorAttachOrPreview(ctx, attachment, repo, pull.headSHA, false)
-	default:
-		return nil
-	}
+	})
 }
 
 // authorAttachOrPreview applies the author's click: stop at a preview for the
