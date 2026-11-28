@@ -29,6 +29,7 @@ var attachCommandYAML []byte
 
 type attachCommandCase struct {
 	Name                   string `yaml:"name"`
+	Ingress                string `yaml:"ingress"`
 	TranscriptMatches      bool   `yaml:"transcript_matches"`
 	Deliveries             int    `yaml:"deliveries"`
 	Sender                 string `yaml:"sender"`
@@ -46,7 +47,7 @@ type attachCommandCase struct {
 
 // requiredAttachCommandCases names every row: the waiting click's explanation,
 // its repeat, the publish that replaces it, the publish hook's silence, the
-// collective's toggle, and the member's request.
+// collective's toggle, the member's request, and the check-run button's click.
 var requiredAttachCommandCases = []string{
 	"attach-waiting-posts-explanation",
 	"attach-waiting-repeat-edits-comment",
@@ -54,6 +55,7 @@ var requiredAttachCommandCases = []string{
 	"publish-hook-waiting-stays-silent",
 	"toggle-off-waiting-posts-no-comment",
 	"member-request-keeps-its-silence",
+	"check-run-button-waiting-click-posts-the-same-comment",
 }
 
 func loadAttachCommandCases(t *testing.T) []attachCommandCase {
@@ -68,6 +70,16 @@ func loadAttachCommandCases(t *testing.T) []attachCommandCase {
 		if c.Sender == "" {
 			// The author is the default commenter; only a member row says so.
 			c.Sender = "author"
+		}
+		if c.Ingress == "" {
+			// The comment is the default ingress; only a button row says so.
+			c.Ingress = "comment"
+		}
+		if !containsString([]string{"comment", "check_run"}, c.Ingress) {
+			t.Fatalf("row %q: ingress %q is not comment or check_run", c.Name, c.Ingress)
+		}
+		if c.Ingress == "check_run" && c.Sender != "author" {
+			t.Fatalf("row %q: a check-run button is author-only, so sender must be the author", c.Name)
 		}
 		if _, repeated := present[c.Name]; c.Name == "" || repeated {
 			t.Fatalf("attach-command row name %q is empty or repeated", c.Name)
@@ -137,8 +149,12 @@ func TestTheAuthorAttachClickAnswersAndWait_RealPostgres(t *testing.T) {
 
 			const number = 71
 			for delivery := 0; delivery < c.Deliveries; delivery++ {
-				if err := dispatchEvent(t, h, "issue_comment", issueCommentEvent(repoName, number, senderID, association, "/peasant attach")); err != nil {
-					t.Fatalf("dispatch the attach comment, delivery %d: %v", delivery+1, err)
+				eventType, event := "issue_comment", issueCommentEvent(repoName, number, senderID, association, "/peasant attach")
+				if c.Ingress == "check_run" {
+					eventType, event = "check_run", checkRunEvent(repoName, number, senderID, "attach")
+				}
+				if err := dispatchEvent(t, h, eventType, event); err != nil {
+					t.Fatalf("dispatch the attach click, delivery %d: %v", delivery+1, err)
 				}
 			}
 

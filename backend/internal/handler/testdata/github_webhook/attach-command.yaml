@@ -1,7 +1,8 @@
-# The author's own click on the pull request: a `/peasant attach` comment
-# (the check-run button reaches the same policy). This is the only path that
-# talks to a person standing on the pull request, so a click that accepts
-# nothing must still say why.
+# The author's own click on the pull request: a `/peasant attach` comment, or
+# the check run's attach button (ingress picks which; the button carries no
+# author_association, so it is author-only). This is the only path that talks
+# to a person standing on the pull request, so a click that accepts nothing
+# must still say why.
 #
 # Each row links one repository ("acme/<repo>") to a collective the author
 # belongs to. The author has a published transcript whose git remote names the
@@ -67,3 +68,11 @@
   sender: member
   click_state: requested
   expect: {state: requested, comments_posted: 0, comment_edits: 0, comment_id_recorded: false}
+
+- name: check-run-button-waiting-click-posts-the-same-comment
+  ingress: check_run
+  transcript_matches: false
+  deliveries: 2
+  post_check: true
+  click_state: waiting
+  expect: {state: waiting, comments_posted: 1, comment_edits: 1, comment_id_recorded: true}
