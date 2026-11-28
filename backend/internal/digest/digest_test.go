@@ -599,3 +599,17 @@ func TestRenderFixtureBudgets(t *testing.T) {
 		t.Fatalf("missing budget fixtures: %v", required)
 	}
 }
+
+// TestRenderWaitingExplainsWithoutNamingAnything proves the waiting comment
+// says why nothing attached and what will attach one, links the pull request's
+// page like the preview comment does, and names no transcript and no prompt,
+// so "nothing is accepted, nothing is exposed" holds for it too.
+func TestRenderWaitingExplainsWithoutNamingAnything(t *testing.T) {
+	const page = "https://village.example/pulls/acme/widgets/7"
+	out := RenderWaiting(page)
+	want := "No published transcript of yours has a recorded commit from this pull request yet, so nothing was attached. A transcript matches when it was published from a clone of this repository and recorded at least one of this pull request's commits. When you publish one, it attaches without another comment: [view this pull request on village](" + page + ").\n"
+	if out != want {
+		t.Fatalf("the waiting comment =\\n%q\\nwant\\n%q", out, want)
+	}
+	assertMarkdownStaysInert(t, "waiting", out)
+}
