@@ -218,8 +218,12 @@ func build(cfg *config.Config, pool *pgxpool.Pool, blobs storage.TranscriptBlobS
 		// Contributing a whole project: one read that says what the caller may
 		// offer this collective, and one write that offers a project's
 		// transcripts in a single transaction. Both are member-only.
+		r.With(h.AuthRequired).Get(handler.MountPattern(schemaRoute.VillageListContributionProjects), h.ListContributionProjects)
+		r.With(h.AuthRequired).Get(handler.MountPattern(schemaRoute.VillageListContributionProjectsDeprecated), h.ListContributionProjects)
 		r.With(h.AuthRequired).Post(handler.MountPattern(schemaRoute.VillageBatchShareProject), h.BatchShareProject)
 		r.With(h.AuthRequired).Post(handler.MountPattern(schemaRoute.VillageBatchShareProjectDeprecated), h.BatchShareProject)
+		r.With(h.AuthRequired).Post(handler.MountPattern(schemaRoute.VillageBatchShareSelection), h.BatchShareSelection)
+		r.With(h.AuthRequired).Post(handler.MountPattern(schemaRoute.VillageBatchShareSelectionDeprecated), h.BatchShareSelection)
 		// Reviewing submissions: one route decides ONE submission, the other
 		// decides a whole selection in one action. Both are owner-only and
 		// neither touches transcript visibility.

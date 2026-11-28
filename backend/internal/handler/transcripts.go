@@ -1128,6 +1128,18 @@ func (h *Handler) PublishBatch(w http.ResponseWriter, r *http.Request) {
 	writeError(w, http.StatusNotImplemented, "Batch publish coming soon")
 }
 
+// ListContributionProjects is a 501 stub until the project-grouped
+// contributable read handler lands.
+func (h *Handler) ListContributionProjects(w http.ResponseWriter, r *http.Request) {
+	writeError(w, http.StatusNotImplemented, "Contributable projects coming soon")
+}
+
+// BatchShareSelection is a 501 stub until the selection-based batch share
+// handler lands.
+func (h *Handler) BatchShareSelection(w http.ResponseWriter, r *http.Request) {
+	writeError(w, http.StatusNotImplemented, "Batch share selection coming soon")
+}
+
 func (h *Handler) GetTranscript(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
