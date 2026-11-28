@@ -391,6 +391,26 @@ func (h *Handler) postPreviewComment(ctx context.Context, attachment sqlc.PullRe
 	return posted.ID, nil
 }
 
+// postWaitingComment posts or edits the sticky comment that explains why an
+// author's click attached nothing: no published transcript of theirs recorded a
+// commit the pull request carries. It names no transcript and no prompt. It
+// returns the comment id to record; with the collective's toggle off it posts
+// nothing and returns the recorded id unchanged, like postPreviewComment.
+func (h *Handler) postWaitingComment(ctx context.Context, attachment sqlc.PullRequestAttachment, repo attachmentRepository) (int64, error) {
+	if !repo.postCheck {
+		return attachment.CommentID.Int64, nil
+	}
+	if h.gh == nil {
+		return 0, errAttachmentGitHubUnavailable
+	}
+	posted, err := h.gh.UpsertIssueComment(ctx, repo.installationID, attachment.RepoOwner, attachment.RepoName, int(attachment.Number), attachment.CommentID.Int64,
+		digest.RenderWaiting(h.pullRequestPageURL(attachment)))
+	if err != nil {
+		return 0, fmt.Errorf("%w: posting the waiting comment: %v", errAttachmentGitHub, err)
+	}
+	return posted.ID, nil
+}
+
 // attachmentExternalID is the stable reference GitHub shows for the run, so a
 // reader (and a later lookup) can tie it back to the attachment.
 // optionalInt8 is the GitHub id column's nullable form: zero means "no object",

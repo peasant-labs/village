@@ -176,7 +176,9 @@ func (h *Handler) applyPromptCommand(ctx context.Context, command matcher.Comman
 }
 
 // authorAttachOrPreview applies the author's click: stop at a preview for the
-// author to confirm, or record a wait when nothing is accepted yet.
+// author to confirm, or record a wait when nothing is accepted yet. A person's
+// click that records a wait also says why on the pull request; the consented
+// callers stay silent, because no one there asked.
 //
 // consented marks the callers that are not a person acting on this pull
 // request: the hook running the author's own publish, and the author's standing
@@ -203,8 +205,19 @@ func (h *Handler) authorAttachOrPreview(ctx context.Context, attachment sqlc.Pul
 
 	if len(match.Accepted) == 0 {
 		// Nothing is accepted, so nothing may be exposed. A state that can wait
-		// waits; one that cannot is left alone.
+		// waits; one that cannot is left alone. A consented caller (the publish
+		// hook, the author's auto-attach setting) says nothing: there is no
+		// person on the pull request asking why, and its silence is pinned by
+		// the publish and auto-attach fixtures. A person's click, though, must
+		// not vanish: it waits, or it is already waiting, and the sticky comment
+		// says why nothing attached and what will attach one.
 		state := promptattach.State(attachment.State)
+		if !consented {
+			if state == promptattach.Waiting || promptattach.CanTransition(state, promptattach.Waiting) {
+				return h.waitWithExplanation(ctx, attachment, repo)
+			}
+			return nil
+		}
 		if state == promptattach.Waiting || !promptattach.CanTransition(state, promptattach.Waiting) {
 			return nil
 		}
@@ -223,6 +236,36 @@ func (h *Handler) authorAttachOrPreview(ctx context.Context, attachment sqlc.Pul
 		return nil
 	}
 	return h.previewWithMatch(ctx, attachment, repo, match, commitSet)
+}
+
+// waitWithExplanation puts an author's click that accepted nothing into
+// waiting and answers it on the pull request: the sticky comment explains why
+// nothing attached and what will attach one. A repeat click while already
+// waiting is not an error; it re-renders the same comment in place, so the
+// explanation never duplicates. The digest and check-run columns are kept as
+// they are, because nothing new was accepted and nothing is exposed. GitHub is
+// called before anything is stored, so a posting failure leaves the attachment
+// as it was for a retry.
+func (h *Handler) waitWithExplanation(ctx context.Context, attachment sqlc.PullRequestAttachment, repo attachmentRepository) error {
+	commentID, err := h.postWaitingComment(ctx, attachment, repo)
+	if err != nil {
+		return err
+	}
+	if err := h.storeAttachmentArtifacts(ctx, sqlc.SetPullRequestAttachmentArtifactsParams{
+		ID:         attachment.ID,
+		HeadSha:    attachment.HeadSha,
+		CommentID:  optionalInt8(commentID),
+		CheckRunID: attachment.CheckRunID,
+		Digest:     attachment.Digest,
+	}); err != nil {
+		return fmt.Errorf("could not record the waiting comment: %w", err)
+	}
+	if promptattach.State(attachment.State) != promptattach.Waiting {
+		if _, err := promptattach.Transition(ctx, h.queries, attachment.ID, promptattach.Waiting); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // previewWithMatch computes and stores the digest without binding anything, and
