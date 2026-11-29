@@ -282,7 +282,16 @@ func TestDigestFixtureCases(t *testing.T) {
 			// The preview comment names how many transcripts match and where to
 			// review them, and nothing any of them says.
 			preview := RenderPreview(built.Header.SessionCount, c.VillageURL)
+			assertMarkdownStaysInert(t, c.Name, preview)
 			pinGolden(t, c.Name, "preview", preview)
+
+			// The waiting comment says why nothing attached and what will attach
+			// one; it names no transcript and no prompt, and its one render is
+			// pinned like the tiers.
+			waiting := RenderWaiting(c.VillageURL)
+			assertMarkdownStaysInert(t, c.Name, waiting)
+			assertRenderText(t, c.Name, waiting, nil, []string{"transcripts/"})
+			pinGolden(t, c.Name, "waiting", waiting)
 		})
 	}
 }

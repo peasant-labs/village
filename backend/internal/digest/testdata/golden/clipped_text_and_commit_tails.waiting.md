@@ -1,0 +1,1 @@
+No published transcript of yours has a recorded commit from this pull request yet, so nothing was attached. A transcript matches when it was published from a clone of this repository and recorded at least one of this pull request's commits. When you publish one, it attaches without another comment: [view this pull request on village](https://village.example/pulls/acme/widgets/7).
