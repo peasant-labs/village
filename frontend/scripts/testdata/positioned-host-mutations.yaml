@@ -217,8 +217,8 @@ mutations:
   - name: restored-offset-dropped
     why: a return that lands on the saved row but not where it sat in the stream
     file: ../../src/components/session-detail/v2/SessionDetailV2.tsx
-    original: "          stream.scrollTop += rowOffset(stream, row) - restoredReadState.turnOffset;\n"
-    replacement: "          void row;\n"
+    original: "          scrollHandle.restoreRowOffset(position, restoredReadState.turnOffset);\n"
+    replacement: "          void position;\n"
     killers:
       - {kind: vitest, file: src/transcriptPositionedHost.test.tsx, name: restore-positioned-restores-offset}
       - {kind: journey, file: scripts/journey/positioned-transcript.journey.mjs, name: journey-restore-reading-position}
@@ -242,16 +242,16 @@ mutations:
   - name: restore-offset-ignores-user-scroll
     why: an offset restore that continues and yanks the stream after the user scrolls during the restore window
     file: ../../src/components/session-detail/v2/SessionDetailV2.tsx
-    original: "    const onUserScroll = () => cancel();\n"
-    replacement: "    const onUserScroll = () => { void cancel; };\n"
+    original: "        if (event.cause === TranscriptScrollCause.ReaderInput) {\n          cancel();\n"
+    replacement: "        if (event.cause === TranscriptScrollCause.ReaderInput) {\n          void cancel;\n"
     killers:
       - {kind: vitest, file: src/transcriptPositionedHost.test.tsx, name: restore-offset-cancels-on-wheel}
 
   - name: restore-offset-ignores-out-of-view
     why: an offset restore that applies before the active row is in the stream viewport
     file: ../../src/components/session-detail/v2/SessionDetailV2.tsx
-    original: "        isRowInView(stream, row)\n"
-    replacement: "        (void isRowInView, true)\n"
+    original: "        scrollHandle.isRowInView(position)\n"
+    replacement: "        true\n"
     killers:
       - {kind: vitest, file: src/transcriptPositionedHost.test.tsx, name: restore-offset-skips-out-of-view}
 
