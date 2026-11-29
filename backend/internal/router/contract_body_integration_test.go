@@ -4,8 +4,12 @@ package router
 
 import (
 	"context"
+	cryptorand "crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
 	"fmt"
-	"math/rand"
+	mathrand "math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -86,13 +90,28 @@ func TestContractEnforcedOperations_RefuseUnknownFieldThroughProductionRouter(t 
 		t.Fatalf("run migrations: %v", err)
 	}
 
-	githubID := 8_000_000_000 + rand.Int63n(1_000_000_000)
+	githubID := int64(8_000_000_000) + mathrand.Int64N(1_000_000_000)
 	login := "contract-body-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:8]
 	var owner uuid.UUID
 	if err := pool.QueryRow(ctx, `
 		INSERT INTO users (github_id, github_username, provider_user_id) VALUES ($1, $2, $1::bigint::text) RETURNING id
 	`, githubID, login).Scan(&owner); err != nil {
 		t.Fatalf("insert user: %v", err)
+	}
+
+	var groupID uuid.UUID
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO groups (name, description, acceptance_mode, data_access, created_by)
+		VALUES ($1, 'contract body probe', 'open', 'members_only', $2)
+		RETURNING id
+	`, "contract-body-group-"+login, owner).Scan(&groupID); err != nil {
+		t.Fatalf("insert group: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO group_members (group_id, user_id, role, origin)
+		VALUES ($1, $2, 'owner', 'creator')
+	`, groupID, owner); err != nil {
+		t.Fatalf("insert group member: %v", err)
 	}
 
 	transcript := uuid.New()
@@ -115,6 +134,9 @@ func TestContractEnforcedOperations_RefuseUnknownFieldThroughProductionRouter(t 
 	}
 	t.Cleanup(func() {
 		asSystem(`DELETE FROM transcripts WHERE id = $1`, transcript)
+		if _, err := pool.Exec(ctx, `DELETE FROM groups WHERE id = $1`, groupID); err != nil {
+			t.Errorf("delete group: %v", err)
+		}
 		if _, err := pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, owner); err != nil {
 			t.Errorf("delete user: %v", err)
 		}
@@ -164,7 +186,17 @@ func TestContractEnforcedOperations_RefuseUnknownFieldThroughProductionRouter(t 
 	if err != nil {
 		t.Fatalf("construct title pipeline: %v", err)
 	}
-	cfg := &config.Config{JWTSecret: "contract-body-prod-router-secret", FrontendURL: "https://app.example.com"}
+	key, err := rsa.GenerateKey(cryptorand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("generate rsa key: %v", err)
+	}
+	cfg := &config.Config{
+		JWTSecret:           "contract-body-prod-router-secret",
+		FrontendURL:         "https://app.example.com",
+		GitHubAppID:         "1",
+		GitHubAppSlug:       "village-test",
+		GitHubAppPrivateKey: string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})),
+	}
 	routes := New(cfg, pool, blobs, titles)
 	token, err := auth.CreateToken(cfg.JWTSecret, owner, login)
 	if err != nil {
@@ -172,16 +204,20 @@ func TestContractEnforcedOperations_RefuseUnknownFieldThroughProductionRouter(t 
 	}
 
 	const extraField = "undeclared_extra_field"
-	replacer := strings.NewReplacer(
-		"{id}", transcript.String(),
-		"{userID}", owner.String(),
-		"{transcriptID}", transcript.String(),
-		"{orgLogin}", "acme",
-		"{projectHash}", strings.Repeat("a", 64),
-	)
 	for _, op := range handler.ContractEnforcedOperations() {
 		t.Run(op.String(), func(t *testing.T) {
-			req := httptest.NewRequest(op.Method, replacer.Replace(op.Path), strings.NewReader(`{"`+extraField+`":"unexpected"}`))
+			idValue := transcript.String()
+			if strings.Contains(op.Path, "/groups/") || strings.Contains(op.Path, "/collectives/") {
+				idValue = groupID.String()
+			}
+			target := strings.NewReplacer(
+				"{id}", idValue,
+				"{userID}", owner.String(),
+				"{transcriptID}", transcript.String(),
+				"{orgLogin}", "acme",
+				"{projectHash}", strings.Repeat("a", 64),
+			).Replace(op.Path)
+			req := httptest.NewRequest(op.Method, target, strings.NewReader(`{"`+extraField+`":"unexpected"}`))
 			req.Header.Set("Content-Type", "application/json")
 			if op.Path != schemaRoute.VillageCliExchangeCode.Pattern() {
 				req.Header.Set("Authorization", "Bearer "+token)
