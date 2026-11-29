@@ -24,6 +24,10 @@ import (
 // completes the attachment, while the consented and toggled-off paths stay as
 // silent as they have always been.
 
+// attachCommandFixture is the fixture this file embeds; the path is named once
+// beside the embed and used everywhere, including errors.
+const attachCommandFixture = "testdata/github_webhook/attach-command.yaml"
+
 //go:embed testdata/github_webhook/attach-command.yaml
 var attachCommandYAML []byte
 
@@ -62,7 +66,7 @@ func loadAttachCommandCases(t *testing.T) []attachCommandCase {
 	t.Helper()
 	cases, err := decodeFixtureRows[attachCommandCase](attachCommandYAML)
 	if err != nil {
-		t.Fatalf("load testdata/github_webhook/attach-command.yaml: %v", err)
+		t.Fatalf("load %s: %v", attachCommandFixture, err)
 	}
 	present := map[string]struct{}{}
 	for i := range cases {
@@ -215,8 +219,8 @@ func TestTheAuthorAttachClickAnswersAndWait_RealPostgres(t *testing.T) {
 				}
 			}
 
-			if visibility := readTranscriptVisibility(t, ctx, pool, transcriptID); visibility != "private" {
-				t.Errorf("visibility = %q, want private: attaching never changes who can read a transcript", visibility)
+			if visibility := readTranscriptVisibility(t, ctx, pool, transcriptID); visibility != dbVisibilityPrivate {
+				t.Errorf("visibility = %q, want %s: attaching never changes who can read a transcript", visibility, dbVisibilityPrivate)
 			}
 		})
 	}
