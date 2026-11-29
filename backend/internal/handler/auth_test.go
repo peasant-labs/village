@@ -142,7 +142,8 @@ type mockQuerier struct {
 	getGroupByID func(ctx context.Context, id pgtype.UUID) (sqlc.Group, error)
 	// listUserGroups stubs the caller's collectives (used by the install
 	// callback to find the one bound to the installation's account).
-	listUserGroups func(ctx context.Context, userID pgtype.UUID) ([]sqlc.ListUserGroupsRow, error)
+	listUserGroups    func(ctx context.Context, userID pgtype.UUID) ([]sqlc.ListUserGroupsRow, error)
+	listVisibleGroups func(ctx context.Context, userID pgtype.UUID) ([]sqlc.ListVisibleGroupsRow, error)
 
 	// Collectives stubs. They are overridable func fields (rather than the
 	// constant-nil shorthand used by the older group stubs) so a test can count
@@ -720,6 +721,9 @@ func (m *mockQuerier) ListUserGroups(ctx context.Context, userID pgtype.UUID) ([
 	return nil, nil
 }
 func (m *mockQuerier) ListVisibleGroups(ctx context.Context, userID pgtype.UUID) ([]sqlc.ListVisibleGroupsRow, error) {
+	if m.listVisibleGroups != nil {
+		return m.listVisibleGroups(ctx, userID)
+	}
 	panic("ListVisibleGroups: not stubbed")
 }
 func (m *mockQuerier) AddGroupCreator(ctx context.Context, arg sqlc.AddGroupCreatorParams) error {
