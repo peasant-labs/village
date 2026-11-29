@@ -4,8 +4,10 @@ import (
 	"bytes"
 	_ "embed"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -65,13 +67,55 @@ type openAPIMediaEntry struct {
 	Schema json.RawMessage `json:"schema"`
 }
 
+type openAPISchemaTypes []string
+
+func (t *openAPISchemaTypes) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return fmt.Errorf("schema type must be a string or array of strings, got %s", string(trimmed))
+	}
+	if trimmed[0] == '"' {
+		var single string
+		if err := json.Unmarshal(trimmed, &single); err != nil {
+			return fmt.Errorf("decode schema type: %w", err)
+		}
+		*t = openAPISchemaTypes{single}
+		return nil
+	}
+	if trimmed[0] == '[' {
+		var rawItems []json.RawMessage
+		if err := json.Unmarshal(trimmed, &rawItems); err != nil {
+			return fmt.Errorf("decode schema type array: %w", err)
+		}
+		out := make(openAPISchemaTypes, 0, len(rawItems))
+		for _, item := range rawItems {
+			itemTrimmed := bytes.TrimSpace(item)
+			if len(itemTrimmed) == 0 || itemTrimmed[0] != '"' {
+				return fmt.Errorf("schema type array elements must be strings, got %s", string(itemTrimmed))
+			}
+			var s string
+			if err := json.Unmarshal(itemTrimmed, &s); err != nil {
+				return fmt.Errorf("decode schema type array element: %w", err)
+			}
+			out = append(out, s)
+		}
+		*t = out
+		return nil
+	}
+	return fmt.Errorf("schema type must be a string or array of strings, got %s", string(trimmed))
+}
+
 type openAPISchema struct {
-	Ref                  string            `json:"$ref"`
-	Type                 string            `json:"type"`
-	AdditionalProperties *bool             `json:"additionalProperties"`
-	AllOf                []json.RawMessage `json:"allOf"`
-	AnyOf                []json.RawMessage `json:"anyOf"`
-	OneOf                []json.RawMessage `json:"oneOf"`
+	Ref                  string             `json:"$ref"`
+	Type                 openAPISchemaTypes `json:"type"`
+	AdditionalProperties *bool              `json:"additionalProperties"`
+	AllOf                []json.RawMessage  `json:"allOf"`
+	AnyOf                []json.RawMessage  `json:"anyOf"`
+	OneOf                []json.RawMessage  `json:"oneOf"`
+}
+
+func (s openAPISchema) hasType(target string) bool {
+	return slices.Contains(s.Type, target)
 }
 
 func parseServedOpenAPIDocument(t *testing.T) openAPIDocument {
@@ -114,7 +158,7 @@ func resolveOpenAPIComponentRef(doc openAPIDocument, raw json.RawMessage) json.R
 	return raw
 }
 
-func schemaMatchesAnyBranch(doc openAPIDocument, raw json.RawMessage, pred func(openAPISchema) bool, seen map[string]bool) bool {
+func schemaMatchesAnyBranch(doc openAPIDocument, raw json.RawMessage, pred func(openAPISchema) bool, seen map[string]bool) (bool, error) {
 	for len(raw) > 0 {
 		var refHolder struct {
 			Ref string `json:"$ref"`
@@ -123,38 +167,50 @@ func schemaMatchesAnyBranch(doc openAPIDocument, raw json.RawMessage, pred func(
 			break
 		}
 		if seen[refHolder.Ref] {
-			return false
+			return false, fmt.Errorf("schema $ref cycle at %s", refHolder.Ref)
 		}
 		seen[refHolder.Ref] = true
 		defer delete(seen, refHolder.Ref)
 		raw = resolveOpenAPIComponentRef(doc, raw)
 	}
 	if len(raw) == 0 {
-		return false
+		return false, nil
 	}
 	var sch openAPISchema
 	if err := json.Unmarshal(raw, &sch); err != nil {
-		return false
+		return false, fmt.Errorf("decode schema: %w", err)
 	}
 	if pred(sch) {
-		return true
+		return true, nil
 	}
 	for _, branch := range sch.AllOf {
-		if schemaMatchesAnyBranch(doc, branch, pred, seen) {
-			return true
+		matched, err := schemaMatchesAnyBranch(doc, branch, pred, seen)
+		if err != nil {
+			return false, err
+		}
+		if matched {
+			return true, nil
 		}
 	}
 	for _, branch := range sch.AnyOf {
-		if schemaMatchesAnyBranch(doc, branch, pred, seen) {
-			return true
+		matched, err := schemaMatchesAnyBranch(doc, branch, pred, seen)
+		if err != nil {
+			return false, err
+		}
+		if matched {
+			return true, nil
 		}
 	}
 	for _, branch := range sch.OneOf {
-		if schemaMatchesAnyBranch(doc, branch, pred, seen) {
-			return true
+		matched, err := schemaMatchesAnyBranch(doc, branch, pred, seen)
+		if err != nil {
+			return false, err
+		}
+		if matched {
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 func compactJSON(t *testing.T, raw json.RawMessage) string {
@@ -197,10 +253,11 @@ func loadContractGateExceptions(t *testing.T, label string, yamlBytes []byte, re
 	return rows
 }
 
-func derivedClosedRequestBodyRoutes(t *testing.T) []route {
-	t.Helper()
-	doc := parseServedOpenAPIDocument(t)
+func derivedClosedRequestBodyRoutesFrom(doc openAPIDocument) ([]route, error) {
 	isClosed := func(sch openAPISchema) bool {
+		if len(sch.Type) > 0 && !sch.hasType("object") {
+			return false
+		}
 		return sch.AdditionalProperties != nil && !*sch.AdditionalProperties
 	}
 	var out []route
@@ -210,16 +267,23 @@ func derivedClosedRequestBodyRoutes(t *testing.T) []route {
 				continue
 			}
 			var op openAPIOperation
-			if err := json.Unmarshal(rawOp, &op); err != nil || len(op.RequestBody) == 0 {
+			if err := json.Unmarshal(rawOp, &op); err != nil {
+				return nil, fmt.Errorf("%s %s: decode operation: %w", strings.ToUpper(method), path, err)
+			}
+			if len(op.RequestBody) == 0 {
 				continue
 			}
 			var rb openAPIRequestBody
 			if err := json.Unmarshal(resolveOpenAPIComponentRef(doc, op.RequestBody), &rb); err != nil {
-				continue
+				return nil, fmt.Errorf("%s %s: decode requestBody: %w", strings.ToUpper(method), path, err)
 			}
 			closed := false
-			for _, media := range rb.Content {
-				if schemaMatchesAnyBranch(doc, media.Schema, isClosed, map[string]bool{}) {
+			for mediaType, media := range rb.Content {
+				matched, err := schemaMatchesAnyBranch(doc, media.Schema, isClosed, map[string]bool{})
+				if err != nil {
+					return nil, fmt.Errorf("%s %s [%s]: %w", strings.ToUpper(method), path, mediaType, err)
+				}
+				if matched {
 					closed = true
 					break
 				}
@@ -232,6 +296,15 @@ func derivedClosedRequestBodyRoutes(t *testing.T) []route {
 	sort.Slice(out, func(i, j int) bool {
 		return routeKey(out[i].Method, out[i].Path) < routeKey(out[j].Method, out[j].Path)
 	})
+	return out, nil
+}
+
+func derivedClosedRequestBodyRoutes(t *testing.T) []route {
+	t.Helper()
+	out, err := derivedClosedRequestBodyRoutesFrom(parseServedOpenAPIDocument(t))
+	if err != nil {
+		t.Fatal(err)
+	}
 	return out
 }
 

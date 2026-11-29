@@ -3,6 +3,7 @@ package router
 import (
 	_ "embed"
 	"encoding/json"
+	"fmt"
 	"sort"
 	"strings"
 	"testing"
@@ -27,11 +28,9 @@ var requiredListRouteExceptions = []string{
 	routeSpec(schemaRoute.VillageListPopularTags),
 }
 
-func derivedArrayResponseRoutes(t *testing.T) []route {
-	t.Helper()
-	doc := parseServedOpenAPIDocument(t)
+func derivedArrayResponseRoutesFrom(doc openAPIDocument) ([]route, error) {
 	isArray := func(sch openAPISchema) bool {
-		return sch.Type == "array"
+		return sch.hasType("array")
 	}
 	var out []route
 	for path, ops := range doc.Paths {
@@ -41,7 +40,7 @@ func derivedArrayResponseRoutes(t *testing.T) []route {
 			}
 			var op openAPIOperation
 			if err := json.Unmarshal(rawOp, &op); err != nil {
-				continue
+				return nil, fmt.Errorf("%s %s: decode operation: %w", strings.ToUpper(method), path, err)
 			}
 			arrayResp := false
 			for status, rawResp := range op.Responses {
@@ -50,10 +49,14 @@ func derivedArrayResponseRoutes(t *testing.T) []route {
 				}
 				var resp openAPIResponse
 				if err := json.Unmarshal(resolveOpenAPIComponentRef(doc, rawResp), &resp); err != nil {
-					continue
+					return nil, fmt.Errorf("%s %s status %s: decode response: %w", strings.ToUpper(method), path, status, err)
 				}
-				for _, media := range resp.Content {
-					if schemaMatchesAnyBranch(doc, media.Schema, isArray, map[string]bool{}) {
+				for mediaType, media := range resp.Content {
+					matched, err := schemaMatchesAnyBranch(doc, media.Schema, isArray, map[string]bool{})
+					if err != nil {
+						return nil, fmt.Errorf("%s %s status %s [%s]: %w", strings.ToUpper(method), path, status, mediaType, err)
+					}
+					if matched {
 						arrayResp = true
 						break
 					}
@@ -70,6 +73,15 @@ func derivedArrayResponseRoutes(t *testing.T) []route {
 	sort.Slice(out, func(i, j int) bool {
 		return routeKey(out[i].Method, out[i].Path) < routeKey(out[j].Method, out[j].Path)
 	})
+	return out, nil
+}
+
+func derivedArrayResponseRoutes(t *testing.T) []route {
+	t.Helper()
+	out, err := derivedArrayResponseRoutesFrom(parseServedOpenAPIDocument(t))
+	if err != nil {
+		t.Fatal(err)
+	}
 	return out
 }
 
