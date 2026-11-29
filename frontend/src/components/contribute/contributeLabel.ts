@@ -6,7 +6,7 @@ import { closed } from "@peasant-labs/fairtrade/closed-value";
  * it, so a reworded control moves both together.
  */
 export const ContributeLabel = {
-  Search: closed("search sessions", "the search over the sessions a member can contribute"),
+  Search: closed("search transcripts", "the search over the sessions a member can contribute"),
   DeselectAll: closed("deselect all", "the control that clears a project's selection"),
   AlreadyContributed: closed("already contributed", "the mark on a session the collective already holds"),
   Stop: closed("stop", "the control that stops a running contribution"),
@@ -22,9 +22,12 @@ export function countOf(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
-/** The submit's name when it would contribute `count` transcripts. */
+/**
+ * The submit's name when it would contribute `count` transcripts. With nothing
+ * selected it names the step still missing rather than a count of zero.
+ */
 export function contributeLabel(count: number): string {
-  return `contribute ${countOf(count, "transcript")}`;
+  return count === 0 ? "select transcripts to contribute" : `contribute ${countOf(count, "transcript")}`;
 }
 
 /** The name of the control that drops the selected sessions the search no longer lists. */
