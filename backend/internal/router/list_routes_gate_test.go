@@ -3,8 +3,6 @@ package router
 import (
 	_ "embed"
 	"encoding/json"
-	"reflect"
-	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -14,12 +12,6 @@ import (
 
 //go:embed testdata/list_route_exceptions.yaml
 var listRouteExceptionsYAML []byte
-
-type listRouteException struct {
-	Method string `yaml:"method"`
-	Path   string `yaml:"path"`
-	Reason string `yaml:"reason"`
-}
 
 // requiredListRouteExceptions names the array-response operations intentionally
 // lacking an empty-list golden in route_bytes.yaml. Living here prevents
@@ -35,40 +27,12 @@ var requiredListRouteExceptions = []string{
 	routeSpec(schemaRoute.VillageListPopularTags),
 }
 
-func loadListRouteExceptions(t *testing.T) []listRouteException {
-	t.Helper()
-	rows, err := decodeSingleYAMLDocument[[]listRouteException](listRouteExceptionsYAML)
-	if err != nil {
-		t.Fatalf("load list route exceptions: %v", err)
-	}
-	present := map[string]bool{}
-	for _, r := range rows {
-		if r.Method == "" || r.Path == "" || strings.TrimSpace(r.Reason) == "" {
-			t.Fatalf("list route exception %+v must name method, path, and reason", r)
-		}
-		key := routeKey(r.Method, r.Path)
-		if present[key] {
-			t.Fatalf("duplicate list route exception %q", key)
-		}
-		present[key] = true
-	}
-	required := map[string]bool{}
-	for _, r := range requiredListRouteExceptions {
-		method, path, ok := strings.Cut(r, " ")
-		if !ok {
-			t.Fatalf("invalid required list route exception %q", r)
-		}
-		required[routeKey(method, path)] = true
-	}
-	if !reflect.DeepEqual(present, required) {
-		t.Fatalf("list route exceptions = %v, want %v", present, required)
-	}
-	return rows
-}
-
 func derivedArrayResponseRoutes(t *testing.T) []route {
 	t.Helper()
 	doc := parseServedOpenAPIDocument(t)
+	isArray := func(sch openAPISchema) bool {
+		return sch.Type == "array"
+	}
 	var out []route
 	for path, ops := range doc.Paths {
 		for method, rawOp := range ops {
@@ -79,7 +43,7 @@ func derivedArrayResponseRoutes(t *testing.T) []route {
 			if err := json.Unmarshal(rawOp, &op); err != nil {
 				continue
 			}
-			isArray := false
+			arrayResp := false
 			for status, rawResp := range op.Responses {
 				if !strings.HasPrefix(status, "2") {
 					continue
@@ -89,23 +53,16 @@ func derivedArrayResponseRoutes(t *testing.T) []route {
 					continue
 				}
 				for _, media := range resp.Content {
-					if len(media.Schema) == 0 {
-						continue
-					}
-					var sch openAPISchema
-					if err := json.Unmarshal(resolveOpenAPIComponentRef(doc, media.Schema), &sch); err != nil {
-						continue
-					}
-					if sch.Type == "array" {
-						isArray = true
+					if schemaMatchesAnyBranch(doc, media.Schema, isArray, map[string]bool{}) {
+						arrayResp = true
 						break
 					}
 				}
-				if isArray {
+				if arrayResp {
 					break
 				}
 			}
-			if isArray {
+			if arrayResp {
 				out = append(out, route{Method: strings.ToUpper(method), Path: path})
 			}
 		}
@@ -116,36 +73,20 @@ func derivedArrayResponseRoutes(t *testing.T) []route {
 	return out
 }
 
-func matchContractPath(contractPaths map[string]string, method, requestPath string) string {
-	requestPath, _, _ = strings.Cut(requestPath, "?")
-	upper := strings.ToUpper(method)
-	if _, ok := contractPaths[upper+" "+requestPath]; ok {
-		return routeKey(upper, requestPath)
-	}
-	paramRe := regexp.MustCompile(`\\\{[^/]+\\\}`)
-	for key, contractPath := range contractPaths {
-		m, p, _ := strings.Cut(key, " ")
-		if m != upper {
-			continue
-		}
-		pattern := paramRe.ReplaceAllString(regexp.QuoteMeta(p), `[^/]+`)
-		if regexp.MustCompile("^" + pattern + "$").MatchString(requestPath) {
-			return contractPath
-		}
-	}
-	return ""
-}
-
 // TestListRoutes_MatchServedDocument derives every 2xx success response whose
-// top-level schema is an array from the served contract and asserts each has
-// an empty-list golden in route_bytes.yaml or a recorded exception.
+// resolved schema (or any allOf/anyOf/oneOf branch) is an array from the served
+// contract and asserts each has an empty-list golden in route_bytes.yaml or a
+// recorded exception.
 func TestListRoutes_MatchServedDocument(t *testing.T) {
 	derived := map[string]string{}
-	contractPaths := map[string]string{}
+	contractPaths := map[string]map[string]json.RawMessage{}
 	for _, r := range derivedArrayResponseRoutes(t) {
 		key := routeKey(r.Method, r.Path)
 		derived[key] = r.Method + " " + r.Path
-		contractPaths[r.Method+" "+r.Path] = key
+		if contractPaths[r.Path] == nil {
+			contractPaths[r.Path] = map[string]json.RawMessage{}
+		}
+		contractPaths[r.Path][strings.ToLower(r.Method)] = nil
 	}
 
 	goldens := map[string]string{}
@@ -153,13 +94,13 @@ func TestListRoutes_MatchServedDocument(t *testing.T) {
 		if c.Status < 200 || c.Status >= 300 || c.SharedRows || strings.TrimSpace(c.Body) != "[]" {
 			continue
 		}
-		if key := matchContractPath(contractPaths, c.Method, c.Path); key != "" {
-			goldens[key] = c.Name
+		if matched, err := matchContractOperationPath(contractPaths, c.Method, c.Path); err == nil {
+			goldens[routeKey(c.Method, matched)] = c.Name
 		}
 	}
 
 	exceptions := map[string]string{}
-	for _, ex := range loadListRouteExceptions(t) {
+	for _, ex := range loadContractGateExceptions(t, "list route exceptions", listRouteExceptionsYAML, requiredListRouteExceptions) {
 		key := routeKey(ex.Method, ex.Path)
 		exceptions[key] = ex.Method + " " + ex.Path
 	}

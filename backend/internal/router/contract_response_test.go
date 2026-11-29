@@ -60,10 +60,38 @@ func contractResponseFixturesFor(t *testing.T) contractResponseFixtures {
 	return f
 }
 
+var contractPathParamRe = regexp.MustCompile(`\\\{[^/]+\\\}`)
+
+func matchContractOperationPath(paths map[string]map[string]json.RawMessage, method, requestPath string) (string, error) {
+	requestPath, _, _ = strings.Cut(requestPath, "?")
+	lowerMethod := strings.ToLower(method)
+	if operations, ok := paths[requestPath]; ok {
+		if _, ok := operations[lowerMethod]; ok {
+			return requestPath, nil
+		}
+	}
+	var matched string
+	for path, operations := range paths {
+		if _, ok := operations[lowerMethod]; !ok {
+			continue
+		}
+		pattern := contractPathParamRe.ReplaceAllString(regexp.QuoteMeta(path), `[^/]+`)
+		if regexp.MustCompile("^" + pattern + "$").MatchString(requestPath) {
+			if matched != "" {
+				return "", fmt.Errorf("ambiguous operation %s %s", method, requestPath)
+			}
+			matched = path
+		}
+	}
+	if matched == "" {
+		return "", fmt.Errorf("undeclared operation %s %s", method, requestPath)
+	}
+	return matched, nil
+}
+
 // contractResponse checks the operation, status, required headers and response
 // body against the same document that the server serves.
 func contractResponse(method, requestPath string, rec *httptest.ResponseRecorder) error {
-	requestPath, _, _ = strings.Cut(requestPath, "?")
 	raw := schema.VillageAPISpecJSON()
 	var doc struct {
 		Paths map[string]map[string]json.RawMessage `json:"paths"`
@@ -71,29 +99,9 @@ func contractResponse(method, requestPath string, rec *httptest.ResponseRecorder
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return fmt.Errorf("parse served contract: %w", err)
 	}
-	var matched string
-	if operations, ok := doc.Paths[requestPath]; ok {
-		if _, ok := operations[strings.ToLower(method)]; ok {
-			matched = requestPath
-		}
-	}
-	for path, operations := range doc.Paths {
-		if matched == requestPath {
-			break
-		}
-		if _, ok := operations[strings.ToLower(method)]; !ok {
-			continue
-		}
-		pattern := regexp.MustCompile(`\\\{[^/]+\\\}`).ReplaceAllString(regexp.QuoteMeta(path), `[^/]+`)
-		if regexp.MustCompile("^" + pattern + "$").MatchString(requestPath) {
-			if matched != "" {
-				return fmt.Errorf("ambiguous operation %s %s", method, requestPath)
-			}
-			matched = path
-		}
-	}
-	if matched == "" {
-		return fmt.Errorf("undeclared operation %s %s", method, requestPath)
+	matched, err := matchContractOperationPath(doc.Paths, method, requestPath)
+	if err != nil {
+		return err
 	}
 	var operation struct {
 		Responses map[string]struct {

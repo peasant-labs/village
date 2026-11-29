@@ -18,7 +18,7 @@ import (
 //go:embed testdata/contract_body_exclusions.yaml
 var contractBodyExclusionsYAML []byte
 
-type contractBodyExclusion struct {
+type contractGateException struct {
 	Method string `yaml:"method"`
 	Path   string `yaml:"path"`
 	Reason string `yaml:"reason"`
@@ -66,9 +66,12 @@ type openAPIMediaEntry struct {
 }
 
 type openAPISchema struct {
-	Ref                  string `json:"$ref"`
-	Type                 string `json:"type"`
-	AdditionalProperties *bool  `json:"additionalProperties"`
+	Ref                  string            `json:"$ref"`
+	Type                 string            `json:"type"`
+	AdditionalProperties *bool             `json:"additionalProperties"`
+	AllOf                []json.RawMessage `json:"allOf"`
+	AnyOf                []json.RawMessage `json:"anyOf"`
+	OneOf                []json.RawMessage `json:"oneOf"`
 }
 
 func parseServedOpenAPIDocument(t *testing.T) openAPIDocument {
@@ -97,22 +100,61 @@ func resolveOpenAPIComponentRef(doc openAPIDocument, raw json.RawMessage) json.R
 		if err := json.Unmarshal(raw, &refHolder); err != nil || refHolder.Ref == "" {
 			return raw
 		}
-		name := ""
 		switch {
 		case strings.HasPrefix(refHolder.Ref, "#/components/schemas/"):
-			name = strings.TrimPrefix(refHolder.Ref, "#/components/schemas/")
-			raw = doc.Components.Schemas[name]
+			raw = doc.Components.Schemas[strings.TrimPrefix(refHolder.Ref, "#/components/schemas/")]
 		case strings.HasPrefix(refHolder.Ref, "#/components/requestBodies/"):
-			name = strings.TrimPrefix(refHolder.Ref, "#/components/requestBodies/")
-			raw = doc.Components.RequestBodies[name]
+			raw = doc.Components.RequestBodies[strings.TrimPrefix(refHolder.Ref, "#/components/requestBodies/")]
 		case strings.HasPrefix(refHolder.Ref, "#/components/responses/"):
-			name = strings.TrimPrefix(refHolder.Ref, "#/components/responses/")
-			raw = doc.Components.Responses[name]
+			raw = doc.Components.Responses[strings.TrimPrefix(refHolder.Ref, "#/components/responses/")]
 		default:
 			return raw
 		}
 	}
 	return raw
+}
+
+func schemaMatchesAnyBranch(doc openAPIDocument, raw json.RawMessage, pred func(openAPISchema) bool, seen map[string]bool) bool {
+	for len(raw) > 0 {
+		var refHolder struct {
+			Ref string `json:"$ref"`
+		}
+		if err := json.Unmarshal(raw, &refHolder); err != nil || refHolder.Ref == "" {
+			break
+		}
+		if seen[refHolder.Ref] {
+			return false
+		}
+		seen[refHolder.Ref] = true
+		defer delete(seen, refHolder.Ref)
+		raw = resolveOpenAPIComponentRef(doc, raw)
+	}
+	if len(raw) == 0 {
+		return false
+	}
+	var sch openAPISchema
+	if err := json.Unmarshal(raw, &sch); err != nil {
+		return false
+	}
+	if pred(sch) {
+		return true
+	}
+	for _, branch := range sch.AllOf {
+		if schemaMatchesAnyBranch(doc, branch, pred, seen) {
+			return true
+		}
+	}
+	for _, branch := range sch.AnyOf {
+		if schemaMatchesAnyBranch(doc, branch, pred, seen) {
+			return true
+		}
+	}
+	for _, branch := range sch.OneOf {
+		if schemaMatchesAnyBranch(doc, branch, pred, seen) {
+			return true
+		}
+	}
+	return false
 }
 
 func compactJSON(t *testing.T, raw json.RawMessage) string {
@@ -124,33 +166,33 @@ func compactJSON(t *testing.T, raw json.RawMessage) string {
 	return buf.String()
 }
 
-func loadContractBodyExclusions(t *testing.T) []contractBodyExclusion {
+func loadContractGateExceptions(t *testing.T, label string, yamlBytes []byte, requiredSpecs []string) []contractGateException {
 	t.Helper()
-	rows, err := decodeSingleYAMLDocument[[]contractBodyExclusion](contractBodyExclusionsYAML)
+	rows, err := decodeSingleYAMLDocument[[]contractGateException](yamlBytes)
 	if err != nil {
-		t.Fatalf("load contract body exclusions: %v", err)
+		t.Fatalf("load %s: %v", label, err)
 	}
 	present := map[string]bool{}
 	for _, r := range rows {
 		if r.Method == "" || r.Path == "" || strings.TrimSpace(r.Reason) == "" {
-			t.Fatalf("exclusion row %+v must name method, path, and reason", r)
+			t.Fatalf("%s row %+v must name method, path, and reason", label, r)
 		}
 		key := routeKey(r.Method, r.Path)
 		if present[key] {
-			t.Fatalf("duplicate exclusion row %q", key)
+			t.Fatalf("duplicate %s row %q", label, key)
 		}
 		present[key] = true
 	}
 	required := map[string]bool{}
-	for _, r := range requiredContractBodyExclusions {
+	for _, r := range requiredSpecs {
 		method, path, ok := strings.Cut(r, " ")
 		if !ok {
-			t.Fatalf("invalid required exclusion %q", r)
+			t.Fatalf("invalid required %s %q", label, r)
 		}
 		required[routeKey(method, path)] = true
 	}
 	if !reflect.DeepEqual(present, required) {
-		t.Fatalf("contract body exclusions = %v, want %v", present, required)
+		t.Fatalf("%s = %v, want %v", label, present, required)
 	}
 	return rows
 }
@@ -158,6 +200,9 @@ func loadContractBodyExclusions(t *testing.T) []contractBodyExclusion {
 func derivedClosedRequestBodyRoutes(t *testing.T) []route {
 	t.Helper()
 	doc := parseServedOpenAPIDocument(t)
+	isClosed := func(sch openAPISchema) bool {
+		return sch.AdditionalProperties != nil && !*sch.AdditionalProperties
+	}
 	var out []route
 	for path, ops := range doc.Paths {
 		for method, rawOp := range ops {
@@ -174,14 +219,7 @@ func derivedClosedRequestBodyRoutes(t *testing.T) []route {
 			}
 			closed := false
 			for _, media := range rb.Content {
-				if len(media.Schema) == 0 {
-					continue
-				}
-				var sch openAPISchema
-				if err := json.Unmarshal(resolveOpenAPIComponentRef(doc, media.Schema), &sch); err != nil {
-					continue
-				}
-				if sch.AdditionalProperties != nil && !*sch.AdditionalProperties {
+				if schemaMatchesAnyBranch(doc, media.Schema, isClosed, map[string]bool{}) {
 					closed = true
 					break
 				}
@@ -199,11 +237,12 @@ func derivedClosedRequestBodyRoutes(t *testing.T) []route {
 
 // TestContractEnforcedOperations_MatchServedClosedBodies derives every
 // operation whose served OpenAPI request body is a closed object
-// (additionalProperties: false) and asserts exact membership against
-// handler.ContractEnforcedOperations() plus the recorded exclusions.
+// (additionalProperties: false, directly or on an allOf/anyOf/oneOf branch)
+// and asserts exact membership against handler.ContractEnforcedOperations()
+// plus the recorded exclusions.
 func TestContractEnforcedOperations_MatchServedClosedBodies(t *testing.T) {
 	mounted := map[string]bool{}
-	for _, r := range enumerateRoutes(t, productionRouter(t)) {
+	for _, r := range mountedRoutes(t) {
 		mounted[routeKey(r.Method, r.Path)] = true
 	}
 
@@ -222,7 +261,7 @@ func TestContractEnforcedOperations_MatchServedClosedBodies(t *testing.T) {
 	}
 
 	excluded := map[string]string{}
-	for _, ex := range loadContractBodyExclusions(t) {
+	for _, ex := range loadContractGateExceptions(t, "contract body exclusions", contractBodyExclusionsYAML, requiredContractBodyExclusions) {
 		key := routeKey(ex.Method, ex.Path)
 		excluded[key] = ex.Method + " " + ex.Path
 	}
