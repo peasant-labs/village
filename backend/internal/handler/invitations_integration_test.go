@@ -193,7 +193,7 @@ func (w *invitationWorld) insertInvitation(t *testing.T, ctx context.Context, gr
 	status, created, expires := "pending", "now()", "now() + interval '30 days'"
 	switch state {
 	case "pending":
-	case "declined":
+	case string(invitationRowDeclined):
 		status = "declined"
 	case "expired":
 		created, expires = "now() - interval '31 days'", "now() - interval '1 day'"
@@ -271,6 +271,12 @@ type invitationRow struct {
 	Status    string
 	Expired   bool
 }
+
+// invitationRowState is the collective_invitations.status CHECK set. Only these
+// tests read it back; production writes it in SQL.
+type invitationRowState string
+
+const invitationRowDeclined invitationRowState = "declined"
 
 func readInvitationRows(t *testing.T, ctx context.Context, pool *pgxpool.Pool, group pgtype.UUID, handle string) []invitationRow {
 	t.Helper()
@@ -513,7 +519,7 @@ func TestInvitationAnswers(t *testing.T) {
 				if status, body := w.call(t, w.owner, http.MethodPost, "/groups/"+pgIDString(w.group)+"/invitations", map[string]string{"username": handle}); status != http.StatusAccepted {
 					t.Fatalf("re-invite after decline %d: %s", status, body)
 				}
-				if rows := readInvitationRows(t, ctx, pool, w.group, handle); len(rows) != 1 || rows[0].ID != invitation || rows[0].Status != "declined" {
+				if rows := readInvitationRows(t, ctx, pool, w.group, handle); len(rows) != 1 || rows[0].ID != invitation || rows[0].Status != string(invitationRowDeclined) {
 					t.Fatalf("re-invite after decline changed the invitation: %+v", rows)
 				}
 				// The invitee's own list no longer offers it.

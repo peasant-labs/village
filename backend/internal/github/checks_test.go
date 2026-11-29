@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"io"
+	"net/http"
 	"sort"
 	"strings"
 	"testing"
@@ -286,7 +287,7 @@ func TestCreateCheckRun_PostsTheCompletedRun(t *testing.T) {
 	}
 
 	req := a.lastRequest()
-	if req.Method != "POST" || req.Path != "/repos/acme/repo/check-runs" {
+	if req.Method != http.MethodPost || req.Path != "/repos/acme/repo/check-runs" {
 		t.Fatalf("request = %s %s, want POST /repos/acme/repo/check-runs", req.Method, req.Path)
 	}
 	if req.AuthHeader != "token ghs_installtoken" {
@@ -296,7 +297,7 @@ func TestCreateCheckRun_PostsTheCompletedRun(t *testing.T) {
 	if payload["name"] != PromptCheckName {
 		t.Errorf("name = %v, want %q", payload["name"], PromptCheckName)
 	}
-	if payload["head_sha"] != "abc1234" || payload["status"] != "completed" || payload["conclusion"] != CheckConclusionSuccess {
+	if payload["head_sha"] != "abc1234" || payload["status"] != CheckStatusCompleted || payload["conclusion"] != CheckConclusionSuccess {
 		t.Errorf("run payload = %v, want the head sha, completed status, and success conclusion", payload)
 	}
 	// GitHub's "details" link opens the pull request's page on village.

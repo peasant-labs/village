@@ -1,11 +1,11 @@
 import { useQuery, useMutation, useQueryClient, type MutateOptions } from "@tanstack/react-query";
-import type { VillageUpdateUserSettingsRequest, VillageUserSettings } from "@peasant-labs/schema";
+import type { VillageUserSettings, VillageUsernameRequest } from "@peasant-labs/schema";
 import { api, clearAuthTokenCookie, getAuthHeaders } from "../api";
 import { leaveForMarketingSite } from "../marketing";
 import { writeOnlineHint } from "../onlineHint";
 import type { PublicProfile } from "../publicOwner";
 import type { User } from "../types";
-import { userPromptSettingsKey } from "./pulls";
+import { patchMySettings, userPromptSettingsKey } from "./pulls";
 
 export function useMe() {
   return useQuery({
@@ -105,10 +105,8 @@ function useProfileWrite<TData, Value>(
 export function useSetUsername() {
   return useProfileWrite<User, string>(
     async (write) => {
-      const updated = await api<User>("/auth/me/username", {
-        method: "PATCH",
-        body: JSON.stringify({ username: write.value }),
-      });
+      const body: VillageUsernameRequest = { username: write.value };
+      const updated = await api<User>("/auth/me/username", { method: "PATCH", body: JSON.stringify(body) });
       if (updated.id !== write.accountID) throw new Error("the profile response belongs to a different account.");
       return updated;
     },
@@ -121,11 +119,7 @@ export function useSetUsername() {
 export function useUpdateMySettings() {
   return useProfileWrite<VillageUserSettings, { is_discoverable: boolean }>(
     (write) => {
-      const body: VillageUpdateUserSettingsRequest = { is_discoverable: write.value.is_discoverable };
-      return api<VillageUserSettings>("/users/me/settings", {
-        method: "PATCH",
-        body: JSON.stringify(body),
-      });
+      return patchMySettings({ is_discoverable: write.value.is_discoverable });
     },
     (updated, write, qc) => {
       const currentUser = qc.getQueryData<User>(["me"]);

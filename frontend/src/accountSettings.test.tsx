@@ -46,10 +46,12 @@ function alerts(): string[] {
   return [...screen.getByTestId("settings-page").querySelectorAll('[role="alert"]')].map(text);
 }
 
-async function act_(c: SettingsCase): Promise<void> {
+// act_ performs the case's action and reports whether it pressed the
+// discoverable switch, so the caller checks the settings caches only then.
+async function act_(c: SettingsCase): Promise<boolean> {
   switch (c.action) {
     case "none":
-      return;
+      return false;
     case "change-handle": {
       await act(async () => {
         fireEvent.click(screen.getByRole("button", { name: "edit handle" }));
@@ -61,13 +63,13 @@ async function act_(c: SettingsCase): Promise<void> {
       await act(async () => {
         fireEvent.click(within(row("settings-handle")).getByRole("button", { name: "save" }));
       });
-      return;
+      return false;
     }
     case "toggle-discoverable":
       await act(async () => {
         fireEvent.click(screen.getByRole("switch", { name: "discoverable profile" }));
       });
-      return;
+      return true;
     case "sign-out-everywhere":
     case "delete-account": {
       const scope = within(row(c.action === "delete-account" ? "settings-delete" : "settings-peasant"));
@@ -84,7 +86,7 @@ async function act_(c: SettingsCase): Promise<void> {
         // Cancel puts the button back and asks nothing.
         expect(scope.getByRole("button", { name: label })).toBeInTheDocument();
       }
-      return;
+      return false;
     }
   }
 }
@@ -100,24 +102,23 @@ describe("mounted settings route", () => {
         expect(text(row("settings-peasant"))).not.toContain("checking where peasant is signed in"),
       );
       const settingsKey = userPromptSettingsKey(SETTINGS_VIEWER);
-      if (c.action === "toggle-discoverable") {
-        await waitFor(() => expect(client.getQueryData(settingsKey)).toBeDefined());
-        client.setQueryData(["transcripts"], []);
-        client.setQueryData(["group"], {});
-      }
+      await waitFor(() => expect(client.getQueryData(settingsKey)).toBeDefined());
+      client.setQueryData(["transcripts"], []);
+      client.setQueryData(["group"], {});
       const meReadsBefore = backend.meReads;
 
-      await act_(c);
+      const pressedSwitch = await act_(c);
 
       // Every write the page sent, in order, and nothing more.
       await waitFor(() => expect(backend.writes).toEqual(c.expectWrites));
 
-      if (c.action === "toggle-discoverable") {
+      if (pressedSwitch) {
         await waitFor(() => {
           expect(client.getQueryData(settingsKey)).toMatchObject({ is_discoverable: c.expectDiscoverable });
           expect(client.getQueryData(["me"])).toMatchObject({ is_discoverable: c.expectDiscoverable });
         });
-        if (c.server === "ok") {
+        // The switch moved only when the write succeeded.
+        if (c.expectDiscoverable !== c.discoverable) {
           await waitFor(() => expect(backend.meReads).toBeGreaterThan(meReadsBefore));
           expect(client.getQueryState(["transcripts"])?.isInvalidated).toBe(true);
           expect(client.getQueryState(["group"])?.isInvalidated).toBe(true);
