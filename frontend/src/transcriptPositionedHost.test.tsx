@@ -297,6 +297,39 @@ it("directory-context-mismatch-discarded", async () => {
   expect(contentReads(fetchMock)).toEqual([]);
 });
 
+it("directory-seam-discontinuity-drops-positions", async () => {
+  // A later directory page whose first conversationTurns span does not
+  // continue page 1's last span drops conversation positions across the
+  // directory, so boundary captions fall back to the segments/bytes form.
+  const bodies = buildPositionedBodies({ ...spec, directoryPerPage: 2 }, {
+    mutateBody: (name, body) => {
+      if (name !== "directory page 2") return body;
+      const directory = body as { segments: Array<{ conversationTurns?: { before: number; count: number } }> };
+      return {
+        ...directory,
+        segments: directory.segments.map((segment, index) =>
+          index === 0 && segment.conversationTurns
+            ? {
+                ...segment,
+                conversationTurns: {
+                  before: segment.conversationTurns.before - 1,
+                  count: segment.conversationTurns.count + 1,
+                },
+              }
+            : segment,
+        ),
+      };
+    },
+  });
+  const fetchMock = await mountPositioned(bodies);
+  await waitFor(() => expect(urls(fetchMock).some((url) => url.pathname.endsWith("/segments") && url.searchParams.get("page") === "2")).toBe(true));
+  await waitFor(() => expect(screen.getAllByText(opening).length).toBeGreaterThan(0));
+  await waitFor(() => expect(screen.getByText(/^2 segments, \d+ (bytes|KiB|MiB|GiB)$/)).toBeInTheDocument());
+  expect(screen.getByTestId(SessionDetailV2TestId.ModePositioned.wire)).toBeInTheDocument();
+  expect(document.querySelector("[data-read-failure]")).toBeNull();
+  expect(contentReads(fetchMock)).toEqual([]);
+});
+
 describe("landing", () => {
   for (const row of fixture.landing) {
     it(row.name, async () => {
