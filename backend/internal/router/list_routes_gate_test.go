@@ -47,8 +47,12 @@ func derivedArrayResponseRoutesFrom(doc openAPIDocument) ([]route, error) {
 				if !strings.HasPrefix(status, "2") {
 					continue
 				}
+				resolvedResp, err := resolveOpenAPIComponentRefChain(doc, rawResp)
+				if err != nil {
+					return nil, fmt.Errorf("%s %s status %s: resolve response: %w", strings.ToUpper(method), path, status, err)
+				}
 				var resp openAPIResponse
-				if err := json.Unmarshal(resolveOpenAPIComponentRef(doc, rawResp), &resp); err != nil {
+				if err := json.Unmarshal(resolvedResp, &resp); err != nil {
 					return nil, fmt.Errorf("%s %s status %s: decode response: %w", strings.ToUpper(method), path, status, err)
 				}
 				for mediaType, media := range resp.Content {

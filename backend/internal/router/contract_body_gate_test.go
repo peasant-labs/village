@@ -136,45 +136,81 @@ func isHTTPMethod(method string) bool {
 	}
 }
 
-func resolveOpenAPIComponentRef(doc openAPIDocument, raw json.RawMessage) json.RawMessage {
-	for len(raw) > 0 {
-		var refHolder struct {
-			Ref string `json:"$ref"`
-		}
-		if err := json.Unmarshal(raw, &refHolder); err != nil || refHolder.Ref == "" {
-			return raw
-		}
-		switch {
-		case strings.HasPrefix(refHolder.Ref, "#/components/schemas/"):
-			raw = doc.Components.Schemas[strings.TrimPrefix(refHolder.Ref, "#/components/schemas/")]
-		case strings.HasPrefix(refHolder.Ref, "#/components/requestBodies/"):
-			raw = doc.Components.RequestBodies[strings.TrimPrefix(refHolder.Ref, "#/components/requestBodies/")]
-		case strings.HasPrefix(refHolder.Ref, "#/components/responses/"):
-			raw = doc.Components.Responses[strings.TrimPrefix(refHolder.Ref, "#/components/responses/")]
-		default:
-			return raw
-		}
+// resolveOpenAPIComponentRef resolves at most one local component $ref hop.
+func resolveOpenAPIComponentRef(doc openAPIDocument, raw json.RawMessage) (ref string, target json.RawMessage, isRef bool, err error) {
+	if len(raw) == 0 {
+		return "", nil, false, nil
 	}
-	return raw
+	var refHolder struct {
+		Ref string `json:"$ref"`
+	}
+	if err := json.Unmarshal(raw, &refHolder); err != nil {
+		return "", nil, false, fmt.Errorf("decode $ref: %w", err)
+	}
+	if refHolder.Ref == "" {
+		return "", raw, false, nil
+	}
+	switch {
+	case strings.HasPrefix(refHolder.Ref, "#/components/schemas/"):
+		name := strings.TrimPrefix(refHolder.Ref, "#/components/schemas/")
+		target, ok := doc.Components.Schemas[name]
+		if !ok {
+			return "", nil, false, fmt.Errorf("unresolved $ref %q", refHolder.Ref)
+		}
+		return refHolder.Ref, target, true, nil
+	case strings.HasPrefix(refHolder.Ref, "#/components/requestBodies/"):
+		name := strings.TrimPrefix(refHolder.Ref, "#/components/requestBodies/")
+		target, ok := doc.Components.RequestBodies[name]
+		if !ok {
+			return "", nil, false, fmt.Errorf("unresolved $ref %q", refHolder.Ref)
+		}
+		return refHolder.Ref, target, true, nil
+	case strings.HasPrefix(refHolder.Ref, "#/components/responses/"):
+		name := strings.TrimPrefix(refHolder.Ref, "#/components/responses/")
+		target, ok := doc.Components.Responses[name]
+		if !ok {
+			return "", nil, false, fmt.Errorf("unresolved $ref %q", refHolder.Ref)
+		}
+		return refHolder.Ref, target, true, nil
+	default:
+		return "", nil, false, fmt.Errorf("unsupported $ref %q", refHolder.Ref)
+	}
+}
+
+func resolveOpenAPIComponentRefChain(doc openAPIDocument, raw json.RawMessage) (json.RawMessage, error) {
+	seen := map[string]bool{}
+	for len(raw) > 0 {
+		ref, target, isRef, err := resolveOpenAPIComponentRef(doc, raw)
+		if err != nil {
+			return nil, err
+		}
+		if !isRef {
+			return target, nil
+		}
+		if seen[ref] {
+			return nil, fmt.Errorf("$ref cycle at %s", ref)
+		}
+		seen[ref] = true
+		raw = target
+	}
+	return raw, nil
 }
 
 func schemaMatchesAnyBranch(doc openAPIDocument, raw json.RawMessage, pred func(openAPISchema) bool, seen map[string]bool) (bool, error) {
-	for len(raw) > 0 {
-		var refHolder struct {
-			Ref string `json:"$ref"`
-		}
-		if err := json.Unmarshal(raw, &refHolder); err != nil || refHolder.Ref == "" {
-			break
-		}
-		if seen[refHolder.Ref] {
-			return false, fmt.Errorf("schema $ref cycle at %s", refHolder.Ref)
-		}
-		seen[refHolder.Ref] = true
-		defer delete(seen, refHolder.Ref)
-		raw = resolveOpenAPIComponentRef(doc, raw)
-	}
 	if len(raw) == 0 {
 		return false, nil
+	}
+	ref, target, isRef, err := resolveOpenAPIComponentRef(doc, raw)
+	if err != nil {
+		return false, err
+	}
+	if isRef {
+		if seen[ref] {
+			return false, fmt.Errorf("schema $ref cycle at %s", ref)
+		}
+		seen[ref] = true
+		defer delete(seen, ref)
+		return schemaMatchesAnyBranch(doc, target, pred, seen)
 	}
 	var sch openAPISchema
 	if err := json.Unmarshal(raw, &sch); err != nil {
@@ -273,8 +309,12 @@ func derivedClosedRequestBodyRoutesFrom(doc openAPIDocument) ([]route, error) {
 			if len(op.RequestBody) == 0 {
 				continue
 			}
+			resolvedRB, err := resolveOpenAPIComponentRefChain(doc, op.RequestBody)
+			if err != nil {
+				return nil, fmt.Errorf("%s %s: resolve requestBody: %w", strings.ToUpper(method), path, err)
+			}
 			var rb openAPIRequestBody
-			if err := json.Unmarshal(resolveOpenAPIComponentRef(doc, op.RequestBody), &rb); err != nil {
+			if err := json.Unmarshal(resolvedRB, &rb); err != nil {
 				return nil, fmt.Errorf("%s %s: decode requestBody: %w", strings.ToUpper(method), path, err)
 			}
 			closed := false

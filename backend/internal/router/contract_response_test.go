@@ -281,16 +281,23 @@ func TestContractResponseTextSchemasAreUnconstrainedStrings(t *testing.T) {
 				continue
 			}
 			for status, rawResp := range op.Responses {
+				resolvedResp, err := resolveOpenAPIComponentRefChain(doc, rawResp)
+				if err != nil {
+					t.Fatalf("%s %s status %s: resolve response: %v", strings.ToUpper(method), path, status, err)
+				}
 				var resp openAPIResponse
-				if err := json.Unmarshal(resolveOpenAPIComponentRef(doc, rawResp), &resp); err != nil {
-					continue
+				if err := json.Unmarshal(resolvedResp, &resp); err != nil {
+					t.Fatalf("%s %s status %s: decode response: %v", strings.ToUpper(method), path, status, err)
 				}
 				for _, mediaType := range []string{"text/plain", "text/html"} {
 					media, ok := resp.Content[mediaType]
 					if !ok || len(media.Schema) == 0 {
 						continue
 					}
-					resolved := resolveOpenAPIComponentRef(doc, media.Schema)
+					resolved, err := resolveOpenAPIComponentRefChain(doc, media.Schema)
+					if err != nil {
+						t.Fatalf("%s %s status %s [%s]: resolve schema: %v", strings.ToUpper(method), path, status, mediaType, err)
+					}
 					if compactJSON(t, resolved) != `{"type":"string"}` {
 						t.Fatalf("%s %s status %s [%s] declares constrained schema %s; add a failing self-test to contract_response_cases.yaml", strings.ToUpper(method), path, status, mediaType, string(resolved))
 					}
