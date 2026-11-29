@@ -3,7 +3,6 @@ package router
 import (
 	"bytes"
 	_ "embed"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,7 +15,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/peasant-labs/redact"
-	"github.com/peasant-labs/schema"
 	schemaRoute "github.com/peasant-labs/schema/route"
 	"gopkg.in/yaml.v3"
 
@@ -85,17 +83,11 @@ func mountedRoutes(t *testing.T) []route {
 // serves at /api/v1/openapi.json.
 func declaredContractRoutes(t *testing.T) []route {
 	t.Helper()
-	var doc struct {
-		Paths map[string]map[string]json.RawMessage `json:"paths"`
-	}
-	if err := json.Unmarshal(schema.VillageAPISpecJSON(), &doc); err != nil {
-		t.Fatalf("parse the served contract: %v", err)
-	}
+	doc := parseServedOpenAPIDocument(t)
 	var out []route
 	for path, operations := range doc.Paths {
 		for method := range operations {
-			switch strings.ToUpper(method) {
-			case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodHead, http.MethodOptions, http.MethodTrace:
+			if isHTTPMethod(method) {
 				out = append(out, route{Method: strings.ToUpper(method), Path: path})
 			}
 		}
