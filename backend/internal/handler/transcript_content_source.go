@@ -474,7 +474,6 @@ func (x *transcriptIndex) buildPartition(layout partitionLayout) (*partitionInde
 	usage := schema.TranscriptUsageUnknown
 	cursor := layout.Turns.Start + 1 // after the array's opening bracket
 	for stored, turn := range turns {
-		served := turn.Raw()
 		start, end, next, err := x.locateTurn(cursor, stored == len(turns)-1)
 		if err != nil {
 			return nil, fmt.Errorf("%w: stored turn %d: %w", errUncookable, stored, err)
@@ -503,7 +502,7 @@ func (x *transcriptIndex) buildPartition(layout partitionLayout) (*partitionInde
 				usage = schema.TranscriptUsagePresent
 			}
 		}
-		state, recorded := schema.DecodeTranscriptRecordedIndex(served)
+		state, recorded := turn.RecordedIndex()
 		rows = append(rows, indexedTurn{
 			Stored:             stored,
 			ServedPosition:     cooked.ServedPosition,
