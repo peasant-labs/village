@@ -60,6 +60,7 @@ var requiredContractBodyOperations = []string{
 	"PATCH /api/v1/groups/{id}/shares",
 	"PATCH /api/v1/groups/{id}/shares/{transcriptID}",
 	"POST /api/v1/transcripts/{id}/share",
+	"POST " + schemaRoute.VillageLocateTranscriptEntry.Pattern(),
 	"PATCH /api/v1/users/me/settings",
 	"PUT /api/v1/users/me/email",
 	"POST /api/v1/users/me/email/verify",
@@ -393,7 +394,11 @@ func TestContractBody_HandlersRefuseCaseVariantKeysBeforeDecode(t *testing.T) {
 			req := httptest.NewRequest(c.Method, contractBodyTarget(c.Path), strings.NewReader(c.Body))
 			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()
-			router.ServeHTTP(rec, req)
+			selected := router
+			if c.Method+" "+c.Path == opLocateTranscriptEntry.String() {
+				selected, _ = contractBodyLocatorRouter(t, true)
+			}
+			selected.ServeHTTP(rec, req)
 			if rec.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d, want 400 (body: %s)", rec.Code, rec.Body.String())
 			}
