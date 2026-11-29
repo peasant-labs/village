@@ -392,7 +392,7 @@ export default function GroupContributePage({
         <div className="on-contribute-footer-inner">
         {/* The status side takes the free width, so an open receipt grows
             downward and the contribute button holds its place. */}
-        <div className="flex min-w-0 flex-[1_1_20rem] flex-col gap-1">
+        <div className="on-contribute-status flex min-w-0 flex-[1_1_20rem] flex-col gap-1">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[length:var(--fs-label)] tabular-nums">
             {/* Always mounted, so the end of a run is announced when its
                 words arrive. Empty, it takes no room. */}
