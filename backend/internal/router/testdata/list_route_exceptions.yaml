@@ -1,0 +1,33 @@
+# Operations whose 2xx success response has a top-level array schema in the
+# served contract, but which intentionally have no empty-list golden in
+# route_bytes.yaml.
+#
+# The six public/visible/tags routes below are covered by
+# TestBareListHandlersNeverEmitNull in internal/handler/empty_lists_test.go
+# instead of route_bytes.yaml because the shared golden database seeds rows for
+# them.
+
+- method: POST
+  path: /api/v1/transcripts/{id}/share
+  reason: returns the created or updated share records for the requested collectives rather than a queryable empty collection
+- method: GET
+  path: /api/v1/users/me/collectives/{groupId}/submissions
+  reason: listMyCollectiveSubmissions answers 404 when the caller has no submissions
+- method: GET
+  path: /api/v1/collectives/public
+  reason: covered by TestBareListHandlersNeverEmitNull because the shared golden database seeds public collectives
+- method: GET
+  path: /api/v1/groups/public
+  reason: covered by TestBareListHandlersNeverEmitNull (same handler as /collectives/public) because the shared golden database seeds public collectives
+- method: GET
+  path: /api/v1/collectives/visible
+  reason: covered by TestBareListHandlersNeverEmitNull because the shared golden database seeds visible collectives
+- method: GET
+  path: /api/v1/groups/visible
+  reason: covered by TestBareListHandlersNeverEmitNull (same handler as /collectives/visible) because the shared golden database seeds visible collectives
+- method: GET
+  path: /api/v1/tags
+  reason: covered by TestBareListHandlersNeverEmitNull because the shared golden database seeds tags
+- method: GET
+  path: /api/v1/tags/popular
+  reason: covered by TestBareListHandlersNeverEmitNull because the shared golden database seeds tags
