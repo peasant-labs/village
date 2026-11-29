@@ -20,6 +20,9 @@ import (
 //go:embed testdata/contract_body_exclusions.yaml
 var contractBodyExclusionsYAML []byte
 
+//go:embed testdata/schema_walker_cases.yaml
+var schemaWalkerCasesYAML []byte
+
 type contractGateException struct {
 	Method string `yaml:"method"`
 	Path   string `yaml:"path"`
@@ -398,5 +401,83 @@ func TestContractEnforcedOperations_MatchServedClosedBodies(t *testing.T) {
 		if !inEnforced && !inExcluded {
 			t.Errorf("served closed-body operation %s is missing from handler.ContractEnforcedOperations() and contract_body_exclusions.yaml", name)
 		}
+	}
+}
+
+type schemaWalkerCase struct {
+	Name       string   `yaml:"name"`
+	Why        string   `yaml:"why"`
+	Mode       string   `yaml:"mode"`
+	Document   string   `yaml:"document"`
+	WantRoutes []route  `yaml:"want_routes"`
+	WantError  []string `yaml:"want_error"`
+}
+
+var requiredSchemaWalkerCases = []string{
+	"nullable array response is derived as a list route",
+	"nullable closed object request body is derived as closed",
+	"two-hop ref cycle is reported",
+	"invalid schema type is reported",
+}
+
+func loadSchemaWalkerCases(t *testing.T) []schemaWalkerCase {
+	t.Helper()
+	cases, err := decodeSingleYAMLDocument[[]schemaWalkerCase](schemaWalkerCasesYAML)
+	if err != nil {
+		t.Fatalf("load schema walker fixture: %v", err)
+	}
+	present := map[string]bool{}
+	for _, c := range cases {
+		if c.Name == "" || strings.TrimSpace(c.Why) == "" {
+			t.Fatalf("schema walker case %+v must name both case and why", c)
+		}
+		if present[c.Name] {
+			t.Fatalf("duplicate schema walker case %q", c.Name)
+		}
+		present[c.Name] = true
+	}
+	for _, required := range requiredSchemaWalkerCases {
+		if !present[required] {
+			t.Fatalf("schema walker fixture omits required case %q", required)
+		}
+	}
+	return cases
+}
+
+func TestSchemaWalker_Fixture(t *testing.T) {
+	for _, c := range loadSchemaWalkerCases(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			var doc openAPIDocument
+			if err := json.Unmarshal([]byte(c.Document), &doc); err != nil {
+				t.Fatalf("parse synthetic document: %v", err)
+			}
+			var got []route
+			var err error
+			switch c.Mode {
+			case "list_routes":
+				got, err = derivedArrayResponseRoutesFrom(doc)
+			case "closed_bodies":
+				got, err = derivedClosedRequestBodyRoutesFrom(doc)
+			default:
+				t.Fatalf("unknown mode %q", c.Mode)
+			}
+			if len(c.WantError) > 0 {
+				if err == nil {
+					t.Fatalf("expected error containing %v, got nil (routes=%v)", c.WantError, got)
+				}
+				for _, substr := range c.WantError {
+					if !strings.Contains(err.Error(), substr) {
+						t.Fatalf("error %q does not contain %q", err.Error(), substr)
+					}
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !reflect.DeepEqual(got, c.WantRoutes) {
+				t.Fatalf("routes = %v, want %v", got, c.WantRoutes)
+			}
+		})
 	}
 }
