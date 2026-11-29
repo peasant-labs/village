@@ -89,3 +89,34 @@
   declared: []
   findings:
     - 'POST /api/v1/transcripts/publish/batch is pinned as a stub but the served contract does not declare it; pin a schema version that declares it, or delete the row and the route'
+- name: valid optional-auth stub passes
+  routes:
+    - name: optional stub
+      method: GET
+      route: /api/v1/collectives/{id}/contributable/projects
+      path: /api/v1/collectives/00000000-0000-0000-0000-000000000001/contributable/projects
+      anonymous: 501
+      signed_in: 501
+  mounted:
+    - method: GET
+      path: /api/v1/collectives/{id}/contributable/projects
+  declared:
+    - method: GET
+      path: /api/v1/collectives/{id}/contributable/projects
+  findings: []
+- name: optional-auth stub with wrong signed-in status is a finding
+  routes:
+    - name: bad optional signed in
+      method: GET
+      route: /api/v1/collectives/{id}/contributable/projects
+      path: /api/v1/collectives/00000000-0000-0000-0000-000000000001/contributable/projects
+      anonymous: 501
+      signed_in: 503
+  mounted:
+    - method: GET
+      path: /api/v1/collectives/{id}/contributable/projects
+  declared:
+    - method: GET
+      path: /api/v1/collectives/{id}/contributable/projects
+  findings:
+    - 'row "bad optional signed in" pins signed_in 503 with anonymous 501; with no database signed_in must equal anonymous on an optional-auth stub and be 503 on an auth-required one'

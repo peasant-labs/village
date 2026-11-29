@@ -60,6 +60,7 @@ var requiredContractBodyOperations = []string{
 	"PATCH /api/v1/groups/{id}/shares",
 	"PATCH /api/v1/groups/{id}/shares/{transcriptID}",
 	"POST /api/v1/transcripts/{id}/share",
+	"POST " + schemaRoute.VillageLocateTranscriptEntry.Pattern(),
 	"PATCH /api/v1/users/me/settings",
 	"PUT /api/v1/users/me/email",
 	"POST /api/v1/users/me/email/verify",
@@ -393,7 +394,11 @@ func TestContractBody_HandlersRefuseCaseVariantKeysBeforeDecode(t *testing.T) {
 			req := httptest.NewRequest(c.Method, contractBodyTarget(c.Path), strings.NewReader(c.Body))
 			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()
-			router.ServeHTTP(rec, req)
+			selected := router
+			if c.Method+" "+c.Path == opLocateTranscriptEntry.String() {
+				selected, _ = contractBodyLocatorRouter(t, true)
+			}
+			selected.ServeHTTP(rec, req)
 			if rec.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d, want 400 (body: %s)", rec.Code, rec.Body.String())
 			}
@@ -778,6 +783,34 @@ func TestContractBody_AbsentBodyFollowsTheContractsRequiredFlag(t *testing.T) {
 		}
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Invalid request body") {
 			t.Fatalf("absent required body = %d %s, want 400 Invalid request body", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("create-api-key-empty-body-answers-201", func(t *testing.T) {
+		q := &mockQuerier{
+			createAPIKey: func(_ context.Context, arg sqlc.CreateAPIKeyParams) (sqlc.ApiKey, error) {
+				if arg.Label.Valid && arg.Label.String != "" {
+					t.Fatalf("unexpected label %q for empty body", arg.Label.String)
+				}
+				key := validAPIKey(contractBodyTestUser)
+				key.CreatedAt = pgtype.Timestamptz{Valid: true}
+				return key, nil
+			},
+		}
+		handler := newTestHandler(q, nil)
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(opCreateAPIKey.Method, opCreateAPIKey.Path, http.NoBody)
+		req = req.WithContext(withUserID(req.Context(), contractBodyTestUser))
+		handler.CreateAPIKey(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("CreateAPIKey with empty body = %d (%s), want 201", rec.Code, rec.Body.String())
+		}
+		var created schema.VillageCreatedAPIKey
+		if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+			t.Fatalf("decode created API key: %v", err)
+		}
+		if created.Key == "" || created.Prefix == "" {
+			t.Fatalf("created API key missing key or prefix: %+v", created)
 		}
 	})
 }

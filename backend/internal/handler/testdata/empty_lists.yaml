@@ -1,0 +1,11 @@
+# Bare-list handlers that must serialize empty results as [] rather than null.
+# These routes are not pinned as empty-list goldens in route_bytes.yaml because
+# the shared golden database seeds rows for them.
+- name: ListTags
+  auth: false
+- name: PopularTags
+  auth: false
+- name: ListPublicGroups
+  auth: false
+- name: ListVisibleGroups
+  auth: true

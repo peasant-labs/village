@@ -182,8 +182,10 @@ type declaredStubNegativeCase struct {
 
 var requiredDeclaredStubNegativeCases = []string{
 	"valid auth-required stub passes",
+	"valid optional-auth stub passes",
 	"wrong anonymous status is a finding",
 	"wrong signed-in status is a finding",
+	"optional-auth stub with wrong signed-in status is a finding",
 	"route and path mismatch is a finding",
 	"stub not mounted is a finding",
 	"stub not declared by the contract is a finding",

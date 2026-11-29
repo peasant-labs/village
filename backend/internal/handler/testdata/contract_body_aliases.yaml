@@ -153,3 +153,8 @@
   path: /api/v1/users/me/projects/{projectHash}
   body: '{"display_name":"My Project","Display_Name":"other"}'
   expect: "additionalProperties 'Display_Name' not allowed"
+- name: locate transcript entry
+  method: POST
+  path: /api/v1/transcripts/{id}/segments/locate
+  body: '{"reference":"entry","revision":"1","representation":"r1","contentHash":"hash","Reference":"other"}'
+  expect: "additionalProperties 'Reference' not allowed"

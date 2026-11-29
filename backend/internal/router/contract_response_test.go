@@ -60,10 +60,38 @@ func contractResponseFixturesFor(t *testing.T) contractResponseFixtures {
 	return f
 }
 
+var contractPathParamRe = regexp.MustCompile(`\\\{[^/]+\\\}`)
+
+func matchContractOperationPath(paths map[string]map[string]json.RawMessage, method, requestPath string) (string, error) {
+	requestPath, _, _ = strings.Cut(requestPath, "?")
+	lowerMethod := strings.ToLower(method)
+	if operations, ok := paths[requestPath]; ok {
+		if _, ok := operations[lowerMethod]; ok {
+			return requestPath, nil
+		}
+	}
+	var matched string
+	for path, operations := range paths {
+		if _, ok := operations[lowerMethod]; !ok {
+			continue
+		}
+		pattern := contractPathParamRe.ReplaceAllString(regexp.QuoteMeta(path), `[^/]+`)
+		if regexp.MustCompile("^" + pattern + "$").MatchString(requestPath) {
+			if matched != "" {
+				return "", fmt.Errorf("ambiguous operation %s %s", method, requestPath)
+			}
+			matched = path
+		}
+	}
+	if matched == "" {
+		return "", fmt.Errorf("undeclared operation %s %s", method, requestPath)
+	}
+	return matched, nil
+}
+
 // contractResponse checks the operation, status, required headers and response
 // body against the same document that the server serves.
 func contractResponse(method, requestPath string, rec *httptest.ResponseRecorder) error {
-	requestPath, _, _ = strings.Cut(requestPath, "?")
 	raw := schema.VillageAPISpecJSON()
 	var doc struct {
 		Paths map[string]map[string]json.RawMessage `json:"paths"`
@@ -71,29 +99,9 @@ func contractResponse(method, requestPath string, rec *httptest.ResponseRecorder
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return fmt.Errorf("parse served contract: %w", err)
 	}
-	var matched string
-	if operations, ok := doc.Paths[requestPath]; ok {
-		if _, ok := operations[strings.ToLower(method)]; ok {
-			matched = requestPath
-		}
-	}
-	for path, operations := range doc.Paths {
-		if matched == requestPath {
-			break
-		}
-		if _, ok := operations[strings.ToLower(method)]; !ok {
-			continue
-		}
-		pattern := regexp.MustCompile(`\\\{[^/]+\\\}`).ReplaceAllString(regexp.QuoteMeta(path), `[^/]+`)
-		if regexp.MustCompile("^" + pattern + "$").MatchString(requestPath) {
-			if matched != "" {
-				return fmt.Errorf("ambiguous operation %s %s", method, requestPath)
-			}
-			matched = path
-		}
-	}
-	if matched == "" {
-		return fmt.Errorf("undeclared operation %s %s", method, requestPath)
+	matched, err := matchContractOperationPath(doc.Paths, method, requestPath)
+	if err != nil {
+		return err
 	}
 	var operation struct {
 		Responses map[string]struct {
@@ -164,7 +172,7 @@ func contractResponse(method, requestPath string, rec *httptest.ResponseRecorder
 	return nil
 }
 
-func validateSelectedContractResponse(t *testing.T, c routeByteCase, rec *httptest.ResponseRecorder, path string) {
+func validateContractResponse(t *testing.T, c routeByteCase, rec *httptest.ResponseRecorder, path string) {
 	t.Helper()
 	f := contractResponseFixturesFor(t)
 	for _, gap := range f.KnownContractGaps {
@@ -251,5 +259,43 @@ func TestContractResponseStripsQueryString(t *testing.T) {
 	New(&config.Config{}, nil, nil, nil).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health?probe=1", nil))
 	if err := contractResponse(http.MethodGet, "/health?probe=1", rec); err != nil {
 		t.Fatalf("contractResponse with query string failed: %v", err)
+	}
+}
+
+// TestContractResponseTextSchemasAreUnconstrainedStrings records why
+// TestContractResponseRejectsInvalidResponses has no self-test where a
+// text/plain or text/html body fails its declared schema: every served
+// text/plain and text/html response either declares no schema or declares
+// {"type": "string"} with no further constraints, and contractResponse passes
+// rec.Body.String() (always a string). If a future contract adds a constrained
+// text/plain or text/html schema, this test fails so a self-test is added.
+func TestContractResponseTextSchemasAreUnconstrainedStrings(t *testing.T) {
+	doc := parseServedOpenAPIDocument(t)
+	for path, ops := range doc.Paths {
+		for method, rawOp := range ops {
+			if !isHTTPMethod(method) {
+				continue
+			}
+			var op openAPIOperation
+			if err := json.Unmarshal(rawOp, &op); err != nil {
+				continue
+			}
+			for status, rawResp := range op.Responses {
+				var resp openAPIResponse
+				if err := json.Unmarshal(resolveOpenAPIComponentRef(doc, rawResp), &resp); err != nil {
+					continue
+				}
+				for _, mediaType := range []string{"text/plain", "text/html"} {
+					media, ok := resp.Content[mediaType]
+					if !ok || len(media.Schema) == 0 {
+						continue
+					}
+					resolved := resolveOpenAPIComponentRef(doc, media.Schema)
+					if compactJSON(t, resolved) != `{"type":"string"}` {
+						t.Fatalf("%s %s status %s [%s] declares constrained schema %s; add a failing self-test to contract_response_cases.yaml", strings.ToUpper(method), path, status, mediaType, string(resolved))
+					}
+				}
+			}
+		}
 	}
 }
