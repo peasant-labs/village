@@ -785,4 +785,32 @@ func TestContractBody_AbsentBodyFollowsTheContractsRequiredFlag(t *testing.T) {
 			t.Fatalf("absent required body = %d %s, want 400 Invalid request body", rec.Code, rec.Body.String())
 		}
 	})
+
+	t.Run("create-api-key-empty-body-answers-201", func(t *testing.T) {
+		q := &mockQuerier{
+			createAPIKey: func(_ context.Context, arg sqlc.CreateAPIKeyParams) (sqlc.ApiKey, error) {
+				if arg.Label.Valid && arg.Label.String != "" {
+					t.Fatalf("unexpected label %q for empty body", arg.Label.String)
+				}
+				key := validAPIKey(contractBodyTestUser)
+				key.CreatedAt = pgtype.Timestamptz{Valid: true}
+				return key, nil
+			},
+		}
+		handler := newTestHandler(q, nil)
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(opCreateAPIKey.Method, opCreateAPIKey.Path, http.NoBody)
+		req = req.WithContext(withUserID(req.Context(), contractBodyTestUser))
+		handler.CreateAPIKey(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("CreateAPIKey with empty body = %d (%s), want 201", rec.Code, rec.Body.String())
+		}
+		var created schema.VillageCreatedAPIKey
+		if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+			t.Fatalf("decode created API key: %v", err)
+		}
+		if created.Key == "" || created.Prefix == "" {
+			t.Fatalf("created API key missing key or prefix: %+v", created)
+		}
+	})
 }

@@ -978,6 +978,21 @@ func TestUserSettingsDiscoverabilityParity(t *testing.T) {
 	if got := readSettings(call(http.MethodGet, schemaRoute.VillageGetMySettings.Pattern(), "")); !got.IsDiscoverable {
 		t.Fatalf("GET /users/me/settings after old route: is_discoverable = %t, want true", got.IsDiscoverable)
 	}
+	if rec := call(http.MethodPatch, schemaRoute.VillageSetMyDiscoverability.Pattern(), `{"is_discoverable":false}`); rec.Code != http.StatusOK {
+		t.Fatalf("PATCH /auth/me/settings (false) = %d (%s), want 200", rec.Code, rec.Body.String())
+	}
+	if err := pool.QueryRow(ctx, `SELECT is_discoverable FROM users WHERE id = $1`, owner).Scan(&stored); err != nil || stored {
+		t.Fatalf("users.is_discoverable after old route false = %t (err %v), want false", stored, err)
+	}
+	if got := readSettings(call(http.MethodGet, schemaRoute.VillageGetMySettings.Pattern(), "")); got.IsDiscoverable {
+		t.Fatalf("GET /users/me/settings after old route false: is_discoverable = %t, want false", got.IsDiscoverable)
+	}
+	if got := readSettings(call(http.MethodPatch, schemaRoute.VillageUpdateMySettings.Pattern(), `{"is_discoverable":true}`)); !got.IsDiscoverable {
+		t.Fatalf("after PATCH /users/me/settings true: %+v, want is_discoverable=true", got)
+	}
+	if err := pool.QueryRow(ctx, `SELECT is_discoverable FROM users WHERE id = $1`, owner).Scan(&stored); err != nil || !stored {
+		t.Fatalf("users.is_discoverable after new route true = %t (err %v), want true", stored, err)
+	}
 	if got := readSettings(call(http.MethodDelete, schemaRoute.VillageRemoveMyNotificationEmail.Pattern(), "")); !got.IsDiscoverable {
 		t.Fatalf("DELETE /users/me/email: is_discoverable = %t, want true", got.IsDiscoverable)
 	}

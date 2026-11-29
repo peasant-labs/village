@@ -164,7 +164,7 @@ func contractResponse(method, requestPath string, rec *httptest.ResponseRecorder
 	return nil
 }
 
-func validateSelectedContractResponse(t *testing.T, c routeByteCase, rec *httptest.ResponseRecorder, path string) {
+func validateContractResponse(t *testing.T, c routeByteCase, rec *httptest.ResponseRecorder, path string) {
 	t.Helper()
 	f := contractResponseFixturesFor(t)
 	for _, gap := range f.KnownContractGaps {
@@ -251,5 +251,46 @@ func TestContractResponseStripsQueryString(t *testing.T) {
 	New(&config.Config{}, nil, nil, nil).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health?probe=1", nil))
 	if err := contractResponse(http.MethodGet, "/health?probe=1", rec); err != nil {
 		t.Fatalf("contractResponse with query string failed: %v", err)
+	}
+}
+
+// TestContractResponseTextSchemasAreUnconstrainedStrings records why
+// TestContractResponseRejectsInvalidResponses has no self-test where a
+// text/plain or text/html body fails its declared schema: every served
+// text/plain and text/html response either declares no schema or declares
+// {"type": "string"} with no further constraints, and contractResponse passes
+// rec.Body.String() (always a string). If a future contract adds a constrained
+// text/plain or text/html schema, this test fails so a self-test is added.
+func TestContractResponseTextSchemasAreUnconstrainedStrings(t *testing.T) {
+	var doc map[string]any
+	if err := json.Unmarshal(schema.VillageAPISpecJSON(), &doc); err != nil {
+		t.Fatalf("parse served contract: %v", err)
+	}
+	paths, _ := doc["paths"].(map[string]any)
+	for path, rawOps := range paths {
+		ops, _ := rawOps.(map[string]any)
+		for method, rawOp := range ops {
+			switch strings.ToUpper(method) {
+			case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodHead, http.MethodOptions, http.MethodTrace:
+			default:
+				continue
+			}
+			op, _ := rawOp.(map[string]any)
+			responses, _ := op["responses"].(map[string]any)
+			for status, rawResp := range responses {
+				resp := resolveOpenAPIRef(doc, rawResp)
+				content, _ := resp["content"].(map[string]any)
+				for _, mediaType := range []string{"text/plain", "text/html"} {
+					media, ok := content[mediaType].(map[string]any)
+					if !ok || media["schema"] == nil {
+						continue
+					}
+					sch := resolveOpenAPIRef(doc, media["schema"])
+					if !reflect.DeepEqual(sch, map[string]any{"type": "string"}) {
+						t.Fatalf("%s %s status %s [%s] declares constrained schema %v; add a failing self-test to contract_response_cases.yaml", strings.ToUpper(method), path, status, mediaType, sch)
+					}
+				}
+			}
+		}
 	}
 }

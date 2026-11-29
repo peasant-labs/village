@@ -16,6 +16,15 @@ import (
 func TestBareListHandlersNeverEmitNull(t *testing.T) {
 	userID := uuid.MustParse("7d5c2a10-9b3e-4c8f-a1d2-3e4f5a6b7c8d")
 	q := &mockQuerier{
+		listTags: func(context.Context) ([]sqlc.ListTagsRow, error) {
+			return nil, nil
+		},
+		listPopularTags: func(context.Context, int32) ([]sqlc.ListPopularTagsRow, error) {
+			return nil, nil
+		},
+		listAllGroups: func(context.Context) ([]sqlc.ListAllGroupsRow, error) {
+			return nil, nil
+		},
 		listVisibleGroups: func(context.Context, pgtype.UUID) ([]sqlc.ListVisibleGroupsRow, error) {
 			return nil, nil
 		},

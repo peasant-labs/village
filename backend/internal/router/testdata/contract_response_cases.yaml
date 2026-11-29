@@ -24,3 +24,7 @@ self_tests:
   - name: unexpected-body
     mutation: unexpected-body
     want: unexpected body
+# No text/plain or text/html invalid-body self-test exists because every served
+# text/plain and text/html response either omits a schema or declares
+# {"type": "string"} with no constraints, which rec.Body.String() always
+# satisfies (guarded by TestContractResponseTextSchemasAreUnconstrainedStrings).
