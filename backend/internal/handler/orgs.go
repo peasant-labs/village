@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
@@ -113,8 +112,7 @@ func (h *Handler) SetOrgVisibility(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Visible bool `json:"visible"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid request body")
+	if !h.decodeContractBody(w, r, opSetOrgVisibility, &req) {
 		return
 	}
 

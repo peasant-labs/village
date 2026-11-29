@@ -116,8 +116,7 @@ func (h *Handler) CreateTranscriptAnnotation(w http.ResponseWriter, r *http.Requ
 	}
 
 	var req createManualAnnotationRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid request body")
+	if !h.decodeContractBody(w, r, opCreateTranscriptAnnotation, &req) {
 		return
 	}
 

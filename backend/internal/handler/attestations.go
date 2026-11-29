@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"strings"
 
@@ -42,8 +41,7 @@ func (h *Handler) CreateAttestation(w http.ResponseWriter, r *http.Request) {
 		AttestationType string `json:"attestation_type"`
 		Note            string `json:"note"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid request body")
+	if !h.decodeContractBody(w, r, opCreateAttestation, &req) {
 		return
 	}
 

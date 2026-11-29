@@ -474,7 +474,7 @@
   status: 400
   want_headers: {"Content-Type": "application/json"}
   body: |
-    {"error":"Missing is_discoverable"}
+    {"error":"request body failed contract validation: /: missing properties: 'is_discoverable'"}
 - name: set-username
   database: true
   capture: [account-times]
@@ -666,7 +666,7 @@
   status: 400
   want_headers: {"Content-Type": "application/json"}
   body: |
-    {"error":"Invalid attestation type"}
+    {"error":"request body failed contract validation: /attestation_type: value must be one of \"used_in_training\", \"referenced\", \"evaluated\", \"deployed\""}
 - name: list-attestations
   database: true
   as: anonymous
@@ -703,7 +703,7 @@
   status: 400
   want_headers: {"Content-Type": "application/json"}
   body: |
-    {"error":"entryIndex is required and must be non-negative"}
+    {"error":"request body failed contract validation: /: missing properties: 'entryIndex'"}
 - name: list-annotations
   database: true
   as: anonymous
@@ -1073,7 +1073,7 @@
   status: 400
   want_headers: {"Content-Type": "application/json", "X-RateLimit-Limit": "5", "X-RateLimit-Remaining": "4"}
   body: |
-    {"error":"Missing code or state"}
+    {"error":"request body failed contract validation: /: missing properties: 'code'"}
 - name: cli-exchange-missing-state
   header_patterns: {X-RateLimit-Reset: "^[0-9]+$"}
   method: POST
@@ -1082,7 +1082,7 @@
   status: 400
   want_headers: {"Content-Type": "application/json", "X-RateLimit-Limit": "5", "X-RateLimit-Remaining": "4"}
   body: |
-    {"error":"Missing code or state"}
+    {"error":"request body failed contract validation: /: missing properties: 'state'"}
 - name: cli-exchange-sixth-request
   header_patterns: {X-RateLimit-Reset: "^[0-9]+$"}
   method: POST

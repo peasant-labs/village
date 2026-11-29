@@ -421,8 +421,7 @@ func (h *Handler) UpdateMySettings(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		IsDiscoverable *bool `json:"is_discoverable"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid request body")
+	if !h.decodeContractBody(w, r, opSetMyDiscoverability, &req) {
 		return
 	}
 	if req.IsDiscoverable == nil {
@@ -456,8 +455,7 @@ func (h *Handler) SetMyUsername(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Username string `json:"username"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid request body")
+	if !h.decodeContractBody(w, r, opSetMyUsername, &req) {
 		return
 	}
 
@@ -564,8 +562,8 @@ func (h *Handler) CreateAPIKey(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Label string `json:"label"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		req.Label = ""
+	if !h.decodeContractBody(w, r, opCreateAPIKey, &req) {
+		return
 	}
 
 	plaintext, hash, prefix, err := auth.GenerateAPIKey()
@@ -727,8 +725,7 @@ func (h *Handler) handleCLICallback(w http.ResponseWriter, r *http.Request, user
 // ExchangeCLISession which also checks not-yet-exchanged and <5 min old).
 func (h *Handler) CLIExchange(w http.ResponseWriter, r *http.Request) {
 	var req CLIExchangeRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid request body")
+	if !h.decodeContractBody(w, r, opCLIExchange, &req) {
 		return
 	}
 	if req.Code == "" || req.State == "" {

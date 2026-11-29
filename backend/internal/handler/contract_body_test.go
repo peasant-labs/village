@@ -63,6 +63,14 @@ var requiredContractBodyOperations = []string{
 	"PATCH /api/v1/users/me/settings",
 	"PUT /api/v1/users/me/email",
 	"POST /api/v1/users/me/email/verify",
+	"POST /api/v1/auth/api-keys",
+	"POST /api/v1/auth/cli/exchange",
+	"PATCH /api/v1/auth/me/settings",
+	"PATCH /api/v1/auth/me/username",
+	"PATCH /api/v1/auth/orgs/{orgLogin}/visibility",
+	"POST /api/v1/transcripts/{id}/annotations",
+	"POST /api/v1/transcripts/{id}/attestations",
+	"PATCH /api/v1/users/me/projects/{projectHash}",
 }
 
 func loadContractBodyOperations(t *testing.T) []contractBodyOperationCase {
@@ -265,6 +273,14 @@ func contractBodyRouter(t *testing.T) http.Handler {
 		r.Patch("/users/me/settings", h.UpdateUserSettings)
 		r.Put("/users/me/email", h.SetMyNotificationEmail)
 		r.Post("/users/me/email/verify", h.VerifyMyNotificationEmail)
+		r.Post("/auth/api-keys", h.CreateAPIKey)
+		r.Post("/auth/cli/exchange", h.CLIExchange)
+		r.Patch("/auth/me/settings", h.UpdateMySettings)
+		r.Patch("/auth/me/username", h.SetMyUsername)
+		r.Patch("/auth/orgs/{orgLogin}/visibility", h.SetOrgVisibility)
+		r.Post("/transcripts/{id}/annotations", h.CreateTranscriptAnnotation)
+		r.Post("/transcripts/{id}/attestations", h.CreateAttestation)
+		r.Patch("/users/me/projects/{projectHash}", h.SetProjectDisplayName)
 	})
 	return r
 }
@@ -275,6 +291,8 @@ func contractBodyTarget(path string) string {
 		"{id}", testGroupID,
 		"{userID}", "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d",
 		"{transcriptID}", "3f0d8b1e-2c4a-4f6e-9a1b-7c2d3e4f5a6b",
+		"{orgLogin}", "acme",
+		"{projectHash}", strings.Repeat("a", 64),
 	)
 	return replacer.Replace(path)
 }
@@ -429,13 +447,19 @@ func loadContractBodyUndeclared(t *testing.T) []contractBodyUndeclaredCase {
 }
 
 // TestContractBody_UndeclaredKeysAreReportedAsJSONPointers drives the batch
-// share handler with unknown keys that carry JSON pointer metacharacters. The
-// refusal must name the escaped pointer, so a key cannot masquerade as a
-// different path.
+// share handler with unknown keys that carry JSON pointer metacharacters, and
+// checks that declaredContractBody escapes them in RFC 6901 JSON-pointer form.
 func TestContractBody_UndeclaredKeysAreReportedAsJSONPointers(t *testing.T) {
 	router := contractBodyRouter(t)
 	for _, c := range loadContractBodyUndeclared(t) {
 		t.Run(c.Name, func(t *testing.T) {
+			body, err := declaredContractBody(opBatchShareProject, []byte(c.Body))
+			if err != nil {
+				t.Fatalf("declaredContractBody: %v", err)
+			}
+			if len(body.Undeclared) != 1 || body.Undeclared[0] != c.Expect {
+				t.Fatalf("Undeclared = %v, want [%q]", body.Undeclared, c.Expect)
+			}
 			req := httptest.NewRequest(http.MethodPost, contractBodyTarget("/api/v1/groups/{id}/shares"), strings.NewReader(c.Body))
 			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()
@@ -443,8 +467,43 @@ func TestContractBody_UndeclaredKeysAreReportedAsJSONPointers(t *testing.T) {
 			if rec.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d, want 400 (body: %s)", rec.Code, rec.Body.String())
 			}
-			if body := rec.Body.String(); !strings.Contains(body, "names fields the contract does not declare: "+c.Expect) {
-				t.Fatalf("body %q does not name the escaped pointer %q", body, c.Expect)
+			if resp := rec.Body.String(); !strings.Contains(resp, "additionalProperties") {
+				t.Fatalf("body %q does not report additionalProperties refusal", resp)
+			}
+		})
+	}
+}
+
+// TestContractBody_EveryClosedOperationRefusesUnknownField sends one undeclared
+// field to every closed operation in the fixture through the mounted handler
+// router and expects 400 naming the field.
+func TestContractBody_EveryClosedOperationRefusesUnknownField(t *testing.T) {
+	const extraField = "undeclared_extra_field"
+	router := contractBodyRouter(t)
+	for _, c := range loadContractBodyOperations(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			var payload map[string]any
+			if err := json.Unmarshal([]byte(c.Conforming), &payload); err != nil {
+				t.Fatalf("unmarshal conforming body: %v", err)
+			}
+			payload[extraField] = "unexpected"
+			raw, err := json.Marshal(payload)
+			if err != nil {
+				t.Fatalf("marshal payload: %v", err)
+			}
+			req := httptest.NewRequest(c.Method, contractBodyTarget(c.Path), strings.NewReader(string(raw)))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			selected := router
+			if c.AccessFirst {
+				selected, _ = contractBodyLocatorRouter(t, true)
+			}
+			selected.ServeHTTP(rec, req)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400 (body: %s)", rec.Code, rec.Body.String())
+			}
+			if !strings.Contains(rec.Body.String(), extraField) {
+				t.Fatalf("body %q does not name undeclared field %q", rec.Body.String(), extraField)
 			}
 		})
 	}
