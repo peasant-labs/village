@@ -196,7 +196,7 @@ export default function GroupDetailPage({
 
   const moreItems = [
     ...(isMember
-      ? [{ label: "publish several transcripts", icon: FileStack, onSelect: () => router.push(`/collectives/${id}/contribute`) }]
+      ? [{ label: "contribute transcripts", icon: FileStack, onSelect: () => router.push(`/collectives/${id}/contribute`) }]
       : []),
     ...(reviews
       ? [{ label: "review transcripts", icon: ClipboardCheck, onSelect: () => router.push(`/collectives/${id}/review`) }]

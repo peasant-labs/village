@@ -108,7 +108,7 @@ test.describe('collectives', () => {
     await expectComputedTokens(page, '.on-page', { fontFamilyIncludes: 'atkinson', borderRadius: '0px', minFontSize: 16 })
 
     await page.getByRole('button', { name: 'more', exact: true }).click()
-    await expect(page.getByRole('menuitem')).toHaveText(['publish several transcripts'])
+    await expect(page.getByRole('menuitem')).toHaveText(['contribute transcripts'])
     await expect(page.getByRole('menuitem')).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('menu')).toHaveCount(0)
@@ -144,7 +144,7 @@ test.describe('collectives', () => {
     const table = page.getByRole('table', { name: 'transcripts 248' })
     await expect(table.getByRole('columnheader')).toHaveText(['transcript', 'contributor', 'agent', 'turns', 'when'])
     await page.getByRole('button', { name: 'more', exact: true }).click()
-    await expect(page.getByRole('menuitem')).toHaveText(['publish several transcripts', 'review transcripts'])
+    await expect(page.getByRole('menuitem')).toHaveText(['contribute transcripts', 'review transcripts'])
     await page.keyboard.press('Escape')
 
     const waiting = await openTab(page, 'waiting for approval')
