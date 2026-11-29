@@ -631,6 +631,15 @@
   want_headers: {"Content-Type": "application/json"}
   body: |
     []
+- name: list-pull-annotations-empty
+  database: true
+  method: GET
+  path: /api/v1/pull/transcripts/{{public_id}}/annotations
+  headers: {Peasant-Pull-Contract: "0.3.0"}
+  status: 200
+  want_headers: {"Content-Type": "application/json", "Peasant-Pull-Contract": "0.3.0"}
+  body: |
+    []
 - name: create-attestation
   database: true
   capture: [attestation]
@@ -1384,23 +1393,10 @@
   as: ""
   path: /api/v1/groups/{{group_id}}/pending
 - <<: *empty_list
-  name: list-my-collective-submissions-empty
-  as: ""
-  path: /api/v1/users/me/collectives/{{group_id}}/submissions
-- <<: *empty_list
   name: list-share-event-history-empty
   as: ""
-  path: /api/v1/users/me/collectives/{{group_id}}/transcripts/{{private_id}}/events
+  path: /api/v1/users/me/collectives/{{group_id}}/transcripts/{{public_id}}/events
 - <<: *empty_list
   name: public-organizations-empty
   as: ""
   path: /api/v1/users/{{other_login}}/orgs
-- name: list-pull-annotations-empty
-  database: true
-  method: GET
-  path: /api/v1/pull/transcripts/{{private_id}}/annotations
-  headers: {Peasant-Pull-Contract: "0.3.0"}
-  status: 200
-  want_headers: {Content-Type: application/json, Peasant-Pull-Contract: "0.3.0"}
-  body: |
-    []

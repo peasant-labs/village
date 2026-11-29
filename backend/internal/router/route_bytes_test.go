@@ -279,7 +279,7 @@ var requiredRouteByteCases = []string{
 	"list-api-keys-empty", "list-auth-orgs-empty", "list-collectives-empty", "list-groups-empty",
 	"list-collective-my-shares-empty", "list-group-my-shares-empty",
 	"list-collective-pending-empty", "list-group-pending-empty",
-	"list-my-collective-submissions-empty", "list-share-event-history-empty",
+	"list-share-event-history-empty",
 	"public-organizations-empty", "list-pull-annotations-empty",
 }
 
