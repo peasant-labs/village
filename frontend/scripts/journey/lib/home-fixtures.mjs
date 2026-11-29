@@ -334,7 +334,7 @@ export async function handleHomeRequest(req, res, scenario) {
     return true
   }
   if (req.method === 'GET' && path === '/users/me/settings') {
-    send(res, 200, { auto_attach_pull_requests: false, preview_before_attach: false, notification_email: null, email_invitations: true })
+    send(res, 200, { auto_attach_pull_requests: false, preview_before_attach: false, is_discoverable: true, notification_email: null, email_invitations: true })
     return true
   }
   if (req.method === 'GET' && path === '/auth/api-keys') {
@@ -350,9 +350,15 @@ export async function handleHomeRequest(req, res, scenario) {
     }
     return true
   }
-  if (req.method === 'PATCH' && path === '/auth/me/settings') {
+  if (req.method === 'PATCH' && path === '/users/me/settings') {
     const body = JSON.parse((await readBody(req)) || '{}')
-    send(res, 200, { ...owner, is_discoverable: Boolean(body.is_discoverable) })
+    send(res, 200, {
+      auto_attach_pull_requests: Boolean(body.auto_attach_pull_requests ?? false),
+      preview_before_attach: Boolean(body.preview_before_attach ?? false),
+      is_discoverable: Boolean(body.is_discoverable ?? true),
+      notification_email: null,
+      email_invitations: Boolean(body.email_invitations ?? true),
+    })
     return true
   }
   return false

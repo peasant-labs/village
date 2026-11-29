@@ -86,7 +86,7 @@ cases:
     expectLastUsed: null
     expectAlert: null
     expectWrites:
-      - 'PATCH /auth/me/settings {"is_discoverable":false}'
+      - 'PATCH /users/me/settings {"is_discoverable":false}'
 
   - name: the-discoverable-switch-turns-on
     why: the same switch, the other way, so a page that only ever wrote false fails.
@@ -103,7 +103,7 @@ cases:
     expectLastUsed: null
     expectAlert: null
     expectWrites:
-      - 'PATCH /auth/me/settings {"is_discoverable":true}'
+      - 'PATCH /users/me/settings {"is_discoverable":true}'
 
   - name: a-failed-discoverable-write-restores-the-switch
     why: >-
@@ -122,7 +122,7 @@ cases:
     expectLastUsed: null
     expectAlert: the settings service is unavailable
     expectWrites:
-      - 'PATCH /auth/me/settings {"is_discoverable":false}'
+      - 'PATCH /users/me/settings {"is_discoverable":false}'
 
   - name: no-peasant-keys-says-peasant-is-not-signed-in
     why: with no working CLI key there is nothing to sign out, so no button.

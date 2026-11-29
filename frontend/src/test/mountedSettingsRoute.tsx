@@ -46,6 +46,7 @@ function userFor(handle: string, discoverable: boolean, id = "user-alice"): User
 export interface MountedSettingsBackend {
   /** Every non-GET request, as `METHOD path` plus its JSON body when it has one. */
   writes: string[];
+  meReads: number;
   promptReads: number;
   releaseProfile(): void;
   releaseLogout(): void;
@@ -90,6 +91,7 @@ export function installSettingsRouteREST(c: SettingsCase, prompt?: { initial: bo
   const settingsAnswer = () => ({
     auto_attach_pull_requests: automatic,
     preview_before_attach: false,
+    is_discoverable: discoverable,
     notification_email: email.address === null ? null : { address: email.address, verified: email.verified },
     email_invitations: email.invitations,
   });
@@ -98,7 +100,7 @@ export function installSettingsRouteREST(c: SettingsCase, prompt?: { initial: bo
   const pendingProfile = controls?.deferProfile ? new Promise<void>((resolve) => { releaseProfile = resolve; }) : null;
   let releaseLogout = () => {};
   const pendingLogout = controls?.deferLogout ? new Promise<void>((resolve) => { releaseLogout = resolve; }) : null;
-  const backend: MountedSettingsBackend = { writes, promptReads: 0, releaseProfile, releaseLogout, switchAccount(id, nextHandle, nextDiscoverable) { accountID = id; handle = nextHandle; discoverable = nextDiscoverable; } };
+  const backend: MountedSettingsBackend = { writes, meReads: 0, promptReads: 0, releaseProfile, releaseLogout, switchAccount(id, nextHandle, nextDiscoverable) { accountID = id; handle = nextHandle; discoverable = nextDiscoverable; } };
   let deferred = false;
   async function profileAnswer(kind: "handle" | "discoverable") {
     const answer = userFor(handle, discoverable, accountID);
@@ -121,6 +123,7 @@ export function installSettingsRouteREST(c: SettingsCase, prompt?: { initial: bo
       }
 
       if (method === "GET" && path === "/auth/me") {
+        backend.meReads += 1;
         if (controls?.signedOut) return json({ error: "Authentication required" }, 401);
         return json(userFor(handle, discoverable, accountID));
       }
@@ -156,10 +159,19 @@ export function installSettingsRouteREST(c: SettingsCase, prompt?: { initial: bo
         return json(settingsAnswer());
       }
       if (method === "PATCH" && path === "/users/me/settings") {
-        if (prompt?.write === "failed") return json({ error: "the settings service is unavailable" }, 500);
-        const sent = JSON.parse(String(init?.body)) as { auto_attach_pull_requests?: boolean; email_invitations?: boolean };
+        if (prompt?.write === "failed" || c.server === "failure") return json({ error: "the settings service is unavailable" }, 500);
+        const sent = JSON.parse(String(init?.body)) as { auto_attach_pull_requests?: boolean; email_invitations?: boolean; is_discoverable?: boolean };
         if (sent.auto_attach_pull_requests !== undefined) automatic = sent.auto_attach_pull_requests;
         if (sent.email_invitations !== undefined) email.invitations = sent.email_invitations;
+        if (sent.is_discoverable !== undefined) {
+          discoverable = sent.is_discoverable;
+          const answer = settingsAnswer();
+          if (!deferred && controls?.deferProfile === "discoverable") {
+            deferred = true;
+            await pendingProfile;
+          }
+          return json(answer);
+        }
         return json(settingsAnswer());
       }
       if (method === "PUT" && path === "/users/me/email") {
@@ -198,11 +210,6 @@ export function installSettingsRouteREST(c: SettingsCase, prompt?: { initial: bo
         if (c.server === "failure") return json({ error: "the account service is unavailable" }, 500);
         handle = JSON.parse(String(init?.body)).username;
         return profileAnswer("handle");
-      }
-      if (method === "PATCH" && path === "/auth/me/settings") {
-        if (c.server === "failure") return json({ error: "the settings service is unavailable" }, 500);
-        discoverable = JSON.parse(String(init?.body)).is_discoverable;
-        return profileAnswer("discoverable");
       }
       if (method === "DELETE" && path.startsWith("/auth/api-keys/")) {
         revocations += 1;

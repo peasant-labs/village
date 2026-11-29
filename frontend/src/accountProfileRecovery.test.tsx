@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
+import { userPromptSettingsKey } from "@/lib/queries/pulls";
 import { loadAccountSettingsFixtures } from "@/test/accountSettingsFixtures";
 import { loadAccountProfileRecoveryFixtures } from "@/test/accountProfileRecoveryFixtures";
 import { installSettingsRouteREST, installSettingsRouteTeardown, renderSettingsRoute, renderHeader } from "@/test/mountedSettingsRoute";
@@ -34,8 +35,8 @@ for (const row of fixtures.cases) {
         expect(screen.getByTestId("settings-handle").textContent).not.toContain("saving");
       });
       expect(backend.writes).toEqual(row.first === "handle"
-        ? [`PATCH /auth/me/username ${JSON.stringify({ username: row.handle })}`, `PATCH /auth/me/settings ${JSON.stringify({ is_discoverable: row.discoverable })}`]
-        : [`PATCH /auth/me/settings ${JSON.stringify({ is_discoverable: row.discoverable })}`, `PATCH /auth/me/username ${JSON.stringify({ username: row.handle })}`]);
+        ? [`PATCH /auth/me/username ${JSON.stringify({ username: row.handle })}`, `PATCH /users/me/settings ${JSON.stringify({ is_discoverable: row.discoverable })}`]
+        : [`PATCH /users/me/settings ${JSON.stringify({ is_discoverable: row.discoverable })}`, `PATCH /auth/me/username ${JSON.stringify({ username: row.handle })}`]);
     } finally { backend.releaseProfile(); }
   });
 }
@@ -72,6 +73,7 @@ for (const row of fixtures.accountSwitchCases) {
     try {
       const client = await renderSettingsRoute();
       await screen.findByTestId("settings-page");
+      await waitFor(() => expect(client.getQueryData(userPromptSettingsKey(base.expectHandle))).toBeDefined());
       if (row.first === "handle") await editHandle(row.handle);
       else fireEvent.click(screen.getByRole("switch", { name: "discoverable profile" }));
       await waitFor(() => expect(backend.writes).toHaveLength(1));
@@ -89,6 +91,7 @@ for (const row of fixtures.accountSwitchCases) {
       await waitFor(() => expect(client.isMutating()).toBe(0));
       expect(backend.writes).toHaveLength(1);
       expect(client.getQueryData(["me"])).toMatchObject({ id: row.nextAccountID, github_username: row.nextHandle, is_discoverable: row.nextDiscoverable });
+      expect(client.getQueryData(userPromptSettingsKey(base.expectHandle))).toMatchObject({ is_discoverable: true });
 
       expect(screen.getByRole("switch", { name: "discoverable profile" })).toHaveAttribute("aria-checked", String(row.nextDiscoverable));
     } finally {

@@ -115,7 +115,7 @@ function writesFor(c: SettingsCase): string[] {
     case "change-handle":
       return [`PATCH /auth/me/username ${JSON.stringify({ username: c.handleTo })}`];
     case "toggle-discoverable":
-      return [`PATCH /auth/me/settings ${JSON.stringify({ is_discoverable: !c.discoverable })}`];
+      return [`PATCH /users/me/settings ${JSON.stringify({ is_discoverable: !c.discoverable })}`];
     case "sign-out-everywhere": {
       const active = activeCliKeys(c);
       const sent = c.failOnKey == null ? active : active.slice(0, c.failOnKey);
