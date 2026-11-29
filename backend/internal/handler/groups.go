@@ -174,6 +174,9 @@ func (h *Handler) ListPublicGroups(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Failed to list groups")
 		return
 	}
+	if groups == nil {
+		groups = []sqlc.ListAllGroupsRow{}
+	}
 	writeJSON(w, http.StatusOK, groups)
 }
 

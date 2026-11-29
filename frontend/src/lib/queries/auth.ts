@@ -1,9 +1,11 @@
 import { useQuery, useMutation, useQueryClient, type MutateOptions } from "@tanstack/react-query";
+import type { VillageUserSettings, VillageUsernameRequest } from "@peasant-labs/schema";
 import { api, clearAuthTokenCookie, getAuthHeaders } from "../api";
 import { leaveForMarketingSite } from "../marketing";
 import { writeOnlineHint } from "../onlineHint";
 import type { PublicProfile } from "../publicOwner";
 import type { User } from "../types";
+import { patchMySettings, userPromptSettingsKey } from "./pulls";
 
 export function useMe() {
   return useQuery({
@@ -50,13 +52,16 @@ export function useDeleteAccount() {
   });
 }
 
-// Both routes return a whole profile. Serialize their writes so an older
-// response cannot replace a newer value saved by the other profile control.
+// Serialize profile writes so an older response cannot race or replace a newer
+// value saved by the other profile control.
 const PROFILE_WRITE_SCOPE = { id: "account-profile" };
 
 type BoundProfileWrite<Value> = { value: Value; accountID: string | undefined; authorization: string | undefined };
 
-function useProfileWrite<Value>(path: string, bodyFor: (value: Value) => object, refreshLists = false) {
+function useProfileWrite<TData, Value>(
+  request: (write: BoundProfileWrite<Value>) => Promise<TData>,
+  onCommit: (updated: TData, write: BoundProfileWrite<Value>, qc: ReturnType<typeof useQueryClient>) => void,
+) {
   const qc = useQueryClient();
   function isCurrent(write: BoundProfileWrite<Value>) {
     return !!write.accountID && qc.getQueryData<User>(["me"])?.id === write.accountID
@@ -68,25 +73,20 @@ function useProfileWrite<Value>(path: string, bodyFor: (value: Value) => object,
       // Capture identity when the person presses save, before waiting behind
       // another profile write. A later sign-in must not inherit that decision.
       if (!isCurrent(write)) throw new Error("the signed-in account changed; this profile change was not sent. review it and try again.");
-      const updated = await api<User>(path, { method: "PATCH", body: JSON.stringify(bodyFor(write.value)) });
+      const updated = await request(write);
       if (!isCurrent(write)) throw new Error("the signed-in account changed while saving; reload this account before making another profile change.");
-      if (updated.id !== write.accountID) throw new Error("the profile response belongs to a different account.");
       return updated;
     },
     onSuccess: (updated, write) => {
       // A request already in flight may finish after logout or account switch.
       if (!isCurrent(write)) return;
-      qc.setQueryData(["me"], updated);
-      if (refreshLists) {
-        qc.invalidateQueries({ queryKey: ["transcripts"] });
-        qc.invalidateQueries({ queryKey: ["group"] });
-      }
+      onCommit(updated, write, qc);
     },
   });
   function bind(value: Value): BoundProfileWrite<Value> {
     return { value, accountID: qc.getQueryData<User>(["me"])?.id, authorization: getAuthHeaders().Authorization };
   }
-  function callbacks(options?: MutateOptions<User, Error, Value, unknown>): MutateOptions<User, Error, BoundProfileWrite<Value>, unknown> | undefined {
+  function callbacks(options?: MutateOptions<TData, Error, Value, unknown>): MutateOptions<TData, Error, BoundProfileWrite<Value>, unknown> | undefined {
     if (!options) return undefined;
     return {
       onSuccess: (data, write, result, context) => options.onSuccess?.(data, write.value, result, context),
@@ -97,15 +97,41 @@ function useProfileWrite<Value>(path: string, bodyFor: (value: Value) => object,
   return {
     ...mutation,
     variables: mutation.variables?.value,
-    mutate: (value: Value, options?: MutateOptions<User, Error, Value, unknown>) => mutation.mutate(bind(value), callbacks(options)),
-    mutateAsync: (value: Value, options?: MutateOptions<User, Error, Value, unknown>) => mutation.mutateAsync(bind(value), callbacks(options)),
+    mutate: (value: Value, options?: MutateOptions<TData, Error, Value, unknown>) => mutation.mutate(bind(value), callbacks(options)),
+    mutateAsync: (value: Value, options?: MutateOptions<TData, Error, Value, unknown>) => mutation.mutateAsync(bind(value), callbacks(options)),
   };
 }
 
 export function useSetUsername() {
-  return useProfileWrite<string>("/auth/me/username", (username) => ({ username }));
+  return useProfileWrite<User, string>(
+    async (write) => {
+      const body: VillageUsernameRequest = { username: write.value };
+      const updated = await api<User>("/auth/me/username", { method: "PATCH", body: JSON.stringify(body) });
+      if (updated.id !== write.accountID) throw new Error("the profile response belongs to a different account.");
+      return updated;
+    },
+    (updated, _write, qc) => {
+      qc.setQueryData(["me"], updated);
+    },
+  );
 }
 
 export function useUpdateMySettings() {
-  return useProfileWrite<{ is_discoverable: boolean }>("/auth/me/settings", (body) => body, true);
+  return useProfileWrite<VillageUserSettings, { is_discoverable: boolean }>(
+    (write) => {
+      return patchMySettings({ is_discoverable: write.value.is_discoverable });
+    },
+    (updated, write, qc) => {
+      const currentUser = qc.getQueryData<User>(["me"]);
+      if (currentUser) {
+        qc.setQueryData(userPromptSettingsKey(currentUser.github_username), updated);
+      }
+      qc.setQueryData<User>(["me"], (prev) =>
+        prev && prev.id === write.accountID ? { ...prev, is_discoverable: updated.is_discoverable } : prev,
+      );
+      qc.invalidateQueries({ queryKey: ["me"] });
+      qc.invalidateQueries({ queryKey: ["transcripts"] });
+      qc.invalidateQueries({ queryKey: ["group"] });
+    },
+  );
 }

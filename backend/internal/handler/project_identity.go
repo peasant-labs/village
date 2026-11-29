@@ -10,7 +10,6 @@ package handler
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -218,11 +217,7 @@ func (h *Handler) SetProjectDisplayName(w http.ResponseWriter, r *http.Request) 
 	var body struct {
 		DisplayName string `json:"display_name"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest,
-			"the request body is not the JSON object this route expects: renaming a project needs an object with a "+
-				"display_name string, because the name is the only thing this route changes. Rejected while decoding the "+
-				"body, before anything was stored, so the project is unchanged. Send {\"display_name\": \"...\"}")
+	if !h.decodeContractBody(w, r, opSetProjectDisplayName, &body) {
 		return
 	}
 

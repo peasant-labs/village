@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { VillageStatusResponse, VillageUserSettings } from "@peasant-labs/schema";
 import { api } from "../api";
-import { userPromptSettingsKey } from "./pulls";
+import { patchMySettings, userPromptSettingsKey } from "./pulls";
 
 /**
  * The signed-in person's notification email: one address Village may email
@@ -42,7 +42,7 @@ export function useRemoveNotificationEmail(username: string) {
 /** Turns invitation emails on or off (`email_invitations` on `PATCH /users/me/settings`). */
 export function useUpdateEmailInvitations(username: string) {
   return useSettingsWrite(username, (on: boolean) =>
-    api<VillageUserSettings>("/users/me/settings", { method: "PATCH", body: JSON.stringify({ email_invitations: on }) }),
+    patchMySettings({ email_invitations: on }),
   );
 }
 

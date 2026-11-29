@@ -411,18 +411,51 @@ func pgTimePtr(value pgtype.Timestamptz) *time.Time {
 	return &value.Time
 }
 
+// Deprecation and Sunset headers for PATCH /api/v1/auth/me/settings:
+//   - Deprecation: @1796083200 (2026-12-01T00:00:00Z, RFC 9745) marks when the
+//     route was deprecated in favour of PATCH /api/v1/users/me/settings.
+//   - Sunset: Thu, 31 Dec 2026 00:00:00 GMT (RFC 8594) marks the earliest date
+//     the route becomes a candidate for removal.
+//
+// The route is removed in a later contract release once the structured call log
+// shows no calls.
+const (
+	discoverabilityDeprecationHeader = "@1796083200"
+	discoverabilitySunsetHeader      = "Thu, 31 Dec 2026 00:00:00 GMT"
+)
+
+func setDiscoverabilityDeprecationHeaders(w http.ResponseWriter) {
+	w.Header().Set("Deprecation", discoverabilityDeprecationHeader)
+	w.Header().Set("Sunset", discoverabilitySunsetHeader)
+}
+
+// DeprecateDiscoverabilityRoute stamps Deprecation and Sunset headers on every
+// response from PATCH /api/v1/auth/me/settings (including auth middleware 401
+// and 503 responses) and logs one structured line per call without user
+// identity or request body.
+func (h *Handler) DeprecateDiscoverabilityRoute(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		setDiscoverabilityDeprecationHeaders(w)
+		slog.Info("deprecated endpoint called",
+			"route", schemaRoute.VillageSetMyDiscoverability.Pattern(),
+			"operation_id", schemaRoute.VillageSetMyDiscoverability.OperationID(),
+		)
+		next.ServeHTTP(w, r)
+	})
+}
+
 // UpdateMySettings updates the authenticated user's privacy settings.
 // Currently exposes a single "discoverable" toggle that, when off, hides the
 // user from member/contributor lists and anonymises their transcript attribution.
-// PATCH /auth/me/settings (AuthRequired)
+// PATCH /auth/me/settings (AuthRequired); DeprecateDiscoverabilityRoute sets the
+// deprecation headers before this runs.
 func (h *Handler) UpdateMySettings(w http.ResponseWriter, r *http.Request) {
 	user := GetUser(r.Context())
 
 	var req struct {
 		IsDiscoverable *bool `json:"is_discoverable"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid request body")
+	if !h.decodeContractBody(w, r, opSetMyDiscoverability, &req) {
 		return
 	}
 	if req.IsDiscoverable == nil {
@@ -456,8 +489,7 @@ func (h *Handler) SetMyUsername(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Username string `json:"username"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid request body")
+	if !h.decodeContractBody(w, r, opSetMyUsername, &req) {
 		return
 	}
 
@@ -564,8 +596,8 @@ func (h *Handler) CreateAPIKey(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Label string `json:"label"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		req.Label = ""
+	if !h.decodeContractBody(w, r, opCreateAPIKey, &req) {
+		return
 	}
 
 	plaintext, hash, prefix, err := auth.GenerateAPIKey()
@@ -727,8 +759,7 @@ func (h *Handler) handleCLICallback(w http.ResponseWriter, r *http.Request, user
 // ExchangeCLISession which also checks not-yet-exchanged and <5 min old).
 func (h *Handler) CLIExchange(w http.ResponseWriter, r *http.Request) {
 	var req CLIExchangeRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid request body")
+	if !h.decodeContractBody(w, r, opCLIExchange, &req) {
 		return
 	}
 	if req.Code == "" || req.State == "" {

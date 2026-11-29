@@ -257,6 +257,17 @@ func (h *Handler) UpdateUserSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		updatedUser = &row
 	}
+	if req.IsDiscoverable != nil {
+		row, err := h.queries.UpdateUserDiscoverable(r.Context(), sqlc.UpdateUserDiscoverableParams{
+			ID:             user.PgID(),
+			IsDiscoverable: *req.IsDiscoverable,
+		})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "Could not save your settings")
+			return
+		}
+		updatedUser = &row
+	}
 	if req.EmailInvitations != nil {
 		// The choice is kept with or without an address, so turning
 		// invitation emails off before adding one is remembered.

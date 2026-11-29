@@ -69,6 +69,7 @@
   name: update-discoverability-anonymous
   method: PATCH
   path: /api/v1/auth/me/settings
+  want_headers: {Content-Type: application/json, Deprecation: "@1796083200", Sunset: "Thu, 31 Dec 2026 00:00:00 GMT"}
 - <<: *anonymous
   name: set-username-anonymous
   method: PATCH
@@ -463,7 +464,7 @@
   path: /api/v1/auth/me/settings
   request_body: '{"is_discoverable":true}'
   status: 200
-  want_headers: {"Content-Type": "application/json"}
+  want_headers: {"Content-Type": "application/json", "Deprecation": "@1796083200", "Sunset": "Thu, 31 Dec 2026 00:00:00 GMT"}
   body: |
     {"id":"{{account_id}}","github_id":{{github_id}},"github_username":"{{login}}","display_name":null,"avatar_url":null,"created_at":"{{account_created_at}}","updated_at":"{{account_updated_at}}","is_discoverable":true,"provider":"github","provider_user_id":"{{github_id}}","username_chosen":false,"provider_username":null,"preview_before_attach":false,"auto_attach_pull_requests":true}
 - name: update-discoverability-missing
@@ -472,9 +473,9 @@
   path: /api/v1/auth/me/settings
   request_body: '{}'
   status: 400
-  want_headers: {"Content-Type": "application/json"}
+  want_headers: {"Content-Type": "application/json", "Deprecation": "@1796083200", "Sunset": "Thu, 31 Dec 2026 00:00:00 GMT"}
   body: |
-    {"error":"Missing is_discoverable"}
+    {"error":"request body failed contract validation: /: missing properties: 'is_discoverable'"}
 - name: set-username
   database: true
   capture: [account-times]
@@ -630,6 +631,15 @@
   want_headers: {"Content-Type": "application/json"}
   body: |
     []
+- name: list-pull-annotations-empty
+  database: true
+  method: GET
+  path: /api/v1/pull/transcripts/{{public_id}}/annotations
+  headers: {Peasant-Pull-Contract: "0.3.0"}
+  status: 200
+  want_headers: {"Content-Type": "application/json", "Peasant-Pull-Contract": "0.3.0"}
+  body: |
+    []
 - name: create-attestation
   database: true
   capture: [attestation]
@@ -666,7 +676,7 @@
   status: 400
   want_headers: {"Content-Type": "application/json"}
   body: |
-    {"error":"Invalid attestation type"}
+    {"error":"request body failed contract validation: /attestation_type: value must be one of \"used_in_training\", \"referenced\", \"evaluated\", \"deployed\""}
 - name: list-attestations
   database: true
   as: anonymous
@@ -703,7 +713,7 @@
   status: 400
   want_headers: {"Content-Type": "application/json"}
   body: |
-    {"error":"entryIndex is required and must be non-negative"}
+    {"error":"request body failed contract validation: /: missing properties: 'entryIndex'"}
 - name: list-annotations
   database: true
   as: anonymous
@@ -1073,7 +1083,7 @@
   status: 400
   want_headers: {"Content-Type": "application/json", "X-RateLimit-Limit": "5", "X-RateLimit-Remaining": "4"}
   body: |
-    {"error":"Missing code or state"}
+    {"error":"request body failed contract validation: /: missing properties: 'code'"}
 - name: cli-exchange-missing-state
   header_patterns: {X-RateLimit-Reset: "^[0-9]+$"}
   method: POST
@@ -1082,7 +1092,7 @@
   status: 400
   want_headers: {"Content-Type": "application/json", "X-RateLimit-Limit": "5", "X-RateLimit-Remaining": "4"}
   body: |
-    {"error":"Missing code or state"}
+    {"error":"request body failed contract validation: /: missing properties: 'state'"}
 - name: cli-exchange-sixth-request
   header_patterns: {X-RateLimit-Reset: "^[0-9]+$"}
   method: POST
@@ -1228,7 +1238,7 @@
   method: PATCH
   path: /api/v1/auth/me/settings
   status: 503
-  want_headers: {"Content-Type": "application/json", "Retry-After": "5"}
+  want_headers: {"Content-Type": "application/json", "Retry-After": "5", "Deprecation": "@1796083200", "Sunset": "Thu, 31 Dec 2026 00:00:00 GMT"}
   body: |
     {"error":"Could not confirm your signed-in account: the account lookup failed before the request ran, so nothing was read or changed. Retry in a few seconds; if it keeps failing, Village's database is unavailable."}
 - name: set-username-session-unconfirmed
@@ -1347,3 +1357,46 @@
   want_headers: {Content-Type: "text/plain; charset=utf-8", Retry-After: "60", X-RateLimit-Limit: "60", X-RateLimit-Remaining: "0", X-Content-Type-Options: nosniff}
   body: |
     Too Many Requests
+- &empty_list
+  name: list-api-keys-empty
+  database: true
+  as: other
+  method: GET
+  path: /api/v1/auth/api-keys
+  status: 200
+  want_headers: {Content-Type: application/json}
+  body: |
+    []
+- <<: *empty_list
+  name: list-auth-orgs-empty
+  path: /api/v1/auth/orgs
+- <<: *empty_list
+  name: list-collectives-empty
+  path: /api/v1/collectives
+- <<: *empty_list
+  name: list-groups-empty
+  path: /api/v1/groups
+- <<: *empty_list
+  name: list-collective-my-shares-empty
+  as: ""
+  path: /api/v1/collectives/{{group_id}}/my-shares
+- <<: *empty_list
+  name: list-group-my-shares-empty
+  as: ""
+  path: /api/v1/groups/{{group_id}}/my-shares
+- <<: *empty_list
+  name: list-collective-pending-empty
+  as: ""
+  path: /api/v1/collectives/{{group_id}}/pending
+- <<: *empty_list
+  name: list-group-pending-empty
+  as: ""
+  path: /api/v1/groups/{{group_id}}/pending
+- <<: *empty_list
+  name: list-share-event-history-empty
+  as: ""
+  path: /api/v1/users/me/collectives/{{group_id}}/transcripts/{{public_id}}/events
+- <<: *empty_list
+  name: public-organizations-empty
+  as: ""
+  path: /api/v1/users/{{other_login}}/orgs

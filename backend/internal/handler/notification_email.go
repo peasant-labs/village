@@ -31,6 +31,7 @@ func mapVillageUserSettings(user sqlc.User, notification *sqlc.UserNotificationE
 		PreviewBeforeAttach:    user.PreviewBeforeAttach,
 		AutoAttachPullRequests: user.AutoAttachPullRequests,
 		EmailInvitations:       true,
+		IsDiscoverable:         user.IsDiscoverable,
 	}
 	if notification != nil {
 		settings.EmailInvitations = notification.EmailInvitations

@@ -201,7 +201,7 @@ rules:
     frontend/src/test/mountedHomeRoute.tsx: 2
     frontend/src/test/mountedProjectRoute.tsx: 2
     frontend/src/test/mountedPullsRoute.tsx: 3
-    frontend/src/test/mountedSettingsRoute.tsx: 24
+    frontend/src/test/mountedSettingsRoute.tsx: 23
     frontend/src/test/profileCollectivesFixtures.ts: 9
     frontend/src/test/projectIdentityFixtures.ts: 1
     frontend/src/test/projectPageFixtures.ts: 4
@@ -405,10 +405,10 @@ rules:
     frontend/src/lib/queries/groupShares.ts: 2
     frontend/src/lib/queries/groups.ts: 10
     frontend/src/lib/queries/invitations.ts: 6
-    frontend/src/lib/queries/notificationEmail.ts: 5
+    frontend/src/lib/queries/notificationEmail.ts: 4
     frontend/src/lib/queries/orgs.ts: 3
     frontend/src/lib/queries/publishedGroupedContribution.test.tsx: 1
-    frontend/src/lib/queries/pulls.ts: 4
+    frontend/src/lib/queries/pulls.ts: 3
     frontend/src/lib/queries/repositories.ts: 6
     frontend/src/lib/queries/tags.ts: 1
     frontend/src/lib/queries/transcripts.ts: 11
@@ -472,7 +472,7 @@ rules:
     backend/internal/database/migration_041_attachment_collective_integration_test.go: 1
     backend/internal/database/migration_045_github_org_sync_generation_integration_test.go: 1
     backend/internal/database/query_write_fence_test.go: 1
-    backend/internal/github/checks_test.go: 2
+    backend/internal/github/checks_test.go: 1
     backend/internal/github/collaborators_test.go: 1
     backend/internal/github/comments_test.go: 3
     backend/internal/handler/annotations.go: 1
@@ -784,10 +784,9 @@ rules:
     frontend/src/lib/queries/groups.ts: 1
     frontend/src/lib/queries/helperGroups.test.tsx: 4
     frontend/src/lib/queries/invitations.ts: 1
-    frontend/src/lib/queries/notificationEmail.ts: 3
+    frontend/src/lib/queries/notificationEmail.ts: 2
     frontend/src/lib/queries/orgs.ts: 1
     frontend/src/lib/queries/publishedGroupedContribution.test.tsx: 1
-    frontend/src/lib/queries/pulls.ts: 2
     frontend/src/lib/queries/repositories.ts: 1
     frontend/src/lib/queries/transcriptPaging.test.tsx: 1
     frontend/src/lib/queries/transcripts.ts: 4
