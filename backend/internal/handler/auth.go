@@ -412,10 +412,44 @@ func pgTimePtr(value pgtype.Timestamptz) *time.Time {
 }
 
 // UpdateMySettings updates the authenticated user's privacy settings.
+// Deprecation and Sunset headers for PATCH /api/v1/auth/me/settings:
+//   - Deprecation: @1796083200 (2026-12-01T00:00:00Z, RFC 9745) marks when the
+//     route was deprecated in favour of PATCH /api/v1/users/me/settings.
+//   - Sunset: Thu, 31 Dec 2026 00:00:00 GMT (RFC 8594) marks the earliest date
+//     the route becomes a candidate for removal.
+//
+// The route is removed in a later contract release once the structured call log
+// shows no calls.
+const (
+	discoverabilityDeprecationHeader = "@1796083200"
+	discoverabilitySunsetHeader      = "Thu, 31 Dec 2026 00:00:00 GMT"
+)
+
+func setDiscoverabilityDeprecationHeaders(w http.ResponseWriter) {
+	w.Header().Set("Deprecation", discoverabilityDeprecationHeader)
+	w.Header().Set("Sunset", discoverabilitySunsetHeader)
+}
+
+// DeprecateDiscoverabilityRoute stamps Deprecation and Sunset headers on every
+// response from PATCH /api/v1/auth/me/settings (including auth middleware 401
+// and 503 responses) and logs one structured line per call without user
+// identity or request body.
+func (h *Handler) DeprecateDiscoverabilityRoute(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		setDiscoverabilityDeprecationHeaders(w)
+		slog.Info("deprecated endpoint called",
+			"route", schemaRoute.VillageSetMyDiscoverability.Pattern(),
+			"operation_id", schemaRoute.VillageSetMyDiscoverability.OperationID(),
+		)
+		next.ServeHTTP(w, r)
+	})
+}
+
 // Currently exposes a single "discoverable" toggle that, when off, hides the
 // user from member/contributor lists and anonymises their transcript attribution.
 // PATCH /auth/me/settings (AuthRequired)
 func (h *Handler) UpdateMySettings(w http.ResponseWriter, r *http.Request) {
+	setDiscoverabilityDeprecationHeaders(w)
 	user := GetUser(r.Context())
 
 	var req struct {

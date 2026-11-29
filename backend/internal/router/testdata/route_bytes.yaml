@@ -69,6 +69,7 @@
   name: update-discoverability-anonymous
   method: PATCH
   path: /api/v1/auth/me/settings
+  want_headers: {Content-Type: application/json, Deprecation: "@1796083200", Sunset: "Thu, 31 Dec 2026 00:00:00 GMT"}
 - <<: *anonymous
   name: set-username-anonymous
   method: PATCH
@@ -463,7 +464,7 @@
   path: /api/v1/auth/me/settings
   request_body: '{"is_discoverable":true}'
   status: 200
-  want_headers: {"Content-Type": "application/json"}
+  want_headers: {"Content-Type": "application/json", "Deprecation": "@1796083200", "Sunset": "Thu, 31 Dec 2026 00:00:00 GMT"}
   body: |
     {"id":"{{account_id}}","github_id":{{github_id}},"github_username":"{{login}}","display_name":null,"avatar_url":null,"created_at":"{{account_created_at}}","updated_at":"{{account_updated_at}}","is_discoverable":true,"provider":"github","provider_user_id":"{{github_id}}","username_chosen":false,"provider_username":null,"preview_before_attach":false,"auto_attach_pull_requests":true}
 - name: update-discoverability-missing
@@ -472,7 +473,7 @@
   path: /api/v1/auth/me/settings
   request_body: '{}'
   status: 400
-  want_headers: {"Content-Type": "application/json"}
+  want_headers: {"Content-Type": "application/json", "Deprecation": "@1796083200", "Sunset": "Thu, 31 Dec 2026 00:00:00 GMT"}
   body: |
     {"error":"request body failed contract validation: /: missing properties: 'is_discoverable'"}
 - name: set-username
@@ -1228,7 +1229,7 @@
   method: PATCH
   path: /api/v1/auth/me/settings
   status: 503
-  want_headers: {"Content-Type": "application/json", "Retry-After": "5"}
+  want_headers: {"Content-Type": "application/json", "Retry-After": "5", "Deprecation": "@1796083200", "Sunset": "Thu, 31 Dec 2026 00:00:00 GMT"}
   body: |
     {"error":"Could not confirm your signed-in account: the account lookup failed before the request ran, so nothing was read or changed. Retry in a few seconds; if it keeps failing, Village's database is unavailable."}
 - name: set-username-session-unconfirmed

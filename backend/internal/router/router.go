@@ -106,7 +106,7 @@ func build(cfg *config.Config, pool *pgxpool.Pool, blobs storage.TranscriptBlobS
 		r.Post(handler.MountPattern(schemaRoute.VillageLogOut), h.Logout)
 		r.With(h.AuthRequired).Get(handler.MountPattern(schemaRoute.VillageGetAuthenticatedVillageUser), h.Me)
 		r.With(h.AuthRequired).Delete(handler.MountPattern(schemaRoute.VillageDeleteMyAccount), h.DeleteAccount)
-		r.With(h.AuthRequired).Patch(handler.MountPattern(schemaRoute.VillageSetMyDiscoverability), h.UpdateMySettings)
+		r.With(h.DeprecateDiscoverabilityRoute, h.AuthRequired).Patch(handler.MountPattern(schemaRoute.VillageSetMyDiscoverability), h.UpdateMySettings)
 		r.With(h.AuthRequired).Patch(handler.MountPattern(schemaRoute.VillageSetMyUsername), h.SetMyUsername)
 
 		// API keys
