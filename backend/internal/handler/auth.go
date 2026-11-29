@@ -411,7 +411,6 @@ func pgTimePtr(value pgtype.Timestamptz) *time.Time {
 	return &value.Time
 }
 
-// UpdateMySettings updates the authenticated user's privacy settings.
 // Deprecation and Sunset headers for PATCH /api/v1/auth/me/settings:
 //   - Deprecation: @1796083200 (2026-12-01T00:00:00Z, RFC 9745) marks when the
 //     route was deprecated in favour of PATCH /api/v1/users/me/settings.
@@ -445,11 +444,12 @@ func (h *Handler) DeprecateDiscoverabilityRoute(next http.Handler) http.Handler 
 	})
 }
 
+// UpdateMySettings updates the authenticated user's privacy settings.
 // Currently exposes a single "discoverable" toggle that, when off, hides the
 // user from member/contributor lists and anonymises their transcript attribution.
-// PATCH /auth/me/settings (AuthRequired)
+// PATCH /auth/me/settings (AuthRequired); DeprecateDiscoverabilityRoute sets the
+// deprecation headers before this runs.
 func (h *Handler) UpdateMySettings(w http.ResponseWriter, r *http.Request) {
-	setDiscoverabilityDeprecationHeaders(w)
 	user := GetUser(r.Context())
 
 	var req struct {
