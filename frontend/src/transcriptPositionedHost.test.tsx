@@ -324,6 +324,7 @@ it("directory-seam-discontinuity-drops-positions", async () => {
   const fetchMock = await mountPositioned(bodies);
   await waitFor(() => expect(urls(fetchMock).some((url) => url.pathname.endsWith("/segments") && url.searchParams.get("page") === "2")).toBe(true));
   await waitFor(() => expect(screen.getAllByText(opening).length).toBeGreaterThan(0));
+  // unstring-allow: copy-query-literal — Fairtrade renders this fallback caption and exports no label for it; the test asserts which caption form appears
   await waitFor(() => expect(screen.getByText(/^2 segments, \d+ (bytes|KiB|MiB|GiB)$/)).toBeInTheDocument());
   expect(screen.getByTestId(SessionDetailV2TestId.ModePositioned.wire)).toBeInTheDocument();
   expect(document.querySelector("[data-read-failure]")).toBeNull();
