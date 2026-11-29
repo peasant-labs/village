@@ -751,3 +751,33 @@ func TestContractBody_RealValidatorToleratesPathItemMetadata(t *testing.T) {
 		t.Fatalf("invalid body error = %v, want ErrSchemaInvalid", err)
 	}
 }
+
+// An operation whose body the served document leaves optional accepts an
+// absent body as an empty object; an operation whose body is required still
+// refuses it.
+func TestContractBody_AbsentBodyFollowsTheContractsRequiredFlag(t *testing.T) {
+	h := &Handler{}
+
+	t.Run("optional-body-reads-an-empty-object", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(opCreateAPIKey.Method, opCreateAPIKey.Path, http.NoBody)
+		body, ok := h.readContractBody(rec, req, opCreateAPIKey)
+		if !ok {
+			t.Fatalf("absent optional body refused: %d %s", rec.Code, rec.Body.String())
+		}
+		if string(body.Declared) != "{}" {
+			t.Fatalf("declared body = %q, want {}", body.Declared)
+		}
+	})
+
+	t.Run("required-body-is-still-refused", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(opSetMyUsername.Method, opSetMyUsername.Path, http.NoBody)
+		if _, ok := h.readContractBody(rec, req, opSetMyUsername); ok {
+			t.Fatal("absent required body was accepted")
+		}
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Invalid request body") {
+			t.Fatalf("absent required body = %d %s, want 400 Invalid request body", rec.Code, rec.Body.String())
+		}
+	})
+}
