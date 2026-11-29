@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	schemaRoute "github.com/peasant-labs/schema/route"
 	"github.com/peasant-labs/village/backend/internal/auth"
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 )
@@ -103,9 +104,9 @@ func TestDeprecatedDiscoverabilityRoute_HeadersAndAuditLog(t *testing.T) {
 			}
 			h := newTestHandler(q, nil)
 			r := chi.NewRouter()
-			r.With(h.DeprecateDiscoverabilityRoute, h.AuthRequired).Patch("/api/v1/auth/me/settings", h.UpdateMySettings)
+			r.With(h.DeprecateDiscoverabilityRoute, h.AuthRequired).Patch(schemaRoute.VillageSetMyDiscoverability.Pattern(), h.UpdateMySettings)
 
-			req := httptest.NewRequest(http.MethodPatch, "/api/v1/auth/me/settings", strings.NewReader(c.body))
+			req := httptest.NewRequest(http.MethodPatch, schemaRoute.VillageSetMyDiscoverability.Pattern(), strings.NewReader(c.body))
 			req.Header.Set("Content-Type", "application/json")
 			if c.authHeader != "" {
 				req.Header.Set("Authorization", c.authHeader)

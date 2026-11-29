@@ -63,14 +63,14 @@ var requiredContractBodyOperations = []string{
 	"PATCH /api/v1/users/me/settings",
 	"PUT /api/v1/users/me/email",
 	"POST /api/v1/users/me/email/verify",
-	"POST /api/v1/auth/api-keys",
-	"POST /api/v1/auth/cli/exchange",
-	"PATCH /api/v1/auth/me/settings",
-	"PATCH /api/v1/auth/me/username",
-	"PATCH /api/v1/auth/orgs/{orgLogin}/visibility",
-	"POST /api/v1/transcripts/{id}/annotations",
-	"POST /api/v1/transcripts/{id}/attestations",
-	"PATCH /api/v1/users/me/projects/{projectHash}",
+	"POST " + schemaRoute.VillageCreateMyAPIKey.Pattern(),
+	"POST " + schemaRoute.VillageCliExchangeCode.Pattern(),
+	"PATCH " + schemaRoute.VillageSetMyDiscoverability.Pattern(),
+	"PATCH " + schemaRoute.VillageSetMyUsername.Pattern(),
+	"PATCH " + schemaRoute.VillageSetMyOrganizationVisibility.Pattern(),
+	"POST " + schemaRoute.VillageCreateTranscriptAnnotation.Pattern(),
+	"POST " + schemaRoute.VillageCreateTranscriptAttestation.Pattern(),
+	"PATCH " + schemaRoute.VillageSetMyProjectDisplayName.Pattern(),
 }
 
 func loadContractBodyOperations(t *testing.T) []contractBodyOperationCase {

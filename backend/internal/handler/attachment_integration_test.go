@@ -22,6 +22,7 @@ import (
 	"github.com/peasant-labs/redact"
 
 	"github.com/peasant-labs/schema"
+	schemaRoute "github.com/peasant-labs/schema/route"
 
 	"github.com/peasant-labs/village/backend/internal/config"
 	"github.com/peasant-labs/village/backend/internal/database"
@@ -922,10 +923,10 @@ func TestUserSettingsDiscoverabilityParity(t *testing.T) {
 			})))
 		})
 	})
-	r.Get("/api/v1/users/me/settings", h.GetUserSettings)
-	r.Patch("/api/v1/users/me/settings", h.UpdateUserSettings)
-	r.Delete("/api/v1/users/me/email", h.RemoveMyNotificationEmail)
-	r.Patch("/api/v1/auth/me/settings", h.UpdateMySettings)
+	r.Get(schemaRoute.VillageGetMySettings.Pattern(), h.GetUserSettings)
+	r.Patch(schemaRoute.VillageUpdateMySettings.Pattern(), h.UpdateUserSettings)
+	r.Delete(schemaRoute.VillageRemoveMyNotificationEmail.Pattern(), h.RemoveMyNotificationEmail)
+	r.Patch(schemaRoute.VillageSetMyDiscoverability.Pattern(), h.UpdateMySettings)
 
 	call := func(method, path, body string) *httptest.ResponseRecorder {
 		t.Helper()
@@ -953,13 +954,13 @@ func TestUserSettingsDiscoverabilityParity(t *testing.T) {
 		return s
 	}
 
-	if got := readSettings(call(http.MethodGet, "/api/v1/users/me/settings", "")); !got.IsDiscoverable {
+	if got := readSettings(call(http.MethodGet, schemaRoute.VillageGetMySettings.Pattern(), "")); !got.IsDiscoverable {
 		t.Fatalf("initial is_discoverable = %t, want true", got.IsDiscoverable)
 	}
-	if got := readSettings(call(http.MethodPatch, "/api/v1/users/me/settings", `{"is_discoverable":false,"preview_before_attach":true}`)); got.IsDiscoverable || !got.PreviewBeforeAttach {
+	if got := readSettings(call(http.MethodPatch, schemaRoute.VillageUpdateMySettings.Pattern(), `{"is_discoverable":false,"preview_before_attach":true}`)); got.IsDiscoverable || !got.PreviewBeforeAttach {
 		t.Fatalf("after PATCH /users/me/settings: %+v, want is_discoverable=false preview=true", got)
 	}
-	if got := readSettings(call(http.MethodPatch, "/api/v1/users/me/settings", `{"preview_before_attach":false}`)); got.IsDiscoverable || got.PreviewBeforeAttach {
+	if got := readSettings(call(http.MethodPatch, schemaRoute.VillageUpdateMySettings.Pattern(), `{"preview_before_attach":false}`)); got.IsDiscoverable || got.PreviewBeforeAttach {
 		t.Fatalf("absent is_discoverable should keep false: %+v", got)
 	}
 
@@ -968,16 +969,16 @@ func TestUserSettingsDiscoverabilityParity(t *testing.T) {
 		t.Fatalf("users.is_discoverable = %t (err %v), want false", stored, err)
 	}
 
-	if rec := call(http.MethodPatch, "/api/v1/auth/me/settings", `{"is_discoverable":true}`); rec.Code != http.StatusOK {
+	if rec := call(http.MethodPatch, schemaRoute.VillageSetMyDiscoverability.Pattern(), `{"is_discoverable":true}`); rec.Code != http.StatusOK {
 		t.Fatalf("PATCH /auth/me/settings = %d (%s), want 200", rec.Code, rec.Body.String())
 	}
 	if err := pool.QueryRow(ctx, `SELECT is_discoverable FROM users WHERE id = $1`, owner).Scan(&stored); err != nil || !stored {
 		t.Fatalf("users.is_discoverable after old route = %t (err %v), want true", stored, err)
 	}
-	if got := readSettings(call(http.MethodGet, "/api/v1/users/me/settings", "")); !got.IsDiscoverable {
+	if got := readSettings(call(http.MethodGet, schemaRoute.VillageGetMySettings.Pattern(), "")); !got.IsDiscoverable {
 		t.Fatalf("GET /users/me/settings after old route: is_discoverable = %t, want true", got.IsDiscoverable)
 	}
-	if got := readSettings(call(http.MethodDelete, "/api/v1/users/me/email", "")); !got.IsDiscoverable {
+	if got := readSettings(call(http.MethodDelete, schemaRoute.VillageRemoveMyNotificationEmail.Pattern(), "")); !got.IsDiscoverable {
 		t.Fatalf("DELETE /users/me/email: is_discoverable = %t, want true", got.IsDiscoverable)
 	}
 }

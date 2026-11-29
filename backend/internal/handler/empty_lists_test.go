@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
+	schemaRoute "github.com/peasant-labs/schema/route"
 
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 )
@@ -27,10 +28,10 @@ func TestBareListHandlersNeverEmitNull(t *testing.T) {
 		path    string
 		auth    bool
 	}{
-		{name: "ListTags", handler: h.ListTags, path: "/api/v1/tags"},
-		{name: "PopularTags", handler: h.PopularTags, path: "/api/v1/tags/popular"},
-		{name: "ListPublicGroups", handler: h.ListPublicGroups, path: "/api/v1/collectives/public"},
-		{name: "ListVisibleGroups", handler: h.ListVisibleGroups, path: "/api/v1/collectives/visible", auth: true},
+		{name: "ListTags", handler: h.ListTags, path: schemaRoute.VillageListTags.Pattern()},
+		{name: "PopularTags", handler: h.PopularTags, path: schemaRoute.VillageListPopularTags.Pattern()},
+		{name: "ListPublicGroups", handler: h.ListPublicGroups, path: schemaRoute.VillageListPublicGroups.Pattern()},
+		{name: "ListVisibleGroups", handler: h.ListVisibleGroups, path: schemaRoute.VillageListVisibleGroups.Pattern(), auth: true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

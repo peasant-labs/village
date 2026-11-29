@@ -133,14 +133,14 @@ var (
 	opSetNotificationEmail    = ContractOperation{Method: "PUT", Path: "/api/v1/users/me/email"}
 	opVerifyNotificationEmail = ContractOperation{Method: "POST", Path: "/api/v1/users/me/email/verify"}
 
-	opCreateAPIKey               = ContractOperation{Method: "POST", Path: "/api/v1/auth/api-keys"}
-	opCLIExchange                = ContractOperation{Method: "POST", Path: "/api/v1/auth/cli/exchange"}
-	opSetMyDiscoverability       = ContractOperation{Method: "PATCH", Path: "/api/v1/auth/me/settings"}
-	opSetMyUsername              = ContractOperation{Method: "PATCH", Path: "/api/v1/auth/me/username"}
-	opSetOrgVisibility           = ContractOperation{Method: "PATCH", Path: "/api/v1/auth/orgs/{orgLogin}/visibility"}
-	opCreateTranscriptAnnotation = ContractOperation{Method: "POST", Path: "/api/v1/transcripts/{id}/annotations"}
-	opCreateAttestation          = ContractOperation{Method: "POST", Path: "/api/v1/transcripts/{id}/attestations"}
-	opSetProjectDisplayName      = ContractOperation{Method: "PATCH", Path: "/api/v1/users/me/projects/{projectHash}"}
+	opCreateAPIKey               = ContractOperation{Method: http.MethodPost, Path: schemaRoute.VillageCreateMyAPIKey.Pattern()}
+	opCLIExchange                = ContractOperation{Method: http.MethodPost, Path: schemaRoute.VillageCliExchangeCode.Pattern()}
+	opSetMyDiscoverability       = ContractOperation{Method: http.MethodPatch, Path: schemaRoute.VillageSetMyDiscoverability.Pattern()}
+	opSetMyUsername              = ContractOperation{Method: http.MethodPatch, Path: schemaRoute.VillageSetMyUsername.Pattern()}
+	opSetOrgVisibility           = ContractOperation{Method: http.MethodPatch, Path: schemaRoute.VillageSetMyOrganizationVisibility.Pattern()}
+	opCreateTranscriptAnnotation = ContractOperation{Method: http.MethodPost, Path: schemaRoute.VillageCreateTranscriptAnnotation.Pattern()}
+	opCreateAttestation          = ContractOperation{Method: http.MethodPost, Path: schemaRoute.VillageCreateTranscriptAttestation.Pattern()}
+	opSetProjectDisplayName      = ContractOperation{Method: http.MethodPatch, Path: schemaRoute.VillageSetMyProjectDisplayName.Pattern()}
 )
 
 // ContractEnforcedOperations lists every operation whose request body the
