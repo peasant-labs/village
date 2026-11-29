@@ -1,6 +1,7 @@
 package router
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/json"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/peasant-labs/schema"
+	schemaRoute "github.com/peasant-labs/schema/route"
 	"github.com/peasant-labs/village/backend/internal/handler"
 )
 
@@ -22,13 +24,104 @@ type contractBodyExclusion struct {
 	Reason string `yaml:"reason"`
 }
 
+func routeSpec(r schemaRoute.Route) string {
+	return string(r.Method()) + " " + r.Pattern()
+}
+
 // requiredContractBodyExclusions names the closed-body operations intentionally
 // outside handler.ContractEnforcedOperations(). Living here prevents silent
 // removal of a fixture row.
 var requiredContractBodyExclusions = []string{
-	"POST /api/v1/collectives/{id}/shares/selection",
-	"POST /api/v1/groups/{id}/shares/selection",
-	"PATCH /api/v1/transcripts/{id}",
+	routeSpec(schemaRoute.VillageBatchShareSelection),
+	routeSpec(schemaRoute.VillageBatchShareSelectionDeprecated),
+	routeSpec(schemaRoute.VillageUpdateTranscript),
+}
+
+type openAPIDocument struct {
+	Paths      map[string]map[string]json.RawMessage `json:"paths"`
+	Components struct {
+		RequestBodies map[string]json.RawMessage `json:"requestBodies"`
+		Responses     map[string]json.RawMessage `json:"responses"`
+		Schemas       map[string]json.RawMessage `json:"schemas"`
+	} `json:"components"`
+}
+
+type openAPIOperation struct {
+	RequestBody json.RawMessage            `json:"requestBody"`
+	Responses   map[string]json.RawMessage `json:"responses"`
+}
+
+type openAPIRequestBody struct {
+	Ref     string                       `json:"$ref"`
+	Content map[string]openAPIMediaEntry `json:"content"`
+}
+
+type openAPIResponse struct {
+	Ref     string                       `json:"$ref"`
+	Content map[string]openAPIMediaEntry `json:"content"`
+}
+
+type openAPIMediaEntry struct {
+	Schema json.RawMessage `json:"schema"`
+}
+
+type openAPISchema struct {
+	Ref                  string `json:"$ref"`
+	Type                 string `json:"type"`
+	AdditionalProperties *bool  `json:"additionalProperties"`
+}
+
+func parseServedOpenAPIDocument(t *testing.T) openAPIDocument {
+	t.Helper()
+	var doc openAPIDocument
+	if err := json.Unmarshal(schema.VillageAPISpecJSON(), &doc); err != nil {
+		t.Fatalf("parse served contract: %v", err)
+	}
+	return doc
+}
+
+func isHTTPMethod(method string) bool {
+	switch strings.ToUpper(method) {
+	case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodHead, http.MethodOptions, http.MethodTrace:
+		return true
+	default:
+		return false
+	}
+}
+
+func resolveOpenAPIComponentRef(doc openAPIDocument, raw json.RawMessage) json.RawMessage {
+	for len(raw) > 0 {
+		var refHolder struct {
+			Ref string `json:"$ref"`
+		}
+		if err := json.Unmarshal(raw, &refHolder); err != nil || refHolder.Ref == "" {
+			return raw
+		}
+		name := ""
+		switch {
+		case strings.HasPrefix(refHolder.Ref, "#/components/schemas/"):
+			name = strings.TrimPrefix(refHolder.Ref, "#/components/schemas/")
+			raw = doc.Components.Schemas[name]
+		case strings.HasPrefix(refHolder.Ref, "#/components/requestBodies/"):
+			name = strings.TrimPrefix(refHolder.Ref, "#/components/requestBodies/")
+			raw = doc.Components.RequestBodies[name]
+		case strings.HasPrefix(refHolder.Ref, "#/components/responses/"):
+			name = strings.TrimPrefix(refHolder.Ref, "#/components/responses/")
+			raw = doc.Components.Responses[name]
+		default:
+			return raw
+		}
+	}
+	return raw
+}
+
+func compactJSON(t *testing.T, raw json.RawMessage) string {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := json.Compact(&buf, raw); err != nil {
+		t.Fatalf("compact schema json: %v", err)
+	}
+	return buf.String()
 }
 
 func loadContractBodyExclusions(t *testing.T) []contractBodyExclusion {
@@ -62,70 +155,39 @@ func loadContractBodyExclusions(t *testing.T) []contractBodyExclusion {
 	return rows
 }
 
-func resolveOpenAPIRef(doc map[string]any, node any) map[string]any {
-	cur, ok := node.(map[string]any)
-	for ok {
-		ref, hasRef := cur["$ref"].(string)
-		if !hasRef {
-			return cur
-		}
-		if !strings.HasPrefix(ref, "#/") {
-			return cur
-		}
-		var next any = doc
-		for _, part := range strings.Split(ref[2:], "/") {
-			part = strings.ReplaceAll(strings.ReplaceAll(part, "~1", "/"), "~0", "~")
-			m, isMap := next.(map[string]any)
-			if !isMap {
-				return cur
-			}
-			next = m[part]
-		}
-		cur, ok = next.(map[string]any)
-	}
-	return nil
-}
-
 func derivedClosedRequestBodyRoutes(t *testing.T) []route {
 	t.Helper()
-	var doc map[string]any
-	if err := json.Unmarshal(schema.VillageAPISpecJSON(), &doc); err != nil {
-		t.Fatalf("parse served contract: %v", err)
-	}
-	paths, _ := doc["paths"].(map[string]any)
+	doc := parseServedOpenAPIDocument(t)
 	var out []route
-	for path, rawOps := range paths {
-		ops, _ := rawOps.(map[string]any)
+	for path, ops := range doc.Paths {
 		for method, rawOp := range ops {
-			upper := strings.ToUpper(method)
-			switch upper {
-			case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodHead, http.MethodOptions, http.MethodTrace:
-			default:
+			if !isHTTPMethod(method) {
 				continue
 			}
-			op, _ := rawOp.(map[string]any)
-			if op == nil || op["requestBody"] == nil {
+			var op openAPIOperation
+			if err := json.Unmarshal(rawOp, &op); err != nil || len(op.RequestBody) == 0 {
 				continue
 			}
-			rb := resolveOpenAPIRef(doc, op["requestBody"])
-			content, _ := rb["content"].(map[string]any)
+			var rb openAPIRequestBody
+			if err := json.Unmarshal(resolveOpenAPIComponentRef(doc, op.RequestBody), &rb); err != nil {
+				continue
+			}
 			closed := false
-			for _, rawMedia := range content {
-				media, _ := rawMedia.(map[string]any)
-				if media == nil || media["schema"] == nil {
+			for _, media := range rb.Content {
+				if len(media.Schema) == 0 {
 					continue
 				}
-				sch := resolveOpenAPIRef(doc, media["schema"])
-				if sch == nil {
+				var sch openAPISchema
+				if err := json.Unmarshal(resolveOpenAPIComponentRef(doc, media.Schema), &sch); err != nil {
 					continue
 				}
-				if addProps, ok := sch["additionalProperties"].(bool); ok && !addProps {
+				if sch.AdditionalProperties != nil && !*sch.AdditionalProperties {
 					closed = true
 					break
 				}
 			}
 			if closed {
-				out = append(out, route{Method: upper, Path: path})
+				out = append(out, route{Method: strings.ToUpper(method), Path: path})
 			}
 		}
 	}

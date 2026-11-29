@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/peasant-labs/redact"
+	schemaRoute "github.com/peasant-labs/schema/route"
 	"github.com/peasant-labs/village/backend/internal/auth"
 	"github.com/peasant-labs/village/backend/internal/config"
 	"github.com/peasant-labs/village/backend/internal/database"
@@ -136,7 +137,7 @@ func TestContractEnforcedOperations_RefuseUnknownFieldThroughProductionRouter(t 
 		}
 	})
 
-	stored, err := os.ReadFile("../handler/testdata/contract/current/valid/content.json")
+	stored, err := os.ReadFile(journeyContentFixture)
 	if err != nil {
 		t.Fatalf("read transcript fixture: %v", err)
 	}
@@ -182,7 +183,7 @@ func TestContractEnforcedOperations_RefuseUnknownFieldThroughProductionRouter(t 
 		t.Run(op.String(), func(t *testing.T) {
 			req := httptest.NewRequest(op.Method, replacer.Replace(op.Path), strings.NewReader(`{"`+extraField+`":"unexpected"}`))
 			req.Header.Set("Content-Type", "application/json")
-			if op.Path != "/api/v1/auth/cli/exchange" {
+			if op.Path != schemaRoute.VillageCliExchangeCode.Pattern() {
 				req.Header.Set("Authorization", "Bearer "+token)
 			}
 			rec := httptest.NewRecorder()

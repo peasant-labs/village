@@ -3,14 +3,13 @@ package router
 import (
 	_ "embed"
 	"encoding/json"
-	"net/http"
 	"reflect"
 	"regexp"
 	"sort"
 	"strings"
 	"testing"
 
-	"github.com/peasant-labs/schema"
+	schemaRoute "github.com/peasant-labs/schema/route"
 )
 
 //go:embed testdata/list_route_exceptions.yaml
@@ -26,14 +25,14 @@ type listRouteException struct {
 // lacking an empty-list golden in route_bytes.yaml. Living here prevents
 // silent removal of a fixture row.
 var requiredListRouteExceptions = []string{
-	"POST /api/v1/transcripts/{id}/share",
-	"GET /api/v1/users/me/collectives/{groupId}/submissions",
-	"GET /api/v1/collectives/public",
-	"GET /api/v1/groups/public",
-	"GET /api/v1/collectives/visible",
-	"GET /api/v1/groups/visible",
-	"GET /api/v1/tags",
-	"GET /api/v1/tags/popular",
+	routeSpec(schemaRoute.VillageShareTranscriptWithGroups),
+	routeSpec(schemaRoute.VillageListMyCollectiveSubmissions),
+	routeSpec(schemaRoute.VillageListPublicGroups),
+	routeSpec(schemaRoute.VillageListPublicGroupsDeprecated),
+	routeSpec(schemaRoute.VillageListVisibleGroups),
+	routeSpec(schemaRoute.VillageListVisibleGroupsDeprecated),
+	routeSpec(schemaRoute.VillageListTags),
+	routeSpec(schemaRoute.VillageListPopularTags),
 }
 
 func loadListRouteExceptions(t *testing.T) []listRouteException {
@@ -69,40 +68,35 @@ func loadListRouteExceptions(t *testing.T) []listRouteException {
 
 func derivedArrayResponseRoutes(t *testing.T) []route {
 	t.Helper()
-	var doc map[string]any
-	if err := json.Unmarshal(schema.VillageAPISpecJSON(), &doc); err != nil {
-		t.Fatalf("parse served contract: %v", err)
-	}
-	paths, _ := doc["paths"].(map[string]any)
+	doc := parseServedOpenAPIDocument(t)
 	var out []route
-	for path, rawOps := range paths {
-		ops, _ := rawOps.(map[string]any)
+	for path, ops := range doc.Paths {
 		for method, rawOp := range ops {
-			upper := strings.ToUpper(method)
-			switch upper {
-			case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodHead, http.MethodOptions, http.MethodTrace:
-			default:
+			if !isHTTPMethod(method) {
 				continue
 			}
-			op, _ := rawOp.(map[string]any)
-			if op == nil {
+			var op openAPIOperation
+			if err := json.Unmarshal(rawOp, &op); err != nil {
 				continue
 			}
-			responses, _ := op["responses"].(map[string]any)
 			isArray := false
-			for status, rawResp := range responses {
+			for status, rawResp := range op.Responses {
 				if !strings.HasPrefix(status, "2") {
 					continue
 				}
-				resp := resolveOpenAPIRef(doc, rawResp)
-				content, _ := resp["content"].(map[string]any)
-				for _, rawMedia := range content {
-					media, _ := rawMedia.(map[string]any)
-					if media == nil || media["schema"] == nil {
+				var resp openAPIResponse
+				if err := json.Unmarshal(resolveOpenAPIComponentRef(doc, rawResp), &resp); err != nil {
+					continue
+				}
+				for _, media := range resp.Content {
+					if len(media.Schema) == 0 {
 						continue
 					}
-					sch := resolveOpenAPIRef(doc, media["schema"])
-					if typ, _ := sch["type"].(string); typ == "array" {
+					var sch openAPISchema
+					if err := json.Unmarshal(resolveOpenAPIComponentRef(doc, media.Schema), &sch); err != nil {
+						continue
+					}
+					if sch.Type == "array" {
 						isArray = true
 						break
 					}
@@ -112,7 +106,7 @@ func derivedArrayResponseRoutes(t *testing.T) []route {
 				}
 			}
 			if isArray {
-				out = append(out, route{Method: upper, Path: path})
+				out = append(out, route{Method: strings.ToUpper(method), Path: path})
 			}
 		}
 	}

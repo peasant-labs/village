@@ -262,32 +262,29 @@ func TestContractResponseStripsQueryString(t *testing.T) {
 // rec.Body.String() (always a string). If a future contract adds a constrained
 // text/plain or text/html schema, this test fails so a self-test is added.
 func TestContractResponseTextSchemasAreUnconstrainedStrings(t *testing.T) {
-	var doc map[string]any
-	if err := json.Unmarshal(schema.VillageAPISpecJSON(), &doc); err != nil {
-		t.Fatalf("parse served contract: %v", err)
-	}
-	paths, _ := doc["paths"].(map[string]any)
-	for path, rawOps := range paths {
-		ops, _ := rawOps.(map[string]any)
+	doc := parseServedOpenAPIDocument(t)
+	for path, ops := range doc.Paths {
 		for method, rawOp := range ops {
-			switch strings.ToUpper(method) {
-			case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodHead, http.MethodOptions, http.MethodTrace:
-			default:
+			if !isHTTPMethod(method) {
 				continue
 			}
-			op, _ := rawOp.(map[string]any)
-			responses, _ := op["responses"].(map[string]any)
-			for status, rawResp := range responses {
-				resp := resolveOpenAPIRef(doc, rawResp)
-				content, _ := resp["content"].(map[string]any)
+			var op openAPIOperation
+			if err := json.Unmarshal(rawOp, &op); err != nil {
+				continue
+			}
+			for status, rawResp := range op.Responses {
+				var resp openAPIResponse
+				if err := json.Unmarshal(resolveOpenAPIComponentRef(doc, rawResp), &resp); err != nil {
+					continue
+				}
 				for _, mediaType := range []string{"text/plain", "text/html"} {
-					media, ok := content[mediaType].(map[string]any)
-					if !ok || media["schema"] == nil {
+					media, ok := resp.Content[mediaType]
+					if !ok || len(media.Schema) == 0 {
 						continue
 					}
-					sch := resolveOpenAPIRef(doc, media["schema"])
-					if !reflect.DeepEqual(sch, map[string]any{"type": "string"}) {
-						t.Fatalf("%s %s status %s [%s] declares constrained schema %v; add a failing self-test to contract_response_cases.yaml", strings.ToUpper(method), path, status, mediaType, sch)
+					resolved := resolveOpenAPIComponentRef(doc, media.Schema)
+					if compactJSON(t, resolved) != `{"type":"string"}` {
+						t.Fatalf("%s %s status %s [%s] declares constrained schema %s; add a failing self-test to contract_response_cases.yaml", strings.ToUpper(method), path, status, mediaType, string(resolved))
 					}
 				}
 			}
