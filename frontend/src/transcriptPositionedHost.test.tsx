@@ -494,6 +494,54 @@ it("scroll-save-flushes-on-pagehide", async () => {
   expect(setItemSpy).toHaveBeenCalledTimes(1);
 });
 
+it("scroll-save-persists-after-stream-remounts", async () => {
+  const row = fixture.scrollSave;
+  const resizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  vi.stubGlobal("ResizeObserver", resizeObserver);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.classList.contains("txn-stream")) {
+      return { top: 0, bottom: 600, left: 0, right: 800, width: 800, height: 600, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    }
+    const stream = this.closest(".txn-stream");
+    if (stream && this.hasAttribute("data-turn")) {
+      const index = Number(this.getAttribute("data-turn"));
+      const top = (index - 4) * 1000 + row.rowTopBase - stream.scrollTop;
+      return { top, bottom: top + 40, left: 0, right: 800, width: 800, height: 40, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    }
+    return { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+  });
+  await mountPositioned(buildPositionedBodies(spec), row.search);
+  await waitFor(() => {
+    const el = document.querySelector<HTMLElement>(".txn-stream");
+    expect(el?.querySelector(".txn-turn.txn-active")).not.toBeNull();
+  });
+
+  // Switch to the graph view so the transcript stream unmounts, then switch
+  // back so it remounts after the host's initial mount effect has already run.
+  fireEvent.click(screen.getByRole("button", { name: fixture.viewButtons[TranscriptViewMode.Graph] }));
+  await waitFor(() => expect(document.querySelector(".react-flow")).not.toBeNull());
+  expect(document.querySelector(".txn-stream")).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: fixture.viewButtons[TranscriptViewMode.List] }));
+  const remountedStream = await waitFor(() => {
+    const el = document.querySelector<HTMLElement>(".txn-stream");
+    expect(el?.querySelector(".txn-turn.txn-active")).not.toBeNull();
+    return el!;
+  });
+  Object.defineProperty(remountedStream, "clientHeight", { value: 600, configurable: true });
+  Object.defineProperty(remountedStream, "scrollHeight", { value: 2000, configurable: true });
+
+  fireEvent.scroll(remountedStream);
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const before = readTranscriptReadState(id);
+
+  remountedStream.scrollTop = row.movedScrollTop;
+  fireEvent.scroll(remountedStream);
+
+  await waitFor(() => expect(readTranscriptReadState(id).turnOffset).toBe(before.turnOffset - row.movedScrollTop));
+  expect(readTranscriptReadState(id).activeTurn).toBe(before.activeTurn);
+});
+
 describe("restoreGuards", () => {
   for (const row of fixture.restoreGuards) {
     it(row.name, async () => {
