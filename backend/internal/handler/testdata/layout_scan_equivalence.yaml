@@ -94,3 +94,71 @@
 - name: history-sections
   why: earlierHistory sections accumulate omittedImages and track per-section UsagePresent and StoredTurns
   document: '{"sessionDetail":{"turns":[{"contentParts":[{"type":"image","image":{"omittedReason":"main"}}]}],"earlierHistory":[{"state":"archived","turns":[{"usage":{"h":1}},{"contentParts":[{"type":"image","image":{"omittedReason":"hist1"}}]}]},{"state":"empty","turns":null}]}}'
+
+- name: duplicate-image-merges-into-existing-struct
+  why: encoding/json merges duplicate image objects into the existing *struct so omittedReason survives a later empty image object
+  document: '{"sessionDetail":{"turns":[{"contentParts":[{"type":"image","image":{"omittedReason":"x"},"image":{}}]}]}}'
+
+- name: duplicate-image-null-clears-pointer
+  why: encoding/json sets the *struct image pointer to nil when a duplicate image member is null
+  document: '{"sessionDetail":{"turns":[{"contentParts":[{"type":"image","image":{"omittedReason":"x"},"image":null}]}]}}'
+
+- name: duplicate-image-empty-reason-overwrites
+  why: an explicit empty string in a duplicate image object overwrites an earlier omittedReason
+  document: '{"sessionDetail":{"turns":[{"contentParts":[{"type":"image","image":{"omittedReason":"x"},"image":{"omittedReason":""}}]}]}}'
+
+- name: duplicate-omitted-reason-null-is-noop
+  why: unmarshaling null into a Go string is a no-op so an earlier omittedReason survives
+  document: '{"sessionDetail":{"turns":[{"contentParts":[{"type":"image","image":{"omittedReason":"x","omittedReason":null}}]}]}}'
+
+- name: duplicate-part-type-null-is-noop
+  why: unmarshaling null into a Go string is a no-op so an earlier type image survives
+  document: '{"sessionDetail":{"turns":[{"contentParts":[{"type":"image","type":null,"image":{"omittedReason":"x"}}]}]}}'
+
+- name: duplicate-tool-calls-last-wins
+  why: duplicate toolCalls members use last-wins semantics including null after an array and array after null
+  document: '{"sessionDetail":{"turns":[{"toolCalls":[{"usage":{"a":1}}],"toolCalls":null},{"toolCalls":null,"toolCalls":[{"usage":{"b":2}}]}]}}'
+
+- name: duplicate-tool-call-usage-last-wins
+  why: duplicate usage members inside a toolCall object use last-wins semantics including null after a value
+  document: '{"sessionDetail":{"turns":[{"toolCalls":[{"usage":{"a":1},"usage":null},{"usage":null,"usage":{"b":2}}]}]}}'
+
+- name: duplicate-content-parts-last-wins
+  why: duplicate contentParts slices overwrite earlier elements and null clears the slice
+  document: '{"sessionDetail":{"turns":[{"contentParts":[{"type":"image","image":{"omittedReason":"dropped"}}],"contentParts":null},{"contentParts":[{"type":"image","image":{"omittedReason":"dropped2"}}],"contentParts":[{"type":"image","image":{"omittedReason":"kept"}}]}]}}'
+
+- name: envelope-missing-session-detail
+  why: envelope without sessionDetail fails with an error
+  document: '{"version":1}'
+
+- name: envelope-duplicate-session-detail
+  why: envelope with two sessionDetail members fails with an error
+  document: '{"sessionDetail":{},"sessionDetail":{}}'
+
+- name: envelope-trailing-content
+  why: trailing tokens after the envelope object fail with an error
+  document: '{"sessionDetail":{"turns":[]}} 123'
+
+- name: envelope-non-object-root
+  why: non-object root values fail with an error
+  document: '[{"sessionDetail":{}}]'
+
+- name: envelope-native-metadata-spans
+  why: nativeMetadata spans are recorded accurately in both sessionDetail and earlierHistory
+  document: '{"sessionDetail":{"nativeMetadata":{"a":1},"turns":[{"usage":{"x":1}}],"earlierHistory":[{"nativeMetadata":[1,2],"turns":[]}]}}'
+
+- name: envelope-non-array-earlier-history
+  why: non-array earlierHistory fails with an error
+  document: '{"sessionDetail":{"earlierHistory":{}}}'
+
+- name: truncation-mid-string
+  why: EOF inside a turn string fails the pass
+  document: '{"sessionDetail":{"turns":[{"text":"unterminated'
+
+- name: truncation-mid-escape
+  why: EOF inside a string unicode escape fails the pass
+  document: '{"sessionDetail":{"turns":[{"text":"\u00'
+
+- name: truncation-mid-literal
+  why: EOF inside a JSON literal fails the pass
+  document: '{"sessionDetail":{"turns":[tru'

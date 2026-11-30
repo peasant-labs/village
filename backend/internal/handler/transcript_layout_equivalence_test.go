@@ -49,6 +49,23 @@ var requiredLayoutScanEquivalenceCases = []string{
 	"empty-array",
 	"null-turns-and-null-elements",
 	"history-sections",
+	"duplicate-image-merges-into-existing-struct",
+	"duplicate-image-null-clears-pointer",
+	"duplicate-image-empty-reason-overwrites",
+	"duplicate-omitted-reason-null-is-noop",
+	"duplicate-part-type-null-is-noop",
+	"duplicate-tool-calls-last-wins",
+	"duplicate-tool-call-usage-last-wins",
+	"duplicate-content-parts-last-wins",
+	"envelope-missing-session-detail",
+	"envelope-duplicate-session-detail",
+	"envelope-trailing-content",
+	"envelope-non-object-root",
+	"envelope-native-metadata-spans",
+	"envelope-non-array-earlier-history",
+	"truncation-mid-string",
+	"truncation-mid-escape",
+	"truncation-mid-literal",
 }
 
 func loadLayoutScanEquivalenceCases(t testing.TB) []layoutScanEquivalenceCase {
