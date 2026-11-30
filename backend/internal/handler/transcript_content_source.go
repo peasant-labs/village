@@ -999,27 +999,63 @@ func decodeTurnFactsFallback(turnBytes []byte, usage *schema.TranscriptUsagePres
 	}
 }
 
-func (s *turnByteScanner) scanTurnObject(depth int) (hasUsage bool, omitted int, fallback bool, typeErr bool, err error) {
-	var directUsage, toolUsage bool
-	err = s.scanObject(depth, func(key []byte, hasEscOrNonASCII bool, valDepth int) error {
+type fieldSpec struct {
+	name string
+	scan func(valDepth int) error
+}
+
+func (s *turnByteScanner) scanObjectFields(depth int, fallback *bool, fields ...fieldSpec) error {
+	return s.scanObject(depth, func(key []byte, hasEscOrNonASCII bool, valDepth int) error {
 		if hasEscOrNonASCII {
-			fallback = true
+			*fallback = true
 			return s.skipValue(valDepth)
 		}
-		switch matchKey(key, "usage") {
-		case keyExact:
+		for _, f := range fields {
+			switch matchKey(key, f.name) {
+			case keyExact:
+				return f.scan(valDepth)
+			case keyFold:
+				*fallback = true
+				return s.skipValue(valDepth)
+			}
+		}
+		return s.skipValue(valDepth)
+	})
+}
+
+func (s *turnByteScanner) scanStringField(valDepth int, fallback, typeErr *bool, onValue func(raw []byte)) error {
+	if s.consumeNull() {
+		// Unmarshaling null into a Go string is a no-op.
+		return nil
+	}
+	if s.doc[s.pos] != '"' {
+		*typeErr = true
+		return s.skipValue(valDepth)
+	}
+	vStart, vEnd, vEsc, err := s.scanStringBytes()
+	if err != nil {
+		return err
+	}
+	if vEsc {
+		*fallback = true
+	} else {
+		onValue(s.doc[vStart:vEnd])
+	}
+	return nil
+}
+
+func (s *turnByteScanner) scanTurnObject(depth int) (hasUsage bool, omitted int, fallback bool, typeErr bool, err error) {
+	var directUsage, toolUsage bool
+	err = s.scanObjectFields(depth, &fallback,
+		fieldSpec{name: "usage", scan: func(valDepth int) error {
 			if s.consumeNull() {
 				directUsage = false
 				return nil
 			}
 			directUsage = true
 			return s.skipValue(valDepth)
-		case keyFold:
-			fallback = true
-			return s.skipValue(valDepth)
-		}
-		switch matchKey(key, "toolCalls") {
-		case keyExact:
+		}},
+		fieldSpec{name: "toolCalls", scan: func(valDepth int) error {
 			if s.consumeNull() {
 				toolUsage = false
 				return nil
@@ -1037,12 +1073,8 @@ func (s *turnByteScanner) scanTurnObject(depth int) (hasUsage bool, omitted int,
 			}
 			toolUsage = false
 			return s.skipValue(valDepth)
-		case keyFold:
-			fallback = true
-			return s.skipValue(valDepth)
-		}
-		switch matchKey(key, "contentParts") {
-		case keyExact:
+		}},
+		fieldSpec{name: "contentParts", scan: func(valDepth int) error {
 			if s.consumeNull() {
 				omitted = 0
 				return nil
@@ -1060,12 +1092,8 @@ func (s *turnByteScanner) scanTurnObject(depth int) (hasUsage bool, omitted int,
 			}
 			typeErr = true
 			return s.skipValue(valDepth)
-		case keyFold:
-			fallback = true
-			return s.skipValue(valDepth)
-		}
-		return s.skipValue(valDepth)
-	})
+		}},
+	)
 	return directUsage || toolUsage, omitted, fallback, typeErr, err
 }
 
@@ -1075,26 +1103,16 @@ func (s *turnByteScanner) scanToolCallsArray(depth int) (anyUsage bool, fallback
 			return s.skipValue(elemDepth)
 		}
 		var hasUsage bool
-		if scanErr := s.scanObject(elemDepth, func(key []byte, hasEscOrNonASCII bool, valDepth int) error {
-			if hasEscOrNonASCII {
-				fallback = true
-				return s.skipValue(valDepth)
-			}
-			switch matchKey(key, "usage") {
-			case keyExact:
+		if scanErr := s.scanObjectFields(elemDepth, &fallback,
+			fieldSpec{name: "usage", scan: func(valDepth int) error {
 				if s.consumeNull() {
 					hasUsage = false
 					return nil
 				}
 				hasUsage = true
 				return s.skipValue(valDepth)
-			case keyFold:
-				fallback = true
-				return s.skipValue(valDepth)
-			default:
-				return s.skipValue(valDepth)
-			}
-		}); scanErr != nil {
+			}},
+		); scanErr != nil {
 			return scanErr
 		}
 		if hasUsage {
@@ -1111,37 +1129,13 @@ func (s *turnByteScanner) scanContentPartsArray(depth int) (omitted int, fallbac
 			return s.skipValue(elemDepth)
 		}
 		var isImage, hasReason, partTypeErr bool
-		if scanErr := s.scanObject(elemDepth, func(key []byte, hasEscOrNonASCII bool, valDepth int) error {
-			if hasEscOrNonASCII {
-				fallback = true
-				return s.skipValue(valDepth)
-			}
-			switch matchKey(key, "type") {
-			case keyExact:
-				if s.consumeNull() {
-					// Unmarshaling null into a Go string is a no-op.
-					return nil
-				}
-				if s.doc[s.pos] != '"' {
-					partTypeErr = true
-					return s.skipValue(valDepth)
-				}
-				vStart, vEnd, vEsc, strErr := s.scanStringBytes()
-				if strErr != nil {
-					return strErr
-				}
-				if vEsc {
-					fallback = true
-				} else {
-					isImage = string(s.doc[vStart:vEnd]) == string(schema.TurnPartTypeImage)
-				}
-				return nil
-			case keyFold:
-				fallback = true
-				return s.skipValue(valDepth)
-			}
-			switch matchKey(key, "image") {
-			case keyExact:
+		if scanErr := s.scanObjectFields(elemDepth, &fallback,
+			fieldSpec{name: "type", scan: func(valDepth int) error {
+				return s.scanStringField(valDepth, &fallback, &partTypeErr, func(raw []byte) {
+					isImage = string(raw) == string(schema.TurnPartTypeImage)
+				})
+			}},
+			fieldSpec{name: "image", scan: func(valDepth int) error {
 				if s.consumeNull() {
 					// Null clears the *struct pointer.
 					hasReason = false
@@ -1163,12 +1157,8 @@ func (s *turnByteScanner) scanContentPartsArray(depth int) (omitted int, fallbac
 					partTypeErr = true
 				}
 				return nil
-			case keyFold:
-				fallback = true
-				return s.skipValue(valDepth)
-			}
-			return s.skipValue(valDepth)
-		}); scanErr != nil {
+			}},
+		); scanErr != nil {
 			return scanErr
 		}
 		if !partTypeErr && isImage && hasReason {
@@ -1180,38 +1170,13 @@ func (s *turnByteScanner) scanContentPartsArray(depth int) (omitted int, fallbac
 }
 
 func (s *turnByteScanner) scanPartImageObject(depth int, hasReason *bool) (fallback bool, typeErr bool, err error) {
-	err = s.scanObject(depth, func(key []byte, hasEscOrNonASCII bool, valDepth int) error {
-		if hasEscOrNonASCII {
-			fallback = true
-			return s.skipValue(valDepth)
-		}
-		switch matchKey(key, "omittedReason") {
-		case keyExact:
-			if s.consumeNull() {
-				// Unmarshaling null into a Go string is a no-op.
-				return nil
-			}
-			if s.doc[s.pos] != '"' {
-				typeErr = true
-				return s.skipValue(valDepth)
-			}
-			rStart, rEnd, rEsc, strErr := s.scanStringBytes()
-			if strErr != nil {
-				return strErr
-			}
-			if rEsc {
-				fallback = true
-			} else {
-				*hasReason = rEnd > rStart
-			}
-			return nil
-		case keyFold:
-			fallback = true
-			return s.skipValue(valDepth)
-		default:
-			return s.skipValue(valDepth)
-		}
-	})
+	err = s.scanObjectFields(depth, &fallback,
+		fieldSpec{name: "omittedReason", scan: func(valDepth int) error {
+			return s.scanStringField(valDepth, &fallback, &typeErr, func(raw []byte) {
+				*hasReason = len(raw) > 0
+			})
+		}},
+	)
 	return fallback, typeErr, err
 }
 
