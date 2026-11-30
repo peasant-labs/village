@@ -71,6 +71,8 @@ var requiredLayoutScanEquivalenceCases = []string{
 	"trailing-fraction-after-history-turn-array",
 	"trailing-literal-after-turn-array",
 	"trailing-string-after-turn-array",
+	"escaped-fact-string-values",
+	"content-parts-non-string-type",
 }
 
 func loadLayoutScanEquivalenceCases(t testing.TB) []layoutScanEquivalenceCase {

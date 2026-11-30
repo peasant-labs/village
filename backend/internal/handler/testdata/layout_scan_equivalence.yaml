@@ -182,3 +182,11 @@
 - name: trailing-string-after-turn-array
   why: trailing string after turns array must fail
   document: '{"sessionDetail":{"turns":[]"str"}}'
+
+- name: escaped-fact-string-values
+  why: escaped string values in type and omittedReason fall back to full decode and match encoding/json
+  document: '{"sessionDetail":{"turns":[{"contentParts":[{"type":"ima\u0067e","image":{"omittedReason":"\"quoted\"-\u0078"}}]},{"contentParts":[{"type":"image","image":{"omittedReason":"\\\""}},{"type":"te\u0078t","image":{"omittedReason":"ignored"}}]}]}}'
+
+- name: content-parts-non-string-type
+  why: non-string type member in contentParts skips the part without failing the turn or sibling parts
+  document: '{"sessionDetail":{"turns":[{"usage":{"a":1},"contentParts":[{"type":123,"image":{"omittedReason":"ignored-number"}},{"type":true,"image":{"omittedReason":"ignored-bool"}},{"type":{"nested":"obj"},"image":{"omittedReason":"ignored-object"}},{"type":["arr"],"image":{"omittedReason":"ignored-array"}},{"type":123,"type":"image","image":{"omittedReason":"ignored-dup"}},{"type":"image","image":{"omittedReason":"kept"}}]}]}}'
