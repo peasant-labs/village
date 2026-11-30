@@ -66,6 +66,11 @@ var requiredLayoutScanEquivalenceCases = []string{
 	"truncation-mid-string",
 	"truncation-mid-escape",
 	"truncation-mid-literal",
+	"trailing-fraction-after-turn-array",
+	"trailing-exponent-after-turn-array",
+	"trailing-fraction-after-history-turn-array",
+	"trailing-literal-after-turn-array",
+	"trailing-string-after-turn-array",
 }
 
 func loadLayoutScanEquivalenceCases(t testing.TB) []layoutScanEquivalenceCase {

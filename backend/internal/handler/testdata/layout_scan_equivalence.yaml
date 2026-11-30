@@ -162,3 +162,23 @@
 - name: truncation-mid-literal
   why: EOF inside a JSON literal fails the pass
   document: '{"sessionDetail":{"turns":[tru'
+
+- name: trailing-fraction-after-turn-array
+  why: trailing .5 after turns array must fail and never join a decoder resync token
+  document: '{"sessionDetail":{"turns":[].5}}'
+
+- name: trailing-exponent-after-turn-array
+  why: trailing e1 after turns array must fail and never join a decoder resync token
+  document: '{"sessionDetail":{"turns":[]e1}}'
+
+- name: trailing-fraction-after-history-turn-array
+  why: trailing .5 after earlierHistory turns array must fail and never join a decoder resync token
+  document: '{"sessionDetail":{"earlierHistory":[{"turns":[].5}]}}'
+
+- name: trailing-literal-after-turn-array
+  why: trailing true or null after turns array must fail
+  document: '{"sessionDetail":{"turns":[]true}}'
+
+- name: trailing-string-after-turn-array
+  why: trailing string after turns array must fail
+  document: '{"sessionDetail":{"turns":[]"str"}}'

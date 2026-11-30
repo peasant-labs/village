@@ -878,11 +878,11 @@ func (s *layoutScanner) turnArray(inHistory bool) (partitionLayout, error) {
 // earlierHistory[i] when inHistory is true) so subsequent More()/Token() calls
 // and s.offset() continue seamlessly.
 func (s *layoutScanner) resyncAfterTurnArray(end int, inHistory bool) error {
-	prefix := `{"_":{"_":0`
-	tokens := 5
+	prefix := `{"_":{"_":[]`
+	tokens := 6
 	if inHistory {
-		prefix = `{"_":{"_":[{"_":0`
-		tokens = 8
+		prefix = `{"_":{"_":[{"_":[]`
+		tokens = 9
 	}
 	s.dec = json.NewDecoder(io.MultiReader(strings.NewReader(prefix), bytes.NewReader(s.doc[end:])))
 	for range tokens {
