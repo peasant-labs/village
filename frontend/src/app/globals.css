@@ -706,6 +706,28 @@ textarea::placeholder {
   pointer-events: none;
 }
 
+/* A session the collective already holds: the box is locked and carries a
+   muted tick drawn like fairtrade's own checked tick, so "already contributed"
+   reads as a finished box rather than a faint empty one. Neutral ink, not
+   amber: amber marks the member's own selection, and this row is not in it.
+   The tick is a real element, as the mixed dash is, so every engine paints it. */
+.check .check-box[data-contributed='true']:disabled {
+  opacity: 1;
+  background: var(--surface-2);
+  border-color: var(--rule-strong);
+}
+.contribute-check__done {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 5px;
+  height: 9px;
+  border: solid var(--ink-3);
+  border-width: 0 2px 2px 0;
+  transform: translate(-50%, -60%) rotate(45deg);
+  pointer-events: none;
+}
+
 /* Single-line hierarchy connector for the contribute tree.
 
    The whole visible hierarchy is traced by ONE continuous connector: a single

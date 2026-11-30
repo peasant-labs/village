@@ -79,7 +79,7 @@ function SessionRowView({
   const isActive = previewId === id;
   const rowRef = useCallback((element: HTMLDivElement | null) => setRowElement(`s:${id}`, element), [id, setRowElement]);
   // A root whose own row is live can still carry helpers that are not, so it
-  // is disabled only when nothing in its family can be selected.
+  // is locked as contributed only when its whole family already is.
   const disabled = family.every(isLockedRow);
   return (
     <div
@@ -92,7 +92,7 @@ function SessionRowView({
     >
       <TriStateCheckbox
         state={familyState(selection, family)}
-        disabled={disabled}
+        contributed={disabled}
         onChange={() => onSelectionChange((previous) => toggleFamily(previous, family))}
         label={`select transcript ${label}`}
       />
@@ -194,7 +194,7 @@ function BranchView({
             on the project is what takes every matching session. */}
         <TriStateCheckbox
           state={familyState(rowProps.selection, branch.rows)}
-          disabled={branch.rows.every(isLockedRow)}
+          contributed={branch.rows.every(isLockedRow)}
           onChange={() => rowProps.onSelectionChange((previous) => toggleFamily(previous, branch.rows))}
           label={`select the loaded transcripts on branch ${branch.label}`}
         />

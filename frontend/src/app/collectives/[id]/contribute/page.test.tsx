@@ -379,7 +379,11 @@ describe("the paged contribute route", () => {
 
     const locked = sessionRow(c.expect.locked as string);
     expect(within(locked).getByText(ContributeLabel.AlreadyContributed.wire)).toBeInTheDocument();
+    // A contributed row is locked with a tick, but is not in the selection.
     expect(checkboxOf(locked)).toBeDisabled();
+    expect(checkboxOf(locked)).not.toBeChecked();
+    expect(checkboxOf(locked)).toHaveAttribute("data-contributed", "true");
+    expect(locked.querySelector(".contribute-check__done")).not.toBeNull();
   });
 
   it("select-all-takes-the-snapshot-and-submits-it", async () => {
