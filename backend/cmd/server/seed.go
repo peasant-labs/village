@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/peasant-labs/schema"
 	"github.com/peasant-labs/village/backend/internal/config"
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 	"github.com/peasant-labs/village/backend/internal/handler"
@@ -33,7 +34,7 @@ type seedProfile struct {
 // seeded data exercises the same grouping real published data does.
 type seedTranscript struct {
 	ID, OwnerID, LocalID, Title, Visibility, Provider string
-	ProjectHash                                       string `yaml:"projecthash"`
+	ProjectHash                                       schema.ProjectHash `yaml:"projecthash"`
 }
 
 type systemTranscriptCreator interface {
@@ -54,7 +55,45 @@ func loadSeedProfiles() ([]seedProfile, error) {
 	if len(profiles) != 2 {
 		return nil, fmt.Errorf("development seed fixture has %d profiles, want exactly 2", len(profiles))
 	}
+	for _, profile := range profiles {
+		for _, item := range profile.Transcripts {
+			if err := checkSeedTranscriptContract(item); err != nil {
+				return nil, fmt.Errorf("development seed profile %q transcript %q: %w", profile.Name, item.LocalID, err)
+			}
+		}
+	}
 	return profiles, nil
+}
+
+// checkSeedTranscriptContract refuses a seeded row outside the wire contract,
+// because the frontend parses each response strictly and one such row makes it
+// refuse the whole response.
+func checkSeedTranscriptContract(item seedTranscript) error {
+	if err := item.ProjectHash.Validate(); err != nil {
+		return err
+	}
+	if _, err := schema.NewSessionID(item.LocalID); err != nil {
+		return err
+	}
+	for _, id := range []string{item.ID, item.OwnerID} {
+		if err := checkSeedUUID(id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkSeedUUID accepts only RFC 4122 UUIDs (version 1 to 8, variant 10xx),
+// the form the frontend's strict UUID check requires.
+func checkSeedUUID(id string) error {
+	parsed, err := uuid.Parse(id)
+	if err != nil {
+		return fmt.Errorf("id %q is not a UUID: %w", id, err)
+	}
+	if parsed.Variant() != uuid.RFC4122 || parsed.Version() < 1 || parsed.Version() > 8 {
+		return fmt.Errorf("id %q is not an RFC 4122 UUID (version %d, variant %s)", id, parsed.Version(), parsed.Variant())
+	}
+	return nil
 }
 
 func runSeed(ctx context.Context, mode runtimeMode, cfg *config.Config, pool *pgxpool.Pool, blobs storage.TranscriptBlobStore) error {
@@ -106,7 +145,7 @@ func runSeedWithCreator(ctx context.Context, mode runtimeMode, pool *pgxpool.Poo
 		// like a person's session. Every writer of this row must name a menu
 		// member: the column's CHECK rejects the Go zero value outright, so a
 		// caller cannot leave the question unanswered by accident.
-		params := sqlc.CreateTranscriptParams{ID: pgtype.UUID{Bytes: id, Valid: true}, OwnerID: pgtype.UUID{Bytes: owner, Valid: true}, LocalID: item.LocalID, Title: pgtype.Text{String: item.Title, Valid: true}, Visibility: item.Visibility, ModelProvider: item.Provider, BlobKey: string(descriptor.ObjectKey()), BlobSizeBytes: pgtype.Int8{Int64: identity.PlaintextSize(), Valid: true}, ProjectHash: item.ProjectHash, SchemaVersion: "2", ContentHash: pgtype.Text{String: string(identity.Hash()), Valid: true}, WrappedDataKey: descriptor.WrappedDEK(), EncryptionAlgorithm: string(descriptor.Algorithm()), KeyVersion: int32(descriptor.KeyVersion()), SessionOrigin: sessionorigin.Unknown.String()}
+		params := sqlc.CreateTranscriptParams{ID: pgtype.UUID{Bytes: id, Valid: true}, OwnerID: pgtype.UUID{Bytes: owner, Valid: true}, LocalID: item.LocalID, Title: pgtype.Text{String: item.Title, Valid: true}, Visibility: item.Visibility, ModelProvider: item.Provider, BlobKey: string(descriptor.ObjectKey()), BlobSizeBytes: pgtype.Int8{Int64: identity.PlaintextSize(), Valid: true}, ProjectHash: item.ProjectHash.String(), SchemaVersion: "2", ContentHash: pgtype.Text{String: string(identity.Hash()), Valid: true}, WrappedDataKey: descriptor.WrappedDEK(), EncryptionAlgorithm: string(descriptor.Algorithm()), KeyVersion: int32(descriptor.KeyVersion()), SessionOrigin: sessionorigin.Unknown.String()}
 		result := creator.CreateTranscriptAsSystemResult(ctx, params)
 		if result.Completion != handler.TransactionCommitted && result.Err == nil {
 			result.Err = errors.New("system transcript persistence returned a non-committed completion without a cause; inspect the persistence implementation")

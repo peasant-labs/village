@@ -21,7 +21,7 @@
 
 -- Edit these two if you want to target a different collective / user:
 \set collective_id '315ba58d-45d2-4df9-a0e6-c8b80c25a5ae'
-\set pending_user_id 'a0000000-0000-0000-0000-000000000002'
+\set pending_user_id 'a0000000-0000-4000-8000-000000000002'
 
 \echo ''
 \echo '>>> If you hit a foreign-key error on group_members, run `make seed` first.'
