@@ -14,8 +14,8 @@ importers:
         specifier: 0.6.1
         version: 0.6.1(@types/react@19.2.17)(@xyflow/react@12.11.1(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(immer@11.1.8)(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(react-dom@19.2.3(react@19.2.3))(react-is@18.3.1)(react@19.2.3)(redux@5.0.1)(supports-color@7.2.0)
       '@peasant-labs/schema':
-        specifier: 0.66.1
-        version: 0.66.1
+        specifier: 0.67.0
+        version: 0.67.0
       '@tanstack/react-query':
         specifier: ^5.90.21
         version: 5.101.2(react@19.2.3)
@@ -649,8 +649,8 @@ packages:
     resolution: {integrity: sha512-CeZMr3D8Wk7ZNVR9P5WhO/OOnwBlj85zlBKhn+w9S9UAuPPs/mfXJBT72jj4FjpdWbmQtYGYRhJQdNUsEW/wcw==}
     engines: {node: '>=26'}
 
-  '@peasant-labs/schema@0.66.1':
-    resolution: {integrity: sha512-EBfqmSJt0QASaxLaeN/l7xU3vfmtwlC/qEtEYXhHzodCRW2dP82x3mzIZB0TDT4zynYC1CJA1tTu8BA4Gout5A==}
+  '@peasant-labs/schema@0.67.0':
+    resolution: {integrity: sha512-2oYUXmCpH7vnf72jZj/RIKFV/ubnYdzcLOQ2vA6E7RgUA/1dnyrxav4USvwfdtAeqjNbXwNHXutLJsbCdxw8wQ==}
     engines: {node: '>=26'}
 
   '@playwright/test@1.63.0':
@@ -4360,7 +4360,7 @@ snapshots:
       yaml: 2.9.0
       zod: 4.4.3
 
-  '@peasant-labs/schema@0.66.1':
+  '@peasant-labs/schema@0.67.0':
     dependencies:
       yaml: 2.9.0
       zod: 4.4.3

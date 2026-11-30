@@ -1,7 +1,7 @@
-# Digest of `village-api-0.48.0.json` as built and uploaded by the Schema v0.66.1
-# release (asset 810172649, sha256:6cc14a17…9c9edefcfd). The
-# bytes are identical to the v0.66.1 module's embedded generated file.
-name: published-village-api-0.48.0
-module: v0.66.1
-version: 0.48.0
-sha256: 6cc14a172711f1c3f13d106a4e6ae89aee7c0740cfe59bb374e4fc9c9edefcfd
+# Digest of `village-api-0.49.0.json` as built and uploaded by the Schema v0.67.0
+# release (asset 811039098, sha256:eed591c7…914a0dca15). The
+# bytes are identical to the v0.67.0 module's embedded generated file.
+name: published-village-api-0.49.0
+module: v0.67.0
+version: 0.49.0
+sha256: eed591c7d5c8ddc0dc77602e43c5433171d16cc08c25264ca78eee914a0dca15
