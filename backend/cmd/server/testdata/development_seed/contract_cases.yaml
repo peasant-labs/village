@@ -1,0 +1,18 @@
+# Seed rows the loader must accept or refuse. The frontend parses responses
+# strictly, so one seeded row outside the wire contract makes a whole page fail.
+rows:
+  - {name: contract row accepted, id: c0000000-0000-4000-8000-000000000001, ownerid: a0000000-0000-4000-8000-000000000001, localid: sess_case1, projecthash: 9fb16b0c1d3a8a3e4a9d1f0f4d7c4a2e1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e, want_error: false}
+  - {name: short project hash refused, id: c0000000-0000-4000-8000-000000000001, ownerid: a0000000-0000-4000-8000-000000000001, localid: sess_case1, projecthash: 3fa9c2e1b0d4, want_error: true}
+  - {name: uppercase project hash refused, id: c0000000-0000-4000-8000-000000000001, ownerid: a0000000-0000-4000-8000-000000000001, localid: sess_case1, projecthash: 9FB16B0C1D3A8A3E4A9D1F0F4D7C4A2E1B0C9D8E7F6A5B4C3D2E1F0A9B8C7D6E, want_error: true}
+  - {name: version zero transcript id refused, id: c0000000-0000-0000-0000-000000000001, ownerid: a0000000-0000-4000-8000-000000000001, localid: sess_case1, projecthash: 9fb16b0c1d3a8a3e4a9d1f0f4d7c4a2e1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e, want_error: true}
+  - {name: version zero owner id refused, id: c0000000-0000-4000-8000-000000000001, ownerid: a0000000-0000-0000-0000-000000000001, localid: sess_case1, projecthash: 9fb16b0c1d3a8a3e4a9d1f0f4d7c4a2e1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e, want_error: true}
+  - {name: non RFC variant refused, id: c0000000-0000-4000-0000-000000000001, ownerid: a0000000-0000-4000-8000-000000000001, localid: sess_case1, projecthash: 9fb16b0c1d3a8a3e4a9d1f0f4d7c4a2e1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e, want_error: true}
+  - {name: malformed id refused, id: not-a-uuid, ownerid: a0000000-0000-4000-8000-000000000001, localid: sess_case1, projecthash: 9fb16b0c1d3a8a3e4a9d1f0f4d7c4a2e1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e, want_error: true}
+  - {name: free-form local id refused, id: c0000000-0000-4000-8000-000000000001, ownerid: a0000000-0000-4000-8000-000000000001, localid: local-001, projecthash: 9fb16b0c1d3a8a3e4a9d1f0f4d7c4a2e1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e, want_error: true}
+# SQL seed scripts whose UUID literals must all be RFC 4122 (or the nil system
+# actor, which the strict check also accepts).
+sql_scripts:
+  - scripts/seed.sql
+  - scripts/seed-privacy-features.sql
+  - scripts/dev-pending-demo.sql
+  - scripts/dev-pending-member-demo.sql
