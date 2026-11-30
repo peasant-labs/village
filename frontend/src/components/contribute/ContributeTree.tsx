@@ -104,7 +104,7 @@ function SessionRow({
     >
       <TriStateCheckbox
         state={state}
-        disabled={session.locked}
+        contributed={session.locked}
         onChange={() => onToggleNode(session)}
         label={`select transcript ${session.label}`}
       />
