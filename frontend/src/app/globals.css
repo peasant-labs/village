@@ -710,7 +710,10 @@ textarea::placeholder {
    muted tick drawn like fairtrade's own checked tick, so "already contributed"
    reads as a finished box rather than a faint empty one. Neutral ink, not
    amber: amber marks the member's own selection, and this row is not in it.
-   The tick is a real element, as the mixed dash is, so every engine paints it. */
+   The tick is a real element, as the mixed dash is, so every engine paints it.
+   It is centred on the box, not the label: the label is a row that also holds
+   the gap and any text, and the box is the first item, var(--ic-lg) square,
+   vertically centred. */
 .check .check-box[data-contributed='true']:disabled {
   opacity: 1;
   background: var(--surface-2);
@@ -718,7 +721,7 @@ textarea::placeholder {
 }
 .contribute-check__done {
   position: absolute;
-  left: 50%;
+  left: calc(var(--ic-lg) / 2);
   top: 50%;
   width: 5px;
   height: 9px;
