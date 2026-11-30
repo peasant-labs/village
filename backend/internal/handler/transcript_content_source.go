@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"io"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"unicode/utf8"
@@ -679,24 +681,26 @@ func (l contentLayout) metadataView(document []byte) ([]byte, byteSpan) {
 	return view, byteSpan{Start: l.Detail.Start, End: l.Detail.End - removed}
 }
 
-// layoutScanner walks a document with a byte cursor so that offsets are exact
-// and large turn arrays can be scanned in place without per-turn decoding.
+// layoutScanner walks a document with a token decoder so that offsets are
+// exact. Every value it does not need is skipped whole.
 type layoutScanner struct {
 	doc           []byte
-	pos           int
+	dec           *json.Decoder
+	baseOffset    int64
 	omittedImages int
 }
 
-const layoutMaxNestingDepth = 10000
+func (s *layoutScanner) offset() int64 {
+	return s.baseOffset + s.dec.InputOffset()
+}
 
 func scanContentLayout(document []byte) (contentLayout, error) {
-	scanner := layoutScanner{doc: document}
+	scanner := layoutScanner{doc: document, dec: json.NewDecoder(bytes.NewReader(document))}
 	layout, err := scanner.envelope()
 	if err != nil {
 		return contentLayout{}, fmt.Errorf("the stored document has no indexable structure in handler.scanContentLayout: %w; nothing was indexed; republish the transcript", err)
 	}
-	scanner.skipWS()
-	if scanner.pos != len(scanner.doc) {
+	if _, err := scanner.dec.Token(); !errors.Is(err, io.EOF) {
 		return contentLayout{}, errors.New("the stored document has content after its envelope in handler.scanContentLayout; nothing was indexed; republish the transcript")
 	}
 	layout.OmittedImages = scanner.omittedImages
@@ -706,9 +710,9 @@ func scanContentLayout(document []byte) (contentLayout, error) {
 func (s *layoutScanner) envelope() (contentLayout, error) {
 	var layout contentLayout
 	seenDetail := false
-	err := s.members(0, func(key string) error {
+	err := s.members(func(key string) error {
 		if key != "sessionDetail" {
-			_, err := s.skip(1)
+			_, err := s.skip()
 			return err
 		}
 		if seenDetail {
@@ -734,7 +738,7 @@ const detailHarnessKey = "harness"
 
 func (s *layoutScanner) detail(layout *contentLayout) (byteSpan, error) {
 	seen := map[string]bool{}
-	return s.object(1, func(key string) error {
+	return s.object(func(key string) error {
 		switch key {
 		case detailHarnessKey, "turns", "earlierHistory", "nativeMetadata":
 			if seen[key] {
@@ -742,12 +746,12 @@ func (s *layoutScanner) detail(layout *contentLayout) (byteSpan, error) {
 			}
 			seen[key] = true
 		default:
-			_, err := s.skip(2)
+			_, err := s.skip()
 			return err
 		}
 		switch key {
 		case detailHarnessKey:
-			raw, err := s.skip(2)
+			raw, err := s.skip()
 			if err != nil {
 				return err
 			}
@@ -759,12 +763,12 @@ func (s *layoutScanner) detail(layout *contentLayout) (byteSpan, error) {
 				layout.Harness = *harness
 			}
 		case "turns":
-			partition, err := s.turnArray(2)
+			partition, err := s.turnArray(false)
 			partition.Native = layout.Main.Native
 			layout.Main = partition
 			return err
 		case "nativeMetadata":
-			value, err := s.skip(2)
+			value, err := s.skip()
 			if err != nil {
 				return err
 			}
@@ -777,46 +781,36 @@ func (s *layoutScanner) detail(layout *contentLayout) (byteSpan, error) {
 }
 
 func (s *layoutScanner) history(layout *contentLayout) error {
-	s.skipWS()
-	if s.consumeNull() {
+	token, err := s.dec.Token()
+	if err != nil {
+		return fmt.Errorf("earlierHistory: %w", err)
+	}
+	if token == nil {
 		return nil // null: no sections
 	}
-	if s.pos >= len(s.doc) || s.doc[s.pos] != '[' {
-		if s.pos < len(s.doc) {
-			if err := s.skipValue(2); err != nil {
-				return fmt.Errorf("earlierHistory: %w", err)
-			}
-		} else {
-			return fmt.Errorf("earlierHistory: %w", io.ErrUnexpectedEOF)
-		}
+	if token != json.Delim('[') {
 		return errors.New("earlierHistory is not an array")
 	}
-	s.pos++ // '['
-	s.skipWS()
-	if s.pos < len(s.doc) && s.doc[s.pos] == ']' {
-		s.pos++
-		return nil
-	}
-	for {
+	for s.dec.More() {
 		partition := partitionLayout{UsagePresent: schema.TranscriptUsageUnknown}
 		seen := false
-		if _, err := s.object(3, func(key string) error {
+		if _, err := s.object(func(key string) error {
 			if key == "state" {
-				value, err := s.skip(4)
+				value, err := s.skip()
 				if err == nil {
 					_ = json.Unmarshal(value.bytes, &partition.State)
 				}
 				return err
 			}
 			if key == "nativeMetadata" {
-				value, err := s.skip(4)
+				value, err := s.skip()
 				if err == nil {
 					partition.Native = value.span
 				}
 				return err
 			}
 			if key != "turns" {
-				_, err := s.skip(4)
+				_, err := s.skip()
 				return err
 			}
 			if seen {
@@ -825,27 +819,15 @@ func (s *layoutScanner) history(layout *contentLayout) error {
 			seen = true
 			var err error
 			prior := partition
-			partition, err = s.turnArray(4)
+			partition, err = s.turnArray(true)
 			partition.State, partition.Native = prior.State, prior.Native
 			return err
 		}); err != nil {
 			return fmt.Errorf("earlierHistory[%d]: %w", len(layout.History), err)
 		}
 		layout.History = append(layout.History, partition)
-		s.skipWS()
-		if s.pos >= len(s.doc) {
-			return io.ErrUnexpectedEOF
-		}
-		if s.doc[s.pos] == ',' {
-			s.pos++
-			continue
-		}
-		if s.doc[s.pos] == ']' {
-			s.pos++
-			return nil
-		}
-		return fmt.Errorf("expected ',' or ']' at %d", s.pos)
 	}
+	return s.close(']')
 }
 
 // storedTurnFacts is the part of one stored turn the structural pass reads. A
@@ -856,84 +838,132 @@ type storedTurnFacts struct {
 	ToolCalls    json.RawMessage   `json:"toolCalls"`
 }
 
-// turnArray reads one value that must be an array or null. Each turn is scanned
-// directly in s.doc without allocating per-turn structs; turns with escaped or
-// case-variant keys fall back to json.Unmarshal for that turn alone.
-func (s *layoutScanner) turnArray(depth int) (partitionLayout, error) {
-	s.skipWS()
-	if s.consumeNull() {
+// turnArray reads one value that must be an array or null. When it sees '[',
+// it byte-scans the array directly in s.doc without per-turn decoding (falling
+// back to json.Unmarshal only for turns with escaped or case-variant keys) and
+// then re-synchronizes s.dec to the array's end offset.
+func (s *layoutScanner) turnArray(inHistory bool) (partitionLayout, error) {
+	token, err := s.dec.Token()
+	if err != nil {
+		return partitionLayout{}, err
+	}
+	if token == nil {
 		return partitionLayout{UsagePresent: schema.TranscriptUsageUnknown}, nil
 	}
-	if s.pos >= len(s.doc) {
-		return partitionLayout{}, io.ErrUnexpectedEOF
-	}
-	if s.doc[s.pos] != '[' {
-		if err := s.skipValue(depth); err != nil {
-			return partitionLayout{}, err
-		}
+	if token != json.Delim('[') {
 		return partitionLayout{}, errors.New("turns is not an array")
 	}
-	if depth >= layoutMaxNestingDepth {
-		return partitionLayout{}, errors.New("exceeded max depth")
-	}
-	start := int64(s.pos)
-	s.pos++ // '['
+	start := s.offset() - 1
 	// Count only typed image parts with a stated omission reason, before the
 	// lazy cook so even a removed row or an unopened history contributes.
-	usage := schema.TranscriptUsageUnknown
-	stored := 0
-	s.skipWS()
-	if s.pos < len(s.doc) && s.doc[s.pos] == ']' {
-		s.pos++
-		return partitionLayout{Turns: byteSpan{Start: start, End: int64(s.pos)}, Present: true, StoredTurns: 0, UsagePresent: usage}, nil
+	// Envelope depth is 2 inside sessionDetail and 4 inside earlierHistory[i].
+	baseDepth := 2
+	if inHistory {
+		baseDepth = 4
 	}
-	elemDepth := depth + 1
-	for {
-		s.skipWS()
-		if s.pos >= len(s.doc) {
-			return partitionLayout{}, io.ErrUnexpectedEOF
+	bs := turnByteScanner{doc: s.doc, pos: int(start)}
+	stored, usage, omitted, err := bs.scanTurnArray(baseDepth)
+	if err != nil {
+		return partitionLayout{}, err
+	}
+	s.omittedImages += omitted
+	if err := s.resyncAfterTurnArray(bs.pos, inHistory); err != nil {
+		return partitionLayout{}, err
+	}
+	return partitionLayout{Turns: byteSpan{Start: start, End: int64(bs.pos)}, Present: true, StoredTurns: stored, UsagePresent: usage}, nil
+}
+
+// resyncAfterTurnArray replaces s.dec over s.doc[end:] while restoring the
+// decoder's open-delimiter stack (envelope -> sessionDetail, plus
+// earlierHistory[i] when inHistory is true) so subsequent More()/Token() calls
+// and s.offset() continue seamlessly.
+func (s *layoutScanner) resyncAfterTurnArray(end int, inHistory bool) error {
+	prefix := `{"_":{"_":0`
+	tokens := 5
+	if inHistory {
+		prefix = `{"_":{"_":[{"_":0`
+		tokens = 8
+	}
+	s.dec = json.NewDecoder(io.MultiReader(strings.NewReader(prefix), bytes.NewReader(s.doc[end:])))
+	for range tokens {
+		if _, err := s.dec.Token(); err != nil {
+			return err
 		}
+	}
+	s.baseOffset = int64(end) - int64(len(prefix))
+	return nil
+}
+
+const layoutMaxNestingDepth = 10000
+
+type keyMatch uint8
+
+const (
+	keyOther keyMatch = iota
+	keyExact
+	keyFold
+)
+
+func matchKey(key []byte, target string) keyMatch {
+	if len(key) != len(target) {
+		return keyOther
+	}
+	if string(key) == target {
+		return keyExact
+	}
+	for i := range key {
+		c1 := key[i]
+		c2 := target[i]
+		if c1 == c2 {
+			continue
+		}
+		if c1 >= 'A' && c1 <= 'Z' {
+			c1 += 'a' - 'A'
+		}
+		if c2 >= 'A' && c2 <= 'Z' {
+			c2 += 'a' - 'A'
+		}
+		if c1 != c2 {
+			return keyOther
+		}
+	}
+	return keyFold
+}
+
+type turnByteScanner struct {
+	doc []byte
+	pos int
+}
+
+func (s *turnByteScanner) scanTurnArray(depth int) (stored int, usage schema.TranscriptUsagePresence, omitted int, err error) {
+	usage = schema.TranscriptUsageUnknown
+	err = s.scanArray(depth, func(elemDepth int) error {
 		elemStart := s.pos
 		stored++
 		switch s.doc[s.pos] {
 		case '{':
-			turnUsage, turnOmitted, fallback, typeErr, err := s.scanTurnObject(elemDepth)
-			if err != nil {
-				return partitionLayout{}, err
+			turnUsage, turnOmitted, fallback, typeErr, scanErr := s.scanTurnObject(elemDepth)
+			if scanErr != nil {
+				return scanErr
 			}
 			if fallback {
-				decodeTurnFactsFallback(s.doc[elemStart:s.pos], &usage, &s.omittedImages)
+				decodeTurnFactsFallback(s.doc[elemStart:s.pos], &usage, &omitted)
 			} else if !typeErr {
 				if turnUsage {
 					usage = schema.TranscriptUsagePresent
 				}
-				s.omittedImages += turnOmitted
+				omitted += turnOmitted
 			}
 		case 'n':
 			if !s.consumeNull() {
-				if err := s.skipValue(elemDepth); err != nil {
-					return partitionLayout{}, err
-				}
+				return s.skipValue(elemDepth)
 			}
 		default:
-			if err := s.skipValue(elemDepth); err != nil {
-				return partitionLayout{}, err
-			}
+			return s.skipValue(elemDepth)
 		}
-		s.skipWS()
-		if s.pos >= len(s.doc) {
-			return partitionLayout{}, io.ErrUnexpectedEOF
-		}
-		if s.doc[s.pos] == ',' {
-			s.pos++
-			continue
-		}
-		if s.doc[s.pos] == ']' {
-			s.pos++
-			return partitionLayout{Turns: byteSpan{Start: start, End: int64(s.pos)}, Present: true, StoredTurns: stored, UsagePresent: usage}, nil
-		}
-		return partitionLayout{}, fmt.Errorf("expected ',' or ']' at %d", s.pos)
-	}
+		return nil
+	})
+	return stored, usage, omitted, err
 }
 
 func decodeTurnFactsFallback(turnBytes []byte, usage *schema.TranscriptUsagePresence, omittedImages *int) {
@@ -969,297 +999,244 @@ func decodeTurnFactsFallback(turnBytes []byte, usage *schema.TranscriptUsagePres
 	}
 }
 
-func (s *layoutScanner) scanTurnObject(depth int) (hasUsage bool, omitted int, fallback bool, typeErr bool, err error) {
-	if depth >= layoutMaxNestingDepth {
-		return false, 0, false, false, errors.New("exceeded max depth")
-	}
-	s.pos++ // '{'
-	s.skipWS()
-	if s.pos < len(s.doc) && s.doc[s.pos] == '}' {
-		s.pos++
-		return false, 0, false, false, nil
-	}
+func (s *turnByteScanner) scanTurnObject(depth int) (hasUsage bool, omitted int, fallback bool, typeErr bool, err error) {
 	var directUsage, toolUsage bool
-	valDepth := depth + 1
-	for {
-		s.skipWS()
-		kStart, kEnd, hasEscOrNonASCII, err := s.scanStringBytes()
-		if err != nil {
-			return false, 0, false, false, err
-		}
-		s.skipWS()
-		if s.pos >= len(s.doc) {
-			return false, 0, false, false, io.ErrUnexpectedEOF
-		}
-		if s.doc[s.pos] != ':' {
-			return false, 0, false, false, fmt.Errorf("expected ':' at %d", s.pos)
-		}
-		s.pos++
-		s.skipWS()
-		if s.pos >= len(s.doc) {
-			return false, 0, false, false, io.ErrUnexpectedEOF
-		}
+	err = s.scanObject(depth, func(key []byte, hasEscOrNonASCII bool, valDepth int) error {
 		if hasEscOrNonASCII {
 			fallback = true
-			if err := s.skipValue(valDepth); err != nil {
-				return false, 0, false, false, err
+			return s.skipValue(valDepth)
+		}
+		switch matchKey(key, "usage") {
+		case keyExact:
+			if s.consumeNull() {
+				directUsage = false
+				return nil
 			}
-		} else {
-			key := s.doc[kStart:kEnd]
-			switch len(key) {
-			case 5:
-				if string(key) == "usage" {
-					if s.consumeNull() {
-						directUsage = false
-					} else {
-						if err := s.skipValue(valDepth); err != nil {
-							return false, 0, false, false, err
-						}
-						directUsage = true
-					}
-				} else if asciiEqualFold(key, "usage") {
-					fallback = true
-					if err := s.skipValue(valDepth); err != nil {
-						return false, 0, false, false, err
-					}
-				} else {
-					if err := s.skipValue(valDepth); err != nil {
-						return false, 0, false, false, err
-					}
-				}
-			case 9:
-				if string(key) == "toolCalls" {
-					if s.consumeNull() {
-						toolUsage = false
-					} else if s.doc[s.pos] == '[' {
-						u, fb, err := s.scanToolCallsArray(valDepth)
-						if err != nil {
-							return false, 0, false, false, err
-						}
-						if fb {
-							fallback = true
-						}
-						toolUsage = u
-					} else {
-						if err := s.skipValue(valDepth); err != nil {
-							return false, 0, false, false, err
-						}
-						toolUsage = false
-					}
-				} else if asciiEqualFold(key, "toolCalls") {
-					fallback = true
-					if err := s.skipValue(valDepth); err != nil {
-						return false, 0, false, false, err
-					}
-				} else {
-					if err := s.skipValue(valDepth); err != nil {
-						return false, 0, false, false, err
-					}
-				}
-			case 12:
-				if string(key) == "contentParts" {
-					if s.consumeNull() {
-						omitted = 0
-					} else if s.doc[s.pos] == '[' {
-						o, fb, err := s.scanContentPartsArray(valDepth)
-						if err != nil {
-							return false, 0, false, false, err
-						}
-						if fb {
-							fallback = true
-						}
-						omitted = o
-					} else {
-						if err := s.skipValue(valDepth); err != nil {
-							return false, 0, false, false, err
-						}
-						typeErr = true
-					}
-				} else if asciiEqualFold(key, "contentParts") {
-					fallback = true
-					if err := s.skipValue(valDepth); err != nil {
-						return false, 0, false, false, err
-					}
-				} else {
-					if err := s.skipValue(valDepth); err != nil {
-						return false, 0, false, false, err
-					}
-				}
-			default:
-				if err := s.skipValue(valDepth); err != nil {
-					return false, 0, false, false, err
-				}
+			directUsage = true
+			return s.skipValue(valDepth)
+		case keyFold:
+			fallback = true
+			return s.skipValue(valDepth)
+		}
+		switch matchKey(key, "toolCalls") {
+		case keyExact:
+			if s.consumeNull() {
+				toolUsage = false
+				return nil
 			}
+			if s.doc[s.pos] == '[' {
+				u, fb, scanErr := s.scanToolCallsArray(valDepth)
+				if scanErr != nil {
+					return scanErr
+				}
+				if fb {
+					fallback = true
+				}
+				toolUsage = u
+				return nil
+			}
+			toolUsage = false
+			return s.skipValue(valDepth)
+		case keyFold:
+			fallback = true
+			return s.skipValue(valDepth)
 		}
-		s.skipWS()
-		if s.pos >= len(s.doc) {
-			return false, 0, false, false, io.ErrUnexpectedEOF
+		switch matchKey(key, "contentParts") {
+		case keyExact:
+			if s.consumeNull() {
+				omitted = 0
+				return nil
+			}
+			if s.doc[s.pos] == '[' {
+				o, fb, scanErr := s.scanContentPartsArray(valDepth)
+				if scanErr != nil {
+					return scanErr
+				}
+				if fb {
+					fallback = true
+				}
+				omitted = o
+				return nil
+			}
+			typeErr = true
+			return s.skipValue(valDepth)
+		case keyFold:
+			fallback = true
+			return s.skipValue(valDepth)
 		}
-		if s.doc[s.pos] == ',' {
-			s.pos++
-			continue
-		}
-		if s.doc[s.pos] == '}' {
-			s.pos++
-			return directUsage || toolUsage, omitted, fallback, typeErr, nil
-		}
-		return false, 0, false, false, fmt.Errorf("expected ',' or '}' at %d", s.pos)
-	}
+		return s.skipValue(valDepth)
+	})
+	return directUsage || toolUsage, omitted, fallback, typeErr, err
 }
 
-func (s *layoutScanner) scanToolCallsArray(depth int) (anyUsage bool, fallback bool, err error) {
-	if depth >= layoutMaxNestingDepth {
-		return false, false, errors.New("exceeded max depth")
-	}
-	s.pos++ // '['
-	s.skipWS()
-	if s.pos < len(s.doc) && s.doc[s.pos] == ']' {
-		s.pos++
-		return false, false, nil
-	}
-	elemDepth := depth + 1
-	for {
-		s.skipWS()
-		if s.pos >= len(s.doc) {
-			return false, false, io.ErrUnexpectedEOF
+func (s *turnByteScanner) scanToolCallsArray(depth int) (anyUsage bool, fallback bool, err error) {
+	err = s.scanArray(depth, func(elemDepth int) error {
+		if s.doc[s.pos] != '{' {
+			return s.skipValue(elemDepth)
 		}
-		if s.doc[s.pos] == '{' {
-			u, fb, err := s.scanToolCallObject(elemDepth)
-			if err != nil {
-				return false, false, err
-			}
-			if fb {
+		var hasUsage bool
+		if scanErr := s.scanObject(elemDepth, func(key []byte, hasEscOrNonASCII bool, valDepth int) error {
+			if hasEscOrNonASCII {
 				fallback = true
+				return s.skipValue(valDepth)
 			}
-			if u {
-				anyUsage = true
-			}
-		} else {
-			if err := s.skipValue(elemDepth); err != nil {
-				return false, false, err
-			}
-		}
-		s.skipWS()
-		if s.pos >= len(s.doc) {
-			return false, false, io.ErrUnexpectedEOF
-		}
-		if s.doc[s.pos] == ',' {
-			s.pos++
-			continue
-		}
-		if s.doc[s.pos] == ']' {
-			s.pos++
-			return anyUsage, fallback, nil
-		}
-		return false, false, fmt.Errorf("expected ',' or ']' at %d", s.pos)
-	}
-}
-
-func (s *layoutScanner) scanToolCallObject(depth int) (hasUsage bool, fallback bool, err error) {
-	if depth >= layoutMaxNestingDepth {
-		return false, false, errors.New("exceeded max depth")
-	}
-	s.pos++ // '{'
-	s.skipWS()
-	if s.pos < len(s.doc) && s.doc[s.pos] == '}' {
-		s.pos++
-		return false, false, nil
-	}
-	valDepth := depth + 1
-	for {
-		s.skipWS()
-		kStart, kEnd, hasEscOrNonASCII, err := s.scanStringBytes()
-		if err != nil {
-			return false, false, err
-		}
-		s.skipWS()
-		if s.pos >= len(s.doc) {
-			return false, false, io.ErrUnexpectedEOF
-		}
-		if s.doc[s.pos] != ':' {
-			return false, false, fmt.Errorf("expected ':' at %d", s.pos)
-		}
-		s.pos++
-		s.skipWS()
-		if s.pos >= len(s.doc) {
-			return false, false, io.ErrUnexpectedEOF
-		}
-		if hasEscOrNonASCII {
-			fallback = true
-			if err := s.skipValue(valDepth); err != nil {
-				return false, false, err
-			}
-		} else {
-			key := s.doc[kStart:kEnd]
-			if len(key) == 5 && string(key) == "usage" {
+			switch matchKey(key, "usage") {
+			case keyExact:
 				if s.consumeNull() {
 					hasUsage = false
-				} else {
-					if err := s.skipValue(valDepth); err != nil {
-						return false, false, err
-					}
-					hasUsage = true
+					return nil
 				}
-			} else if len(key) == 5 && asciiEqualFold(key, "usage") {
+				hasUsage = true
+				return s.skipValue(valDepth)
+			case keyFold:
 				fallback = true
-				if err := s.skipValue(valDepth); err != nil {
-					return false, false, err
-				}
-			} else {
-				if err := s.skipValue(valDepth); err != nil {
-					return false, false, err
-				}
+				return s.skipValue(valDepth)
+			default:
+				return s.skipValue(valDepth)
 			}
+		}); scanErr != nil {
+			return scanErr
 		}
-		s.skipWS()
-		if s.pos >= len(s.doc) {
-			return false, false, io.ErrUnexpectedEOF
+		if hasUsage {
+			anyUsage = true
 		}
-		if s.doc[s.pos] == ',' {
-			s.pos++
-			continue
-		}
-		if s.doc[s.pos] == '}' {
-			s.pos++
-			return hasUsage, fallback, nil
-		}
-		return false, false, fmt.Errorf("expected ',' or '}' at %d", s.pos)
-	}
+		return nil
+	})
+	return anyUsage, fallback, err
 }
 
-func (s *layoutScanner) scanContentPartsArray(depth int) (omitted int, fallback bool, err error) {
+func (s *turnByteScanner) scanContentPartsArray(depth int) (omitted int, fallback bool, err error) {
+	err = s.scanArray(depth, func(elemDepth int) error {
+		if s.doc[s.pos] != '{' {
+			return s.skipValue(elemDepth)
+		}
+		var isImage, hasReason, partTypeErr bool
+		if scanErr := s.scanObject(elemDepth, func(key []byte, hasEscOrNonASCII bool, valDepth int) error {
+			if hasEscOrNonASCII {
+				fallback = true
+				return s.skipValue(valDepth)
+			}
+			switch matchKey(key, "type") {
+			case keyExact:
+				if s.consumeNull() {
+					// Unmarshaling null into a Go string is a no-op.
+					return nil
+				}
+				if s.doc[s.pos] != '"' {
+					partTypeErr = true
+					return s.skipValue(valDepth)
+				}
+				vStart, vEnd, vEsc, strErr := s.scanStringBytes()
+				if strErr != nil {
+					return strErr
+				}
+				if vEsc {
+					fallback = true
+				} else {
+					isImage = string(s.doc[vStart:vEnd]) == string(schema.TurnPartTypeImage)
+				}
+				return nil
+			case keyFold:
+				fallback = true
+				return s.skipValue(valDepth)
+			}
+			switch matchKey(key, "image") {
+			case keyExact:
+				if s.consumeNull() {
+					// Null clears the *struct pointer.
+					hasReason = false
+					return nil
+				}
+				if s.doc[s.pos] != '{' {
+					partTypeErr = true
+					return s.skipValue(valDepth)
+				}
+				// Duplicate "image" objects merge into the existing *struct.
+				fb, imgErr, imgScanErr := s.scanPartImageObject(valDepth, &hasReason)
+				if imgScanErr != nil {
+					return imgScanErr
+				}
+				if fb {
+					fallback = true
+				}
+				if imgErr {
+					partTypeErr = true
+				}
+				return nil
+			case keyFold:
+				fallback = true
+				return s.skipValue(valDepth)
+			}
+			return s.skipValue(valDepth)
+		}); scanErr != nil {
+			return scanErr
+		}
+		if !partTypeErr && isImage && hasReason {
+			omitted++
+		}
+		return nil
+	})
+	return omitted, fallback, err
+}
+
+func (s *turnByteScanner) scanPartImageObject(depth int, hasReason *bool) (fallback bool, typeErr bool, err error) {
+	err = s.scanObject(depth, func(key []byte, hasEscOrNonASCII bool, valDepth int) error {
+		if hasEscOrNonASCII {
+			fallback = true
+			return s.skipValue(valDepth)
+		}
+		switch matchKey(key, "omittedReason") {
+		case keyExact:
+			if s.consumeNull() {
+				// Unmarshaling null into a Go string is a no-op.
+				return nil
+			}
+			if s.doc[s.pos] != '"' {
+				typeErr = true
+				return s.skipValue(valDepth)
+			}
+			rStart, rEnd, rEsc, strErr := s.scanStringBytes()
+			if strErr != nil {
+				return strErr
+			}
+			if rEsc {
+				fallback = true
+			} else {
+				*hasReason = rEnd > rStart
+			}
+			return nil
+		case keyFold:
+			fallback = true
+			return s.skipValue(valDepth)
+		default:
+			return s.skipValue(valDepth)
+		}
+	})
+	return fallback, typeErr, err
+}
+
+func (s *turnByteScanner) scanArray(depth int, onElem func(elemDepth int) error) error {
 	if depth >= layoutMaxNestingDepth {
-		return 0, false, errors.New("exceeded max depth")
+		return errors.New("exceeded max depth")
 	}
 	s.pos++ // '['
 	s.skipWS()
 	if s.pos < len(s.doc) && s.doc[s.pos] == ']' {
 		s.pos++
-		return 0, false, nil
+		return nil
 	}
 	elemDepth := depth + 1
 	for {
 		s.skipWS()
 		if s.pos >= len(s.doc) {
-			return 0, false, io.ErrUnexpectedEOF
+			return io.ErrUnexpectedEOF
 		}
-		if s.doc[s.pos] == '{' {
-			count, fb, err := s.scanContentPartObject(elemDepth)
-			if err != nil {
-				return 0, false, err
-			}
-			if fb {
-				fallback = true
-			}
-			omitted += count
-		} else {
-			if err := s.skipValue(elemDepth); err != nil {
-				return 0, false, err
-			}
+		if err := onElem(elemDepth); err != nil {
+			return err
 		}
 		s.skipWS()
 		if s.pos >= len(s.doc) {
-			return 0, false, io.ErrUnexpectedEOF
+			return io.ErrUnexpectedEOF
 		}
 		if s.doc[s.pos] == ',' {
 			s.pos++
@@ -1267,121 +1244,47 @@ func (s *layoutScanner) scanContentPartsArray(depth int) (omitted int, fallback 
 		}
 		if s.doc[s.pos] == ']' {
 			s.pos++
-			return omitted, fallback, nil
+			return nil
 		}
-		return 0, false, fmt.Errorf("expected ',' or ']' at %d", s.pos)
+		return fmt.Errorf("expected ',' or ']' at %d", s.pos)
 	}
 }
 
-func (s *layoutScanner) scanContentPartObject(depth int) (omitted int, fallback bool, err error) {
+func (s *turnByteScanner) scanObject(depth int, onMember func(key []byte, hasEscOrNonASCII bool, valDepth int) error) error {
 	if depth >= layoutMaxNestingDepth {
-		return 0, false, errors.New("exceeded max depth")
+		return errors.New("exceeded max depth")
 	}
 	s.pos++ // '{'
 	s.skipWS()
 	if s.pos < len(s.doc) && s.doc[s.pos] == '}' {
 		s.pos++
-		return 0, false, nil
+		return nil
 	}
-	var isImage, hasReason, partTypeErr bool
 	valDepth := depth + 1
 	for {
 		s.skipWS()
 		kStart, kEnd, hasEscOrNonASCII, err := s.scanStringBytes()
 		if err != nil {
-			return 0, false, err
+			return err
 		}
 		s.skipWS()
 		if s.pos >= len(s.doc) {
-			return 0, false, io.ErrUnexpectedEOF
+			return io.ErrUnexpectedEOF
 		}
 		if s.doc[s.pos] != ':' {
-			return 0, false, fmt.Errorf("expected ':' at %d", s.pos)
+			return fmt.Errorf("expected ':' at %d", s.pos)
 		}
 		s.pos++
 		s.skipWS()
 		if s.pos >= len(s.doc) {
-			return 0, false, io.ErrUnexpectedEOF
+			return io.ErrUnexpectedEOF
 		}
-		if hasEscOrNonASCII {
-			fallback = true
-			if err := s.skipValue(valDepth); err != nil {
-				return 0, false, err
-			}
-		} else {
-			key := s.doc[kStart:kEnd]
-			switch len(key) {
-			case 4:
-				if string(key) == "type" {
-					if s.consumeNull() {
-						isImage = false
-					} else if s.doc[s.pos] == '"' {
-						vStart, vEnd, vEsc, err := s.scanStringBytes()
-						if err != nil {
-							return 0, false, err
-						}
-						if vEsc {
-							fallback = true
-						} else {
-							isImage = string(s.doc[vStart:vEnd]) == string(schema.TurnPartTypeImage)
-						}
-					} else {
-						if err := s.skipValue(valDepth); err != nil {
-							return 0, false, err
-						}
-						partTypeErr = true
-					}
-				} else if asciiEqualFold(key, "type") {
-					fallback = true
-					if err := s.skipValue(valDepth); err != nil {
-						return 0, false, err
-					}
-				} else {
-					if err := s.skipValue(valDepth); err != nil {
-						return 0, false, err
-					}
-				}
-			case 5:
-				if string(key) == "image" {
-					if s.consumeNull() {
-						hasReason = false
-					} else if s.doc[s.pos] == '{' {
-						r, fb, imgErr, err := s.scanPartImageObject(valDepth)
-						if err != nil {
-							return 0, false, err
-						}
-						if fb {
-							fallback = true
-						}
-						if imgErr {
-							partTypeErr = true
-						}
-						hasReason = r
-					} else {
-						if err := s.skipValue(valDepth); err != nil {
-							return 0, false, err
-						}
-						partTypeErr = true
-					}
-				} else if asciiEqualFold(key, "image") {
-					fallback = true
-					if err := s.skipValue(valDepth); err != nil {
-						return 0, false, err
-					}
-				} else {
-					if err := s.skipValue(valDepth); err != nil {
-						return 0, false, err
-					}
-				}
-			default:
-				if err := s.skipValue(valDepth); err != nil {
-					return 0, false, err
-				}
-			}
+		if err := onMember(s.doc[kStart:kEnd], hasEscOrNonASCII, valDepth); err != nil {
+			return err
 		}
 		s.skipWS()
 		if s.pos >= len(s.doc) {
-			return 0, false, io.ErrUnexpectedEOF
+			return io.ErrUnexpectedEOF
 		}
 		if s.doc[s.pos] == ',' {
 			s.pos++
@@ -1389,138 +1292,13 @@ func (s *layoutScanner) scanContentPartObject(depth int) (omitted int, fallback 
 		}
 		if s.doc[s.pos] == '}' {
 			s.pos++
-			if !partTypeErr && isImage && hasReason {
-				return 1, fallback, nil
-			}
-			return 0, fallback, nil
+			return nil
 		}
-		return 0, false, fmt.Errorf("expected ',' or '}' at %d", s.pos)
+		return fmt.Errorf("expected ',' or '}' at %d", s.pos)
 	}
 }
 
-func (s *layoutScanner) scanPartImageObject(depth int) (hasReason bool, fallback bool, typeErr bool, err error) {
-	if depth >= layoutMaxNestingDepth {
-		return false, false, false, errors.New("exceeded max depth")
-	}
-	s.pos++ // '{'
-	s.skipWS()
-	if s.pos < len(s.doc) && s.doc[s.pos] == '}' {
-		s.pos++
-		return false, false, false, nil
-	}
-	valDepth := depth + 1
-	for {
-		s.skipWS()
-		kStart, kEnd, hasEscOrNonASCII, err := s.scanStringBytes()
-		if err != nil {
-			return false, false, false, err
-		}
-		s.skipWS()
-		if s.pos >= len(s.doc) {
-			return false, false, false, io.ErrUnexpectedEOF
-		}
-		if s.doc[s.pos] != ':' {
-			return false, false, false, fmt.Errorf("expected ':' at %d", s.pos)
-		}
-		s.pos++
-		s.skipWS()
-		if s.pos >= len(s.doc) {
-			return false, false, false, io.ErrUnexpectedEOF
-		}
-		if hasEscOrNonASCII {
-			fallback = true
-			if err := s.skipValue(valDepth); err != nil {
-				return false, false, false, err
-			}
-		} else {
-			key := s.doc[kStart:kEnd]
-			if len(key) == 13 && string(key) == "omittedReason" {
-				if s.consumeNull() {
-					hasReason = false
-				} else if s.doc[s.pos] == '"' {
-					rStart, rEnd, rEsc, err := s.scanStringBytes()
-					if err != nil {
-						return false, false, false, err
-					}
-					if rEsc {
-						fallback = true
-					} else {
-						hasReason = rEnd > rStart
-					}
-				} else {
-					if err := s.skipValue(valDepth); err != nil {
-						return false, false, false, err
-					}
-					typeErr = true
-				}
-			} else if len(key) == 13 && asciiEqualFold(key, "omittedReason") {
-				fallback = true
-				if err := s.skipValue(valDepth); err != nil {
-					return false, false, false, err
-				}
-			} else {
-				if err := s.skipValue(valDepth); err != nil {
-					return false, false, false, err
-				}
-			}
-		}
-		s.skipWS()
-		if s.pos >= len(s.doc) {
-			return false, false, false, io.ErrUnexpectedEOF
-		}
-		if s.doc[s.pos] == ',' {
-			s.pos++
-			continue
-		}
-		if s.doc[s.pos] == '}' {
-			s.pos++
-			return hasReason, fallback, typeErr, nil
-		}
-		return false, false, false, fmt.Errorf("expected ',' or '}' at %d", s.pos)
-	}
-}
-
-func asciiEqualFold(b []byte, target string) bool {
-	if len(b) != len(target) {
-		return false
-	}
-	for i := range b {
-		c1 := b[i]
-		c2 := target[i]
-		if c1 == c2 {
-			continue
-		}
-		if c1 >= 'A' && c1 <= 'Z' {
-			c1 += 'a' - 'A'
-		}
-		if c2 >= 'A' && c2 <= 'Z' {
-			c2 += 'a' - 'A'
-		}
-		if c1 != c2 {
-			return false
-		}
-	}
-	return true
-}
-
-type skippedValue struct {
-	bytes []byte
-	span  byteSpan
-}
-
-// skip reads one whole value and reports where it lay. The value's own bytes
-// are returned for the small members the scanner interprets; the large ones are
-// dropped by the caller.
-func (s *layoutScanner) skip(depth int) (skippedValue, error) {
-	s.skipWS()
-	start := s.pos
-	if err := s.skipValue(depth); err != nil {
-		return skippedValue{}, err
-	}
-	return skippedValue{bytes: s.doc[start:s.pos], span: byteSpan{Start: int64(start), End: int64(s.pos)}}, nil
-}
-
-func (s *layoutScanner) skipWS() {
+func (s *turnByteScanner) skipWS() {
 	for s.pos < len(s.doc) {
 		switch s.doc[s.pos] {
 		case ' ', '\t', '\n', '\r':
@@ -1531,7 +1309,7 @@ func (s *layoutScanner) skipWS() {
 	}
 }
 
-func (s *layoutScanner) consumeNull() bool {
+func (s *turnByteScanner) consumeNull() bool {
 	if s.pos+4 <= len(s.doc) &&
 		s.doc[s.pos] == 'n' &&
 		s.doc[s.pos+1] == 'u' &&
@@ -1543,7 +1321,7 @@ func (s *layoutScanner) consumeNull() bool {
 	return false
 }
 
-func (s *layoutScanner) scanStringBytes() (start, end int, hasEscOrNonASCII bool, err error) {
+func (s *turnByteScanner) scanStringBytes() (start, end int, hasEscOrNonASCII bool, err error) {
 	if s.pos >= len(s.doc) {
 		return 0, 0, false, io.ErrUnexpectedEOF
 	}
@@ -1574,7 +1352,8 @@ func (s *layoutScanner) scanStringBytes() (start, end int, hasEscOrNonASCII bool
 					return 0, 0, false, io.ErrUnexpectedEOF
 				}
 				for i := range 4 {
-					if !isHexDigit(s.doc[s.pos+i]) {
+					b := s.doc[s.pos+i]
+					if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')) {
 						return 0, 0, false, fmt.Errorf("invalid unicode escape at %d", s.pos)
 					}
 				}
@@ -1595,11 +1374,7 @@ func (s *layoutScanner) scanStringBytes() (start, end int, hasEscOrNonASCII bool
 	return 0, 0, false, io.ErrUnexpectedEOF
 }
 
-func isHexDigit(b byte) bool {
-	return (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
-}
-
-func (s *layoutScanner) skipValue(depth int) error {
+func (s *turnByteScanner) skipValue(depth int) error {
 	if s.pos >= len(s.doc) {
 		return io.ErrUnexpectedEOF
 	}
@@ -1608,75 +1383,13 @@ func (s *layoutScanner) skipValue(depth int) error {
 		_, _, _, err := s.scanStringBytes()
 		return err
 	case '{':
-		if depth >= layoutMaxNestingDepth {
-			return errors.New("exceeded max depth")
-		}
-		s.pos++
-		s.skipWS()
-		if s.pos < len(s.doc) && s.doc[s.pos] == '}' {
-			s.pos++
-			return nil
-		}
-		for {
-			s.skipWS()
-			if _, _, _, err := s.scanStringBytes(); err != nil {
-				return err
-			}
-			s.skipWS()
-			if s.pos >= len(s.doc) {
-				return io.ErrUnexpectedEOF
-			}
-			if s.doc[s.pos] != ':' {
-				return fmt.Errorf("expected ':' at %d", s.pos)
-			}
-			s.pos++
-			s.skipWS()
-			if err := s.skipValue(depth + 1); err != nil {
-				return err
-			}
-			s.skipWS()
-			if s.pos >= len(s.doc) {
-				return io.ErrUnexpectedEOF
-			}
-			if s.doc[s.pos] == ',' {
-				s.pos++
-				continue
-			}
-			if s.doc[s.pos] == '}' {
-				s.pos++
-				return nil
-			}
-			return fmt.Errorf("expected ',' or '}' at %d", s.pos)
-		}
+		return s.scanObject(depth, func(_ []byte, _ bool, valDepth int) error {
+			return s.skipValue(valDepth)
+		})
 	case '[':
-		if depth >= layoutMaxNestingDepth {
-			return errors.New("exceeded max depth")
-		}
-		s.pos++
-		s.skipWS()
-		if s.pos < len(s.doc) && s.doc[s.pos] == ']' {
-			s.pos++
-			return nil
-		}
-		for {
-			s.skipWS()
-			if err := s.skipValue(depth + 1); err != nil {
-				return err
-			}
-			s.skipWS()
-			if s.pos >= len(s.doc) {
-				return io.ErrUnexpectedEOF
-			}
-			if s.doc[s.pos] == ',' {
-				s.pos++
-				continue
-			}
-			if s.doc[s.pos] == ']' {
-				s.pos++
-				return nil
-			}
-			return fmt.Errorf("expected ',' or ']' at %d", s.pos)
-		}
+		return s.scanArray(depth, func(elemDepth int) error {
+			return s.skipValue(elemDepth)
+		})
 	case 't':
 		if s.pos+4 <= len(s.doc) && s.doc[s.pos+1] == 'r' && s.doc[s.pos+2] == 'u' && s.doc[s.pos+3] == 'e' {
 			s.pos += 4
@@ -1699,7 +1412,7 @@ func (s *layoutScanner) skipValue(depth int) error {
 	}
 }
 
-func (s *layoutScanner) skipNumber() error {
+func (s *turnByteScanner) skipNumber() error {
 	if s.pos >= len(s.doc) {
 		return io.ErrUnexpectedEOF
 	}
@@ -1743,77 +1456,73 @@ func (s *layoutScanner) skipNumber() error {
 	return nil
 }
 
-func (s *layoutScanner) open(delim byte) (int64, error) {
-	s.skipWS()
-	if s.pos >= len(s.doc) {
-		return 0, io.ErrUnexpectedEOF
+type skippedValue struct {
+	bytes []byte
+	span  byteSpan
+}
+
+// skip reads one whole value and reports where it lay. The value's own bytes
+// are returned for the small members the scanner interprets; the large ones are
+// dropped by the caller.
+func (s *layoutScanner) skip() (skippedValue, error) {
+	var raw json.RawMessage
+	if err := s.dec.Decode(&raw); err != nil {
+		return skippedValue{}, err
 	}
-	if s.doc[s.pos] != delim {
+	end := s.offset()
+	return skippedValue{bytes: raw, span: byteSpan{Start: end - int64(len(raw)), End: end}}, nil
+}
+
+func (s *layoutScanner) open(delim json.Delim) (int64, error) {
+	token, err := s.dec.Token()
+	if err != nil {
+		return 0, err
+	}
+	if token != delim {
 		return 0, fmt.Errorf("expected %q", rune(delim))
 	}
-	start := int64(s.pos)
-	s.pos++
-	return start, nil
+	return s.offset() - 1, nil
+}
+
+func (s *layoutScanner) close(delim json.Delim) error {
+	token, err := s.dec.Token()
+	if err != nil {
+		return err
+	}
+	if token != delim {
+		return fmt.Errorf("expected %q", rune(delim))
+	}
+	return nil
 }
 
 // members walks one object's members; fn consumes each member's value.
-func (s *layoutScanner) members(depth int, fn func(key string) error) error {
-	_, err := s.object(depth, fn)
+func (s *layoutScanner) members(fn func(key string) error) error {
+	_, err := s.object(fn)
 	return err
 }
 
-func (s *layoutScanner) object(depth int, fn func(key string) error) (byteSpan, error) {
-	if depth >= layoutMaxNestingDepth {
-		return byteSpan{}, errors.New("exceeded max depth")
-	}
+func (s *layoutScanner) object(fn func(key string) error) (byteSpan, error) {
 	start, err := s.open('{')
 	if err != nil {
 		return byteSpan{}, fmt.Errorf("an object is required: %w", err)
 	}
-	s.skipWS()
-	if s.pos < len(s.doc) && s.doc[s.pos] == '}' {
-		s.pos++
-		return byteSpan{Start: start, End: int64(s.pos)}, nil
-	}
-	for {
-		s.skipWS()
-		kStart, kEnd, hasEscOrNonASCII, err := s.scanStringBytes()
+	for s.dec.More() {
+		token, err := s.dec.Token()
 		if err != nil {
 			return byteSpan{}, err
 		}
-		var key string
-		if hasEscOrNonASCII {
-			if err := json.Unmarshal(s.doc[kStart-1:kEnd+1], &key); err != nil {
-				return byteSpan{}, err
-			}
-		} else {
-			key = string(s.doc[kStart:kEnd])
+		key, ok := token.(string)
+		if !ok {
+			return byteSpan{}, errors.New("an object member name is required")
 		}
-		s.skipWS()
-		if s.pos >= len(s.doc) {
-			return byteSpan{}, io.ErrUnexpectedEOF
-		}
-		if s.doc[s.pos] != ':' {
-			return byteSpan{}, fmt.Errorf("expected ':' at %d", s.pos)
-		}
-		s.pos++
 		if err := fn(key); err != nil {
 			return byteSpan{}, err
 		}
-		s.skipWS()
-		if s.pos >= len(s.doc) {
-			return byteSpan{}, io.ErrUnexpectedEOF
-		}
-		if s.doc[s.pos] == ',' {
-			s.pos++
-			continue
-		}
-		if s.doc[s.pos] == '}' {
-			s.pos++
-			return byteSpan{Start: start, End: int64(s.pos)}, nil
-		}
-		return byteSpan{}, fmt.Errorf("expected ',' or '}' at %d", s.pos)
 	}
+	if err := s.close('}'); err != nil {
+		return byteSpan{}, err
+	}
+	return byteSpan{Start: start, End: s.offset()}, nil
 }
 
 // openTranscriptContent reads the generation row currently stores through the
