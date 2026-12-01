@@ -108,6 +108,19 @@ cases:
         ids: [t1]
         private_approvals: [t1]
 
+  - name: a-mixed-selection-names-what-keeps-its-visibility
+    projects:
+      - { project: pA, matching: 3, selectable: 3 }
+    families:
+      pA:
+        - { root: { id: t1, project: pA, visibility: private } }
+        - { root: { id: t2, project: pA } }
+        - { root: { id: t3, project: pA, visibility: shared } }
+    expect:
+      ticks: [t1, t2, t3]
+      dialog: contribute 1 private transcript
+      unchanged: you are also contributing 1 public transcript and 1 shared transcript. their visibility does not change.
+
   - name: a-helper-in-another-project-is-submitted-under-its-own-project
     projects:
       - { project: pA, matching: 2, selectable: 2 }

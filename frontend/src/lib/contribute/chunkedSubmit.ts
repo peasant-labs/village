@@ -70,6 +70,19 @@ export function privateRecords(selection: FrozenSelection): SelectedRecord[] {
 }
 
 /**
+ * How many records of the selection are already shared or public. The consent
+ * step names them beside the private records it lists: they are contributed
+ * in the same run, and their visibility does not change.
+ */
+export function unchangedVisibility(selection: FrozenSelection): { shared: number; public: number } {
+  const records = planChunks(selection).flatMap((chunk) => chunk.records);
+  return {
+    shared: records.filter((record) => record.visibility === VillageTranscriptVisibility.Shared).length,
+    public: records.filter((record) => record.visibility === VillageTranscriptVisibility.Public).length,
+  };
+}
+
+/**
  * Why a record was not contributed, when the run reached it. `Rejected` is a
  * defect, not something the person can fix; the message says what the server
  * said. `Server` and `Network` are failed requests that a retry may get past.
