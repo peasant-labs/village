@@ -14,6 +14,7 @@ import { PrivateApproval } from "@/lib/contribute/chunkedSubmit";
 import { ContributePageTestId, ContributionReceiptTestId } from "@/components/contribute/contributeTestId";
 import { ContributeLabel, contributeLabel, deselectUnlistedLabel } from "@/components/contribute/contributeLabel";
 import { ConfirmContributeLabel } from "@/components/transcript/confirmContributeLabel";
+import { ConfirmContributeTestId } from "@/components/transcript/confirmContributeTestId";
 import { ChildSessionDisclosureTestId } from "@/components/transcript/childSessionDisclosureTestId";
 import { testdataPath } from "@/test/testdataPath";
 
@@ -69,6 +70,7 @@ const REQUIRED_CASES = [
   "a-snapshot-over-the-size-limit-asks-to-narrow",
   "a-busy-snapshot-asks-to-retry",
   "a-private-selection-opens-the-consent-dialog",
+  "a-mixed-selection-names-what-keeps-its-visibility",
   "a-helper-in-another-project-is-submitted-under-its-own-project",
   "a-single-helper-can-be-contributed-alone",
   "a-selection-outside-the-search-stays-and-is-named",
@@ -442,6 +444,8 @@ describe("the paged contribute route", () => {
     // The dialog opens BEFORE anything is sent.
     expect(await screen.findByText(new RegExp(c.expect.dialog as string))).toBeInTheDocument();
     expect(shareBodies(requests)).toHaveLength(0);
+    // An all-private selection has nothing whose visibility stays put.
+    expect(screen.queryByTestId(ConfirmContributeTestId.Unchanged.wire)).toBeNull();
 
     act(() => {
       fireEvent.click(screen.getByRole("checkbox", { name: ConfirmContributeLabel.Consent.wire }));
@@ -451,6 +455,28 @@ describe("the paged contribute route", () => {
     });
     await waitFor(() => expect(shareBodies(requests)).toHaveLength(1));
     expectRequest(shareBodies(requests)[0], expected);
+  });
+
+  it("a-mixed-selection-names-what-keeps-its-visibility", async () => {
+    const c = caseNamed("a-mixed-selection-names-what-keeps-its-visibility");
+    const requests = installLibrary(c);
+    await renderRoute();
+    const ticks = c.expect.ticks as string[];
+
+    await openSection("pA");
+    await waitFor(() => expect(sessionRow(ticks[ticks.length - 1])).toBeInTheDocument());
+    for (const tick of ticks) {
+      act(() => {
+        fireEvent.click(checkboxOf(sessionRow(tick)));
+      });
+    }
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: contributeLabel(ticks.length) }));
+    });
+
+    expect(await screen.findByText(new RegExp(c.expect.dialog as string))).toBeInTheDocument();
+    expect(textOf(screen.getByTestId(ConfirmContributeTestId.Unchanged.wire))).toBe(c.expect.unchanged);
+    expect(shareBodies(requests)).toHaveLength(0);
   });
 
   it("a-helper-in-another-project-is-submitted-under-its-own-project", async () => {

@@ -10,7 +10,7 @@ import { OnCrumb, OnEmpty, OnHead, OnPage } from "@/components/online/Page";
 import { useGroup } from "@/lib/queries/groups";
 import { isMemberRole } from "@/lib/adapters/collective";
 import { ContributionRunPhase, useContributionRun } from "@/lib/queries/contributionSubmit";
-import { isRetryableFailure, PrivateApproval, privateRecords } from "@/lib/contribute/chunkedSubmit";
+import { isRetryableFailure, PrivateApproval, privateRecords, unchangedVisibility } from "@/lib/contribute/chunkedSubmit";
 import {
   ContributionReadFailureKind,
   useContributionProjects,
@@ -464,6 +464,7 @@ export default function GroupContributePage({
           else if (consent) void startRun(consent.selection, new Set(consent.records.map((record) => record.id)));
         }}
         transcripts={(consent?.records ?? []).map((record) => ({ id: record.id, title: record.title ?? "untitled transcript" }))}
+        unchanged={consent?.kind === "before_run" ? unchangedVisibility(consent.selection) : undefined}
         collectives={[
           {
             id: group.group.id,

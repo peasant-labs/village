@@ -234,7 +234,7 @@ rules:
     frontend/src/app/discover/unifiedDiscover.test.tsx: 6
     frontend/src/app/sessionPageOrchestration.test.tsx: 4
     frontend/src/collectiveInviteSearch.test.tsx: 5
-    frontend/src/collectivePage.test.tsx: 47
+    frontend/src/collectivePage.test.tsx: 44
     frontend/src/collectivePagination.test.tsx: 6
     frontend/src/collectiveReadAccount.test.tsx: 6
     frontend/src/collectiveRemovalAccount.test.tsx: 8

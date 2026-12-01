@@ -9,6 +9,7 @@ import { ClipboardCheck, FileStack, Github, Lock, LogIn, LogOut, MoreHorizontal,
 import { Menu, RepoPicker, Toast } from "@/lib/ft-ui";
 import { ON_HEAD_STACKED, OnCrumb, OnEmpty, OnHead, OnPage } from "@/components/online/Page";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { CollectiveHeadLabel } from "@/components/collective/page/collectiveHeadLabel";
 import { useGroup, useGroupTranscripts, useJoinGroup, useMyGroupShares, useRemoveGroupMember } from "@/lib/queries/groups";
 import { usePendingShares } from "@/lib/queries/groupReview";
 import { githubInstallURL } from "@/lib/githubInstall";
@@ -206,7 +207,7 @@ export default function GroupDetailPage({
   ];
 
   const actions = [
-    moreItems.length > 0 ? <Menu key="more" icon={MoreHorizontal} ariaLabel="more" align={headStacked ? "start" : "end"} items={moreItems} /> : null,
+    moreItems.length > 0 ? <Menu key="more" icon={MoreHorizontal} ariaLabel={CollectiveHeadLabel.More.wire} align={headStacked ? "start" : "end"} items={moreItems} /> : null,
     github.needsInstall ? (
       <button
         key="connect"
