@@ -42,3 +42,17 @@
   stored: {preview_before_attach: false, auto_attach_pull_requests: false}
   body: '{"auto_attach_pull_requests":"yes"}'
   want_status: 400
+
+- name: discoverability_turns_off_and_keeps_attach_choices
+  stored: {preview_before_attach: true, auto_attach_pull_requests: false, is_discoverable: true}
+  body: '{"is_discoverable":false}'
+  want_status: 200
+  want_written: {is_discoverable: false}
+  want: {preview_before_attach: true, auto_attach_pull_requests: false, is_discoverable: false}
+
+- name: discoverability_and_preview_change_together
+  stored: {preview_before_attach: false, auto_attach_pull_requests: true, is_discoverable: true}
+  body: '{"preview_before_attach":true,"is_discoverable":false}'
+  want_status: 200
+  want_written: {preview_before_attach: true, is_discoverable: false}
+  want: {preview_before_attach: true, auto_attach_pull_requests: true, is_discoverable: false}

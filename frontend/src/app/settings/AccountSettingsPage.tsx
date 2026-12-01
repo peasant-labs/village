@@ -167,7 +167,7 @@ function Settings({ user }: { user: User }) {
             <SettingRow
               label="discoverable profile"
               control="switch"
-              value={user.is_discoverable}
+              value={settings.data?.is_discoverable ?? user.is_discoverable}
               onCommit={async (next) => {
                 await updateSettings.mutateAsync({ is_discoverable: Boolean(next) });
               }}

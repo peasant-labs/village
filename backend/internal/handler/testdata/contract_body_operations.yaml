@@ -210,3 +210,51 @@
   conforming: '{"reference":"entry","revision":"1","representation":"r1","contentHash":"hash"}'
   malformed:
     - {name: reference missing, body: '{"revision":"1","representation":"r1","contentHash":"hash"}', expect: "/: missing properties: 'reference'"}
+- name: create api key
+  method: POST
+  path: /api/v1/auth/api-keys
+  conforming: '{"label":"cli"}'
+  malformed:
+    - {name: label is a number, body: '{"label":42}', expect: "/label: expected string, but got number"}
+- name: cli exchange code
+  method: POST
+  path: /api/v1/auth/cli/exchange
+  conforming: '{"code":"abc","state":"xyz"}'
+  malformed:
+    - {name: code missing, body: '{"state":"xyz"}', expect: "/: missing properties: 'code'"}
+- name: set discoverability
+  method: PATCH
+  path: /api/v1/auth/me/settings
+  conforming: '{"is_discoverable":true}'
+  malformed:
+    - {name: is_discoverable missing, body: '{}', expect: "/: missing properties: 'is_discoverable'"}
+- name: set username
+  method: PATCH
+  path: /api/v1/auth/me/username
+  conforming: '{"username":"octocat"}'
+  malformed:
+    - {name: username missing, body: '{}', expect: "/: missing properties: 'username'"}
+- name: set organization visibility
+  method: PATCH
+  path: /api/v1/auth/orgs/{orgLogin}/visibility
+  conforming: '{"visible":true}'
+  malformed:
+    - {name: visible is a string, body: '{"visible":"yes"}', expect: "/visible: expected boolean, but got string"}
+- name: create transcript annotation
+  method: POST
+  path: /api/v1/transcripts/{id}/annotations
+  conforming: '{"typeId":"quality","value":"good","entryIndex":0}'
+  malformed:
+    - {name: entryIndex missing, body: '{"typeId":"quality","value":"good"}', expect: "/: missing properties: 'entryIndex'"}
+- name: create transcript attestation
+  method: POST
+  path: /api/v1/transcripts/{id}/attestations
+  conforming: '{"org_login":"acme","attestation_type":"referenced"}'
+  malformed:
+    - {name: org_login missing, body: '{"attestation_type":"referenced"}', expect: "/: missing properties: 'org_login'"}
+- name: set project display name
+  method: PATCH
+  path: /api/v1/users/me/projects/{projectHash}
+  conforming: '{"display_name":"My Project"}'
+  malformed:
+    - {name: display_name missing, body: '{}', expect: "/: missing properties: 'display_name'"}

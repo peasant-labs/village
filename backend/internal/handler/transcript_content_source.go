@@ -9,6 +9,7 @@ import (
 	"io"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"unicode/utf8"
@@ -474,7 +475,6 @@ func (x *transcriptIndex) buildPartition(layout partitionLayout) (*partitionInde
 	usage := schema.TranscriptUsageUnknown
 	cursor := layout.Turns.Start + 1 // after the array's opening bracket
 	for stored, turn := range turns {
-		served := turn.Raw()
 		start, end, next, err := x.locateTurn(cursor, stored == len(turns)-1)
 		if err != nil {
 			return nil, fmt.Errorf("%w: stored turn %d: %w", errUncookable, stored, err)
@@ -503,7 +503,7 @@ func (x *transcriptIndex) buildPartition(layout partitionLayout) (*partitionInde
 				usage = schema.TranscriptUsagePresent
 			}
 		}
-		state, recorded := schema.DecodeTranscriptRecordedIndex(served)
+		state, recorded := turn.RecordedIndex()
 		rows = append(rows, indexedTurn{
 			Stored:             stored,
 			ServedPosition:     cooked.ServedPosition,
@@ -684,12 +684,18 @@ func (l contentLayout) metadataView(document []byte) ([]byte, byteSpan) {
 // layoutScanner walks a document with a token decoder so that offsets are
 // exact. Every value it does not need is skipped whole.
 type layoutScanner struct {
+	doc           []byte
 	dec           *json.Decoder
+	baseOffset    int64
 	omittedImages int
 }
 
+func (s *layoutScanner) offset() int64 {
+	return s.baseOffset + s.dec.InputOffset()
+}
+
 func scanContentLayout(document []byte) (contentLayout, error) {
-	scanner := layoutScanner{dec: json.NewDecoder(bytes.NewReader(document))}
+	scanner := layoutScanner{doc: document, dec: json.NewDecoder(bytes.NewReader(document))}
 	layout, err := scanner.envelope()
 	if err != nil {
 		return contentLayout{}, fmt.Errorf("the stored document has no indexable structure in handler.scanContentLayout: %w; nothing was indexed; republish the transcript", err)
@@ -757,7 +763,7 @@ func (s *layoutScanner) detail(layout *contentLayout) (byteSpan, error) {
 				layout.Harness = *harness
 			}
 		case "turns":
-			partition, err := s.turnArray()
+			partition, err := s.turnArray(false)
 			partition.Native = layout.Main.Native
 			layout.Main = partition
 			return err
@@ -813,7 +819,7 @@ func (s *layoutScanner) history(layout *contentLayout) error {
 			seen = true
 			var err error
 			prior := partition
-			partition, err = s.turnArray()
+			partition, err = s.turnArray(true)
 			partition.State, partition.Native = prior.State, prior.Native
 			return err
 		}); err != nil {
@@ -832,10 +838,11 @@ type storedTurnFacts struct {
 	ToolCalls    json.RawMessage   `json:"toolCalls"`
 }
 
-// turnArray reads one value that must be an array or null. The array is
-// walked element by element with the scanner's own decoder, so each stored
-// turn is read once here and the array is never decoded whole or copied.
-func (s *layoutScanner) turnArray() (partitionLayout, error) {
+// turnArray reads one value that must be an array or null. When it sees '[',
+// it byte-scans the array directly in s.doc without per-turn decoding (falling
+// back to json.Unmarshal only for turns with escaped or case-variant keys) and
+// then re-synchronizes s.dec to the array's end offset.
+func (s *layoutScanner) turnArray(inHistory bool) (partitionLayout, error) {
 	token, err := s.dec.Token()
 	if err != nil {
 		return partitionLayout{}, err
@@ -846,55 +853,572 @@ func (s *layoutScanner) turnArray() (partitionLayout, error) {
 	if token != json.Delim('[') {
 		return partitionLayout{}, errors.New("turns is not an array")
 	}
-	start := s.dec.InputOffset() - 1
+	start := s.offset() - 1
 	// Count only typed image parts with a stated omission reason, before the
 	// lazy cook so even a removed row or an unopened history contributes.
-	usage := schema.TranscriptUsageUnknown
-	stored := 0
-	for s.dec.More() {
-		var row storedTurnFacts
-		err := s.dec.Decode(&row)
-		stored++
-		if err != nil {
-			// A turn of another shape is consumed whole and skipped; broken
-			// JSON stops the pass.
-			var mismatch *json.UnmarshalTypeError
-			if errors.As(err, &mismatch) {
-				continue
-			}
-			return partitionLayout{}, err
-		}
-		if len(row.Usage) > 0 && string(row.Usage) != "null" {
-			usage = schema.TranscriptUsagePresent
-		}
-		var tools []struct {
-			Usage json.RawMessage `json:"usage"`
-		}
-		_ = json.Unmarshal(row.ToolCalls, &tools)
-		for _, tool := range tools {
-			if len(tool.Usage) > 0 && string(tool.Usage) != "null" {
-				usage = schema.TranscriptUsagePresent
-			}
-		}
-		for _, rawPart := range row.ContentParts {
-			var part struct {
-				Type  schema.TurnPartType `json:"type"`
-				Image *struct {
-					OmittedReason string `json:"omittedReason"`
-				} `json:"image"`
-			}
-			if err := json.Unmarshal(rawPart, &part); err != nil {
-				continue
-			}
-			if part.Type == schema.TurnPartTypeImage && part.Image != nil && part.Image.OmittedReason != "" {
-				s.omittedImages++
-			}
-		}
+	// Envelope depth is 2 inside sessionDetail and 4 inside earlierHistory[i].
+	baseDepth := 2
+	if inHistory {
+		baseDepth = 4
 	}
-	if err := s.close(']'); err != nil {
+	bs := turnByteScanner{doc: s.doc, pos: int(start)}
+	stored, usage, omitted, err := bs.scanTurnArray(baseDepth)
+	if err != nil {
 		return partitionLayout{}, err
 	}
-	return partitionLayout{Turns: byteSpan{Start: start, End: s.dec.InputOffset()}, Present: true, StoredTurns: stored, UsagePresent: usage}, nil
+	s.omittedImages += omitted
+	if err := s.resyncAfterTurnArray(bs.pos, inHistory); err != nil {
+		return partitionLayout{}, err
+	}
+	return partitionLayout{Turns: byteSpan{Start: start, End: int64(bs.pos)}, Present: true, StoredTurns: stored, UsagePresent: usage}, nil
+}
+
+// resyncAfterTurnArray replaces s.dec over s.doc[end:] while restoring the
+// decoder's open-delimiter stack (envelope -> sessionDetail, plus
+// earlierHistory[i] when inHistory is true) so subsequent More()/Token() calls
+// and s.offset() continue seamlessly.
+func (s *layoutScanner) resyncAfterTurnArray(end int, inHistory bool) error {
+	prefix := `{"_":{"_":[]`
+	tokens := 6
+	if inHistory {
+		prefix = `{"_":{"_":[{"_":[]`
+		tokens = 9
+	}
+	s.dec = json.NewDecoder(io.MultiReader(strings.NewReader(prefix), bytes.NewReader(s.doc[end:])))
+	for range tokens {
+		if _, err := s.dec.Token(); err != nil {
+			return err
+		}
+	}
+	s.baseOffset = int64(end) - int64(len(prefix))
+	return nil
+}
+
+const layoutMaxNestingDepth = 10000
+
+type keyMatch uint8
+
+const (
+	keyOther keyMatch = iota
+	keyExact
+	keyFold
+)
+
+func matchKey(key []byte, target string) keyMatch {
+	if len(key) != len(target) {
+		return keyOther
+	}
+	if string(key) == target {
+		return keyExact
+	}
+	for i := range key {
+		c1 := key[i]
+		c2 := target[i]
+		if c1 == c2 {
+			continue
+		}
+		if c1 >= 'A' && c1 <= 'Z' {
+			c1 += 'a' - 'A'
+		}
+		if c2 >= 'A' && c2 <= 'Z' {
+			c2 += 'a' - 'A'
+		}
+		if c1 != c2 {
+			return keyOther
+		}
+	}
+	return keyFold
+}
+
+type turnByteScanner struct {
+	doc []byte
+	pos int
+}
+
+func (s *turnByteScanner) scanTurnArray(depth int) (stored int, usage schema.TranscriptUsagePresence, omitted int, err error) {
+	usage = schema.TranscriptUsageUnknown
+	err = s.scanArray(depth, func(elemDepth int) error {
+		elemStart := s.pos
+		stored++
+		switch s.doc[s.pos] {
+		case '{':
+			turnUsage, turnOmitted, fallback, typeErr, scanErr := s.scanTurnObject(elemDepth)
+			if scanErr != nil {
+				return scanErr
+			}
+			if fallback {
+				decodeTurnFactsFallback(s.doc[elemStart:s.pos], &usage, &omitted)
+			} else if !typeErr {
+				if turnUsage {
+					usage = schema.TranscriptUsagePresent
+				}
+				omitted += turnOmitted
+			}
+		case 'n':
+			if !s.consumeNull() {
+				return s.skipValue(elemDepth)
+			}
+		default:
+			return s.skipValue(elemDepth)
+		}
+		return nil
+	})
+	return stored, usage, omitted, err
+}
+
+func decodeTurnFactsFallback(turnBytes []byte, usage *schema.TranscriptUsagePresence, omittedImages *int) {
+	var row storedTurnFacts
+	if err := json.Unmarshal(turnBytes, &row); err != nil {
+		return
+	}
+	if len(row.Usage) > 0 && string(row.Usage) != "null" {
+		*usage = schema.TranscriptUsagePresent
+	}
+	var tools []struct {
+		Usage json.RawMessage `json:"usage"`
+	}
+	_ = json.Unmarshal(row.ToolCalls, &tools)
+	for _, tool := range tools {
+		if len(tool.Usage) > 0 && string(tool.Usage) != "null" {
+			*usage = schema.TranscriptUsagePresent
+		}
+	}
+	for _, rawPart := range row.ContentParts {
+		var part struct {
+			Type  schema.TurnPartType `json:"type"`
+			Image *struct {
+				OmittedReason string `json:"omittedReason"`
+			} `json:"image"`
+		}
+		if err := json.Unmarshal(rawPart, &part); err != nil {
+			continue
+		}
+		if part.Type == schema.TurnPartTypeImage && part.Image != nil && part.Image.OmittedReason != "" {
+			*omittedImages++
+		}
+	}
+}
+
+type fieldSpec struct {
+	name string
+	scan func(valDepth int) error
+}
+
+func (s *turnByteScanner) scanObjectFields(depth int, fallback *bool, fields ...fieldSpec) error {
+	return s.scanObject(depth, func(key []byte, hasEscOrNonASCII bool, valDepth int) error {
+		if hasEscOrNonASCII {
+			*fallback = true
+			return s.skipValue(valDepth)
+		}
+		for _, f := range fields {
+			switch matchKey(key, f.name) {
+			case keyExact:
+				return f.scan(valDepth)
+			case keyFold:
+				*fallback = true
+				return s.skipValue(valDepth)
+			}
+		}
+		return s.skipValue(valDepth)
+	})
+}
+
+func (s *turnByteScanner) scanStringField(valDepth int, fallback, typeErr *bool, onValue func(raw []byte)) error {
+	if s.consumeNull() {
+		// Unmarshaling null into a Go string is a no-op.
+		return nil
+	}
+	if s.doc[s.pos] != '"' {
+		*typeErr = true
+		return s.skipValue(valDepth)
+	}
+	vStart, vEnd, vEsc, err := s.scanStringBytes()
+	if err != nil {
+		return err
+	}
+	if vEsc {
+		*fallback = true
+	} else {
+		onValue(s.doc[vStart:vEnd])
+	}
+	return nil
+}
+
+func (s *turnByteScanner) scanTurnObject(depth int) (hasUsage bool, omitted int, fallback bool, typeErr bool, err error) {
+	var directUsage, toolUsage bool
+	err = s.scanObjectFields(depth, &fallback,
+		fieldSpec{name: "usage", scan: func(valDepth int) error {
+			if s.consumeNull() {
+				directUsage = false
+				return nil
+			}
+			directUsage = true
+			return s.skipValue(valDepth)
+		}},
+		fieldSpec{name: "toolCalls", scan: func(valDepth int) error {
+			if s.consumeNull() {
+				toolUsage = false
+				return nil
+			}
+			if s.doc[s.pos] == '[' {
+				u, fb, scanErr := s.scanToolCallsArray(valDepth)
+				if scanErr != nil {
+					return scanErr
+				}
+				if fb {
+					fallback = true
+				}
+				toolUsage = u
+				return nil
+			}
+			toolUsage = false
+			return s.skipValue(valDepth)
+		}},
+		fieldSpec{name: "contentParts", scan: func(valDepth int) error {
+			if s.consumeNull() {
+				omitted = 0
+				return nil
+			}
+			if s.doc[s.pos] == '[' {
+				o, fb, scanErr := s.scanContentPartsArray(valDepth)
+				if scanErr != nil {
+					return scanErr
+				}
+				if fb {
+					fallback = true
+				}
+				omitted = o
+				return nil
+			}
+			typeErr = true
+			return s.skipValue(valDepth)
+		}},
+	)
+	return directUsage || toolUsage, omitted, fallback, typeErr, err
+}
+
+func (s *turnByteScanner) scanToolCallsArray(depth int) (anyUsage bool, fallback bool, err error) {
+	err = s.scanArray(depth, func(elemDepth int) error {
+		if s.doc[s.pos] != '{' {
+			return s.skipValue(elemDepth)
+		}
+		var hasUsage bool
+		if scanErr := s.scanObjectFields(elemDepth, &fallback,
+			fieldSpec{name: "usage", scan: func(valDepth int) error {
+				if s.consumeNull() {
+					hasUsage = false
+					return nil
+				}
+				hasUsage = true
+				return s.skipValue(valDepth)
+			}},
+		); scanErr != nil {
+			return scanErr
+		}
+		if hasUsage {
+			anyUsage = true
+		}
+		return nil
+	})
+	return anyUsage, fallback, err
+}
+
+func (s *turnByteScanner) scanContentPartsArray(depth int) (omitted int, fallback bool, err error) {
+	err = s.scanArray(depth, func(elemDepth int) error {
+		if s.doc[s.pos] != '{' {
+			return s.skipValue(elemDepth)
+		}
+		var isImage, hasReason, partTypeErr bool
+		if scanErr := s.scanObjectFields(elemDepth, &fallback,
+			fieldSpec{name: "type", scan: func(valDepth int) error {
+				return s.scanStringField(valDepth, &fallback, &partTypeErr, func(raw []byte) {
+					isImage = string(raw) == string(schema.TurnPartTypeImage)
+				})
+			}},
+			fieldSpec{name: "image", scan: func(valDepth int) error {
+				if s.consumeNull() {
+					// Null clears the *struct pointer.
+					hasReason = false
+					return nil
+				}
+				if s.doc[s.pos] != '{' {
+					partTypeErr = true
+					return s.skipValue(valDepth)
+				}
+				// Duplicate "image" objects merge into the existing *struct.
+				fb, imgErr, imgScanErr := s.scanPartImageObject(valDepth, &hasReason)
+				if imgScanErr != nil {
+					return imgScanErr
+				}
+				if fb {
+					fallback = true
+				}
+				if imgErr {
+					partTypeErr = true
+				}
+				return nil
+			}},
+		); scanErr != nil {
+			return scanErr
+		}
+		if !partTypeErr && isImage && hasReason {
+			omitted++
+		}
+		return nil
+	})
+	return omitted, fallback, err
+}
+
+func (s *turnByteScanner) scanPartImageObject(depth int, hasReason *bool) (fallback bool, typeErr bool, err error) {
+	err = s.scanObjectFields(depth, &fallback,
+		fieldSpec{name: "omittedReason", scan: func(valDepth int) error {
+			return s.scanStringField(valDepth, &fallback, &typeErr, func(raw []byte) {
+				*hasReason = len(raw) > 0
+			})
+		}},
+	)
+	return fallback, typeErr, err
+}
+
+func (s *turnByteScanner) scanArray(depth int, onElem func(elemDepth int) error) error {
+	if depth >= layoutMaxNestingDepth {
+		return errors.New("exceeded max depth")
+	}
+	s.pos++ // '['
+	s.skipWS()
+	if s.pos < len(s.doc) && s.doc[s.pos] == ']' {
+		s.pos++
+		return nil
+	}
+	elemDepth := depth + 1
+	for {
+		s.skipWS()
+		if s.pos >= len(s.doc) {
+			return io.ErrUnexpectedEOF
+		}
+		if err := onElem(elemDepth); err != nil {
+			return err
+		}
+		s.skipWS()
+		if s.pos >= len(s.doc) {
+			return io.ErrUnexpectedEOF
+		}
+		if s.doc[s.pos] == ',' {
+			s.pos++
+			continue
+		}
+		if s.doc[s.pos] == ']' {
+			s.pos++
+			return nil
+		}
+		return fmt.Errorf("expected ',' or ']' at %d", s.pos)
+	}
+}
+
+func (s *turnByteScanner) scanObject(depth int, onMember func(key []byte, hasEscOrNonASCII bool, valDepth int) error) error {
+	if depth >= layoutMaxNestingDepth {
+		return errors.New("exceeded max depth")
+	}
+	s.pos++ // '{'
+	s.skipWS()
+	if s.pos < len(s.doc) && s.doc[s.pos] == '}' {
+		s.pos++
+		return nil
+	}
+	valDepth := depth + 1
+	for {
+		s.skipWS()
+		kStart, kEnd, hasEscOrNonASCII, err := s.scanStringBytes()
+		if err != nil {
+			return err
+		}
+		s.skipWS()
+		if s.pos >= len(s.doc) {
+			return io.ErrUnexpectedEOF
+		}
+		if s.doc[s.pos] != ':' {
+			return fmt.Errorf("expected ':' at %d", s.pos)
+		}
+		s.pos++
+		s.skipWS()
+		if s.pos >= len(s.doc) {
+			return io.ErrUnexpectedEOF
+		}
+		if err := onMember(s.doc[kStart:kEnd], hasEscOrNonASCII, valDepth); err != nil {
+			return err
+		}
+		s.skipWS()
+		if s.pos >= len(s.doc) {
+			return io.ErrUnexpectedEOF
+		}
+		if s.doc[s.pos] == ',' {
+			s.pos++
+			continue
+		}
+		if s.doc[s.pos] == '}' {
+			s.pos++
+			return nil
+		}
+		return fmt.Errorf("expected ',' or '}' at %d", s.pos)
+	}
+}
+
+func (s *turnByteScanner) skipWS() {
+	for s.pos < len(s.doc) {
+		switch s.doc[s.pos] {
+		case ' ', '\t', '\n', '\r':
+			s.pos++
+		default:
+			return
+		}
+	}
+}
+
+func (s *turnByteScanner) consumeNull() bool {
+	if s.pos+4 <= len(s.doc) &&
+		s.doc[s.pos] == 'n' &&
+		s.doc[s.pos+1] == 'u' &&
+		s.doc[s.pos+2] == 'l' &&
+		s.doc[s.pos+3] == 'l' {
+		s.pos += 4
+		return true
+	}
+	return false
+}
+
+func (s *turnByteScanner) scanStringBytes() (start, end int, hasEscOrNonASCII bool, err error) {
+	if s.pos >= len(s.doc) {
+		return 0, 0, false, io.ErrUnexpectedEOF
+	}
+	if s.doc[s.pos] != '"' {
+		return 0, 0, false, fmt.Errorf("expected '\"' at %d", s.pos)
+	}
+	s.pos++
+	start = s.pos
+	for s.pos < len(s.doc) {
+		b := s.doc[s.pos]
+		if b == '"' {
+			end = s.pos
+			s.pos++
+			return start, end, hasEscOrNonASCII, nil
+		}
+		if b == '\\' {
+			hasEscOrNonASCII = true
+			s.pos++
+			if s.pos >= len(s.doc) {
+				return 0, 0, false, io.ErrUnexpectedEOF
+			}
+			switch s.doc[s.pos] {
+			case '"', '\\', '/', 'b', 'f', 'n', 'r', 't':
+				s.pos++
+			case 'u':
+				s.pos++
+				if s.pos+4 > len(s.doc) {
+					return 0, 0, false, io.ErrUnexpectedEOF
+				}
+				for i := range 4 {
+					b := s.doc[s.pos+i]
+					if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')) {
+						return 0, 0, false, fmt.Errorf("invalid unicode escape at %d", s.pos)
+					}
+				}
+				s.pos += 4
+			default:
+				return 0, 0, false, fmt.Errorf("invalid escape at %d", s.pos)
+			}
+			continue
+		}
+		if b < 0x20 {
+			return 0, 0, false, fmt.Errorf("control character in string at %d", s.pos)
+		}
+		if b >= 0x80 {
+			hasEscOrNonASCII = true
+		}
+		s.pos++
+	}
+	return 0, 0, false, io.ErrUnexpectedEOF
+}
+
+func (s *turnByteScanner) skipValue(depth int) error {
+	if s.pos >= len(s.doc) {
+		return io.ErrUnexpectedEOF
+	}
+	switch s.doc[s.pos] {
+	case '"':
+		_, _, _, err := s.scanStringBytes()
+		return err
+	case '{':
+		return s.scanObject(depth, func(_ []byte, _ bool, valDepth int) error {
+			return s.skipValue(valDepth)
+		})
+	case '[':
+		return s.scanArray(depth, func(elemDepth int) error {
+			return s.skipValue(elemDepth)
+		})
+	case 't':
+		if s.pos+4 <= len(s.doc) && s.doc[s.pos+1] == 'r' && s.doc[s.pos+2] == 'u' && s.doc[s.pos+3] == 'e' {
+			s.pos += 4
+			return nil
+		}
+		return fmt.Errorf("invalid literal at %d", s.pos)
+	case 'f':
+		if s.pos+5 <= len(s.doc) && s.doc[s.pos+1] == 'a' && s.doc[s.pos+2] == 'l' && s.doc[s.pos+3] == 's' && s.doc[s.pos+4] == 'e' {
+			s.pos += 5
+			return nil
+		}
+		return fmt.Errorf("invalid literal at %d", s.pos)
+	case 'n':
+		if s.consumeNull() {
+			return nil
+		}
+		return fmt.Errorf("invalid literal at %d", s.pos)
+	default:
+		return s.skipNumber()
+	}
+}
+
+func (s *turnByteScanner) skipNumber() error {
+	if s.pos >= len(s.doc) {
+		return io.ErrUnexpectedEOF
+	}
+	if s.doc[s.pos] == '-' {
+		s.pos++
+		if s.pos >= len(s.doc) {
+			return io.ErrUnexpectedEOF
+		}
+	}
+	if s.doc[s.pos] == '0' {
+		s.pos++
+	} else if s.doc[s.pos] >= '1' && s.doc[s.pos] <= '9' {
+		s.pos++
+		for s.pos < len(s.doc) && s.doc[s.pos] >= '0' && s.doc[s.pos] <= '9' {
+			s.pos++
+		}
+	} else {
+		return fmt.Errorf("invalid number at %d", s.pos)
+	}
+	if s.pos < len(s.doc) && s.doc[s.pos] == '.' {
+		s.pos++
+		if s.pos >= len(s.doc) || s.doc[s.pos] < '0' || s.doc[s.pos] > '9' {
+			return fmt.Errorf("invalid number fraction at %d", s.pos)
+		}
+		for s.pos < len(s.doc) && s.doc[s.pos] >= '0' && s.doc[s.pos] <= '9' {
+			s.pos++
+		}
+	}
+	if s.pos < len(s.doc) && (s.doc[s.pos] == 'e' || s.doc[s.pos] == 'E') {
+		s.pos++
+		if s.pos < len(s.doc) && (s.doc[s.pos] == '+' || s.doc[s.pos] == '-') {
+			s.pos++
+		}
+		if s.pos >= len(s.doc) || s.doc[s.pos] < '0' || s.doc[s.pos] > '9' {
+			return fmt.Errorf("invalid number exponent at %d", s.pos)
+		}
+		for s.pos < len(s.doc) && s.doc[s.pos] >= '0' && s.doc[s.pos] <= '9' {
+			s.pos++
+		}
+	}
+	return nil
 }
 
 type skippedValue struct {
@@ -910,7 +1434,7 @@ func (s *layoutScanner) skip() (skippedValue, error) {
 	if err := s.dec.Decode(&raw); err != nil {
 		return skippedValue{}, err
 	}
-	end := s.dec.InputOffset()
+	end := s.offset()
 	return skippedValue{bytes: raw, span: byteSpan{Start: end - int64(len(raw)), End: end}}, nil
 }
 
@@ -922,7 +1446,7 @@ func (s *layoutScanner) open(delim json.Delim) (int64, error) {
 	if token != delim {
 		return 0, fmt.Errorf("expected %q", rune(delim))
 	}
-	return s.dec.InputOffset() - 1, nil
+	return s.offset() - 1, nil
 }
 
 func (s *layoutScanner) close(delim json.Delim) error {
@@ -963,7 +1487,7 @@ func (s *layoutScanner) object(fn func(key string) error) (byteSpan, error) {
 	if err := s.close('}'); err != nil {
 		return byteSpan{}, err
 	}
-	return byteSpan{Start: start, End: s.dec.InputOffset()}, nil
+	return byteSpan{Start: start, End: s.offset()}, nil
 }
 
 // openTranscriptContent reads the generation row currently stores through the

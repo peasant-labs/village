@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -61,9 +62,18 @@ var requiredContractBodyOperations = []string{
 	schemaRoute.VillageReviewShareDeprecated.MuxPattern(),
 	schemaRoute.VillageBatchShareSelectionDeprecated.MuxPattern(),
 	schemaRoute.VillageShareTranscriptWithGroups.MuxPattern(),
+	schemaRoute.VillageLocateTranscriptEntry.MuxPattern(),
 	schemaRoute.VillageUpdateMySettings.MuxPattern(),
 	schemaRoute.VillageSetMyNotificationEmail.MuxPattern(),
 	schemaRoute.VillageVerifyMyNotificationEmail.MuxPattern(),
+	schemaRoute.VillageCreateMyAPIKey.MuxPattern(),
+	schemaRoute.VillageCliExchangeCode.MuxPattern(),
+	schemaRoute.VillageSetMyDiscoverability.MuxPattern(),
+	schemaRoute.VillageSetMyUsername.MuxPattern(),
+	schemaRoute.VillageSetMyOrganizationVisibility.MuxPattern(),
+	schemaRoute.VillageCreateTranscriptAnnotation.MuxPattern(),
+	schemaRoute.VillageCreateTranscriptAttestation.MuxPattern(),
+	schemaRoute.VillageSetMyProjectDisplayName.MuxPattern(),
 }
 
 func loadContractBodyOperations(t *testing.T) []contractBodyOperationCase {
@@ -267,6 +277,14 @@ func contractBodyRouter(t *testing.T) http.Handler {
 		r.Patch("/users/me/settings", h.UpdateUserSettings)
 		r.Put("/users/me/email", h.SetMyNotificationEmail)
 		r.Post("/users/me/email/verify", h.VerifyMyNotificationEmail)
+		r.Post("/auth/api-keys", h.CreateAPIKey)
+		r.Post("/auth/cli/exchange", h.CLIExchange)
+		r.Patch("/auth/me/settings", h.UpdateMySettings)
+		r.Patch("/auth/me/username", h.SetMyUsername)
+		r.Patch("/auth/orgs/{orgLogin}/visibility", h.SetOrgVisibility)
+		r.Post("/transcripts/{id}/annotations", h.CreateTranscriptAnnotation)
+		r.Post("/transcripts/{id}/attestations", h.CreateAttestation)
+		r.Patch("/users/me/projects/{projectHash}", h.SetProjectDisplayName)
 	})
 	return r
 }
@@ -277,6 +295,8 @@ func contractBodyTarget(path string) string {
 		"{id}", testGroupID,
 		"{userID}", "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d",
 		"{transcriptID}", "3f0d8b1e-2c4a-4f6e-9a1b-7c2d3e4f5a6b",
+		"{orgLogin}", "acme",
+		"{projectHash}", strings.Repeat("a", 64),
 	)
 	return replacer.Replace(path)
 }
@@ -377,7 +397,11 @@ func TestContractBody_HandlersRefuseCaseVariantKeysBeforeDecode(t *testing.T) {
 			req := httptest.NewRequest(c.Method, contractBodyTarget(c.Path), strings.NewReader(c.Body))
 			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()
-			router.ServeHTTP(rec, req)
+			selected := router
+			if c.Method+" "+c.Path == opLocateTranscriptEntry.String() {
+				selected, _ = contractBodyLocatorRouter(t, true)
+			}
+			selected.ServeHTTP(rec, req)
 			if rec.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d, want 400 (body: %s)", rec.Code, rec.Body.String())
 			}
@@ -431,13 +455,19 @@ func loadContractBodyUndeclared(t *testing.T) []contractBodyUndeclaredCase {
 }
 
 // TestContractBody_UndeclaredKeysAreReportedAsJSONPointers drives the batch
-// share handler with unknown keys that carry JSON pointer metacharacters. The
-// refusal must name the escaped pointer, so a key cannot masquerade as a
-// different path.
+// share handler with unknown keys that carry JSON pointer metacharacters, and
+// checks that declaredContractBody escapes them in RFC 6901 JSON-pointer form.
 func TestContractBody_UndeclaredKeysAreReportedAsJSONPointers(t *testing.T) {
 	router := contractBodyRouter(t)
 	for _, c := range loadContractBodyUndeclared(t) {
 		t.Run(c.Name, func(t *testing.T) {
+			body, err := declaredContractBody(opBatchShareProject, []byte(c.Body))
+			if err != nil {
+				t.Fatalf("declaredContractBody: %v", err)
+			}
+			if len(body.Undeclared) != 1 || body.Undeclared[0] != c.Expect {
+				t.Fatalf("Undeclared = %v, want [%q]", body.Undeclared, c.Expect)
+			}
 			req := httptest.NewRequest(http.MethodPost, contractBodyTarget("/api/v1/groups/{id}/shares"), strings.NewReader(c.Body))
 			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()
@@ -445,8 +475,43 @@ func TestContractBody_UndeclaredKeysAreReportedAsJSONPointers(t *testing.T) {
 			if rec.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d, want 400 (body: %s)", rec.Code, rec.Body.String())
 			}
-			if body := rec.Body.String(); !strings.Contains(body, "names fields the contract does not declare: "+c.Expect) {
-				t.Fatalf("body %q does not name the escaped pointer %q", body, c.Expect)
+			if resp := rec.Body.String(); !strings.Contains(resp, "additionalProperties") {
+				t.Fatalf("body %q does not report additionalProperties refusal", resp)
+			}
+		})
+	}
+}
+
+// TestContractBody_EveryClosedOperationRefusesUnknownField sends one undeclared
+// field to every closed operation in the fixture through the mounted handler
+// router and expects 400 naming the field.
+func TestContractBody_EveryClosedOperationRefusesUnknownField(t *testing.T) {
+	const extraField = "undeclared_extra_field"
+	router := contractBodyRouter(t)
+	for _, c := range loadContractBodyOperations(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			var payload map[string]any
+			if err := json.Unmarshal([]byte(c.Conforming), &payload); err != nil {
+				t.Fatalf("unmarshal conforming body: %v", err)
+			}
+			payload[extraField] = "unexpected"
+			raw, err := json.Marshal(payload)
+			if err != nil {
+				t.Fatalf("marshal payload: %v", err)
+			}
+			req := httptest.NewRequest(c.Method, contractBodyTarget(c.Path), strings.NewReader(string(raw)))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			selected := router
+			if c.AccessFirst {
+				selected, _ = contractBodyLocatorRouter(t, true)
+			}
+			selected.ServeHTTP(rec, req)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400 (body: %s)", rec.Code, rec.Body.String())
+			}
+			if !strings.Contains(rec.Body.String(), extraField) {
+				t.Fatalf("body %q does not name undeclared field %q", rec.Body.String(), extraField)
 			}
 		})
 	}
@@ -617,4 +682,138 @@ func TestCreateGroupAcceptsANullOrganization(t *testing.T) {
 	if created.Name != "Night Shift" || created.LinkedGithubOrg.Valid {
 		t.Fatalf("created %+v, want the named collective linked to no organization", created)
 	}
+}
+
+//go:embed testdata/contract_path_items.yaml
+var contractPathItemsYAML []byte
+
+type contractPathItemCase struct {
+	Name     string `yaml:"name"`
+	Document string `yaml:"document"`
+	Method   string `yaml:"method"`
+	Path     string `yaml:"path"`
+	Valid    string `yaml:"valid"`
+	Invalid  string `yaml:"invalid"`
+}
+
+func TestContractBody_PathItemMetadata(t *testing.T) {
+	cases, err := decodeFixtureRows[contractPathItemCase](contractPathItemsYAML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	required := map[string]bool{"path metadata does not hide operation schemas": false}
+	for _, c := range cases {
+		if _, ok := required[c.Name]; !ok || required[c.Name] {
+			t.Fatalf("unexpected or repeated case %q", c.Name)
+		}
+		required[c.Name] = true
+		t.Run(c.Name, func(t *testing.T) {
+			result := parseContractBodySchemas([]byte(c.Document))
+			if result.err != nil {
+				t.Fatalf("parse contract path item: %v", result.err)
+			}
+			compiled := result.byOperation[contractOperationKey(c.Method, c.Path)]
+			if compiled == nil {
+				t.Fatal("operation schema was not compiled")
+			}
+			valid, err := parseContractJSON([]byte(c.Valid))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := compiled.Validate(valid); err != nil {
+				t.Fatalf("valid body rejected: %v", err)
+			}
+			invalid, err := parseContractJSON([]byte(c.Invalid))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := compiled.Validate(invalid); err == nil {
+				t.Fatal("invalid body accepted")
+			}
+		})
+	}
+	for name, present := range required {
+		if !present {
+			t.Fatalf("missing case %q", name)
+		}
+	}
+}
+
+func TestContractBody_RealValidatorToleratesPathItemMetadata(t *testing.T) {
+	var doc struct {
+		Paths map[string]map[string]json.RawMessage `json:"paths"`
+	}
+	if err := json.Unmarshal(schema.VillageAPISpecJSON(), &doc); err != nil {
+		t.Fatalf("parse served contract: %v", err)
+	}
+	healthPath := schemaRoute.VillageGetHealth.Pattern()
+	if len(doc.Paths[healthPath]["servers"]) == 0 {
+		t.Fatalf("served contract %s path item lacks non-method servers metadata", healthPath)
+	}
+	v := moduleValidator{}
+	settingsPath := schemaRoute.VillageUpdateMySettings.Pattern()
+	if err := v.ValidateBody(http.MethodPatch, settingsPath, []byte(`{"preview_before_attach":true}`)); err != nil {
+		t.Fatalf("valid body rejected: %v", err)
+	}
+	if err := v.ValidateBody(http.MethodPatch, settingsPath, []byte(`{"preview_before_attach":"yes"}`)); !errors.Is(err, ErrSchemaInvalid) {
+		t.Fatalf("invalid body error = %v, want ErrSchemaInvalid", err)
+	}
+}
+
+// An operation whose body the served document leaves optional accepts an
+// absent body as an empty object; an operation whose body is required still
+// refuses it.
+func TestContractBody_AbsentBodyFollowsTheContractsRequiredFlag(t *testing.T) {
+	h := &Handler{}
+
+	t.Run("optional-body-reads-an-empty-object", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(opCreateAPIKey.Method, opCreateAPIKey.Path, http.NoBody)
+		body, ok := h.readContractBody(rec, req, opCreateAPIKey)
+		if !ok {
+			t.Fatalf("absent optional body refused: %d %s", rec.Code, rec.Body.String())
+		}
+		if string(body.Declared) != "{}" {
+			t.Fatalf("declared body = %q, want {}", body.Declared)
+		}
+	})
+
+	t.Run("required-body-is-still-refused", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(opSetMyUsername.Method, opSetMyUsername.Path, http.NoBody)
+		if _, ok := h.readContractBody(rec, req, opSetMyUsername); ok {
+			t.Fatal("absent required body was accepted")
+		}
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Invalid request body") {
+			t.Fatalf("absent required body = %d %s, want 400 Invalid request body", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("create-api-key-empty-body-answers-201", func(t *testing.T) {
+		q := &mockQuerier{
+			createAPIKey: func(_ context.Context, arg sqlc.CreateAPIKeyParams) (sqlc.ApiKey, error) {
+				if arg.Label.Valid && arg.Label.String != "" {
+					t.Fatalf("unexpected label %q for empty body", arg.Label.String)
+				}
+				key := validAPIKey(contractBodyTestUser)
+				key.CreatedAt = pgtype.Timestamptz{Valid: true}
+				return key, nil
+			},
+		}
+		handler := newTestHandler(q, nil)
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(opCreateAPIKey.Method, opCreateAPIKey.Path, http.NoBody)
+		req = req.WithContext(withUserID(req.Context(), contractBodyTestUser))
+		handler.CreateAPIKey(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("CreateAPIKey with empty body = %d (%s), want 201", rec.Code, rec.Body.String())
+		}
+		var created schema.VillageCreatedAPIKey
+		if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+			t.Fatalf("decode created API key: %v", err)
+		}
+		if created.Key == "" || created.Prefix == "" {
+			t.Fatalf("created API key missing key or prefix: %+v", created)
+		}
+	})
 }

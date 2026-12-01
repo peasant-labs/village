@@ -87,6 +87,9 @@ type mockQuerier struct {
 	getTranscriptTags                      func(ctx context.Context, transcriptID pgtype.UUID) ([]sqlc.Tag, error)
 	linkTranscriptTag                      func(ctx context.Context, arg sqlc.LinkTranscriptTagParams) error
 	unlinkTranscriptTags                   func(ctx context.Context, transcriptID pgtype.UUID) error
+	listTags                               func(ctx context.Context) ([]sqlc.ListTagsRow, error)
+	listPopularTags                        func(ctx context.Context, limit int32) ([]sqlc.ListPopularTagsRow, error)
+	listAllGroups                          func(ctx context.Context) ([]sqlc.ListAllGroupsRow, error)
 	getTranscriptContentHash               func(ctx context.Context, id pgtype.UUID) (pgtype.Text, error)
 	listPullableTranscripts                func(ctx context.Context, arg sqlc.ListPullableTranscriptsParams) ([]sqlc.ListPullableTranscriptsRow, error)
 	listPullableTranscriptsInCollective    func(ctx context.Context, arg sqlc.ListPullableTranscriptsInCollectiveParams) ([]sqlc.ListPullableTranscriptsInCollectiveRow, error)
@@ -142,7 +145,9 @@ type mockQuerier struct {
 	getGroupByID func(ctx context.Context, id pgtype.UUID) (sqlc.Group, error)
 	// listUserGroups stubs the caller's collectives (used by the install
 	// callback to find the one bound to the installation's account).
-	listUserGroups func(ctx context.Context, userID pgtype.UUID) ([]sqlc.ListUserGroupsRow, error)
+	listUserGroups         func(ctx context.Context, userID pgtype.UUID) ([]sqlc.ListUserGroupsRow, error)
+	listVisibleGroups      func(ctx context.Context, userID pgtype.UUID) ([]sqlc.ListVisibleGroupsRow, error)
+	updateUserDiscoverable func(ctx context.Context, arg sqlc.UpdateUserDiscoverableParams) (sqlc.User, error)
 
 	// Collectives stubs. They are overridable func fields (rather than the
 	// constant-nil shorthand used by the older group stubs) so a test can count
@@ -297,6 +302,9 @@ func (m *mockQuerier) DeleteUser(ctx context.Context, id pgtype.UUID) error {
 }
 
 func (m *mockQuerier) UpdateUserDiscoverable(ctx context.Context, arg sqlc.UpdateUserDiscoverableParams) (sqlc.User, error) {
+	if m.updateUserDiscoverable != nil {
+		return m.updateUserDiscoverable(ctx, arg)
+	}
 	return sqlc.User{}, nil
 }
 
@@ -692,9 +700,15 @@ func (m *mockQuerier) UnlinkTranscriptTags(ctx context.Context, transcriptID pgt
 	return nil
 }
 func (m *mockQuerier) ListTags(ctx context.Context) ([]sqlc.ListTagsRow, error) {
+	if m.listTags != nil {
+		return m.listTags(ctx)
+	}
 	return nil, nil
 }
 func (m *mockQuerier) ListPopularTags(ctx context.Context, limit int32) ([]sqlc.ListPopularTagsRow, error) {
+	if m.listPopularTags != nil {
+		return m.listPopularTags(ctx, limit)
+	}
 	return nil, nil
 }
 func (m *mockQuerier) CreateGroup(ctx context.Context, arg sqlc.CreateGroupParams) (sqlc.Group, error) {
@@ -725,6 +739,9 @@ func (m *mockQuerier) ListUserGroups(ctx context.Context, userID pgtype.UUID) ([
 	return nil, nil
 }
 func (m *mockQuerier) ListVisibleGroups(ctx context.Context, userID pgtype.UUID) ([]sqlc.ListVisibleGroupsRow, error) {
+	if m.listVisibleGroups != nil {
+		return m.listVisibleGroups(ctx, userID)
+	}
 	panic("ListVisibleGroups: not stubbed")
 }
 func (m *mockQuerier) AddGroupCreator(ctx context.Context, arg sqlc.AddGroupCreatorParams) error {
@@ -956,6 +973,9 @@ func (m *mockQuerier) GetGroupTranscriptStats(ctx context.Context, groupID pgtyp
 	return sqlc.GetGroupTranscriptStatsRow{}, nil
 }
 func (m *mockQuerier) ListAllGroups(ctx context.Context) ([]sqlc.ListAllGroupsRow, error) {
+	if m.listAllGroups != nil {
+		return m.listAllGroups(ctx)
+	}
 	return nil, nil
 }
 func (m *mockQuerier) SearchCollectives(ctx context.Context, arg sqlc.SearchCollectivesParams) ([]sqlc.SearchCollectivesRow, error) {

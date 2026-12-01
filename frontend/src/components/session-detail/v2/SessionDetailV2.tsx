@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 // The demo's drop-in composite + its one wire to view adapter. This viewer
@@ -13,8 +13,10 @@ import {
   useToast,
   PositionedLanding,
   PositionedReadStatus,
+  TranscriptScrollCause,
   usePositionedTranscript,
   type PositionedTranscript,
+  type TranscriptScrollHandle,
   type TurnLabel,
 } from '@peasant-labs/fairtrade/ui';
 import '@xyflow/react/dist/style.css';
@@ -22,7 +24,6 @@ import { SessionDetailV2TestId } from './readModeTestIds';
 import { WholeDocumentGraph } from './WholeDocumentGraph';
 import { useWholeDocumentGraph, type WholeDocumentReadEpoch } from './useWholeDocumentGraph';
 import { TranscriptViewMode } from './transcriptViewMode';
-import { FairtradeScrollSelector, turnRowSelector } from './fairtradeScrollSelectors';
 import type { SessionDetailPayload } from '@/types/messages';
 import type { SessionRelationshipNavigation, UnverifiedPullRequestSource, VillageTranscriptIntegrity } from '@peasant-labs/schema';
 import {
@@ -220,49 +221,31 @@ function loadedSegmentTurns(segments: LoadedSegments | undefined) {
   return Array.isArray(segments) ? segments.flatMap((segment) => segment.turns) : [];
 }
 
-/** The positioned stream's row for a main-partition position. Earlier-history rows number their
- *  own positions, so a row inside a history section is never the main row. */
-function mainRow(stream: HTMLElement, position: number): HTMLElement | undefined {
-  return [...stream.querySelectorAll<HTMLElement>(turnRowSelector(position))].find((row) => !row.closest(FairtradeScrollSelector.EarlierHistory));
-}
-
-/** How far a row sits below the top of its scrolling stream, in pixels. */
-function rowOffset(stream: HTMLElement, row: HTMLElement): number {
-  return row.getBoundingClientRect().top - stream.getBoundingClientRect().top;
-}
-
-/** Whether `row` intersects `stream`'s visible viewport. */
-function isRowInView(stream: HTMLElement, row: HTMLElement): boolean {
-  const streamRect = stream.getBoundingClientRect();
-  const rowRect = row.getBoundingClientRect();
-  return streamRect.bottom > streamRect.top && rowRect.bottom > streamRect.top && rowRect.top < streamRect.bottom;
-}
-
 /** Frames a restored offset waits for the landing and the reopened history to settle before it
  *  gives up and leaves the row where the landing put it: about ten seconds at 60 frames a second. */
 export const RESTORE_OFFSET_MAX_FRAMES = 600;
 
-/** Listen to scroll on `stream` and persist at most once per animation frame. */
-function observeStreamScroll(stream: HTMLElement, persist: () => void, onScrollEvent?: () => void): () => void {
+/** Listen to scroll on the viewer's stream and persist at most once per animation frame. */
+function observeStreamScroll(handle: TranscriptScrollHandle, persist: () => void, onScrollEvent?: () => void): () => void {
   let frame = 0;
-  const onScroll = () => {
+  const unsubscribe = handle.subscribeScroll((event) => {
+    if (event.cause !== TranscriptScrollCause.Other) return;
     onScrollEvent?.();
     if (frame) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
       persist();
     });
-  };
+  });
   const onPageHide = () => {
     if (!frame) return;
     cancelAnimationFrame(frame);
     frame = 0;
     persist();
   };
-  stream.addEventListener('scroll', onScroll, { passive: true });
   window.addEventListener('pagehide', onPageHide);
   return () => {
-    stream.removeEventListener('scroll', onScroll);
+    unsubscribe();
     window.removeEventListener('pagehide', onPageHide);
     if (frame) cancelAnimationFrame(frame);
   };
@@ -455,7 +438,7 @@ function SessionDetailV2Content({
 
   // The scroller the host restores after Back. Fairtrade owns the stream's own
   // scroll behavior; village owns where the reader was.
-  const streamContainerRef = useRef<HTMLDivElement | null>(null);
+  const scrollHandleRef = useRef<TranscriptScrollHandle | null>(null);
   const scrollTopRef = useRef<number>(savedByPositioned ? 0 : restoredReadState.scrollTop);
   const turnOffsetRef = useRef<number>(savedByPositioned ? restoredReadState.turnOffset : 0);
   // A reopened history section above the landed row moves it as it loads, so
@@ -479,10 +462,10 @@ function SessionDetailV2Content({
     if (isPositioned) {
       // Where the active row sits in the stream, while the stream is still
       // on the page; an unmount keeps the offset the last scroll measured.
-      const stream = streamContainerRef.current?.querySelector<HTMLElement>(FairtradeScrollSelector.Stream);
+      const handle = scrollHandleRef.current;
       const position = readStateRef.current.activePosition;
-      const row = stream?.isConnected && position !== undefined ? mainRow(stream, position) : undefined;
-      if (stream && row) turnOffsetRef.current = rowOffset(stream, row);
+      const offset = handle && position !== undefined ? handle.getRowOffset(position) : undefined;
+      if (offset !== undefined) turnOffsetRef.current = offset;
     }
     const nextState = {
       search: readStateRef.current.search,
@@ -500,7 +483,10 @@ function SessionDetailV2Content({
 
   // Persist the latest reading position when the child route unmounts (e.g.
   // navigating to the current parent) so Back lands where it left.
-  useEffect(() => () => persistReadState(), [persistReadState]);
+  // useLayoutEffect runs before React detaches the stream from the DOM and
+  // before observeStreamScroll cancels any pending animation frame, so the
+  // active row's exact offset is measured on unmount too.
+  useLayoutEffect(() => () => persistReadState(), [persistReadState]);
 
   // A positioned page also saves as its position changes: a full page load
   // away from it runs no unmount.
@@ -510,8 +496,8 @@ function SessionDetailV2Content({
 
   useEffect(() => {
     if (!detail) return;
-    const stream = streamContainerRef.current?.querySelector<HTMLElement>(FairtradeScrollSelector.Stream);
-    if (!stream) return;
+    const handle = scrollHandleRef.current;
+    if (!handle) return;
     // A one-time position — the `?turn=N` permalink or the carried branch
     // anchor — owns the initial scroll. Only when neither is present does the
     // saved read position apply; otherwise this restore would immediately undo
@@ -519,9 +505,10 @@ function SessionDetailV2Content({
     // page saved has no offset in this stream: the viewer opens at the saved
     // active turn instead.
     const hasInitialPosition = initialTurnParam != null || anchorTurn != null || savedByPositioned;
-    if (!hasInitialPosition) stream.scrollTop = scrollTopRef.current;
-    return observeStreamScroll(stream, persistReadState, () => {
-      scrollTopRef.current = stream.scrollTop;
+    if (!hasInitialPosition) handle.setScrollTop(scrollTopRef.current);
+    return observeStreamScroll(handle, persistReadState, () => {
+      const top = handle.getScrollTop();
+      if (top !== undefined) scrollTopRef.current = top;
     });
   }, [detail, persistReadState, initialTurnParam, anchorTurn, savedByPositioned]);
 
@@ -531,9 +518,9 @@ function SessionDetailV2Content({
   const loadedSegmentCount = Array.isArray(positioned?.viewerProps.segments) ? positioned.viewerProps.segments.length : 0;
   useEffect(() => {
     if (!isPositioned) return;
-    const stream = streamContainerRef.current?.querySelector<HTMLElement>(FairtradeScrollSelector.Stream);
-    if (!stream) return;
-    return observeStreamScroll(stream, persistReadState);
+    const handle = scrollHandleRef.current;
+    if (!handle) return;
+    return observeStreamScroll(handle, persistReadState);
   }, [isPositioned, positionedStatus, loadedSegmentCount, persistReadState]);
 
   // A saved position the reader landed on exactly is put back where it sat in
@@ -548,79 +535,76 @@ function SessionDetailV2Content({
     let frames = 0;
     let previous: number | undefined;
     let settled = false;
-    let handle = 0;
+    let rafHandle = 0;
     let canceled = false;
-    let listeningStream: HTMLElement | null = null;
+    let subscribedHandle: TranscriptScrollHandle | null = null;
+    let unsubscribeScroll: (() => void) | null = null;
 
     const detach = () => {
-      if (!listeningStream) return;
-      listeningStream.removeEventListener('wheel', onUserScroll);
-      listeningStream.removeEventListener('touchstart', onUserScroll);
-      listeningStream.removeEventListener('keydown', onUserScroll);
-      listeningStream.removeEventListener('scroll', onStreamScroll);
-      listeningStream = null;
+      unsubscribeScroll?.();
+      unsubscribeScroll = null;
+      subscribedHandle = null;
     };
     const cancel = () => {
       if (canceled) return;
       canceled = true;
       offsetRestored.current = true;
-      cancelAnimationFrame(handle);
+      cancelAnimationFrame(rafHandle);
       detach();
     };
-    const onUserScroll = () => cancel();
     // Fairtrade's landing and history-reopen adjustments scroll the stream
     // before it settles; once settled, any scroll the restore did not cause
     // cancels it, while wheel/touch/key input cancels at any time.
-    const onStreamScroll = () => {
-      if (settled) cancel();
-    };
-    const attach = (stream: HTMLElement) => {
-      if (listeningStream === stream) return;
+    const attach = (scrollHandle: TranscriptScrollHandle) => {
+      if (subscribedHandle === scrollHandle) return;
       detach();
-      listeningStream = stream;
-      stream.addEventListener('wheel', onUserScroll, { passive: true });
-      stream.addEventListener('touchstart', onUserScroll, { passive: true });
-      stream.addEventListener('keydown', onUserScroll);
-      stream.addEventListener('scroll', onStreamScroll, { passive: true });
+      subscribedHandle = scrollHandle;
+      unsubscribeScroll = scrollHandle.subscribeScroll((event) => {
+        if (event.cause === TranscriptScrollCause.ReaderInput) {
+          cancel();
+        } else if (event.cause === TranscriptScrollCause.Other && settled) {
+          cancel();
+        }
+      });
     };
 
     const step = () => {
       if (canceled) return;
-      const stream = streamContainerRef.current?.querySelector<HTMLElement>(FairtradeScrollSelector.Stream);
-      if (stream) attach(stream);
-      const row = stream ? mainRow(stream, position) : undefined;
+      const scrollHandle = scrollHandleRef.current;
+      if (scrollHandle) attach(scrollHandle);
+      const scrollTop = scrollHandle?.getScrollTop();
       if (
-        stream &&
-        row &&
+        scrollHandle &&
+        scrollTop !== undefined &&
         readStateRef.current.activePosition === position &&
         readStateRef.current.activeTurn === restoredReadState.activeTurn &&
         !readStateRef.current.historySettling &&
-        isRowInView(stream, row)
+        scrollHandle.isRowInView(position)
       ) {
-        if (settled && previous === stream.scrollTop) {
+        if (settled && previous === scrollTop) {
           offsetRestored.current = true;
           detach();
-          stream.scrollTop += rowOffset(stream, row) - restoredReadState.turnOffset;
+          scrollHandle.restoreRowOffset(position, restoredReadState.turnOffset);
           return;
         }
-        settled = previous === stream.scrollTop;
-        previous = stream.scrollTop;
+        settled = previous === scrollTop;
+        previous = scrollTop;
       } else {
         settled = false;
       }
       frames += 1;
-      if (frames < RESTORE_OFFSET_MAX_FRAMES) handle = requestAnimationFrame(step);
+      if (frames < RESTORE_OFFSET_MAX_FRAMES) rafHandle = requestAnimationFrame(step);
       else {
         offsetRestored.current = true;
         detach();
       }
     };
-    const initialStream = streamContainerRef.current?.querySelector<HTMLElement>(FairtradeScrollSelector.Stream);
-    if (initialStream) attach(initialStream);
-    handle = requestAnimationFrame(step);
+    const initialHandle = scrollHandleRef.current;
+    if (initialHandle) attach(initialHandle);
+    rafHandle = requestAnimationFrame(step);
     return () => {
       canceled = true;
-      cancelAnimationFrame(handle);
+      cancelAnimationFrame(rafHandle);
       detach();
     };
   }, [landing, restoredReadState]);
@@ -814,8 +798,9 @@ function SessionDetailV2Content({
       data-transcript-mode={readMode}
       data-testid={(positioned ? SessionDetailV2TestId.ModePositioned : SessionDetailV2TestId.ModeContent).wire}
     >
-      <div className="flex-1 min-h-0 min-w-0" ref={streamContainerRef}>
+      <div className="flex-1 min-h-0 min-w-0">
         <TranscriptViewer
+          ref={scrollHandleRef}
           {...readProps}
           beforeHeader={<>
       {beforeHeader}

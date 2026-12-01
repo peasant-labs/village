@@ -4,6 +4,7 @@ import type {
   VillagePromptRequestsResponse,
   VillagePullRequestAttachmentResponse,
   VillageTranscriptPullRequestsResponse,
+  VillageUpdateUserSettingsRequest,
   VillageUserSettings,
 } from "@peasant-labs/schema";
 import { api } from "../api";
@@ -122,6 +123,15 @@ export function userPromptSettingsKey(username: string) {
   return ["user-prompt-settings", username.toLowerCase()] as const;
 }
 
+/**
+ * Writes part of the signed-in person's settings (`PATCH /users/me/settings`).
+ * A field left out of `body` keeps its stored value. Every settings control
+ * writes through this one call.
+ */
+export function patchMySettings(body: VillageUpdateUserSettingsRequest): Promise<VillageUserSettings> {
+  return api<VillageUserSettings>("/users/me/settings", { method: "PATCH", body: JSON.stringify(body) });
+}
+
 export function useUserPromptSettings(enabled: boolean, username: string) {
   return useQuery({
     queryKey: userPromptSettingsKey(username),
@@ -135,10 +145,7 @@ export function useUpdateUserPromptSettings(username: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (previewBeforeAttach: boolean) =>
-      api<VillageUserSettings>("/users/me/settings", {
-        method: "PATCH",
-        body: JSON.stringify({ preview_before_attach: previewBeforeAttach }),
-      }),
+      patchMySettings({ preview_before_attach: previewBeforeAttach }),
     onSuccess: (updated) => {
       qc.setQueryData(userPromptSettingsKey(username), updated);
     },
@@ -154,10 +161,7 @@ export function useUpdateAutoAttachPullRequests(username: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (autoAttach: boolean) =>
-      api<VillageUserSettings>("/users/me/settings", {
-        method: "PATCH",
-        body: JSON.stringify({ auto_attach_pull_requests: autoAttach }),
-      }),
+      patchMySettings({ auto_attach_pull_requests: autoAttach }),
     onSuccess: (updated) => {
       qc.setQueryData(userPromptSettingsKey(username), updated);
     },

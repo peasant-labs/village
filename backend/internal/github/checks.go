@@ -48,6 +48,10 @@ const (
 	CheckActionIdentifierRefresh = "refresh"
 )
 
+// CheckStatusCompleted is the only check-run status Village posts: a check is
+// written once its conclusion is known.
+const CheckStatusCompleted = "completed"
+
 // Check conclusions Village uses. A check is always posted completed, so one of
 // these is always set.
 const (
@@ -166,7 +170,7 @@ func (c *Client) CreateCheckRun(ctx context.Context, installationID int64, owner
 	payload := map[string]any{
 		"name":       PromptCheckName,
 		"head_sha":   req.HeadSHA,
-		"status":     "completed",
+		"status":     CheckStatusCompleted,
 		"conclusion": req.Conclusion,
 		"output":     map[string]string{"title": req.Title, "summary": req.Summary},
 	}
@@ -200,7 +204,7 @@ func (c *Client) UpdateCheckRun(ctx context.Context, installationID int64, owner
 	}
 
 	payload := map[string]any{
-		"status":     "completed",
+		"status":     CheckStatusCompleted,
 		"conclusion": req.Conclusion,
 		"output":     map[string]string{"title": req.Title, "summary": req.Summary},
 	}

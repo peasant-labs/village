@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"strings"
 
@@ -13,13 +12,6 @@ import (
 
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 )
-
-var validAttestationTypes = map[string]bool{
-	"used_in_training": true,
-	"referenced":       true,
-	"evaluated":        true,
-	"deployed":         true,
-}
 
 // CreateAttestation creates a usage attestation for a transcript.
 // POST /transcripts/{id}/attestations (AuthRequired)
@@ -49,13 +41,12 @@ func (h *Handler) CreateAttestation(w http.ResponseWriter, r *http.Request) {
 		AttestationType string `json:"attestation_type"`
 		Note            string `json:"note"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid request body")
+	if !h.decodeContractBody(w, r, opCreateAttestation, &req) {
 		return
 	}
 
 	req.AttestationType = strings.TrimSpace(req.AttestationType)
-	if !validAttestationTypes[req.AttestationType] {
+	if !schema.VillageAttestationType(req.AttestationType).IsValid() {
 		writeError(w, http.StatusBadRequest, "Invalid attestation type")
 		return
 	}
@@ -157,7 +148,7 @@ func (h *Handler) DeleteAttestation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+	writeJSON(w, http.StatusOK, schema.VillageStatusResponse{Status: "deleted"})
 }
 
 // ListTranscriptAttestations returns all attestations for a transcript.

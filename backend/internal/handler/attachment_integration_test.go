@@ -22,6 +22,7 @@ import (
 	"github.com/peasant-labs/redact"
 
 	"github.com/peasant-labs/schema"
+	schemaRoute "github.com/peasant-labs/schema/route"
 
 	"github.com/peasant-labs/village/backend/internal/config"
 	"github.com/peasant-labs/village/backend/internal/database"
@@ -900,6 +901,100 @@ func TestUserSettingsRoundTrip(t *testing.T) {
 	}
 	if settings := patch(`{"preview_before_attach":false}`); settings.PreviewBeforeAttach || !settings.AutoAttachPullRequests {
 		t.Fatalf("settings = %+v after clearing the preview alone, want automatic linking kept on", settings)
+	}
+}
+
+// TestUserSettingsDiscoverabilityParity proves PATCH /api/v1/users/me/settings
+// and the deprecated PATCH /api/v1/auth/me/settings write the same
+// users.is_discoverable column, absent fields keep the stored value, and every
+// VillageUserSettings response (get, update, and email removal) includes it.
+func TestUserSettingsDiscoverabilityParity(t *testing.T) {
+	h, pool, _, _ := attachmentTestHandler(t)
+	ctx := context.Background()
+	owner := attachmentInsertOwner(t, ctx, pool, 992008)
+	defer cleanupOwners(t, ctx, pool, owner)
+
+	r := chi.NewRouter()
+	r.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			next.ServeHTTP(w, req.WithContext(context.WithValue(req.Context(), UserContextKey, &AuthUser{
+				ID:       uuid.UUID(owner.Bytes),
+				Username: "discoverability-parity",
+			})))
+		})
+	})
+	r.Get(schemaRoute.VillageGetMySettings.Pattern(), h.GetUserSettings)
+	r.Patch(schemaRoute.VillageUpdateMySettings.Pattern(), h.UpdateUserSettings)
+	r.Delete(schemaRoute.VillageRemoveMyNotificationEmail.Pattern(), h.RemoveMyNotificationEmail)
+	r.Patch(schemaRoute.VillageSetMyDiscoverability.Pattern(), h.UpdateMySettings)
+
+	call := func(method, path, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		var reader *strings.Reader
+		if body != "" {
+			reader = strings.NewReader(body)
+		} else {
+			reader = strings.NewReader("")
+		}
+		req := httptest.NewRequest(method, path, reader)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		return rec
+	}
+	readSettings := func(rec *httptest.ResponseRecorder) schema.VillageUserSettings {
+		t.Helper()
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d (%s), want 200", rec.Code, rec.Body.String())
+		}
+		var s schema.VillageUserSettings
+		if err := json.Unmarshal(rec.Body.Bytes(), &s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+
+	if got := readSettings(call(http.MethodGet, schemaRoute.VillageGetMySettings.Pattern(), "")); !got.IsDiscoverable {
+		t.Fatalf("initial is_discoverable = %t, want true", got.IsDiscoverable)
+	}
+	if got := readSettings(call(http.MethodPatch, schemaRoute.VillageUpdateMySettings.Pattern(), `{"is_discoverable":false,"preview_before_attach":true}`)); got.IsDiscoverable || !got.PreviewBeforeAttach {
+		t.Fatalf("after PATCH /users/me/settings: %+v, want is_discoverable=false preview=true", got)
+	}
+	if got := readSettings(call(http.MethodPatch, schemaRoute.VillageUpdateMySettings.Pattern(), `{"preview_before_attach":false}`)); got.IsDiscoverable || got.PreviewBeforeAttach {
+		t.Fatalf("absent is_discoverable should keep false: %+v", got)
+	}
+
+	var stored bool
+	if err := pool.QueryRow(ctx, `SELECT is_discoverable FROM users WHERE id = $1`, owner).Scan(&stored); err != nil || stored {
+		t.Fatalf("users.is_discoverable = %t (err %v), want false", stored, err)
+	}
+
+	if rec := call(http.MethodPatch, schemaRoute.VillageSetMyDiscoverability.Pattern(), `{"is_discoverable":true}`); rec.Code != http.StatusOK {
+		t.Fatalf("PATCH /auth/me/settings = %d (%s), want 200", rec.Code, rec.Body.String())
+	}
+	if err := pool.QueryRow(ctx, `SELECT is_discoverable FROM users WHERE id = $1`, owner).Scan(&stored); err != nil || !stored {
+		t.Fatalf("users.is_discoverable after old route = %t (err %v), want true", stored, err)
+	}
+	if got := readSettings(call(http.MethodGet, schemaRoute.VillageGetMySettings.Pattern(), "")); !got.IsDiscoverable {
+		t.Fatalf("GET /users/me/settings after old route: is_discoverable = %t, want true", got.IsDiscoverable)
+	}
+	if rec := call(http.MethodPatch, schemaRoute.VillageSetMyDiscoverability.Pattern(), `{"is_discoverable":false}`); rec.Code != http.StatusOK {
+		t.Fatalf("PATCH /auth/me/settings (false) = %d (%s), want 200", rec.Code, rec.Body.String())
+	}
+	if err := pool.QueryRow(ctx, `SELECT is_discoverable FROM users WHERE id = $1`, owner).Scan(&stored); err != nil || stored {
+		t.Fatalf("users.is_discoverable after old route false = %t (err %v), want false", stored, err)
+	}
+	if got := readSettings(call(http.MethodGet, schemaRoute.VillageGetMySettings.Pattern(), "")); got.IsDiscoverable {
+		t.Fatalf("GET /users/me/settings after old route false: is_discoverable = %t, want false", got.IsDiscoverable)
+	}
+	if got := readSettings(call(http.MethodPatch, schemaRoute.VillageUpdateMySettings.Pattern(), `{"is_discoverable":true}`)); !got.IsDiscoverable {
+		t.Fatalf("after PATCH /users/me/settings true: %+v, want is_discoverable=true", got)
+	}
+	if err := pool.QueryRow(ctx, `SELECT is_discoverable FROM users WHERE id = $1`, owner).Scan(&stored); err != nil || !stored {
+		t.Fatalf("users.is_discoverable after new route true = %t (err %v), want true", stored, err)
+	}
+	if got := readSettings(call(http.MethodDelete, schemaRoute.VillageRemoveMyNotificationEmail.Pattern(), "")); !got.IsDiscoverable {
+		t.Fatalf("DELETE /users/me/email: is_discoverable = %t, want true", got.IsDiscoverable)
 	}
 }
 

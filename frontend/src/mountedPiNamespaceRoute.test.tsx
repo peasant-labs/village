@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { parseDocument } from "yaml";
 import { fireEvent, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { NativeMetadataKind } from "@peasant-labs/schema";
 import {
   installMountedRouteTeardown,
   installRESTFixture,
@@ -52,11 +53,21 @@ describe("mounted production transcript route with published Pi presentation", (
     const fetchMock = installRESTFixture(transcriptID, metadata, detail, "mounted Pi namespace route");
 
     await renderProductionRoute(transcriptID);
-    // The released design system hides system entries by default, so the mounted
-    // trace counts conversation turns and keeps recorded system context out of the
-    // reading pane until the reader enables the category.
-    const conversationTurns = detail.turns.filter((turn: { role: string }) => turn.role !== "system");
-    await waitFor(() => expect(document.querySelectorAll(".txn-turnwrap")).toHaveLength(conversationTurns.length));
+    // The released design system hides non-boundary system entries by default
+    // while keeping compaction boundaries visible, so the mounted trace counts
+    // conversation turns plus compaction boundaries and keeps recorded system
+    // context out of the reading pane until the reader enables the category.
+    const compactionTurnIndices = new Set(
+      (detail.nativeMetadata ?? [])
+        .filter((entry: { kind?: string; attachment?: { turnIndex?: number } }) =>
+          entry.kind === NativeMetadataKind.PiCompactionDetails && typeof entry.attachment?.turnIndex === "number")
+        .map((entry: { attachment: { turnIndex: number } }) => entry.attachment.turnIndex),
+    );
+    const defaultVisibleTurns = detail.turns.filter(
+      (turn: { role: string; index: number }) => turn.role !== "system" || compactionTurnIndices.has(turn.index),
+    );
+    await waitFor(() => expect(document.querySelectorAll(".txn-turnwrap")).toHaveLength(defaultVisibleTurns.length));
+    expect(document.querySelectorAll("[data-compaction]")).toHaveLength(compactionTurnIndices.size);
     expect(document.body.textContent).not.toContain("visible context [image omitted]");
 
     // The ledger opens a turn's work from its summary line; the rows live inside.

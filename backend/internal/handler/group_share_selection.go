@@ -39,16 +39,17 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/peasant-labs/schema"
+	schemaRoute "github.com/peasant-labs/schema/route"
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 )
 
-// RegisterContributionSelectionRoutes mounts the selection write under both
-// collective prefixes. The literal selection segment is resolved ahead of any
-// {transcriptID} pattern under the same parent.
+// RegisterContributionSelectionRoutes mounts the selection write from both of
+// its contract members, under the collectives and the groups prefix. The
+// literal selection segment is resolved ahead of any {transcriptID} pattern
+// under the same parent.
 func (h *Handler) RegisterContributionSelectionRoutes(r chi.Router) {
-	for _, prefix := range []string{"/collectives", "/groups"} {
-		r.With(h.AuthRequired).Post(prefix+"/{id}/shares/selection", h.BatchShareSelection)
-	}
+	r.With(h.AuthRequired).Post(MountPattern(schemaRoute.VillageBatchShareSelection), h.BatchShareSelection)
+	r.With(h.AuthRequired).Post(MountPattern(schemaRoute.VillageBatchShareSelectionDeprecated), h.BatchShareSelection)
 }
 
 // selectionRefusal is a refusal with its closed code and the details that

@@ -297,6 +297,40 @@ it("directory-context-mismatch-discarded", async () => {
   expect(contentReads(fetchMock)).toEqual([]);
 });
 
+it("directory-seam-discontinuity-drops-positions", async () => {
+  // A later directory page whose first conversationTurns span does not
+  // continue page 1's last span drops conversation positions across the
+  // directory, so boundary captions fall back to the segments/bytes form.
+  const bodies = buildPositionedBodies({ ...spec, directoryPerPage: 2 }, {
+    mutateBody: (name, body) => {
+      if (name !== "directory page 2") return body;
+      const directory = body as { segments: Array<{ conversationTurns?: { before: number; count: number } }> };
+      return {
+        ...directory,
+        segments: directory.segments.map((segment, index) =>
+          index === 0 && segment.conversationTurns
+            ? {
+                ...segment,
+                conversationTurns: {
+                  before: segment.conversationTurns.before - 1,
+                  count: segment.conversationTurns.count + 1,
+                },
+              }
+            : segment,
+        ),
+      };
+    },
+  });
+  const fetchMock = await mountPositioned(bodies);
+  await waitFor(() => expect(urls(fetchMock).some((url) => url.pathname.endsWith("/segments") && url.searchParams.get("page") === "2")).toBe(true));
+  await waitFor(() => expect(screen.getAllByText(opening).length).toBeGreaterThan(0));
+  // unstring-allow: copy-query-literal — Fairtrade renders this fallback caption and exports no label for it; the test asserts which caption form appears
+  await waitFor(() => expect(screen.getByText(/^2 segments, \d+ (bytes|KiB|MiB|GiB)$/)).toBeInTheDocument());
+  expect(screen.getByTestId(SessionDetailV2TestId.ModePositioned.wire)).toBeInTheDocument();
+  expect(document.querySelector("[data-read-failure]")).toBeNull();
+  expect(contentReads(fetchMock)).toEqual([]);
+});
+
 describe("landing", () => {
   for (const row of fixture.landing) {
     it(row.name, async () => {
@@ -455,6 +489,93 @@ it(fixture.scrollSave.name, async () => {
   expect(setItemSpy).toHaveBeenCalledTimes(0);
 });
 
+it("scroll-save-flushes-on-pagehide", async () => {
+  const row = fixture.scrollSave;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.classList.contains("txn-stream")) {
+      return { top: 0, bottom: 600, left: 0, right: 800, width: 800, height: 600, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    }
+    const stream = this.closest(".txn-stream");
+    if (stream && this.hasAttribute("data-turn")) {
+      const index = Number(this.getAttribute("data-turn"));
+      const top = (index - 4) * 300 + row.rowTopBase - stream.scrollTop;
+      return { top, bottom: top + 40, left: 0, right: 800, width: 800, height: 40, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    }
+    return { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+  });
+  await mountPositioned(buildPositionedBodies(spec), row.search);
+  const stream = await waitFor(() => {
+    const el = document.querySelector<HTMLElement>(".txn-stream");
+    expect(el?.querySelector(".txn-turn.txn-active")).not.toBeNull();
+    return el!;
+  });
+  Object.defineProperty(stream, "clientHeight", { value: 600, configurable: true });
+  Object.defineProperty(stream, "scrollHeight", { value: 2000, configurable: true });
+
+  fireEvent.scroll(stream);
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+  const setItemSpy = vi.spyOn(Storage.prototype, "setItem");
+  setItemSpy.mockClear();
+
+  for (let i = 0; i < row.burstEvents; i += 1) {
+    stream.scrollTop = row.movedScrollTop + i * 10;
+    fireEvent.scroll(stream);
+  }
+  expect(setItemSpy).toHaveBeenCalledTimes(0);
+
+  window.dispatchEvent(new Event("pagehide"));
+  expect(setItemSpy).toHaveBeenCalledTimes(1);
+});
+
+it("scroll-save-persists-after-stream-remounts", async () => {
+  const row = fixture.scrollSave;
+  const resizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  vi.stubGlobal("ResizeObserver", resizeObserver);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.classList.contains("txn-stream")) {
+      return { top: 0, bottom: 600, left: 0, right: 800, width: 800, height: 600, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    }
+    const stream = this.closest(".txn-stream");
+    if (stream && this.hasAttribute("data-turn")) {
+      const index = Number(this.getAttribute("data-turn"));
+      const top = (index - 4) * 1000 + row.rowTopBase - stream.scrollTop;
+      return { top, bottom: top + 40, left: 0, right: 800, width: 800, height: 40, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    }
+    return { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+  });
+  await mountPositioned(buildPositionedBodies(spec), row.search);
+  await waitFor(() => {
+    const el = document.querySelector<HTMLElement>(".txn-stream");
+    expect(el?.querySelector(".txn-turn.txn-active")).not.toBeNull();
+  });
+
+  // Switch to the graph view so the transcript stream unmounts, then switch
+  // back so it remounts after the host's initial mount effect has already run.
+  fireEvent.click(screen.getByRole("button", { name: fixture.viewButtons[TranscriptViewMode.Graph] }));
+  await waitFor(() => expect(document.querySelector(".react-flow")).not.toBeNull());
+  expect(document.querySelector(".txn-stream")).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: fixture.viewButtons[TranscriptViewMode.List] }));
+  const remountedStream = await waitFor(() => {
+    const el = document.querySelector<HTMLElement>(".txn-stream");
+    expect(el?.querySelector(".txn-turn.txn-active")).not.toBeNull();
+    return el!;
+  });
+  Object.defineProperty(remountedStream, "clientHeight", { value: 600, configurable: true });
+  Object.defineProperty(remountedStream, "scrollHeight", { value: 2000, configurable: true });
+
+  fireEvent.scroll(remountedStream);
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const before = readTranscriptReadState(id);
+
+  remountedStream.scrollTop = row.movedScrollTop;
+  fireEvent.scroll(remountedStream);
+
+  await waitFor(() => expect(readTranscriptReadState(id).turnOffset).toBe(before.turnOffset - row.movedScrollTop));
+  expect(readTranscriptReadState(id).activeTurn).toBe(before.activeTurn);
+});
+
 describe("restoreGuards", () => {
   for (const row of fixture.restoreGuards) {
     it(row.name, async () => {
@@ -465,36 +586,61 @@ describe("restoreGuards", () => {
         }
         const stream = this.closest(".txn-stream");
         if (stream && this.hasAttribute("data-turn")) {
-          const top = row.rowTopBase - stream.scrollTop;
+          const index = Number(this.getAttribute("data-turn"));
+          const top = index === 4 ? row.rowTopBase - stream.scrollTop : (index < 4 ? -1000 : 1000);
           return { top, bottom: top + 40, left: 0, right: 800, width: 800, height: 40, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
         }
         return { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
       });
+      const queued = new Map<number, FrameRequestCallback>();
+      let nextFrameId = 1;
+      if (row.settleFirst) {
+        vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+          const handle = nextFrameId++;
+          queued.set(handle, cb);
+          return handle;
+        });
+        vi.spyOn(window, "cancelAnimationFrame").mockImplementation((handle) => {
+          queued.delete(handle);
+        });
+      }
+      const flushQueuedFrame = async (timestamp: number) => {
+        const batch = [...queued.entries()];
+        queued.clear();
+        await act(async () => {
+          for (const [, cb] of batch) cb(timestamp);
+        });
+      };
       await mountPositioned(buildPositionedBodies(spec), "");
       const stream = await waitFor(() => {
         const el = document.querySelector<HTMLElement>(".txn-stream");
-        expect(el?.querySelector(".txn-turn.txn-active")).not.toBeNull();
+        expect(el?.querySelector(".txn-turn.txn-active")).toHaveTextContent(fixture.restoreBudget.expectActiveText);
         return el!;
       });
+      Object.defineProperty(stream, "clientHeight", { value: 600, configurable: true });
+      Object.defineProperty(stream, "scrollHeight", { value: 2000, configurable: true });
       if (row.event) {
         if (row.settleFirst) {
-          // A foreign scroll cancels the restore only once the stream has
-          // settled. Wait for two frames with the same offset, then fire in
-          // the frame the settle is observed, before the restore applies.
-          let previous = Number.NaN;
-          for (let i = 0; i < 10; i += 1) {
-            await new Promise((resolve) => requestAnimationFrame(resolve));
-            if (stream.scrollTop === previous) {
-              fireEvent(stream, new Event(row.event, { bubbles: true }));
-              break;
-            }
-            previous = stream.scrollTop;
+          // Step two animation frames so the restore effect records the
+          // initial scrollTop (frame 1), observes the settled stream and arms
+          // onStreamScroll (frame 2), then fire the foreign scroll before the
+          // third frame can apply the offset.
+          expect(queued.size).toBeGreaterThan(0);
+          await flushQueuedFrame(16);
+          await flushQueuedFrame(32);
+          fireEvent(stream, new Event(row.event, { bubbles: true }));
+          let remaining = 0;
+          while (queued.size > 0 && remaining < 10) {
+            await flushQueuedFrame((remaining + 3) * 16);
+            remaining += 1;
           }
         } else {
           fireEvent(stream, new Event(row.event, { bubbles: true }));
         }
       }
-      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      if (!row.settleFirst) {
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      }
       expect(stream.scrollTop).toBe(0);
     });
   }

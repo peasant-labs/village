@@ -191,7 +191,7 @@ func assertRouteBody(t *testing.T, c routeByteCase, got, want string) {
 }
 
 var requiredRouteByteCases = []string{
-	"health-no-pool", "logout", "empty-organization-search",
+	"health-no-pool", "logout", "empty-organization-search", "unsubscribe-invalid", "unsubscribe-rate-limited",
 	"delete-account-anonymous", "update-discoverability-anonymous",
 	"set-username-anonymous", "create-api-key-anonymous", "list-api-keys-anonymous",
 	"revoke-api-key-anonymous", "organization-visibility-anonymous",
@@ -276,6 +276,11 @@ var requiredRouteByteCases = []string{
 	"create-annotation-session-unconfirmed", "create-attestation-session-unconfirmed",
 	"delete-attestation-session-unconfirmed", "set-project-name-session-unconfirmed",
 	"clear-project-name-session-unconfirmed",
+	"list-api-keys-empty", "list-auth-orgs-empty", "list-collectives-empty", "list-groups-empty",
+	"list-collective-my-shares-empty", "list-group-my-shares-empty",
+	"list-collective-pending-empty", "list-group-pending-empty",
+	"list-share-event-history-empty",
+	"public-organizations-empty", "list-pull-annotations-empty",
 }
 
 func routeByteCases(t *testing.T) []routeByteCase {
@@ -366,6 +371,7 @@ func TestRouteBytes(t *testing.T) {
 			replace := func(value string) string { return strings.ReplaceAll(value, "{{state}}", state) }
 			assertRouteHeaders(t, c, w.Header(), replace)
 			assertRouteBodyOmits(t, c, w.Body.String(), replace)
+			validateContractResponse(t, c, w, c.Path)
 		})
 	}
 }
@@ -428,7 +434,7 @@ func TestRouteBytesDeferredStatuses(t *testing.T) {
 	}
 
 	mounted := map[route]bool{}
-	for _, r := range mountedAPIRoutes(t) {
+	for _, r := range mountedRoutes(t) {
 		mounted[r] = true
 	}
 	cases := routeByteCases(t)

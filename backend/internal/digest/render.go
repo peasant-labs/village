@@ -367,6 +367,14 @@ func RenderPreview(matches int, pullURL string) string {
 	return fmt.Sprintf("%s this pull request: [review and attach them on village](%s).\n", subject, pullURL)
 }
 
+// RenderWaiting is the comment a pull request carries when its author's click
+// found nothing to attach: why nothing attached, what a transcript has to
+// record to match, and what will happen when one does. It names no transcript
+// and no prompt, so "nothing is accepted, nothing is exposed" holds here too.
+func RenderWaiting(pullURL string) string {
+	return fmt.Sprintf("No published transcript of yours has a recorded commit from this pull request yet, so nothing was attached. A transcript matches when it was published from a clone of this repository and recorded at least one of this pull request's commits. When you publish one, it attaches without another comment: [view this pull request on village](%s).\n", pullURL)
+}
+
 // handle renders a village handle as "@handle" that GitHub does not turn into a
 // mention: a handle is chosen on village and can name a different GitHub
 // account.

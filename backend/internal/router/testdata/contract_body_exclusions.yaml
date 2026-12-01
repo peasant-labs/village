@@ -1,0 +1,6 @@
+# Operations whose served OpenAPI request body is a closed object
+# (additionalProperties: false) that are intentionally outside
+# handler.ContractEnforcedOperations().
+- method: PATCH
+  path: /api/v1/transcripts/{id}
+  reason: uses the schema module's own strict transcript-update decoder

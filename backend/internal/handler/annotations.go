@@ -73,7 +73,7 @@ func (h *Handler) ListTranscriptAnnotations(w http.ResponseWriter, r *http.Reque
 		annotations = append(annotations, summary)
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{"annotations": annotations})
+	writeJSON(w, http.StatusOK, schema.VillageTranscriptAnnotationsResponse{Annotations: annotations})
 }
 
 // createManualAnnotationRequest is the JSON body for POST .../annotations.
@@ -116,8 +116,7 @@ func (h *Handler) CreateTranscriptAnnotation(w http.ResponseWriter, r *http.Requ
 	}
 
 	var req createManualAnnotationRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid request body")
+	if !h.decodeContractBody(w, r, opCreateTranscriptAnnotation, &req) {
 		return
 	}
 

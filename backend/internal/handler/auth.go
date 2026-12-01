@@ -23,6 +23,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/peasant-labs/schema"
+	schemaRoute "github.com/peasant-labs/schema/route"
 	"golang.org/x/oauth2"
 
 	"github.com/peasant-labs/village/backend/internal/auth"
@@ -47,7 +49,7 @@ func (h *Handler) GitHubLogin(w http.ResponseWriter, r *http.Request) {
 	oauthCfg := auth.GitHubOAuthConfig(
 		h.cfg.GitHubClientID,
 		h.cfg.GitHubClientSecret,
-		fmt.Sprintf("%s/api/v1/auth/github/callback", h.cfg.BaseURL),
+		h.cfg.BaseURL+schemaRoute.VillageCompleteGitHubSignIn.Pattern(),
 	)
 	state := generateState()
 	http.SetCookie(w, &http.Cookie{
@@ -66,7 +68,7 @@ func (h *Handler) GitHubCallback(w http.ResponseWriter, r *http.Request) {
 	oauthCfg := auth.GitHubOAuthConfig(
 		h.cfg.GitHubClientID,
 		h.cfg.GitHubClientSecret,
-		fmt.Sprintf("%s/api/v1/auth/github/callback", h.cfg.BaseURL),
+		h.cfg.BaseURL+schemaRoute.VillageCompleteGitHubSignIn.Pattern(),
 	)
 
 	stateCookie, err := r.Cookie("oauth_state")
@@ -365,7 +367,7 @@ func fetchGitHubOrgSnapshot(ctx context.Context, client *http.Client) ([]githubO
 
 func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 	auth.ClearCookie(w)
-	writeJSON(w, http.StatusOK, map[string]string{"status": "logged out"})
+	writeJSON(w, http.StatusOK, schema.VillageStatusResponse{Status: "logged out"})
 }
 
 func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
@@ -375,21 +377,85 @@ func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Failed to fetch user")
 		return
 	}
-	writeJSON(w, http.StatusOK, dbUser)
+	writeAccountRecord(w, dbUser)
+}
+
+// writeAccountRecord refuses rows that cannot satisfy the account contract.
+func writeAccountRecord(w http.ResponseWriter, user sqlc.User) {
+	record, err := accountRecord(user)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, record)
+}
+
+func accountRecord(user sqlc.User) (schema.VillageUser, error) {
+	if !user.CreatedAt.Valid || !user.UpdatedAt.Valid {
+		return schema.VillageUser{}, errors.New("Cannot return the account: the account row violates the contract's non-null created_at or updated_at in the account response. Ask an operator to repair the missing timestamp before retrying")
+	}
+	return schema.VillageUser{
+		ID: villageUUID(user.ID), GithubID: user.GithubID, GithubUsername: user.GithubUsername,
+		DisplayName: pgTextToStringPtr(user.DisplayName), AvatarURL: pgTextToStringPtr(user.AvatarUrl),
+		CreatedAt: user.CreatedAt.Time, UpdatedAt: user.UpdatedAt.Time, IsDiscoverable: user.IsDiscoverable,
+		Provider: user.Provider, ProviderUserID: user.ProviderUserID, UsernameChosen: user.UsernameChosen,
+		ProviderUsername: pgTextToStringPtr(user.ProviderUsername), PreviewBeforeAttach: user.PreviewBeforeAttach,
+		AutoAttachPullRequests: user.AutoAttachPullRequests,
+	}, nil
+}
+
+func pgTimePtr(value pgtype.Timestamptz) *time.Time {
+	if !value.Valid {
+		return nil
+	}
+	return &value.Time
+}
+
+// Deprecation and Sunset headers for PATCH /api/v1/auth/me/settings:
+//   - Deprecation: @1796083200 (2026-12-01T00:00:00Z, RFC 9745) marks when the
+//     route was deprecated in favour of PATCH /api/v1/users/me/settings.
+//   - Sunset: Thu, 31 Dec 2026 00:00:00 GMT (RFC 8594) marks the earliest date
+//     the route becomes a candidate for removal.
+//
+// The route is removed in a later contract release once the structured call log
+// shows no calls.
+const (
+	discoverabilityDeprecationHeader = "@1796083200"
+	discoverabilitySunsetHeader      = "Thu, 31 Dec 2026 00:00:00 GMT"
+)
+
+func setDiscoverabilityDeprecationHeaders(w http.ResponseWriter) {
+	w.Header().Set("Deprecation", discoverabilityDeprecationHeader)
+	w.Header().Set("Sunset", discoverabilitySunsetHeader)
+}
+
+// DeprecateDiscoverabilityRoute stamps Deprecation and Sunset headers on every
+// response from PATCH /api/v1/auth/me/settings (including auth middleware 401
+// and 503 responses) and logs one structured line per call without user
+// identity or request body.
+func (h *Handler) DeprecateDiscoverabilityRoute(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		setDiscoverabilityDeprecationHeaders(w)
+		slog.Info("deprecated endpoint called",
+			"route", schemaRoute.VillageSetMyDiscoverability.Pattern(),
+			"operation_id", schemaRoute.VillageSetMyDiscoverability.OperationID(),
+		)
+		next.ServeHTTP(w, r)
+	})
 }
 
 // UpdateMySettings updates the authenticated user's privacy settings.
 // Currently exposes a single "discoverable" toggle that, when off, hides the
 // user from member/contributor lists and anonymises their transcript attribution.
-// PATCH /auth/me/settings (AuthRequired)
+// PATCH /auth/me/settings (AuthRequired); DeprecateDiscoverabilityRoute sets the
+// deprecation headers before this runs.
 func (h *Handler) UpdateMySettings(w http.ResponseWriter, r *http.Request) {
 	user := GetUser(r.Context())
 
 	var req struct {
 		IsDiscoverable *bool `json:"is_discoverable"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid request body")
+	if !h.decodeContractBody(w, r, opSetMyDiscoverability, &req) {
 		return
 	}
 	if req.IsDiscoverable == nil {
@@ -405,7 +471,7 @@ func (h *Handler) UpdateMySettings(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Failed to update settings")
 		return
 	}
-	writeJSON(w, http.StatusOK, updated)
+	writeAccountRecord(w, updated)
 }
 
 // usernamePattern enforces the canonical handle format: 3–30 chars, lowercase
@@ -423,8 +489,7 @@ func (h *Handler) SetMyUsername(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Username string `json:"username"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid request body")
+	if !h.decodeContractBody(w, r, opSetMyUsername, &req) {
 		return
 	}
 
@@ -451,7 +516,7 @@ func (h *Handler) SetMyUsername(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Failed to set username")
 		return
 	}
-	writeJSON(w, http.StatusOK, updated)
+	writeAccountRecord(w, updated)
 }
 
 // sanitizeHandle reduces an arbitrary provider handle to our handle charset:
@@ -522,7 +587,7 @@ func (h *Handler) DeleteAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	h.purgeOwnerContent(user.PgID(), purgeDelete)
 	auth.ClearCookie(w)
-	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+	writeJSON(w, http.StatusOK, schema.VillageStatusResponse{Status: "deleted"})
 }
 
 func (h *Handler) CreateAPIKey(w http.ResponseWriter, r *http.Request) {
@@ -531,8 +596,8 @@ func (h *Handler) CreateAPIKey(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Label string `json:"label"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		req.Label = ""
+	if !h.decodeContractBody(w, r, opCreateAPIKey, &req) {
+		return
 	}
 
 	plaintext, hash, prefix, err := auth.GenerateAPIKey()
@@ -552,13 +617,19 @@ func (h *Handler) CreateAPIKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, map[string]any{
-		"id":         key.ID,
-		"key":        plaintext,
-		"prefix":     prefix,
-		"label":      req.Label,
-		"created_at": key.CreatedAt,
-	})
+	created, err := createdAPIKeyRecord(key, plaintext, prefix, req.Label)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, created)
+}
+
+func createdAPIKeyRecord(key sqlc.ApiKey, plaintext, prefix, label string) (schema.VillageCreatedAPIKey, error) {
+	if !key.CreatedAt.Valid {
+		return schema.VillageCreatedAPIKey{}, errors.New("Cannot return the created API key: the key row violates the contract's non-null created_at in the create API key response. The key was stored but cannot be returned; ask an operator to repair or revoke it, then create another key")
+	}
+	return schema.VillageCreatedAPIKey{ID: villageUUID(key.ID), Key: plaintext, Prefix: prefix, Label: label, CreatedAt: key.CreatedAt.Time}, nil
 }
 
 func (h *Handler) ListAPIKeys(w http.ResponseWriter, r *http.Request) {
@@ -568,7 +639,14 @@ func (h *Handler) ListAPIKeys(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Failed to list API keys")
 		return
 	}
-	writeJSON(w, http.StatusOK, keys)
+	out := make([]schema.VillageAPIKey, 0, len(keys))
+	for _, key := range keys {
+		out = append(out, schema.VillageAPIKey{
+			ID: villageUUID(key.ID), KeyPrefix: key.KeyPrefix, Label: pgTextToStringPtr(key.Label),
+			CreatedAt: pgTimePtr(key.CreatedAt), LastUsed: pgTimePtr(key.LastUsed), RevokedAt: pgTimePtr(key.RevokedAt),
+		})
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (h *Handler) RevokeAPIKey(w http.ResponseWriter, r *http.Request) {
@@ -586,7 +664,7 @@ func (h *Handler) RevokeAPIKey(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Failed to revoke API key")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "revoked"})
+	writeJSON(w, http.StatusOK, schema.VillageStatusResponse{Status: "revoked"})
 }
 
 // CLILogin starts the CLI OAuth flow. It inserts a DB session keyed by
@@ -612,7 +690,7 @@ func (h *Handler) CLILogin(w http.ResponseWriter, r *http.Request) {
 	oauthCfg := auth.GitHubOAuthConfig(
 		h.cfg.GitHubClientID,
 		h.cfg.GitHubClientSecret,
-		fmt.Sprintf("%s/api/v1/auth/github/callback", h.cfg.BaseURL),
+		h.cfg.BaseURL+schemaRoute.VillageCompleteGitHubSignIn.Pattern(),
 	)
 	oauthState := generateState()
 
@@ -681,8 +759,7 @@ func (h *Handler) handleCLICallback(w http.ResponseWriter, r *http.Request, user
 // ExchangeCLISession which also checks not-yet-exchanged and <5 min old).
 func (h *Handler) CLIExchange(w http.ResponseWriter, r *http.Request) {
 	var req CLIExchangeRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid request body")
+	if !h.decodeContractBody(w, r, opCLIExchange, &req) {
 		return
 	}
 	if req.Code == "" || req.State == "" {

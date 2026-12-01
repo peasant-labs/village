@@ -59,6 +59,13 @@ func (h *Handler) readContractBody(w http.ResponseWriter, r *http.Request, op Co
 		writeError(w, http.StatusBadRequest, "Invalid request body")
 		return contractBody{}, false
 	}
+	// A body the served document leaves optional may be absent; it is read as
+	// an empty object, the same as before the operation was validated.
+	if len(bytes.TrimSpace(raw)) == 0 {
+		if optional, err := contractBodyOptional(op.Method, op.Path); err == nil && optional {
+			raw = []byte("{}")
+		}
+	}
 	if !json.Valid(raw) {
 		writeError(w, http.StatusBadRequest, "Invalid request body")
 		return contractBody{}, false
@@ -132,6 +139,15 @@ var (
 	opUpdateUserSettings      = contractOperation(schemaRoute.VillageUpdateMySettings)
 	opSetNotificationEmail    = contractOperation(schemaRoute.VillageSetMyNotificationEmail)
 	opVerifyNotificationEmail = contractOperation(schemaRoute.VillageVerifyMyNotificationEmail)
+
+	opCreateAPIKey               = contractOperation(schemaRoute.VillageCreateMyAPIKey)
+	opCLIExchange                = contractOperation(schemaRoute.VillageCliExchangeCode)
+	opSetMyDiscoverability       = contractOperation(schemaRoute.VillageSetMyDiscoverability)
+	opSetMyUsername              = contractOperation(schemaRoute.VillageSetMyUsername)
+	opSetOrgVisibility           = contractOperation(schemaRoute.VillageSetMyOrganizationVisibility)
+	opCreateTranscriptAnnotation = contractOperation(schemaRoute.VillageCreateTranscriptAnnotation)
+	opCreateAttestation          = contractOperation(schemaRoute.VillageCreateTranscriptAttestation)
+	opSetProjectDisplayName      = contractOperation(schemaRoute.VillageSetMyProjectDisplayName)
 )
 
 // contractOperation reads an operation's method and path from the contract's
@@ -160,6 +176,14 @@ func ContractEnforcedOperations() []ContractOperation {
 		opUpdateUserSettings,
 		opSetNotificationEmail,
 		opVerifyNotificationEmail,
+		opCreateAPIKey,
+		opCLIExchange,
+		opSetMyDiscoverability,
+		opSetMyUsername,
+		opSetOrgVisibility,
+		opCreateTranscriptAnnotation,
+		opCreateAttestation,
+		opSetProjectDisplayName,
 	}
 	for _, op := range operations {
 		if strings.HasPrefix(op.Path, "/api/v1/groups") {
@@ -216,7 +240,10 @@ func contractOperationKey(method, path string) string {
 
 type contractBodySchemas struct {
 	byOperation map[string]*jsonschema.Schema
-	err         error
+	// optional holds the operations whose request body the served document
+	// does not mark required.
+	optional map[string]bool
+	err      error
 }
 
 var (
@@ -229,10 +256,11 @@ var (
 // contract module's canonical compiler. Served and enforced are one byte
 // source. Multipart bodies (publish) have no JSON schema here.
 func loadContractBodySchemas() contractBodySchemas {
-	raw := schema.VillageAPISpecJSON()
-	// A path item holds its operations beside fields that are not operations
-	// (servers, parameters, summary, description), so each entry is decoded as
-	// an operation only when its key is an HTTP method.
+	return parseContractBodySchemas(schema.VillageAPISpecJSON())
+}
+
+// parseContractBodySchemas ignores Path Item metadata before decoding operations.
+func parseContractBodySchemas(raw []byte) contractBodySchemas {
 	var doc struct {
 		Paths map[string]map[string]json.RawMessage `json:"paths"`
 	}
@@ -244,20 +272,24 @@ func loadContractBodySchemas() contractBodySchemas {
 		return contractBodySchemas{err: fmt.Errorf("register the served contract with the compiler: %w", err)}
 	}
 	table := map[string]*jsonschema.Schema{}
-	for path, item := range doc.Paths {
-		for method, entry := range item {
-			if !openAPIOperationKeys[method] {
+	optional := map[string]bool{}
+	for path, operations := range doc.Paths {
+		for method, rawOperation := range operations {
+			switch strings.ToUpper(method) {
+			case http.MethodGet, http.MethodPut, http.MethodPost, http.MethodDelete, http.MethodOptions, http.MethodHead, http.MethodPatch, http.MethodTrace:
+			default:
 				continue
 			}
 			var operation struct {
 				RequestBody *struct {
-					Content map[string]struct {
+					Required bool `json:"required"`
+					Content  map[string]struct {
 						Schema json.RawMessage `json:"schema"`
 					} `json:"content"`
 				} `json:"requestBody"`
 			}
-			if err := json.Unmarshal(entry, &operation); err != nil {
-				return contractBodySchemas{err: fmt.Errorf("parse the served contract's %s %s operation: %w", strings.ToUpper(method), path, err)}
+			if err := json.Unmarshal(rawOperation, &operation); err != nil {
+				return contractBodySchemas{err: fmt.Errorf("parse the %s %s operation: %w", strings.ToUpper(method), path, err)}
 			}
 			if operation.RequestBody == nil {
 				continue
@@ -275,16 +307,12 @@ func loadContractBodySchemas() contractBodySchemas {
 				return contractBodySchemas{err: fmt.Errorf("compile the %s %s request body schema: %w", strings.ToUpper(method), path, err)}
 			}
 			table[contractOperationKey(method, path)] = compiled
+			if !operation.RequestBody.Required {
+				optional[contractOperationKey(method, path)] = true
+			}
 		}
 	}
-	return contractBodySchemas{byOperation: table}
-}
-
-// openAPIOperationKeys are the path-item keys that name an operation in
-// OpenAPI 3.x; every other key in a path item is not an operation.
-var openAPIOperationKeys = map[string]bool{
-	"get": true, "put": true, "post": true, "delete": true,
-	"options": true, "head": true, "patch": true, "trace": true,
+	return contractBodySchemas{byOperation: table, optional: optional}
 }
 
 func jsonPointerEscape(segment string) string {
@@ -303,6 +331,16 @@ func compiledContractBody(method, path string) (*jsonschema.Schema, error) {
 		return nil, fmt.Errorf("%w: %s %s", ErrContractBodyUndeclared, strings.ToUpper(method), path)
 	}
 	return compiled, nil
+}
+
+// contractBodyOptional reports whether the served document leaves the
+// operation's request body optional.
+func contractBodyOptional(method, path string) (bool, error) {
+	contractBodiesOnce.Do(func() { contractBodies = loadContractBodySchemas() })
+	if contractBodies.err != nil {
+		return false, contractBodies.err
+	}
+	return contractBodies.optional[contractOperationKey(method, path)], nil
 }
 
 // parseContractJSON parses one JSON value the way the validator and the
