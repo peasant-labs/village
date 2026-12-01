@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { pullRequestCells } from "@/lib/adapters/collective";
 import type { GroupTranscript } from "@/lib/types";
@@ -156,6 +156,31 @@ describe("the collective page", () => {
     }
     fireEvent.click(screen.getByRole("button", { name: "more" }));
     expect(screen.getAllByRole("menuitem").map((row) => textOf(row))).toEqual(expected.overflow.map((item) => item.label));
+  });
+
+  it("opens the more menu from the edge its button sits on", async () => {
+    const pageCase = fixtures.cases.find((c) => c.role === "owner" && c.canRead);
+    if (!pageCase) throw new Error("the corpus no longer carries an owner who can read");
+    const world = fixtures.worldFor(pageCase);
+    const align = async (stacked: boolean) => {
+      // the head stacks below 768px and its actions move to the left edge
+      Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        value: (query: string) => ({ matches: stacked && query === "(max-width: 767px)", addEventListener: () => {}, removeEventListener: () => {} }),
+      });
+      installCollectiveREST(world);
+      await renderCollectivePage(world);
+      const more = await screen.findByRole("button", { name: "more" });
+      const value = document.getElementById(more.getAttribute("aria-controls") ?? "")?.getAttribute("data-align");
+      cleanup();
+      return value;
+    };
+    try {
+      expect(await align(false), "wide").toBe("end");
+      expect(await align(true), "stacked").toBe("start");
+    } finally {
+      Reflect.deleteProperty(window, "matchMedia");
+    }
   });
 
   it("joins an open collective with the join route", async () => {
