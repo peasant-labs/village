@@ -32,6 +32,11 @@ export function OnPage({
   );
 }
 
+/** Where OnHead stacks to one column and its actions move to the left edge.
+ *  Keep in step with the `.on-head` breakpoint in online.css. A menu among
+ *  the actions opens from its start edge here, or it runs off the screen. */
+export const ON_HEAD_STACKED = "(max-width: 767px)";
+
 /** The page's title on the left, its actions on the right, one line under both. */
 export function OnHead({
   title,
