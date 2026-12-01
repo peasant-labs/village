@@ -946,7 +946,11 @@ const server = createServer((req, res) => {
   if (req.method === HttpMethod.Get && p === '/collectives/visible') return send(res, 200, visibleCollectives)
   if (req.method === HttpMethod.Get && p === '/users/me/collectives/contributions') return send(res, 200, { collectives: myCollectiveContributions })
   if (req.method === HttpMethod.Get && p === `/collectives/${groupId}`) return send(res, 200, groupDetail)
-  if (req.method === HttpMethod.Get && p === `/collectives/${groupId}/my-shares`) return send(res, 200, [])
+  if (req.method === HttpMethod.Get && p === `/collectives/${groupId}/my-shares`) {
+    // The flat read sends no query and gets the share array; the paged read gets the list envelope.
+    if (!url.searchParams.has('limit')) return send(res, 200, [])
+    return send(res, 200, { items: [], page: 1, limit: Number(url.searchParams.get('limit')), totalItems: 0, ordinarySessionTotal: 0, helperThreadTotal: 0 })
+  }
   if (req.method === HttpMethod.Get && p === `/collectives/${groupId}/repositories`) return send(res, 200, { repositories: [] })
   if (req.method === HttpMethod.Get && p === `/collectives/${groupId}/repositories/available`) {
     return send(res, 200, {
