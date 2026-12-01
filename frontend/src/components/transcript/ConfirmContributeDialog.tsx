@@ -128,7 +128,7 @@ export default function ConfirmContributeDialog({
           )}
         </ul>
       </div>
-      <IntegrityDisclosure />
+      <IntegrityDisclosure count={count} />
     </ConsentDialog>
   );
 }
