@@ -23,11 +23,11 @@
  *      (fallback), PR_NUMBER, GITHUB_REPOSITORY, GITHUB_SERVER_URL, GITHUB_RUN_ID
  */
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { collectMedia } from './evidence-paths.mjs'
+import { PLAYWRIGHT_STATUS, buildRunContent, collectMedia, findFfmpeg, isFailedStatus, walkTests } from './evidence-paths.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ARTIFACTS = process.env.EVIDENCE_DIR ? resolve(process.env.EVIDENCE_DIR) : join(HERE, '.artifacts')
@@ -50,25 +50,10 @@ const canAttach = (token) => /^(gh[opu]_|github_pat_)/.test(token)
 const runGh = (args, token, opts = {}) =>
   execFileSync('gh', args, { ...opts, env: { ...process.env, GH_TOKEN: token } })
 
-const walkTests = (report) => {
-  const tests = []
-  const walk = (suite) => {
-    for (const spec of suite.specs || []) {
-      for (const t of spec.tests || []) {
-        const result = t.results?.[0] || {}
-        tests.push({ title: spec.title, file: spec.file, project: t.projectName, status: result.status, attachments: result.attachments || [] })
-      }
-    }
-    for (const child of suite.suites || []) walk(child)
-  }
-  for (const suite of report.suites || []) walk(suite)
-  return tests
-}
-
 const tests = walkTests(JSON.parse(readFileSync(REPORT, 'utf8')))
-const failed = tests.filter((t) => t.status && t.status !== 'passed' && t.status !== 'skipped')
-const passed = tests.filter((t) => t.status === 'passed')
-const skipped = tests.filter((t) => t.status === 'skipped')
+const failed = tests.filter((t) => isFailedStatus(t.status))
+const passed = tests.filter((t) => t.status === PLAYWRIGHT_STATUS.passed)
+const skipped = tests.filter((t) => t.status === PLAYWRIGHT_STATUS.skipped)
 
 const evidence = collectMedia(tests, ARTIFACTS)
 if (evidence.problem) console.log(`::error title=journey evidence::${evidence.problem}`)
@@ -80,20 +65,7 @@ const themes = [...new Set(media.map((m) => m.theme))].sort()
 const cell = (l, theme) => media.find((m) => m.label === l && m.theme === theme)
 
 // Convert clips to H.264 mp4 for the widest playback support (webm as fallback).
-const ffmpeg = (() => {
-  const roots = [process.env.PLAYWRIGHT_BROWSERS_PATH, join(homedir(), '.cache', 'ms-playwright')].filter(Boolean)
-  for (const root of roots) {
-    if (!existsSync(root)) continue
-    for (const entry of readdirSync(root, { withFileTypes: true })) {
-      if (!entry.isDirectory() || !entry.name.startsWith('ffmpeg-')) continue
-      for (const name of ['ffmpeg-linux', 'ffmpeg']) {
-        const candidate = join(root, entry.name, name)
-        if (existsSync(candidate)) return candidate
-      }
-    }
-  }
-  return null
-})()
+const ffmpeg = findFfmpeg()
 const tmp = mkdtempSync(join(tmpdir(), 'journey-evidence-'))
 // Almost every clip is named video.webm, so each conversion gets its own
 // directory. The result is memoised because the attachment fallback asks twice
@@ -144,33 +116,7 @@ const uploadAsset = async (path, contentType, token, repositoryId) => {
   return json.url
 }
 
-// The body of one run: a title with the run/commit, then one collapsible block
-// per journey. Failed journeys render expanded (`<details open>`); passing
-// journeys start collapsed. The summary text is an H3, and the body holds four
-// media blocks, each alone in its own paragraph so GitHub embeds images and
-// renders clips as players.
 const sha7 = process.env.GITHUB_SHA ? process.env.GITHUB_SHA.slice(0, 7) : 'unknown'
-const buildRunContent = (imageUrls, videoUrls) => {
-  const lines = [
-    `# journey results: ${failed.length ? `${failed.length} failed` : 'all passed'}`,
-    '',
-    runUrl ? `workflow run: [${GITHUB_RUN_ID}](${runUrl})` : 'workflow run: unknown',
-    `commit: ${sha7}`,
-    ...mediaNote,
-  ]
-  if (failed.length) lines.push('', 'Failing:', ...failed.map((f) => `- [${f.project}] ${f.title}`))
-  for (const l of labels) {
-    const ok = media.filter((m) => m.label === l).every((m) => m.status === 'passed')
-    lines.push('', `<h3>${l} — ${ok ? 'passed' : 'failed'}</h3>`, '<details>', '<summary>validation media</summary>', '', '---', '')
-    for (const theme of ['dark', 'light']) {
-      const m = cell(l, theme)
-      if (m?.image) lines.push(`![${theme}](${imageUrls.get(m.image)})`, '')
-      if (m?.video) lines.push(`[clip](${videoUrls.get(m.video)})`, '')
-    }
-    lines.push('', '</details>', '', '---')
-  }
-  return lines.join('\n')
-}
 
 // The sticky comment holds every run in one place: the newest run expanded, and
 // each previous run wrapped in a collapsed block. Runs are delimited so the body
@@ -270,7 +216,7 @@ if (attachToken) {
       writeFileSync(bodyFile, bodyText)
       runGh(['api', '--method', 'PATCH', `repos/${GITHUB_REPOSITORY}/issues/comments/${commentId}`, '-F', `body=@${bodyFile}`], attachToken, { stdio: 'inherit' })
     }
-    const newBlock = buildBlock(buildRunContent(imageUrls, videoUrls))
+    const newBlock = buildBlock(buildRunContent({ labels, media, failed, mediaNote, runId: GITHUB_RUN_ID, runUrl, sha7, imageUrls, videoUrls }))
     const existing = listEvidenceComments(attachToken)
     const rendered = renderComment([newBlock, ...existing.flatMap((c) => extractBlocks(c.body))])
     if (existing.length) {

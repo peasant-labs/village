@@ -6,13 +6,13 @@
  * collectMedia against the real filesystem, the check the posting script gets by
  * default.
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import YAML from 'yaml'
-import { collectMedia, resolveAttachmentPath } from './evidence-paths.mjs'
+import { buildRunContent, collectMedia, findFfmpeg, resolveAttachmentPath, walkTests } from './evidence-paths.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const fixture = YAML.parse(readFileSync(join(here, 'testdata/evidence-paths.yaml'), 'utf8'))
@@ -31,8 +31,14 @@ describe('evidence path fixtures', () => {
     const groups = [
       [fixture.requiredPathCases, fixture.pathCases],
       [fixture.requiredReportCases, fixture.reportCases],
+      [fixture.requiredWalkCases, fixture.walkCases],
+      [fixture.requiredFfmpegCases, fixture.ffmpegCases],
+      [fixture.requiredRenderCases, fixture.renderCases],
     ]
     for (const [required, cases] of groups) {
+      expect(Array.isArray(required)).toBe(true)
+      expect(Array.isArray(cases)).toBe(true)
+      expect(new Set(required).size).toBe(required.length)
       const names = cases.map((c) => c.name)
       for (const name of required) expect(names).toContain(name)
       expect(new Set(names).size).toBe(names.length)
@@ -127,4 +133,62 @@ describe('collectMedia', () => {
       rmSync(root, { recursive: true, force: true })
     }
   })
+
+  it('resolves container paths into a renamed notes directory and rejects symlinks escaping it', () => {
+    const c = fixture.pathCases.find((x) => x.name === 'container-path-re-roots-to-renamed-download-directory')
+    expect(c?.artifactsDir, 'the renamed download case must define artifactsDir').toBeTruthy()
+    const root = mkdtempSync(join(tmpdir(), 'evidence-paths-notes-'))
+    try {
+      const artifactsDir = join(root, 'notes')
+      const local = join(artifactsDir, c.want.slice(c.artifactsDir.length))
+      const outside = join(root, 'outside-secret.png')
+      const tests = [{ attachments: [{ contentType: 'image/png', path: c.recorded }] }]
+      mkdirSync(dirname(local), { recursive: true })
+      writeFileSync(local, '')
+      expect(collectMedia(tests, artifactsDir)).toMatchObject({ resolved: 1, media: [{ image: local }] })
+
+      writeFileSync(outside, 'secret')
+      rmSync(local)
+      symlinkSync(outside, local)
+      expect(collectMedia(tests, artifactsDir)).toMatchObject({ resolved: 0, media: [{ image: null }] })
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('walkTests', () => {
+  for (const c of fixture.walkCases) {
+    it(c.name, () => {
+      expect(walkTests(c.report)).toEqual(c.want)
+    })
+  }
+})
+
+describe('findFfmpeg', () => {
+  for (const c of fixture.ffmpegCases) {
+    it(c.name, () => {
+      const got = findFfmpeg({
+        env: c.env ?? {},
+        home: c.home,
+        exists: existsIn(c.present),
+        readdir: (dir) => (c.dirs?.[dir] ?? []).map((entry) => ({ name: entry.name, isDirectory: () => Boolean(entry.dir) })),
+        canExec: (bin) => (c.executable ?? []).includes(bin),
+      })
+      expect(got).toBe(c.want)
+    })
+  }
+})
+
+describe('buildRunContent', () => {
+  for (const c of fixture.renderCases) {
+    it(c.name, () => {
+      const got = buildRunContent({
+        ...c.input,
+        imageUrls: new Map(Object.entries(c.input.imageUrls ?? {})),
+        videoUrls: new Map(Object.entries(c.input.videoUrls ?? {})),
+      })
+      expect(got).toBe(c.want)
+    })
+  }
 })

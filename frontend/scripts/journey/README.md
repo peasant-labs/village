@@ -152,15 +152,22 @@ to H.264 mp4 where the bundled ffmpeg is available, and full traces stay in the
 workflow artifact.
 
 The journey job runs inside the Playwright container, so `report.json` records
-container paths (`/__w/...`). The evidence job runs on the host and downloads the
-artifact into its own checkout, so `evidence-paths.mjs` re-roots each recorded
-path that does not exist there: the part after the last `/.artifacts/` is joined
-to the local `.artifacts/`. Each journey posts its first screenshot and the clip of
-its own page (`video.webm`) rather than the blank page axe opens (`video-1.webm`);
-only when `video.webm` is not on disk does it post the first other clip that
-resolves. When the report lists screenshots or clips and none of them is on disk,
-the step emits an `::error::` annotation and the comment says so. The cases live
-in `testdata/evidence-paths.yaml` and run under `pnpm test`.
+container paths (`/__w/...`). The `evidence` job runs outside the container on
+`ubuntu-latest`, checks out the default branch into `reviewed/`, downloads the
+`journey-artifacts` upload into `notes/` (`EVIDENCE_DIR: notes`), and runs
+`node reviewed/frontend/scripts/journey/ci-post-evidence.mjs`. `evidence-paths.mjs`
+re-roots container `/.artifacts/` paths (after the last `/.artifacts/` or local
+directory segment) into `EVIDENCE_DIR`, and confines direct, re-rooted, and
+symlinked paths strictly inside `artifactsDir` via `realpathSync`, rejecting any
+recorded path or symlink target outside it without probing outside paths.
+Each journey selects its final attempt (so passing retries report as passed),
+posts its first screenshot and the clip of its own page (`video.webm`) rather
+than the blank page axe opens (`video-1.webm`) — falling back to the first other
+clip that resolves only when `video.webm` is absent — and converts clips with
+Playwright's bundled ffmpeg or system `ffmpeg` on `PATH`. When the report lists
+screenshots or clips and none of them is on disk, the step emits an `::error::`
+annotation and the comment says so. The cases live in `testdata/evidence-paths.yaml`
+and run under `pnpm test`.
 
 **Inline media:** `gh --attach` rejects GitHub App installation tokens ("unsupported authentication type"; gh allows OAuth/PAT/fine-grained-PAT only, and the endpoint needs repo write access). Set the **`JOURNEY_GITHUB_USER_PAT`** org secret to a machine-account fine-grained PAT (Issues: Read and write, Pull requests: Read) and the posting step uses it, so the comment carries inline screenshots and video and is authored by that account. Without it the step falls back to the App token and posts a text comment linking the artifact.
 
@@ -172,10 +179,9 @@ organization with access to this repository. Store the App's client id in the
 App (not the default `GITHUB_TOKEN`) gives a stable bot identity instead of
 `github-actions[bot]`. Pull request workflows from forks do not receive
 repository secrets, so fork PRs would need `pull_request_target` or
-`workflow_run` instead. `evidence-paths.mjs` trusts `report.json` and posts any
-existing path it names, which holds only while `report.json` and the posting
-script come from the same pull request; before switching triggers, confine
-resolved paths to the artifacts directory.
+`workflow_run` instead. Because `evidence-paths.mjs` confines direct, re-rooted,
+and symlinked paths inside `artifactsDir` via `realpathSync`, untrusted paths in
+`report.json` cannot read or attach files outside `EVIDENCE_DIR`.
 
 ## Layout
 
