@@ -5,7 +5,7 @@ import type { SessionDetailPayload } from "@peasant-labs/schema";
 import ConfirmContributeDialog from "@/components/transcript/ConfirmContributeDialog";
 import TranscriptEditDialog from "@/components/transcript/TranscriptEditDialog";
 import { clearAuthTokenCookie, setAuthTokenCookie } from "@/lib/api";
-import { loadDisclosureFixtures, type DisclosureCase } from "@/test/integrityDisclosureFixtures";
+import { DisclosureCheck, DisclosureSurface, loadDisclosureFixtures, type DisclosureCase } from "@/test/integrityDisclosureFixtures";
 import { installRESTFixture, renderProductionRoute } from "@/test/mountedProductionRoute";
 
 // Every place a transcript becomes readable by anyone besides its owner carries
@@ -22,27 +22,29 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); clearAuthTokenCookie(); });
 const flat = (el: Element) => (el.textContent ?? "").replace(/\s+/g, " ").trim();
 
 async function mountSurface(c: DisclosureCase): Promise<HTMLElement> {
-  if (c.surface === "contribute_confirm") {
+  if (c.surface === DisclosureSurface.ContributeConfirm || c.surface === DisclosureSurface.ContributeConfirmMany) {
+    const transcripts = [{ id: "t1", title: "a session" }];
+    if (c.surface === DisclosureSurface.ContributeConfirmMany) transcripts.push({ id: "t2", title: "another session" });
     render(
       <ConfirmContributeDialog
         open
         onClose={() => {}}
         onConfirm={() => {}}
-        transcripts={[{ id: "t1", title: "a session" }]}
+        transcripts={transcripts}
         collectives={[{ id: "g1", name: "lab" }]}
       />,
     );
     return screen.findByRole("dialog");
   }
-  if (c.surface === "share_choice" || c.surface === "already_public") {
+  if (c.surface === DisclosureSurface.ShareChoice || c.surface === DisclosureSurface.AlreadyPublic) {
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <TranscriptEditDialog open onClose={() => {}} transcriptId="t1" initialTitle="a session" initialVisibility={c.surface === "share_choice" ? "shared" : "public"} />
+        <TranscriptEditDialog open onClose={() => {}} transcriptId="t1" initialTitle="a session" initialVisibility={c.surface === DisclosureSurface.ShareChoice ? "shared" : "public"} />
       </QueryClientProvider>,
     );
     return screen.findByRole("dialog");
   }
-  if (c.surface === "make_public") {
+  if (c.surface === DisclosureSurface.MakePublic) {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <TranscriptEditDialog open onClose={() => {}} transcriptId="t1" initialTitle="a session" initialVisibility="private" />
@@ -72,19 +74,23 @@ for (const c of fixtures.cases) {
     const dialog = await mountSurface(c);
     const text = flat(dialog);
     switch (c.check) {
-      case "shown":
+      case DisclosureCheck.Shown:
         expect(text).toContain(`${fixtures.line} ${fixtures.linkLabel}${fixtures.lineEnd}`);
         break;
-      case "link": {
+      case DisclosureCheck.ShownMany:
+        expect(text).toContain(`${fixtures.lineMany} ${fixtures.linkLabel}${fixtures.lineEnd}`);
+        expect(text).not.toContain(fixtures.line);
+        break;
+      case DisclosureCheck.Link: {
         const link = within(dialog).getByRole("link", { name: fixtures.linkLabel });
         expect(link).toHaveAttribute("href", fixtures.href);
         break;
       }
-      case "no_middle_dot":
+      case DisclosureCheck.NoMiddleDot:
         expect(fixtures.line).not.toContain("\u00b7");
         expect(text).not.toContain("\u00b7");
         break;
-      case "no_access_claim":
+      case DisclosureCheck.NoAccessClaim:
         for (const phrase of fixtures.forbidden) expect(text).not.toContain(phrase);
         break;
     }

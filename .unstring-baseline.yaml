@@ -156,7 +156,6 @@ rules:
     frontend/src/lib/transcriptPageRequest.ts: 1
     frontend/src/lowercaseChrome.test.tsx: 10
     frontend/src/manageAccessAccount.test.tsx: 2
-    frontend/src/manageAccessDisclosure.test.tsx: 8
     frontend/src/mountedAgentSessionGrouping.test.tsx: 3
     frontend/src/mountedChildSessionGroupingCollective.test.tsx: 3
     frontend/src/mountedCollectiveGroupedActions.test.tsx: 10
