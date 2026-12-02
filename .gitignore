@@ -14,6 +14,8 @@
 # Go
 backend/tmp/
 backend/bin/
+# `go build` in a command's directory writes the binary beside its source.
+backend/cmd/contribution-bench/contribution-bench
 
 # Node
 # /node_modules is the pnpm workspace root's symlinked store (see pnpm-workspace.yaml);

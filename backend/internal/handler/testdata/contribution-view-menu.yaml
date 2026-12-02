@@ -1,0 +1,19 @@
+# Values of view that the contributable read refuses with a 400 naming every
+# view the contract accepts. The dispatcher answers them itself, without a
+# database. The accepted views come from the contract, not from this file.
+
+- name: a_misspelt_view_is_refused
+  why: A typo is not the nearest view; the caller has to name one exactly.
+  view: pagd
+
+- name: an_uppercase_view_is_refused
+  why: The menu is case-sensitive, so PAGED is not paged.
+  view: PAGED
+
+- name: the_flat_response_is_not_a_named_view
+  why: The flat response is selected by omitting view, never by naming it.
+  view: flat
+
+- name: a_blank_view_is_refused
+  why: A view of only a blank is present and malformed, not omitted.
+  view: "%20"

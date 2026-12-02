@@ -40,38 +40,40 @@ type contractBodyOperationCase struct {
 }
 
 // requiredContractBodyOperations names the operations the fixture must cover,
-// keyed by method and path. It lives here so deleting fixture rows cannot
-// delete the manifest that protects them.
+// keyed by method and path as the contract's route table spells them. It lives
+// here so deleting fixture rows cannot delete the manifest that protects them.
 var requiredContractBodyOperations = []string{
-	"POST /api/v1/collectives",
-	"PATCH /api/v1/collectives/{id}",
-	"POST /api/v1/collectives/{id}/invitations",
-	"PATCH /api/v1/collectives/{id}/members/{userID}/role",
-	"POST /api/v1/collectives/{id}/repositories",
-	"POST /api/v1/collectives/{id}/shares",
-	"PATCH /api/v1/collectives/{id}/shares",
-	"PATCH /api/v1/collectives/{id}/shares/{transcriptID}",
-	"POST /api/v1/groups",
-	"PATCH /api/v1/groups/{id}",
-	"POST /api/v1/groups/{id}/invitations",
-	"PATCH /api/v1/groups/{id}/members/{userID}/role",
-	"POST /api/v1/groups/{id}/repositories",
-	"POST /api/v1/groups/{id}/shares",
-	"PATCH /api/v1/groups/{id}/shares",
-	"PATCH /api/v1/groups/{id}/shares/{transcriptID}",
-	"POST /api/v1/transcripts/{id}/share",
-	"POST " + schemaRoute.VillageLocateTranscriptEntry.Pattern(),
-	"PATCH /api/v1/users/me/settings",
-	"PUT /api/v1/users/me/email",
-	"POST /api/v1/users/me/email/verify",
-	"POST " + schemaRoute.VillageCreateMyAPIKey.Pattern(),
-	"POST " + schemaRoute.VillageCliExchangeCode.Pattern(),
-	"PATCH " + schemaRoute.VillageSetMyDiscoverability.Pattern(),
-	"PATCH " + schemaRoute.VillageSetMyUsername.Pattern(),
-	"PATCH " + schemaRoute.VillageSetMyOrganizationVisibility.Pattern(),
-	"POST " + schemaRoute.VillageCreateTranscriptAnnotation.Pattern(),
-	"POST " + schemaRoute.VillageCreateTranscriptAttestation.Pattern(),
-	"PATCH " + schemaRoute.VillageSetMyProjectDisplayName.Pattern(),
+	schemaRoute.VillageCreateGroup.MuxPattern(),
+	schemaRoute.VillageUpdateGroup.MuxPattern(),
+	schemaRoute.VillageCreateGroupInvitation.MuxPattern(),
+	schemaRoute.VillageUpdateGroupMemberRole.MuxPattern(),
+	schemaRoute.VillageLinkGroupRepository.MuxPattern(),
+	schemaRoute.VillageBatchShareProject.MuxPattern(),
+	schemaRoute.VillageBatchReviewShares.MuxPattern(),
+	schemaRoute.VillageReviewShare.MuxPattern(),
+	schemaRoute.VillageBatchShareSelection.MuxPattern(),
+	schemaRoute.VillageCreateGroupDeprecated.MuxPattern(),
+	schemaRoute.VillageUpdateGroupDeprecated.MuxPattern(),
+	schemaRoute.VillageCreateGroupInvitationDeprecated.MuxPattern(),
+	schemaRoute.VillageUpdateGroupMemberRoleDeprecated.MuxPattern(),
+	schemaRoute.VillageLinkGroupRepositoryDeprecated.MuxPattern(),
+	schemaRoute.VillageBatchShareProjectDeprecated.MuxPattern(),
+	schemaRoute.VillageBatchReviewSharesDeprecated.MuxPattern(),
+	schemaRoute.VillageReviewShareDeprecated.MuxPattern(),
+	schemaRoute.VillageBatchShareSelectionDeprecated.MuxPattern(),
+	schemaRoute.VillageShareTranscriptWithGroups.MuxPattern(),
+	schemaRoute.VillageLocateTranscriptEntry.MuxPattern(),
+	schemaRoute.VillageUpdateMySettings.MuxPattern(),
+	schemaRoute.VillageSetMyNotificationEmail.MuxPattern(),
+	schemaRoute.VillageVerifyMyNotificationEmail.MuxPattern(),
+	schemaRoute.VillageCreateMyAPIKey.MuxPattern(),
+	schemaRoute.VillageCliExchangeCode.MuxPattern(),
+	schemaRoute.VillageSetMyDiscoverability.MuxPattern(),
+	schemaRoute.VillageSetMyUsername.MuxPattern(),
+	schemaRoute.VillageSetMyOrganizationVisibility.MuxPattern(),
+	schemaRoute.VillageCreateTranscriptAnnotation.MuxPattern(),
+	schemaRoute.VillageCreateTranscriptAttestation.MuxPattern(),
+	schemaRoute.VillageSetMyProjectDisplayName.MuxPattern(),
 }
 
 func loadContractBodyOperations(t *testing.T) []contractBodyOperationCase {
@@ -266,6 +268,7 @@ func contractBodyRouter(t *testing.T) http.Handler {
 			r.Patch(prefix+"/{id}/members/{userID}/role", h.PromoteMember)
 			r.Post(prefix+"/{id}/repositories", h.LinkRepository)
 			r.Post(prefix+"/{id}/shares", h.BatchShareProject)
+			r.Post(prefix+"/{id}/shares/selection", h.BatchShareSelection)
 			r.Patch(prefix+"/{id}/shares", h.BatchReviewShares)
 			r.Patch(prefix+"/{id}/shares/{transcriptID}", h.ReviewShare)
 		}

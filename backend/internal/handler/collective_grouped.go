@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/peasant-labs/schema"
+	schemaRoute "github.com/peasant-labs/schema/route"
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 )
 
@@ -44,6 +45,11 @@ func (h *Handler) RegisterCollectiveBrowseRoutes(r chi.Router) {
 		r.With(h.AuthRequired).Get(prefix+"/{id}/pending", h.ListPendingShares)
 		r.With(h.AuthRequired).Get(prefix+"/{id}/my-shares", h.ListMyGroupShares)
 	}
+	// The project picker: one page of the caller's projects with their session
+	// counts, searched across every project. It is mounted beside the three
+	// contribution views it must agree with, from both contract members.
+	r.With(h.AuthRequired).Get(MountPattern(schemaRoute.VillageListContributionProjects), h.ListContributionProjects)
+	r.With(h.AuthRequired).Get(MountPattern(schemaRoute.VillageListContributionProjectsDeprecated), h.ListContributionProjects)
 }
 
 // collectiveGroupedAccess deliberately uses the same role policies as the flat
@@ -112,7 +118,7 @@ func parseCollectiveGroupedRequest(r *http.Request, variant GroupedRouteVariant)
 	query := r.URL.Query()
 	for key, values := range query {
 		switch key {
-		case "view", "page", "limit", "q", "project_hash":
+		case paramView, paramPage, paramLimit, paramQ, paramProjectHash:
 		default:
 			return request, 0, 0, collectiveGroupedFailure(400, "parseCollectiveGroupedRequest", "an unsupported filter was supplied", "use only view, page, limit, q and project_hash on this list")
 		}
@@ -120,19 +126,19 @@ func parseCollectiveGroupedRequest(r *http.Request, variant GroupedRouteVariant)
 			return request, 0, 0, collectiveGroupedFailure(400, "parseCollectiveGroupedRequest", "a query parameter was repeated", "send each filter once")
 		}
 	}
-	request.Query = strings.TrimSpace(query.Get("q"))
-	request.ProjectHash = query.Get("project_hash")
+	request.Query = strings.TrimSpace(query.Get(paramQ))
+	request.ProjectHash = query.Get(paramProjectHash)
 	if request.ProjectHash != "" && !projectHashPattern.MatchString(request.ProjectHash) {
 		return request, 0, 0, collectiveGroupedFailure(400, "parseCollectiveGroupedRequest", "the project hash is invalid", "copy the exact project hash from your project page")
 	}
 	page, limit := 1, 20
-	if raw := query.Get("page"); raw != "" {
+	if raw := query.Get(paramPage); raw != "" {
 		page, err = strconv.Atoi(raw)
 		if err != nil || page < 1 {
 			return request, 0, 0, collectiveGroupedFailure(400, "parseCollectiveGroupedRequest", "page must be a positive integer", "request page 1 and retry")
 		}
 	}
-	if raw := query.Get("limit"); raw != "" {
+	if raw := query.Get(paramLimit); raw != "" {
 		limit, err = strconv.Atoi(raw)
 		if err != nil || limit < 1 || limit > 200 {
 			return request, 0, 0, collectiveGroupedFailure(400, "parseCollectiveGroupedRequest", "limit must be an integer from 1 through 200", "request a supported page size")
@@ -276,16 +282,4 @@ func (h *Handler) resolveCollectiveGroupedScope(ctx context.Context, request Gro
 		result.add(projected, row.Transcript.OwnerID)
 	}
 	return result, nil
-}
-
-// ListContributionProjects is a 501 stub until the contribution project
-// listing handler lands.
-func (h *Handler) ListContributionProjects(w http.ResponseWriter, _ *http.Request) {
-	writeError(w, http.StatusNotImplemented, "Contribution project listing is not implemented yet")
-}
-
-// BatchShareSelection is a 501 stub until the selection-based batch share
-// handler lands.
-func (h *Handler) BatchShareSelection(w http.ResponseWriter, _ *http.Request) {
-	writeError(w, http.StatusNotImplemented, "Contribution selection sharing is not implemented yet")
 }

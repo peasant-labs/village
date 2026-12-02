@@ -43,7 +43,7 @@ const puppeteer = (await import(process.env.PUPPETEER_CORE || 'puppeteer-core'))
 const WHERE = 'positioned-transcript-shoot.mjs'
 const CHROME = process.env.CHROME_PATH
 const ORIGIN = (process.env.VILLAGE_URL || 'http://localhost:3020').replace(/\/$/, '')
-const GROUP = process.env.MOCK_GROUP_ID || 'demo-group'
+const GROUP = process.env.MOCK_GROUP_ID || '9a11e000-0000-4000-8000-000000000001'
 const THEME = process.argv[2] || 'dark'
 const OUT = process.argv[3] || `/tmp/opencode/v417-captures/${THEME}`
 // The build the standalone server serves: its server bundle and the static assets copied beside it.
@@ -278,9 +278,19 @@ try {
     await page.close()
   }
   // Both preview columns.
-  for (const [name, route] of [['positioned-preview-contribute', 'contribute'], ['positioned-preview-review', 'review']]) {
+  const previewColumns = [
+    { name: 'positioned-preview-contribute', route: 'contribute', listsProjectsClosed: true },
+    { name: 'positioned-preview-review', route: 'review', listsProjectsClosed: false },
+  ]
+  for (const { name, route, listsProjectsClosed } of previewColumns) {
     const page = await openPage()
     await page.goto(`${ORIGIN}/collectives/${GROUP}/${route}`, { waitUntil: 'domcontentloaded' })
+    if (listsProjectsClosed) {
+      // The contribute page lists projects closed; opening the first reads its
+      // paged sessions, whose first root the mock replaces with the preview.
+      const project = await page.waitForSelector('section[aria-label^="project "] button[aria-expanded="false"]', { timeout: 20000 })
+      await project.click()
+    }
     const button = await page.waitForFunction((title) => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === title), { timeout: 20000 }, PREVIEW.title)
     await button.click()
     await waitFor(page, `.on-contribute-preview ${byTestId(MARKER)}`)

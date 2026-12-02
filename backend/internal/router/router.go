@@ -82,6 +82,8 @@ func build(cfg *config.Config, pool *pgxpool.Pool, blobs storage.TranscriptBlobS
 	// many people from shared addresses.
 	unsubscribeLimiter := httprate.LimitByIP(unsubscribeRateLimitRequests, authRateLimitWindow)
 
+	// The liveness probe sits outside the API group, so it mounts from its
+	// member's own pattern rather than through handler.MountPattern.
 	r.Get(schemaRoute.VillageGetHealth.Pattern(), h.Health)
 
 	// API routes take their patterns from the schema contract.
@@ -245,12 +247,9 @@ func build(cfg *config.Config, pool *pgxpool.Pool, blobs storage.TranscriptBlobS
 		r.With(h.AuthRequired).Get(handler.MountPattern(schemaRoute.VillageListAvailableGroupRepositories), h.ListAvailableRepositories)
 		r.With(h.AuthRequired).Get(handler.MountPattern(schemaRoute.VillageListAvailableGroupRepositoriesDeprecated), h.ListAvailableRepositories)
 		h.RegisterCollectiveBrowseRoutes(r)
-
-		// Contribution project listing and selection sharing stubs (501 until handlers land).
-		r.With(h.AuthRequired).Get(handler.MountPattern(schemaRoute.VillageListContributionProjects), h.ListContributionProjects)
-		r.With(h.AuthRequired).Get(handler.MountPattern(schemaRoute.VillageListContributionProjectsDeprecated), h.ListContributionProjects)
-		r.With(h.AuthRequired).Post(handler.MountPattern(schemaRoute.VillageBatchShareSelection), h.BatchShareSelection)
-		r.With(h.AuthRequired).Post(handler.MountPattern(schemaRoute.VillageBatchShareSelectionDeprecated), h.BatchShareSelection)
+		// Contributing one exact selection of sessions, roots and helpers alike,
+		// under both collective prefixes. Member-only.
+		h.RegisterContributionSelectionRoutes(r)
 
 		// Tags
 		r.Get(handler.MountPattern(schemaRoute.VillageListTags), h.ListTags)

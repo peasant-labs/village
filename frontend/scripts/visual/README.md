@@ -86,6 +86,8 @@ mounted into the composer's `renderTurnActions` slot exactly as the production p
 | `probe-village.mjs` | Print the harness route's DOM shape — tab/view-toggle labels, `.tb-*` box sizes, and the page scroll metrics. Run first whenever the harness route or the shared composite changes, to confirm the capture selectors still resolve and the page overflows the viewport (`document.scrollHeight > innerHeight`). |
 | `village-shoot.mjs` | Drive the harness route with puppeteer and screenshot every transcript surface for one theme. Each capture is run through the non-empty-surface gate before it's accepted; each surface is wrapped in try/catch so one failure records a gap and the run continues. |
 | `explore-agent-group-shoot.mjs` | Capture the collapsed and expanded group of agent-driven sessions on the real Explore route, in one theme, from one live page. Asserts build provenance (the group's control, its counted label, and the expanded rows' labels) before writing any PNG, so a stale or wrong-worktree server fails instead of producing a misleading capture. |
+| `manage-shoot.mjs` | Capture the collective manage surfaces in one theme: the collectives list, the collective detail (as an owner or a member, from `MOCK_ROLE`), the settings form, and `/collectives/{id}/contribute` at a wide (two-column) and a narrow (single-column) viewport plus one project's progress and receipt state. Runs against `mock-rest.mjs`; a `MOCK_ROLE` that differs from the mock's fails the shot instead of capturing the other role's surface. |
+| `probe-contribute-narrow.mjs` | Computed-style probe for the contribute page's 880px container breakpoint. Reads the grid's column count and the page container's own width on both sides of the breakpoint, and refuses to judge a side whose container did not land on that side. Runs against `mock-rest.mjs`. |
 | `review-shoot.mjs` | Capture the collective review route `/collectives/{id}/review` in one theme: the pending queue read as a project > branch > session tree with the transcript preview column and the decide-a-selection bottom bar. Two images per theme — the queue with nothing selected, and the queue with a project ticked AND the preview column open on a real submission. Asserts build provenance against the live DOM before writing any PNG: the review panel mounted, the queue grouped into more than one project (a flat list is the surface this route replaces), at least one child-session disclosure present, and BOTH bottom-bar decisions available. Also asserts **capture geometry** on both sides of every raster: the page parked at scroll 0, the header at the top, and the clip box covering the whole document. The viewport is only grown to the document for the queue-alone image; with the preview open the shared contribute/review composition measures a constant 202px taller than any viewport it is given (the same is true of the shipped `/collectives/{id}/contribute` route), so that state is rastered whole from the base viewport instead. |
 | `child-session-shoot.mjs` | Capture how one surface treats a session that another session started, in one theme, from one live page: `explore` (folded away, no control), `home` and `project` (collapsed and expanded chip), and the six lists sharing that same design — `profile`, `collective-data`, `collective-repos`, `collective-contributions`, `contribute-tree` (each closed and open), plus `collective-pending`, which does NOT fold and is captured once, flat (see "The six lists that fold behind the same control"). Asserts build provenance against the live DOM before writing any PNG — on discovery, that the started rows are off the grid, that a row whose parent the response does not carry still browses, that NO control rendered, and that the count above the grid matches the cards under it; on the other two, that the chip carries a bare counted label with nothing in front of it (it is read from the label element, not the whole control, so a leading mark cannot hide inside the show/hide affordance), that it sits in the same list unit as its own parent row, and that its VERTICAL RHYTHM holds as computed style — the row carrying a chip one design-system step tighter underneath, still opening its original distance above, an ordinary row in the same list unchanged, the indentation untouched, and the rendered gap within its band. Also asserts **capture geometry** on both sides of every raster: the page parked at scroll 0, the whole document inside the viewport, and the clip box covering the document — so the fixed app header cannot composite over the middle of the image and the bottom of the list cannot be cut. |
 | `surface-gate.mjs` | The non-empty-surface gate (vendored, self-contained copy of the fairtrade `scripts/surface-gate.mjs`). Fails a capture that is blank / near-empty / byte-identical to another surface — closing the silent-blank hole a valid-but-empty bounding box leaves open (e.g. an empty graph). |
@@ -227,6 +229,14 @@ off by default so the observed-model boot assertions above are unaffected:
 MOCK_TITLE_HERO_DIAGNOSTIC=1 MOCK_REST_PORT=8788 node scripts/visual/mock-rest.mjs &
 ```
 
+The same mock serves the `/collectives/{id}/contribute` page: its paged, projects and snapshot reads
+and its selection write. `MOCK_ROLE=owner|member` (default `owner`) decides what the signed-in viewer is
+in the collective, and `MOCK_SELECTION_ANSWER=approved|mixed` (default `approved`) decides how the
+selection write answers. `mixed` answers only the first selection write the process receives;
+`POST /__mock/selection-reset` re-arms it, so a second capture from the same process (the other theme,
+a retry) shows the mixed outcome again. `manage-shoot.mjs` and `probe-contribute-narrow.mjs` run
+against it, and `manage-shoot.mjs` needs `MOCK_ROLE` set to the same value the mock was started with.
+
 ## Explore surface gate (`cex-explore`)
 
 The Explore gate is a separate browse-focused harness for the shared `Explore` surface:
@@ -321,12 +331,9 @@ read hangs a saved helper group under its owner row:
   the server's saved helper group under the owner row it was grouped with, and
   the group expands to individually linked members. The browse list is
   read-only: it offers no per-member selection.
-- `collective-contribute` — `/collectives/{id}/contribute`. Expanding the group and
-  ticking ONE member arms the contribution bar with exactly one transcript, and
-  the SAME transcript's flat tree row reads checked: one identity, one selection.
-- `collective-review` — `/collectives/{id}/review`. The same explicit per-member
-  selection and the same one-identity rule on the owner's review queue; one tick
-  arms the decision bar.
+- `collective-review` — `/collectives/{id}/review`. Expanding the group and
+  ticking ONE member arms the decision bar with exactly one transcript, and the
+  SAME transcript's flat tree row reads checked: one identity, one selection.
 - `collective-my-shares` — `/collectives/{id}`. The "your contributions" panel keeps
   every contribution state it always stated (its count, its link, its pending
   badge and its unshare control) while the saved helper group the server grouped
@@ -336,15 +343,17 @@ read hangs a saved helper group under its owner row:
 Each arm asserts build provenance and capture geometry before writing a PNG:
 exactly one group, inside the owner row the server grouped it with, with no
 member request until the disclosure opens; the expanded group mounts
-individually linked members; and (on the two action surfaces) ticking one member
+individually linked members; and (on the review surface) ticking one member
 arms the route's own action — never a group id, never an unticked sibling. The
 computed helper-group count style is probed too, because a scaled PNG cannot
 tell the design system's square radius and mono chrome apart from close values.
 
 `mock-rest-grouped-collective.mjs` serves the collective routes, the opt-in
 grouped pages, the registered member endpoints (with the route's own row arm
-per scope), and `/auth/me` as the collective's owner, so the contribute and
-review surfaces both render their action bars. It refuses a busy port.
+per scope), and `/auth/me` as the collective's owner, so the review surface
+renders its action bar. It refuses a busy port. The contribute page reads the
+server's families rather than helper groups, so it is not an arm here; its
+captures come from `mock-rest.mjs`, which serves the paged contribute reads.
 
 The `collective-my-shares` arm's state is `MOCK_COLLECTIVE_MY_SHARES=1` — the
 signed-in owner's own contributions carry a saved helper group, so the panel's
@@ -352,21 +361,12 @@ grouped disclosure mounts under the contribution row the server grouped it
 with. Without that flag the panel serves no contributions and does not mount,
 which is what keeps every other arm's capture unchanged.
 
-Two capture states prove the grouped content no longer depends on the flat list:
+A capture state proves the grouped content no longer depends on the flat list:
 
 - `MOCK_COLLECTIVE_EMPTY_FLAT=1` — every flat list is empty while the grouped
-  pages still carry their saved helper groups. The arms
-  `collective-browse-empty-flat` and `collective-contribute-empty-flat` require
-  the grouped owner row and the helper-only context to mount WITHOUT the flat
-  list, and require the flat empty state NOT to replace them. The contribute arm
-  also ticks one disclosure member and requires the action bar to arm.
-- `MOCK_COLLECTIVE_LATER_PAGE=1` (with `MOCK_COLLECTIVE_EMPTY_FLAT=1`) — the
-  grouped reads page: a full first page of ordinary owners carrying no saved
-  helpers, then the grouped content on page two. The
-  `collective-contribute-later` arm requires the continuation to state the
-  server's remaining count, requires the later group to be absent until the
-  continuation is used, then requires it to mount exactly once when page two is
-  read.
+  pages still carry their saved helper groups. The `collective-browse-empty-flat`
+  arm requires the grouped owner row and the helper-only context to mount
+  WITHOUT the flat list, and requires the flat empty state NOT to replace them.
 
 ```sh
 CHROME=/path/to/google-chrome
@@ -377,21 +377,9 @@ until curl -sf http://localhost:8847/api/v1/auth/me >/dev/null; do sleep 0.2; do
 NEXT_PUBLIC_API_URL=http://localhost:8847/api/v1 pnpm build
 PORT=3100 NEXT_PUBLIC_API_URL=http://localhost:8847/api/v1 pnpm start &
 
-for surface in collective-browse-empty-flat collective-contribute-empty-flat; do
-  for theme in dark light; do
-    GROUPED_SHOOT_SURFACE=$surface VILLAGE_ORIGIN=http://localhost:3100 \
-      CHROME_PATH=$CHROME node scripts/visual/grouped-helper-shoot.mjs $theme $BASE/$surface/$theme
-  done
-done
-
-# Restart the mock with the later page so page one carries no grouped content.
-kill %1; wait %1 2>/dev/null
-MOCK_REST_PORT=8847 MOCK_COLLECTIVE_EMPTY_FLAT=1 MOCK_COLLECTIVE_LATER_PAGE=1 \
-  node scripts/visual/mock-rest-grouped-collective.mjs &
-until curl -sf http://localhost:8847/api/v1/auth/me >/dev/null; do sleep 0.2; done
 for theme in dark light; do
-  GROUPED_SHOOT_SURFACE=collective-contribute-later VILLAGE_ORIGIN=http://localhost:3100 \
-    CHROME_PATH=$CHROME node scripts/visual/grouped-helper-shoot.mjs $theme $BASE/collective-contribute-later/$theme
+  GROUPED_SHOOT_SURFACE=collective-browse-empty-flat VILLAGE_ORIGIN=http://localhost:3100 \
+    CHROME_PATH=$CHROME node scripts/visual/grouped-helper-shoot.mjs $theme $BASE/collective-browse-empty-flat/$theme
 done
 ```
 
@@ -400,12 +388,12 @@ committed.
 
 ### Collective grouped surfaces — fairtrade demo left, village app right
 
-The four collective grouped arms (the group browse list, contribute, review, and
-the grouped "your contributions" panel) are judged against the **canonical
+The three collective grouped arms (the group browse list, review, and the
+grouped "your contributions" panel) are judged against the **canonical
 Fairtrade grouped-helper demonstration** rather than a demo collective surface:
 the in-use demo mounts no collective read of the grouped pages at all (its
-collective browse is a flat table, its contribute view is a flat project tree,
-its review queue is a flat `ModerationQueue`). What it does mount is
+collective browse is a flat table and its review queue is a flat
+`ModerationQueue`). What it does mount is
 `?app=commons&helpers=<case>#inuse`, the demonstration `HELPER-GROUPS.md` names,
 so that is the reference pane for every arm. `collective-sxs.mjs` carries the
 mapping, and each arm records what its pair can and cannot compare:
@@ -413,8 +401,7 @@ mapping, and each arm records what its pair can and cannot compare:
 | arm | demo reference (case · state) | what the pair compares |
 |---|---|---|
 | `collective-grouped-browse` | `three-independent-counts` · expanded | the owner anchor, the single indent step, the count chip and the individually linked members. Two limits, stated rather than implied: the browse list is read-only, so the demo's per-member checkboxes AND the connector they trace have no counterpart (the app crop carries no connector), and the app's owner row is the transcript list row it always was rather than the reference's generic owner row. |
-| `collective-grouped-contribute` | `three-independent-counts` · one member ticked | the per-member selection: the app arms its own bar (`contribute 1 transcript`) where the demo states the selected identity in its summary line. Both sides trace the canonical connector between their member checkboxes, which the harness asserts (`CONNECTOR_ARMS`); its absence fails the gate. |
-| `collective-grouped-review` | `trunk-replacement` · one member ticked | a tick names ONE identity, never a group: the reference group holds two members with the same title plus a third that differs, and the app states `1 selected` on its decision bar. As on contribute, both sides trace the canonical connector, asserted by `CONNECTOR_ARMS`. |
+| `collective-grouped-review` | `trunk-replacement` · one member ticked | a tick names ONE identity, never a group: the reference group holds two members with the same title plus a third that differs, and the app states `1 selected` on its decision bar. Both sides trace the canonical connector, asserted by `CONNECTOR_ARMS`. |
 | `collective-grouped-my-shares` | `ordinary-child-exit` · expanded | the host row keeps its own exits (the contribution link, pending state and unshare control) with the grouped disclosure hanging beneath it, which is what that reference example demonstrates. The panel's grouped read is display-only: its members are individually linked, with no per-member tick and no traced connector. |
 
 #### What the reference proof does and does not establish
@@ -445,7 +432,7 @@ The app side records its own proof in `grouped-helper-shoot.mjs`: the loaded
 bundle carrying the markers **that arm's own route must carry** — the
 `data-helper-group-owner` mount marker on every collective route, plus
 `my-contributions-panel` on the two arms whose route loads the contributions
-panel (the contribute and review routes do not load that chunk, so requiring it
+panel (the review route does not load that chunk, so requiring it
 there would refuse an attributable build) — together with that bundle's sha256,
 and a refusal when the served build changes between arms of one theme.
 
@@ -469,15 +456,15 @@ closed on everything else rather than lumping them into one allowance:
   checkbox, so no connector is drawn — the browse list and the contributions
   panel;
 - **asserted present** (`CONNECTOR_ARMS`/`connectorProblem`): the arms that DO
-  mount per-member checkboxes — contribute and review — must compose the
+  mount per-member checkboxes — review — must compose the
   design system's helper tree, which owns the traced connector. The connector is
   asserted POSITIVELY on both sides: a missing connector on either side of one of
   those arms aborts the stitch with an actionable reason, and the self-check pins
   the arm list by NAME, so it cannot silently stop being asserted;
 - **unexplained**, which fails the stitch closed.
 
-The measured wrap readings below are on the same artifacts: the contribute and
-review panels keep their closed chip label on ONE line at 248px and wrap their
+The measured wrap readings below are on the same artifacts: the review panel
+keeps its closed chip label on ONE line at 248px and wraps its
 facts line to two lines at 317px, where the reference reads one line at 248px and
 1302px respectively — measured per arm on both sides (`WRAP_ELEMENTS`), reported
 and never gated, because the two containers are legitimately different widths.
@@ -526,8 +513,8 @@ PORT=$APP_PORT NEXT_PUBLIC_API_URL=http://localhost:$MOCK_REST_PORT/api/v1 pnpm 
 # 2. the app shoot itself refuses unless a loaded bundle carries the markers its
 #    route must have and records that bundle's sha256; this loop is the same check
 #    by hand for the collective page (both markers), failing closed when no chunk
-#    carries them (a stale build, another worktree, or dev). The contribute and
-#    review routes load only the mount marker: check that one there.
+#    carries them (a stale build, another worktree, or dev). The review route
+#    loads only the mount marker: check that one there.
 curl -s "http://localhost:$APP_PORT/collectives/$GROUP" \
   | grep -oE 'src="[^"]*\.js"' | sed 's/src="//;s/"//' | sort -u > /tmp/village-chunks.txt
 proven=0
@@ -549,7 +536,7 @@ done
 
 # 4. app subject, both themes
 for theme in dark light; do
-  for surface in collective-browse collective-contribute collective-review; do
+  for surface in collective-browse collective-review; do
     GROUPED_SHOOT_SURFACE=$surface VILLAGE_ORIGIN=http://localhost:$APP_PORT \
       CHROME_PATH=$CHROME node scripts/visual/grouped-helper-shoot.mjs $theme $BASE/village/collective/$theme
   done
@@ -835,7 +822,7 @@ gated by collective visibility and the owner's contributor opt-in.
 
 | Script | Role |
 |---|---|
-| `mock-rest-child-sessions.mjs` | REST stand-in for the six lists that fold behind the shared control. One process serves the profile library, a `curated` collective whose viewer is its owner (browse rows, review queue, the caller's own contributions) and the contribute tree. Every dataset carries a parent with two started sessions AND one row naming a starter the response does not carry, because that contrast is what the captures are evidence for. Refuses a busy `MOCK_REST_PORT` with a nonzero exit rather than letting another server's fixtures reach the capture. |
+| `mock-rest-child-sessions.mjs` | REST stand-in for the six lists that fold behind the shared control. One process serves the profile library, a `curated` collective whose viewer is its owner (browse rows, review queue, the caller's own contributions) and the contribute tree, including the contribute page's snapshot read and its selection write (which approves every record). Every dataset carries a parent with two started sessions AND one row naming a starter the response does not carry, because that contrast is what the captures are evidence for. Refuses a busy `MOCK_REST_PORT` with a nonzero exit rather than letting another server's fixtures reach the capture. |
 | `mock-rest-project.mjs` | REST stand-in for the project page. Serves the page payload and the two hash-keyed correction routes LIVE, so a reset is a real round-trip rather than a second frozen fixture. `MOCK_PROJECT_VIEWER=owner\|other\|anon` chooses who is looking; `MOCK_PROJECT_ROLLUP=empty` serves an empty roll-up; `MOCK_PROJECT_IDENTITY=path` serves a project with NO git remote and no chosen or disclosed name, so its name is the redacted local path its publisher recorded. |
 | `project-page-shoot.mjs` | Captures the page per theme and asserts build provenance BEFORE writing any PNG: the served page must carry the project heading, the repository-label subtitle in `host:owner/repo` shape, and the correction control, and `VILLAGE_URL` must be the 64-hex hash-keyed route. `PROJECT_SHOOT_MODE=path` captures the path-named project instead: it requires the heading to carry the redacted-path shape, requires NO repository subtitle (there is no repository to label), and requires the correction control to explain the path tier - a sentence only a build that knows the tier serves, which is what makes a stale server fail instead of producing a misleading PNG. It also prints a `getComputedStyle` probe (tokens, fonts, radius, tabular numerals, text-transform), because `--surface` vs `--canvas` and `--ink-2` vs `--ink-3` cannot be told apart in a scaled PNG. |
 | `pull-request-shoot.mjs` | Capture `/pulls/{owner}/{name}/{number}` in one theme: the whole page (header, the fairtrade `PromptDigest`, the attached-transcript list) and the author-only confirm/detach panel. Asserts build provenance before writing any PNG — the pull request title matching `VILLAGE_URL`, a commit anchor, and a turn link — and prints the computed prompt clamp, because a screenshot cannot tell a clamped row from one that merely fits. |

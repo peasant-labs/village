@@ -12,6 +12,7 @@ import { useTranscriptCollectives } from "@/lib/queries/collectives";
 import { useCollectiveReadBinding } from "@/lib/queries/groups";
 import type { ContributedCollective, Group } from "@/lib/types";
 import { useShareTranscript, useTranscript, useUnshareTranscript } from "@/lib/queries/transcripts";
+import { listedTranscriptTitle } from "@/lib/untitledTranscript";
 
 type AccessItem = ComponentProps<typeof AccessList>["items"][number];
 type Suggestion = ComponentProps<typeof CollectivePicker>["suggestions"][number];
@@ -261,7 +262,7 @@ export default function ManageAccessDialog({ open, onClose, transcriptId }: Mana
       open={open && consent !== null}
       onClose={() => setConsent(null)}
       onConfirm={() => { if (consent) submit(consent); }}
-      transcripts={[{ id: transcriptId, title: transcript.data?.transcript.title ?? "untitled transcript" }]}
+      transcripts={[{ id: transcriptId, title: listedTranscriptTitle(transcript.data?.transcript.title) }]}
       collectives={consent ? [{ id: consent.id, name: consent.name, memberCount: memberCounts.get(consent.id) }] : []}
       isSubmitting={busy}
     />

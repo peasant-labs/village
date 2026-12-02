@@ -81,6 +81,8 @@ var migrations = []migration{
 	{version: 52, file: "migrations/052_transcript_content_repair.up.sql"},
 	{version: 53, file: "migrations/053_transcript_absentee_state.up.sql"},
 	{version: 54, file: "migrations/054_transcript_revision_guard.up.sql"},
+	{version: 55, file: "migrations/055_contribution_family_index.up.sql"},
+	{version: 56, file: "migrations/056_contribution_activity_index.up.sql"},
 }
 
 func RunMigrations(pool *pgxpool.Pool) error {

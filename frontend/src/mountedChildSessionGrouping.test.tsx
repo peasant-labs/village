@@ -35,6 +35,7 @@ import {
   transcriptLinkSelector,
 } from "@/test/childSessionDom";
 import { resolvedParentTranscriptIDs } from "@/test/parentTranscriptFixture";
+import { ChildSessionDisclosureTestId } from "@/components/transcript/childSessionDisclosureTestId";
 
 /**
  * Mounted evidence for a session that another session started.
@@ -54,8 +55,8 @@ import { resolvedParentTranscriptIDs } from "@/test/parentTranscriptFixture";
  *              inside the project group both sessions belong to.
  *
  * The collective surfaces -- a collective's contributions read as a list and by
- * repository, the review queue of a curated collective, a member's own
- * contributions and the contribute selection tree -- are mounted in
+ * repository, the review queue of a curated collective, and a member's own
+ * contributions -- are mounted in
  * src/mountedChildSessionGroupingCollective.test.tsx, from this same corpus.
  *
  * The permutations live in src/testdata/child-session-grouping.yaml, and each
@@ -319,8 +320,8 @@ describe("discovery folds a started session away and offers no control", () => {
         chippedParentIDs(),
         `${testCase.name}: discovery must offer no control for the sessions it folded away`,
       ).toEqual([]);
-      expect(screen.queryByTestId("child-session-disclosure")).toBeNull();
-      expect(screen.queryByTestId("child-session-disclosure-toggle")).toBeNull();
+      expect(screen.queryByTestId(ChildSessionDisclosureTestId.Root.wire)).toBeNull();
+      expect(screen.queryByTestId(ChildSessionDisclosureTestId.Toggle.wire)).toBeNull();
 
       // The agent group is discovery's own collapsed group and is untouched by
       // the fold: it carries the rows no person prompted.

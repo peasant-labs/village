@@ -37,10 +37,6 @@ type declaredStubRoutesFile struct {
 // handler removes the row and its name together.
 var requiredDeclaredStubRoutes = []string{
 	"batch publish",
-	"list-contribution-projects",
-	"list-contribution-projects-deprecated",
-	"batch-share-selection",
-	"batch-share-selection-deprecated",
 }
 
 func loadDeclaredStubRoutes(t *testing.T) []declaredStubRoute {

@@ -374,7 +374,7 @@ func (w *orderingWorld) assertLockState(ctx context.Context, rowLocked bool) err
 	err = tx.QueryRow(ctx, "SELECT id FROM transcripts WHERE id=$1 FOR UPDATE NOWAIT", w.id).Scan(&id)
 	var pgErr *pgconn.PgError
 	if rowLocked {
-		if !errors.As(err, &pgErr) || pgErr.Code != "55P03" {
+		if !errors.As(err, &pgErr) || pgErr.Code != sqlStateLockNotAvailable {
 			return fmt.Errorf("row was not locked at the second read: %v", err)
 		}
 	} else if err != nil {

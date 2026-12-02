@@ -2,15 +2,20 @@
 # every transcript. Two rows sharing a hash are two sessions of ONE project, so
 # the seeded data exercises grouping rather than presenting every session as its
 # own project.
+#
+# Every value keeps the API contract's shape, because the frontend parses each
+# response strictly: projecthash is 64 lowercase hex characters (a SHA-256),
+# id and ownerid are RFC 4122 UUIDs (version digit 4, variant digit 8), and
+# localid is a source session ID (here the sess_ form).
 - name: core
   transcripts:
-    - {id: c0000000-0000-0000-0000-000000000001, ownerid: a0000000-0000-0000-0000-000000000001, localid: local-001, title: Debugging auth middleware, visibility: public, provider: claude, projecthash: 3fa9c2e1b0d4}
-    - {id: c0000000-0000-0000-0000-000000000002, ownerid: a0000000-0000-0000-0000-000000000001, localid: local-002, title: Greenfield React setup, visibility: public, provider: claude, projecthash: 3fa9c2e1b0d4}
-    - {id: c0000000-0000-0000-0000-000000000003, ownerid: a0000000-0000-0000-0000-000000000002, localid: local-003, title: Database query refactoring, visibility: public, provider: gemini, projecthash: 7c1d8e2f4a60}
-    - {id: c0000000-0000-0000-0000-000000000004, ownerid: a0000000-0000-0000-0000-000000000002, localid: local-004, title: Multi-agent debugging, visibility: public, provider: claude, projecthash: 7c1d8e2f4a60}
-    - {id: c0000000-0000-0000-0000-000000000005, ownerid: a0000000-0000-0000-0000-000000000003, localid: local-005, title: Building a REST API, visibility: public, provider: claude, projecthash: b2e4f60a8c13}
+    - {id: c0000000-0000-4000-8000-000000000001, ownerid: a0000000-0000-4000-8000-000000000001, localid: sess_local1, title: Debugging auth middleware, visibility: public, provider: claude, projecthash: 5e6fa47f9da7a9d30b90b48a4a6aca8a8cb75e623f2205bfd394fe33d1a368a5}
+    - {id: c0000000-0000-4000-8000-000000000002, ownerid: a0000000-0000-4000-8000-000000000001, localid: sess_local2, title: Greenfield React setup, visibility: public, provider: claude, projecthash: 5e6fa47f9da7a9d30b90b48a4a6aca8a8cb75e623f2205bfd394fe33d1a368a5}
+    - {id: c0000000-0000-4000-8000-000000000003, ownerid: a0000000-0000-4000-8000-000000000002, localid: sess_local3, title: Database query refactoring, visibility: public, provider: gemini, projecthash: 779f7c0c79459bf8c67f6c178a00a81600324aec55c63ca823b44642ed4c7b4b}
+    - {id: c0000000-0000-4000-8000-000000000004, ownerid: a0000000-0000-4000-8000-000000000002, localid: sess_local4, title: Multi-agent debugging, visibility: public, provider: claude, projecthash: 779f7c0c79459bf8c67f6c178a00a81600324aec55c63ca823b44642ed4c7b4b}
+    - {id: c0000000-0000-4000-8000-000000000005, ownerid: a0000000-0000-4000-8000-000000000003, localid: sess_local5, title: Building a REST API, visibility: public, provider: claude, projecthash: 096d735f3c156674fcd5e293f4e375e3205253c8de45870910ba2e7ee7907062}
 - name: privacy
   transcripts:
-    - {id: c1000000-0000-0000-0000-000000000001, ownerid: f0000000-0000-0000-0000-000000000001, localid: dana-001, title: Tracing a flaky test, visibility: private, provider: claude, projecthash: 5a0c7d3e9b21}
-    - {id: c1000000-0000-0000-0000-000000000002, ownerid: f0000000-0000-0000-0000-000000000001, localid: dana-002, title: Schema migration review, visibility: private, provider: claude, projecthash: 5a0c7d3e9b21}
-    - {id: c1000000-0000-0000-0000-000000000003, ownerid: f0000000-0000-0000-0000-000000000003, localid: erin-001, title: CI pipeline tuning, visibility: private, provider: gemini, projecthash: 91f3b7c5d20e}
+    - {id: c1000000-0000-4000-8000-000000000001, ownerid: f0000000-0000-4000-8000-000000000001, localid: sess_dana1, title: Tracing a flaky test, visibility: private, provider: claude, projecthash: 93b732f03a24bb81a2556719ac5a8c8039d9b7720d669da45cf9312412e5cf4b}
+    - {id: c1000000-0000-4000-8000-000000000002, ownerid: f0000000-0000-4000-8000-000000000001, localid: sess_dana2, title: Schema migration review, visibility: private, provider: claude, projecthash: 93b732f03a24bb81a2556719ac5a8c8039d9b7720d669da45cf9312412e5cf4b}
+    - {id: c1000000-0000-4000-8000-000000000003, ownerid: f0000000-0000-4000-8000-000000000003, localid: sess_erin1, title: CI pipeline tuning, visibility: private, provider: gemini, projecthash: 4e66336208f61a1931a3aff755e98c6174eccab83b21452dd20616f1c4a24c84}

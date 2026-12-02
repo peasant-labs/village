@@ -9,7 +9,11 @@
      collective repos view  the same response, read by repository
      pending-share queue    GET /collectives/{id}/pending
      your contributions     GET /collectives/{id}/my-shares
-     contribute tree        GET /collectives/{id}/contributable
+     contribute tree        GET /collectives/{id}/contributable/projects, then
+                            ?view=paged per project (the server's families),
+                            ?view=snapshot for "select all", and
+                            POST /collectives/{id}/shares/selection, which
+                            contributes and approves every session it is sent
 
    EVERY one of those datasets carries the same two cases, because the contrast
    is the evidence:
@@ -25,9 +29,13 @@
      MOCK_REST_PORT=8846 node scripts/visual/mock-rest-child-sessions.mjs
 */
 import { createServer } from 'node:http'
+import { VillageContributableView } from '@peasant-labs/schema'
+import { HttpMethod } from './httpMethod.mjs'
 
 const PORT = Number(process.env.MOCK_REST_PORT || 8846)
-const GROUP_ID = process.env.MOCK_GROUP_ID || 'demo-group'
+// A UUID, because the contribute page's paged reads carry the collective id
+// under the contract's uuid format and the page checks it against its route.
+const GROUP_ID = process.env.MOCK_GROUP_ID || '9a11e000-0000-4000-8000-000000000001'
 
 const OWNER_ID = 'user-demo'
 const OTHER_ID = 'member-2'
@@ -522,12 +530,14 @@ const myShares = [
 
 // ── The contribute tree ──────────────────────────────────────────────────────
 
+// Transcript ids are UUIDs and local ids follow the session-id pattern: the
+// paged read is validated against the contract before it renders.
 const contributable = {
   group_id: GROUP_ID,
   transcripts: [
     {
-      id: 'ct-parent',
-      local_id: 'sess_ct_parent',
+      id: 'c0de0000-0000-4000-8000-000000000011',
+      local_id: 'sess_ctParent',
       title: 'Carry the fold into the contribute tree',
       visibility: 'private',
       project_hash: PEASANT_HASH,
@@ -541,53 +551,53 @@ const contributable = {
       already_shared: false,
     },
     {
-      id: 'ct-child-1',
-      local_id: 'sess_ct_child_1',
+      id: 'c0de0000-0000-4000-8000-000000000012',
+      local_id: 'sess_ctChild1',
       title: 'Read the tree builder',
       visibility: 'private',
       project_hash: PEASANT_HASH,
       project_display_name: 'peasant',
       project_name_source: 'consented',
       git_branch: 'main',
-      parent_session_id: 'sess_ct_parent',
+      parent_session_id: 'sess_ctParent',
       session_origin: 'user',
       model_provider: 'claude-code',
       published_at: '2026-06-26T09:16:00Z',
       already_shared: false,
     },
     {
-      id: 'ct-child-2',
-      local_id: 'sess_ct_child_2',
+      id: 'c0de0000-0000-4000-8000-000000000013',
+      local_id: 'sess_ctChild2',
       title: 'Swap the label onto the shared control',
       visibility: 'private',
       project_hash: PEASANT_HASH,
       project_display_name: 'peasant',
       project_name_source: 'consented',
       git_branch: 'main',
-      parent_session_id: 'sess_ct_parent',
+      parent_session_id: 'sess_ctParent',
       session_origin: 'user',
       model_provider: 'claude-code',
       published_at: '2026-06-26T09:28:00Z',
       already_shared: false,
     },
     {
-      id: 'ct-unmatched',
-      local_id: 'sess_ct_unmatched',
+      id: 'c0de0000-0000-4000-8000-000000000014',
+      local_id: 'sess_ctUnmatched',
       title: 'A session whose starter was never fetched',
       visibility: 'public',
       project_hash: PEASANT_HASH,
       project_display_name: 'peasant',
       project_name_source: 'consented',
       git_branch: 'main',
-      parent_session_id: 'sess_ct_absent',
+      parent_session_id: 'sess_ctAbsent',
       session_origin: 'user',
       model_provider: 'codex',
       published_at: '2026-06-25T09:00:00Z',
       already_shared: false,
     },
     {
-      id: 'ct-village-1',
-      local_id: 'sess_ct_village_1',
+      id: 'c0de0000-0000-4000-8000-000000000015',
+      local_id: 'sess_ctVillage1',
       title: 'Serve the collective browse list from the shared list',
       visibility: 'private',
       project_hash: VILLAGE_HASH,
@@ -601,6 +611,48 @@ const contributable = {
       already_shared: false,
     },
   ],
+}
+
+/* The contribute page's paged reads, derived from the rows above the way the
+   server files them: a row whose starter is in the same response is a helper
+   of that family, and every other row is a family root of its own -- so the
+   row naming a starter nobody sent keeps its own ordinary place. */
+const contributableFamilies = (() => {
+  const rows = contributable.transcripts
+  const byLocal = new Map(rows.map((row) => [row.local_id, row]))
+  const roots = rows.filter((row) => !row.parent_session_id || !byLocal.has(row.parent_session_id))
+  return roots.map((root) => ({
+    root: { transcript: root },
+    helpers: rows
+      .filter((row) => row.parent_session_id === root.local_id)
+      .map((helper) => ({ transcript: helper, matched: true })),
+  }))
+})()
+
+const contributableProjects = () => {
+  const byProject = new Map()
+  for (const row of contributable.transcripts) {
+    const entry = byProject.get(row.project_hash) ?? {
+      project_hash: row.project_hash,
+      project_display_name: row.project_display_name,
+      project_name_source: row.project_name_source,
+      matching_count: 0,
+      selectable_count: 0,
+    }
+    entry.matching_count += 1
+    if (!row.already_shared) entry.selectable_count += 1
+    byProject.set(row.project_hash, entry)
+  }
+  const providers = new Map()
+  for (const row of contributable.transcripts) providers.set(row.model_provider, (providers.get(row.model_provider) ?? 0) + 1)
+  const projects = [...byProject.values()]
+  return {
+    has_more: false,
+    matching_total: contributable.transcripts.length,
+    selectable_total: projects.reduce((sum, entry) => sum + entry.selectable_count, 0),
+    providers: [...providers].map(([provider, count]) => ({ provider, count })),
+    projects,
+  }
 }
 
 const contributions = [
@@ -628,34 +680,59 @@ const send = (res, code, body) => {
   res.end(body == null ? '' : JSON.stringify(body))
 }
 
-const server = createServer((req, res) => {
+const server = createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`)
   const p = url.pathname.replace(/^\/api\/v1/, '')
-  if (req.method === 'OPTIONS') return send(res, 204, null)
+  if (req.method === HttpMethod.Options) return send(res, 204, null)
   console.log(`${req.method} ${url.pathname}${url.search}`)
 
-  if (req.method === 'GET' && p === '/auth/me') return send(res, 200, user)
-  if (req.method === 'GET' && p === '/auth/orgs') return send(res, 200, [])
-  if (req.method === 'GET' && p === '/users/alice-dev') return send(res, 200, OWNER_PROFILE)
-  if (req.method === 'GET' && p === '/users/bob-ai') return send(res, 200, OTHER_PROFILE)
-  if (req.method === 'GET' && p === '/transcripts') return send(res, 200, libraryResponse)
-  if (req.method === 'GET' && p === '/users/me/collectives/contributions') {
+  if (req.method === HttpMethod.Get && p === '/auth/me') return send(res, 200, user)
+  if (req.method === HttpMethod.Get && p === '/auth/orgs') return send(res, 200, [])
+  if (req.method === HttpMethod.Get && p === '/users/alice-dev') return send(res, 200, OWNER_PROFILE)
+  if (req.method === HttpMethod.Get && p === '/users/bob-ai') return send(res, 200, OTHER_PROFILE)
+  if (req.method === HttpMethod.Get && p === '/transcripts') return send(res, 200, libraryResponse)
+  if (req.method === HttpMethod.Get && p === '/users/me/collectives/contributions') {
     return send(res, 200, { collectives: contributions })
   }
-  if (req.method === 'GET' && p === '/collectives') return send(res, 200, [groupDetail.group])
-  if (req.method === 'GET' && p === '/collectives/visible') return send(res, 200, [groupDetail.group])
-  if (req.method === 'GET' && p === `/collectives/${GROUP_ID}`) return send(res, 200, groupDetail)
-  if (req.method === 'GET' && p === `/collectives/${GROUP_ID}/settings`) return send(res, 200, groupDetail)
-  if (req.method === 'GET' && p === `/collectives/${GROUP_ID}/pending`) return send(res, 200, withResolvedParents(pendingShares, (row) => row.transcript_id))
-  if (req.method === 'GET' && p === `/collectives/${GROUP_ID}/my-shares`) return send(res, 200, withResolvedParents(myShares))
-  if (req.method === 'GET' && p === `/collectives/${GROUP_ID}/transcripts`) {
+  if (req.method === HttpMethod.Get && p === '/collectives') return send(res, 200, [groupDetail.group])
+  if (req.method === HttpMethod.Get && p === '/collectives/visible') return send(res, 200, [groupDetail.group])
+  if (req.method === HttpMethod.Get && p === `/collectives/${GROUP_ID}`) return send(res, 200, groupDetail)
+  if (req.method === HttpMethod.Get && p === `/collectives/${GROUP_ID}/settings`) return send(res, 200, groupDetail)
+  if (req.method === HttpMethod.Get && p === `/collectives/${GROUP_ID}/pending`) return send(res, 200, withResolvedParents(pendingShares, (row) => row.transcript_id))
+  if (req.method === HttpMethod.Get && p === `/collectives/${GROUP_ID}/my-shares`) return send(res, 200, withResolvedParents(myShares))
+  if (req.method === HttpMethod.Get && p === `/collectives/${GROUP_ID}/transcripts`) {
     return send(res, 200, { transcripts: withResolvedParents(groupTranscripts) })
   }
-  if (req.method === 'GET' && p === `/collectives/${GROUP_ID}/contributable`) return send(res, 200, contributable)
+  if (req.method === HttpMethod.Get && p === `/collectives/${GROUP_ID}/contributable/projects`) return send(res, 200, contributableProjects())
+  if (req.method === HttpMethod.Get && p === `/collectives/${GROUP_ID}/contributable` && url.searchParams.get('view') === VillageContributableView.Paged) {
+    const projectHash = url.searchParams.get('project_hash')
+    return send(res, 200, {
+      group_id: GROUP_ID,
+      has_more: false,
+      items: contributableFamilies.filter((family) => family.root.transcript.project_hash === projectHash),
+    })
+  }
+  if (req.method === HttpMethod.Get && p === `/collectives/${GROUP_ID}/contributable` && url.searchParams.get('view') === VillageContributableView.Snapshot) {
+    const projectHash = url.searchParams.get('project_hash')
+    const records = contributable.transcripts
+      .filter((row) => row.project_hash === projectHash && !row.already_shared)
+      .map(({ id, title, project_hash, visibility }) => ({ id, title, project_hash, visibility }))
+    return send(res, 200, { group_id: GROUP_ID, project_hash: projectHash, count: records.length, records })
+  }
+  if (req.method === HttpMethod.Post && p === `/collectives/${GROUP_ID}/shares/selection`) {
+    let body = ''
+    for await (const chunk of req) body += chunk
+    const { project_hash, transcript_ids = [] } = JSON.parse(body || '{}')
+    return send(res, 200, {
+      project_hash,
+      shared: transcript_ids.map((id) => ({ transcript_id: id, status: 'approved' })),
+      already_shared: [],
+    })
+  }
   // No repository is linked here. Answered rather than refused, so the panel
   // renders its own empty state instead of a failure the capture would have to
   // explain away.
-  if (req.method === 'GET' && p === `/collectives/${GROUP_ID}/repositories`) return send(res, 200, { repositories: [] })
+  if (req.method === HttpMethod.Get && p === `/collectives/${GROUP_ID}/repositories`) return send(res, 200, { repositories: [] })
 
   return send(res, 401, { error: 'unauthenticated (mock)' })
 })

@@ -7,7 +7,9 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ClipboardCheck, FileStack, Github, Lock, LogIn, LogOut, MoreHorizontal, Settings, UserPlus } from "lucide-react";
 import { Menu, RepoPicker, Toast } from "@/lib/ft-ui";
-import { OnCrumb, OnEmpty, OnHead, OnPage } from "@/components/online/Page";
+import { ON_HEAD_STACKED, OnCrumb, OnEmpty, OnHead, OnPage } from "@/components/online/Page";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { CollectiveHeadLabel } from "@/components/collective/page/collectiveHeadLabel";
 import { useGroup, useGroupTranscripts, useJoinGroup, useMyGroupShares, useRemoveGroupMember } from "@/lib/queries/groups";
 import { usePendingShares } from "@/lib/queries/groupReview";
 import { githubInstallURL } from "@/lib/githubInstall";
@@ -93,6 +95,7 @@ export default function GroupDetailPage({
   // Linked repositories are readable by members; what the App offers is the owner's alone.
   const github = useCollectiveGithub(id, { isOwner, canReadLinks: isMember, linkedOrg });
   const [pickerOpen, setPickerOpen] = useState(false);
+  const headStacked = useMediaQuery(ON_HEAD_STACKED);
 
   // The owner of a curated collective reads the queue the review page decides.
   const pending = usePendingShares(id, reviews);
@@ -196,7 +199,7 @@ export default function GroupDetailPage({
 
   const moreItems = [
     ...(isMember
-      ? [{ label: "publish several transcripts", icon: FileStack, onSelect: () => router.push(`/collectives/${id}/contribute`) }]
+      ? [{ label: "contribute transcripts", icon: FileStack, onSelect: () => router.push(`/collectives/${id}/contribute`) }]
       : []),
     ...(reviews
       ? [{ label: "review transcripts", icon: ClipboardCheck, onSelect: () => router.push(`/collectives/${id}/review`) }]
@@ -204,7 +207,7 @@ export default function GroupDetailPage({
   ];
 
   const actions = [
-    moreItems.length > 0 ? <Menu key="more" icon={MoreHorizontal} ariaLabel="more" align="end" items={moreItems} /> : null,
+    moreItems.length > 0 ? <Menu key="more" icon={MoreHorizontal} ariaLabel={CollectiveHeadLabel.More.wire} align={headStacked ? "start" : "end"} items={moreItems} /> : null,
     github.needsInstall ? (
       <button
         key="connect"

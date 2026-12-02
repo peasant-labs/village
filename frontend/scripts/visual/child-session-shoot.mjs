@@ -42,7 +42,8 @@
                                Captures: village-collective-contributions-child-*.
      contribute-tree           /collectives/{id}/contribute. The label is a bare
                                count here now; it read "+ N child sessions"
-                               before.
+                               before. The page lists projects closed, so the
+                               parent's project is opened first.
                                Captures: village-contribute-child-*.
 
    The three collective entries share one route. `collective-data` and
@@ -69,17 +70,18 @@
                          it must keep an ordinary row on every surface, never be
                          folded away (default per surface)
      PROJECT_PATH    the project route to shoot (project surface only)
-     MOCK_GROUP_ID   the collective the fixture mock serves (default demo-group)
+     MOCK_GROUP_ID   the collective the fixture mock serves (default 9a11e000-0000-4000-8000-000000000001)
      MOCK_USERNAME   the profile to shoot (default alice-dev)
    usage: VILLAGE_URL=... CHROME_PATH=... node child-session-shoot.mjs <surface> <theme> <outdir>
 */
 import { mkdirSync, statSync } from 'node:fs'
 import { SurfaceGate } from './surface-gate.mjs'
 import { applyDeterminism } from './determinism.mjs'
+import { ChildSessionDisclosureTestId } from '../../src/components/transcript/childSessionDisclosureTestId.ts'
 const puppeteer = (await import(process.env.PUPPETEER_CORE || 'puppeteer-core')).default
 
 // The collective the fixture mock serves. Every collective surface reads it.
-const GROUP_ID = process.env.MOCK_GROUP_ID || 'demo-group'
+const GROUP_ID = process.env.MOCK_GROUP_ID || '9a11e000-0000-4000-8000-000000000001'
 
 const SURFACES = {
   explore: {
@@ -183,8 +185,9 @@ const SURFACES = {
   'contribute-tree': {
     path: `/collectives/${GROUP_ID}/contribute`,
     prefix: 'village-contribute-child',
-    mountSelector: '[data-parent-transcript-id="ct-parent"]',
-    parentID: 'ct-parent',
+    openProject: 'section[aria-label="project peasant"] button[aria-expanded="false"]',
+    mountSelector: '[data-parent-transcript-id="c0de0000-0000-4000-8000-000000000011"]',
+    parentID: 'c0de0000-0000-4000-8000-000000000011',
     revealed: ['Read the tree builder', 'Swap the label onto the shared control'],
     unmatchedText: 'A session whose starter was never fetched',
   },
@@ -539,6 +542,17 @@ if (config.parentID) {
   const chipSelector = `[data-parent-transcript-id="${config.parentID}"]`
   const rowsSelector = `${chipSelector} [data-testid="child-session-disclosure-rows"]`
 
+  if (config.openProject) {
+    const toggle = await waitFor(config.openProject)
+    if (!toggle) {
+      await stop(2, `the ${surface} surface lists no closed project to open (${config.openProject} is absent).`,
+        'the served build does not read the project list, or the mock served no projects.',
+        'the capture would show no sessions at all.',
+        'start mock-rest-child-sessions.mjs, point NEXT_PUBLIC_API_URL at it, rebuild, and retry.')
+    }
+    await toggle.click()
+  }
+
   if (!(await waitFor(config.mountSelector))) {
     await stop(2, `the ${surface} surface never mounted (${config.mountSelector} is absent).`,
       'the route did not render, or the mock served no rows for it.',
@@ -569,7 +583,7 @@ if (config.parentID) {
   }
 
   if (config.openEveryRepository) {
-    const openedRepositories = await page.evaluate(() => {
+    const openedRepositories = await page.evaluate((toggleId) => {
       const heading = [...document.querySelectorAll('span')].find(
         (el) => el.children.length === 0 && (el.textContent || '').trim() === 'Repositories')
       const panel = heading && heading.closest('div.border')
@@ -578,10 +592,10 @@ if (config.parentID) {
       // opened later, by the step that captures the opened state, so it is
       // left alone here.
       const closed = [...panel.querySelectorAll('button[aria-expanded="false"]')]
-        .filter((button) => button.dataset.testid !== 'child-session-disclosure-toggle')
+        .filter((button) => button.dataset.testid !== toggleId)
       closed.forEach((button) => button.click())
       return closed.length
-    })
+    }, ChildSessionDisclosureTestId.Toggle.wire)
     if (openedRepositories === null) {
       await stop(2, 'the repository view never rendered its panel.',
         'the served build does not draw a repository view on this panel.',
@@ -748,12 +762,12 @@ if (config.parentID) {
 
   // ── Opened ────────────────────────────────────────────────────────────────
 
-  const opened = await page.evaluate((sel) => {
-    const toggle = document.querySelector(`${sel} [data-testid="child-session-disclosure-toggle"]`)
+  const opened = await page.evaluate((sel, toggleId) => {
+    const toggle = document.querySelector(`${sel} [data-testid="${toggleId}"]`)
     if (!toggle) return false
     toggle.click()
     return true
-  }, chipSelector)
+  }, chipSelector, ChildSessionDisclosureTestId.Toggle.wire)
   if (!opened) {
     await stop(2, `the control under ${config.parentID} rendered without its button.`,
       'the shared collapsed-group control did not render.',
@@ -841,7 +855,7 @@ if (!chip) {
     'rebuild and restart the app from THIS worktree with MOCK_CHILD_SESSIONS=1, and retry.')
 }
 const parentID = await page.evaluate((el) => el.getAttribute('data-parent-transcript-id'), chip)
-const toggle = await waitFor('[data-testid="child-session-disclosure-toggle"]')
+const toggle = await waitFor(`[data-testid="${ChildSessionDisclosureTestId.Toggle.wire}"]`)
 if (!toggle) {
   await stop(2, `the chip under ${parentID} rendered without its control.`,
     'the shared collapsed-group control did not render.',

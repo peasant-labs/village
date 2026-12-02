@@ -1219,13 +1219,14 @@ The audit triggers (migration 026), the share-derivation triggers
   `applyMetadataPatch` moves it to `shared`. It adds NO trigger, NO GUC, and no
   new table.
 - **Each requested share operation is ONE transaction.** A single transcript's
-  entire requested collective set and a whole project's selected transcripts
-  each commit their attempts and already-consented private-to-shared visibility
-  together. Validate every target; an invalid, pending-member, removed-member or
-  policy-refused target is never silently skipped. Any statement error rolls the
-  operation back, including earlier attempts and visibility changes. A refusal
-  cannot widen a private transcript with no accepted target. An earlier content
-  upload is a separate committed operation, not part of this transaction.
+  entire requested collective set, a whole project's selected transcripts and an
+  exact selection of transcripts each commit their attempts and
+  already-consented private-to-shared visibility together. Validate every
+  target; an invalid, pending-member, removed-member or policy-refused target
+  is never silently skipped. Any statement error rolls the operation back,
+  including earlier attempts and visibility changes. A refusal cannot widen a
+  private transcript with no accepted target. An earlier content upload is a
+  separate committed operation, not part of this transaction.
 - **Final authority is read under shared writer locks.** After transcript publish
   locks, `inCollectiveAuthorityTx` acquires the authenticated actor's
   `village:collective-actor:<uuid>` key and every requested
@@ -1281,9 +1282,10 @@ The audit triggers (migration 026), the share-derivation triggers
   committed event. Both are `23505` and are told apart only by the CONSTRAINT
   NAME, so both names are constants in `handler/shares_attempts.go` and
   `classifyShareAttemptConflict` maps them to the closed set
-  `shareAttemptConflict`. **Both share paths - the single transcript and the
-  whole project - classify through that one function**, and both answer either
-  kind with a 409 naming the transcript; they previously agreed only about the
+  `shareAttemptConflict`. **Every share path - the single transcript, the whole
+  project and the exact selection - classifies through that one function**, and
+  each answers either kind with a 409 naming the transcript (the selection with
+  the code `conflict`); the first two previously agreed only about the
   open-attempt index and both fell through to an unexplained 500 for the
   ordering conflict. A migration that renames either constraint silently
   disables the mapping, so `TestShareAttemptConstraintNamesMatchTheCatalog` pins
@@ -1294,7 +1296,54 @@ The audit triggers (migration 026), the share-derivation triggers
   transcript, deduplicated and sorted, on one pinned connection - the keys
   `withPublishLocks` already held, built by the same helper - so a batch and a
   concurrent single share contend rather than interleave, and no two callers can
-  take two keys in opposite orders.
+  take two keys in opposite orders. An exact selection takes the same keys, one
+  per listed transcript, through the same helper.
+- **The ledger has a THIRD application writer, an exact selection, and it
+  writes the same statement under the same locks.**
+  `POST /collectives/{id}/shares/selection` (and the `/groups` alias;
+  `handler/group_share_selection.go`, `BatchShareSelection`) offers exactly the
+  listed transcripts to one collective. It never expands a root into its
+  helpers. `project_hash` names the project of the selected ROOTS; a helper
+  keeps its own project and is not checked against it. The preflight is one
+  statement, `ListOwnerSelectionShareStates`, bounded by the listed ids and the
+  owner - never by a project or by the size of the owner's library - and it
+  classifies roots (a member of a parent loop is a root, as in the three
+  reads) and reads liveness from the ledger with the contribution-family
+  fragments. The
+  locked write then takes, in this order: the publish lock of every listed
+  transcript (`withPublishLocksMany`); `inCollectiveAuthorityTx`'s actor and
+  collective transaction locks; the final authority check
+  (`readShareAuthority`, the same check `finalShareStatus` makes for the other
+  writers); a `FOR UPDATE` row lock on every transcript it would write, in
+  ascending id order; and a fresh read of every listed transcript through the
+  same statement. Only then does it append one attempt per transcript through
+  `ShareTranscriptWithStatus` and move each approved private transcript to
+  `shared` with `applyMetadataPatch` in the same transaction, so the governance
+  trigger records the visibility change against the actor. It adds NO trigger,
+  NO GUC, NO index and no table.
+- **An exact selection writes every listed transcript it does not report as
+  live, or writes nothing.** A transcript whose latest attempt in the
+  collective is `pending` or `approved` - at the preflight, or by the time the
+  locks are held - is reported under `already_shared`, gains no attempt, and is
+  not a refusal; a selection that is entirely live answers 200 with nothing
+  shared. Every other reason refuses the WHOLE request, rolls back anything the
+  transaction wrote, and lists every offender with a closed code. Per
+  transcript, answering 409: `missing` (no transcript of the caller's has that
+  id), `moved` (a selected root whose project is no longer `project_hash`,
+  with its `current_project_hash`), `private_unapproved` (private at the
+  preflight, or under its row lock, and absent from `private_approvals`),
+  `stale_selection` (live at the preflight and no longer live under the locks;
+  it is never resubmitted automatically) and `conflict` (the ledger refused the
+  attempt). About the caller, answering 403 with one detail and no
+  `transcript_id`: `membership` (no accepted contributing membership; an
+  unknown collective answers the same) and `policy` (the acceptance policy
+  refuses the caller, or its outcome changed while the request waited). A
+  `conflict` is unreachable through the application's own writers: every
+  ledger INSERT checks the transcript foreign key with `FOR KEY SHARE`, which the
+  selection's `FOR UPDATE` row lock blocks, so a competing attempt either
+  commits before the fresh read (and is reported live) or waits until the
+  selection commits. The mapping stays so that a writer outside these rules is
+  answered with a typed 409 rather than a 500.
 - **The contribute listing reads the LEDGER, never the projection.**
   `GET /groups/{id}/contributable` answers `already_shared` from
   `transcript_share_attempts` (the latest event of the pair being `pending` or
@@ -1303,6 +1352,85 @@ The audit triggers (migration 026), the share-derivation triggers
   rather than a SQL `LIMIT`: the listing is deliberately whole, because the
   surface builds a project tree over it and a page would let someone contribute
   part of a project believing they contributed all of it.
+- **The paged contribute view counts ROOT sessions and reads the same ledger.**
+  `GET /collectives/{id}/contributable?view=paged` (and the `/groups` alias)
+  returns one keyset page of contribution families, ordered by the ROOT's last
+  activity, `COALESCE(session_end, session_start, published_at, 'epoch') DESC,
+  id ASC`; a helper never moves its family, and inside a family the helpers keep
+  their order by depth, then `COALESCE(session_start, published_at, 'epoch')`,
+  then id. The limit counts roots only; helpers ride with their root. A root is a transcript with
+  no `parent_session_id`, whose parent is not one of the owner's own
+  transcripts, or that is on a parent loop; a family belongs to its root's
+  project, while a helper keeps its own `project_hash`. One statement, scoped to
+  `owner_id`, reads the page and its families from a single snapshot, descending
+  from the page roots set-wise because `project_hash` carries no index, and
+  `(owner_id, parent_session_id)` is indexed only by migration 055; each descent
+  step looks up the children of the page's working set through that index, one
+  reached row at a time, rather than scanning the owner's transcripts at each
+  level. Migration 056 indexes `(owner_id, COALESCE(session_end, session_start,
+  published_at, 'epoch') DESC, id)`, the root order itself, so an unfiltered page
+  and a cursor page read their roots in order from the index and stop at the
+  root limit instead of sorting every transcript of the owner. That key and the
+  query's sort expression must stay identical character for character: a key
+  that differs only in the COALESCE leaves the index usable for the owner range
+  but not for the order, and the plan silently returns to a full sort. The
+  migration's integration test plans the generated page query and fails when
+  the roots are not cut straight off the index. Each member row of the page is
+  then read by its primary key. A session
+  that is its own parent, and every member of a longer loop of parents, is a
+  root and is listed exactly once; the descent never steps onto a loop member.
+  Each member's `latest_status` is the latest attempt per `(transcript,
+  collective)` in `transcript_share_attempts`; `already_shared` is true only for
+  `pending` and `approved`. Every member carries `session_start` and
+  `session_end` when known and omits each when unknown. The cursor is opaque,
+  carries no authority and is bound to the viewer, collective and filters; it
+  holds the last root's (last activity, id) at cursor version 2, and a cursor of
+  version 1 (the earlier order by `session_start`) is a 400 that says to start
+  from the first page. Its only schema additions are the two indexes above
+  (migrations 055 and 056); it adds no table and no column, and touches
+  `transcript_shares` nowhere.
+- **The project picker, the paged view and the snapshot view share ONE
+  contribution-family rule.** For the same viewer, collective, `q` and
+  `provider`, the picker's `matching_count` for a project equals the snapshot's
+  count for it, the families the paged view lists for that `project_hash` are the
+  snapshot's roots, and the picker's `matching_total` is the number of sessions
+  across every paged family. The rule: a session's parent is the transcript of
+  the same owner whose `local_id` equals its `parent_session_id` (at most one,
+  by `UNIQUE (owner_id, local_id)` from migration 001). A session is on a parent
+  loop when walking up its parents comes back to it. A root is a session with no
+  parent, or whose parent is not published, or that is on a loop. A family is a
+  root plus every session descending from it through `parent_session_id` that is
+  not on a loop, and belongs to its ROOT's project. Each parent chain either ends
+  at a root or runs into a loop, whose member is then the root, so every session
+  of the owner is in exactly one family. The loop test walks up from one
+  session, never revisiting a session, and runs only for a session that has a
+  child, so it ends on any data and stores nothing. In a descent step the walk
+  starts from the parent the step joins from (equal to the child's
+  `parent_session_id`), so the planner applies it only to the children the step
+  reaches rather than to every transcript of the owner. `q` is trimmed and a blank
+  `q` is no search. A member matches when its title contains `q`
+  (case-insensitive, `%`, `_` and backslash literal), when `q` equals its
+  transcript id (case-insensitive), or when `q` equals its local session id
+  exactly. The ROOT also matches when its project's DISPLAYED name
+  (the project-name resolver, never raw path or remote evidence) contains `q`; a
+  helper's own project name never matches. A family is selected when its root or
+  any helper matches, and then every member counts and is returned; `matched` on
+  a member is that member's own match. `provider` is an exact `model_provider`
+  and keeps whole families that contain at least one session of it (the picker's
+  provider facet ignores `provider` but applies `q`). Live is one definition: the
+  latest ledger event for the session in this collective is `pending` or
+  `approved`. The rule is written once in `contribution_family.go` as SQL
+  fragment builders. The snapshot builds its streaming statement from them
+  directly; the two sqlc statements carry the same fragment text, which a unit
+  test compares with the builders, and a cross-read integration test asserts the
+  three equalities through the mounted routes, and that a library with loops is
+  listed by every read with each session exactly once. Parameters: unknown
+  parameters and parameters another view owns are ignored; a known parameter sent twice is a
+  400; invalid UTF-8 or NUL in `q` or `provider`, a bad `limit` or `cursor` (an
+  empty `cursor=` included), and a missing or malformed `project_hash` on the
+  snapshot are 400. All three reads gate identically: the collective id is parsed
+  first, then current membership (403 for a non-member and for an unknown
+  collective), then the parameters.
 - **Grouped collective candidates and member replay share one scoped read.**
   `ListCollectiveGroupedCandidates` applies the fixed collective, pending,
   my-shares, or contributable predicate before grouping and paging. Collective

@@ -37,8 +37,6 @@ func routeSpec(r schemaRoute.Route) string {
 // outside handler.ContractEnforcedOperations(). Living here prevents silent
 // removal of a fixture row.
 var requiredContractBodyExclusions = []string{
-	routeSpec(schemaRoute.VillageBatchShareSelection),
-	routeSpec(schemaRoute.VillageBatchShareSelectionDeprecated),
 	routeSpec(schemaRoute.VillageUpdateTranscript),
 }
 

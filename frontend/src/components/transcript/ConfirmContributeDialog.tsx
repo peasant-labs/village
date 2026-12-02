@@ -4,6 +4,10 @@ import type { ReactNode } from "react";
 import { Share2, Globe, FileText } from "lucide-react";
 import { ConsentDialog } from "@/lib/ft-ui";
 import IntegrityDisclosure from "./IntegrityDisclosure";
+import { countOf } from "@/components/contribute/contributeLabel";
+import { ConfirmContributeLabel } from "./confirmContributeLabel";
+import { ConfirmContributeTestId } from "./confirmContributeTestId";
+import { listedTranscriptTitle } from "@/lib/untitledTranscript";
 
 interface CollectiveTarget {
   id: string;
@@ -16,12 +20,20 @@ interface TranscriptTarget {
   title: string;
 }
 
+/** The selected transcripts that are already shared or public. They are
+ *  contributed with the private ones, and their visibility stays as it is. */
+export interface UnchangedVisibility {
+  shared: number;
+  public: number;
+}
+
 interface ConfirmContributeDialogProps {
   open: boolean;
   onClose: () => void;
   onConfirm: () => void | Promise<void>;
   transcripts: TranscriptTarget[];
   collectives: CollectiveTarget[];
+  unchanged?: UnchangedVisibility;
   isSubmitting?: boolean;
 }
 
@@ -33,6 +45,7 @@ export default function ConfirmContributeDialog({
   onConfirm,
   transcripts,
   collectives,
+  unchanged,
   isSubmitting = false,
 }: ConfirmContributeDialogProps) {
   if (transcripts.length === 0) return null;
@@ -42,6 +55,7 @@ export default function ConfirmContributeDialog({
   const listed = transcripts.slice(0, MAX_LISTED);
   const remaining = transcripts.length - listed.length;
   const collectiveNameNodes = formatCollectiveListNodes(collectives.map((c) => c.name));
+  const unchangedLine = unchanged ? unchangedVisibilityLine(unchanged) : null;
 
   return (
     <ConsentDialog
@@ -49,16 +63,19 @@ export default function ConfirmContributeDialog({
       labelId="cns-contribute"
       title={
         <>
-          make {count} transcript{plural ? "s" : ""} visible?
+          contribute {count} private transcript{plural ? "s" : ""}?
         </>
       }
       intro={
-        <p>
-          {count} private transcript{plural ? "s" : ""} will become visible to members of{" "}
-          {collectiveNameNodes}. their visibility changes from{" "}
-          <span className="cns-mono">private</span> to{" "}
-          <span className="cns-mono">shared</span>.
-        </p>
+        <>
+          <p>
+            {count} private transcript{plural ? "s" : ""} will become visible to members of{" "}
+            {collectiveNameNodes}. their visibility changes from{" "}
+            <span className="cns-mono">private</span> to{" "}
+            <span className="cns-mono">shared</span>.
+          </p>
+          {unchangedLine && <p data-testid={ConfirmContributeTestId.Unchanged.wire}>{unchangedLine}</p>}
+        </>
       }
       axes={[
         {
@@ -71,7 +88,7 @@ export default function ConfirmContributeDialog({
               <span className="cns-mono">shared</span>
             </>
           ),
-          scope: "the full turn-by-turn record is shared",
+          scope: "members can read the full turn-by-turn record",
         },
         {
           icon: Globe,
@@ -82,8 +99,9 @@ export default function ConfirmContributeDialog({
         },
       ]}
       summaryCaption="what crosses the boundary"
-      consentLabel="i understand and consent to sharing these transcripts"
-      confirmLabel="contribute & make visible"
+      consentLabel={ConfirmContributeLabel.Consent.wire}
+      confirmLabel={ConfirmContributeLabel.Confirm.wire}
+      cancelLabel={ConfirmContributeLabel.Cancel.wire}
       confirmIcon={Share2}
       busy={isSubmitting}
       onCancel={onClose}
@@ -96,7 +114,7 @@ export default function ConfirmContributeDialog({
         <ul>
           {listed.map((t) => (
             <li key={t.id}>
-              <span className="cns-list-name">{t.title || "Untitled"}</span>
+              <span className="cns-list-name">{listedTranscriptTitle(t.title)}</span>
               <FileText
                 size={14}
                 aria-hidden
@@ -111,9 +129,20 @@ export default function ConfirmContributeDialog({
           )}
         </ul>
       </div>
-      <IntegrityDisclosure />
+      <IntegrityDisclosure count={count} />
     </ConsentDialog>
   );
+}
+
+/** Names the shared and public transcripts that go with the private ones, or
+ *  null when there are none. */
+export function unchangedVisibilityLine({ shared, public: open }: UnchangedVisibility): string | null {
+  const parts = [
+    open > 0 ? countOf(open, "public transcript") : null,
+    shared > 0 ? countOf(shared, "shared transcript") : null,
+  ].filter((part): part is string => part !== null);
+  if (parts.length === 0) return null;
+  return `you are also contributing ${parts.join(" and ")}. ${open + shared === 1 ? "its" : "their"} visibility does not change.`;
 }
 
 function formatCollectiveListNodes(names: string[]): ReactNode {

@@ -1,8 +1,9 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { pullRequestCells } from "@/lib/adapters/collective";
 import type { GroupTranscript } from "@/lib/types";
 import { pushedRoutes } from "@/test/nextNavigationMock";
+import { CollectiveHeadLabel } from "@/components/collective/page/collectiveHeadLabel";
 import { loadCollectivePageFixtures, loadCollectiveRecoveryFixtures } from "@/test/collectivePageFixtures";
 import {
   installCollectivePagesTeardown,
@@ -143,19 +144,44 @@ describe("the collective page", () => {
     await waitFor(() => expect(textOf(within(repositories).getByTestId("collective-org-line").querySelector(".on-orgline-text"))).toBe(expected.orgLine));
     expect(within(repositories).queryByRole("searchbox", { name: "search repos" }) !== null, "manage").toBe(expected.manage);
 
-    const more = screen.queryByRole("button", { name: "more" });
+    const more = screen.queryByRole("button", { name: CollectiveHeadLabel.More.wire });
     if (expected.overflow.length === 0) {
       expect(more).toBeNull();
       return;
     }
     expect(more).not.toBeNull();
     for (const item of expected.overflow) {
-      fireEvent.click(screen.getByRole("button", { name: "more" }));
+      fireEvent.click(screen.getByRole("button", { name: CollectiveHeadLabel.More.wire }));
       fireEvent.click(await screen.findByRole("menuitem", { name: item.label }));
       expect(pushedRoutes.at(-1)).toBe(item.route.replace("{id}", world.group.id));
     }
-    fireEvent.click(screen.getByRole("button", { name: "more" }));
+    fireEvent.click(screen.getByRole("button", { name: CollectiveHeadLabel.More.wire }));
     expect(screen.getAllByRole("menuitem").map((row) => textOf(row))).toEqual(expected.overflow.map((item) => item.label));
+  });
+
+  it("opens the more menu from the edge its button sits on", async () => {
+    const pageCase = fixtures.cases.find((c) => c.name === "the-owner-sees-the-chips-the-org-total-and-both-overflow-items");
+    if (!pageCase) throw new Error("the corpus no longer carries the owner who sees both overflow items");
+    const world = fixtures.worldFor(pageCase);
+    const align = async (stacked: boolean) => {
+      // the head stacks below 768px and its actions move to the left edge
+      Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        value: (query: string) => ({ matches: stacked && query === "(max-width: 767px)", addEventListener: () => {}, removeEventListener: () => {} }),
+      });
+      installCollectiveREST(world);
+      await renderCollectivePage(world);
+      const more = await screen.findByRole("button", { name: CollectiveHeadLabel.More.wire });
+      const value = document.getElementById(more.getAttribute("aria-controls") ?? "")?.getAttribute("data-align");
+      cleanup();
+      return value;
+    };
+    try {
+      expect(await align(false), "wide").toBe("end");
+      expect(await align(true), "stacked").toBe("start");
+    } finally {
+      Reflect.deleteProperty(window, "matchMedia");
+    }
   });
 
   it("joins an open collective with the join route", async () => {

@@ -5,7 +5,6 @@ package database
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -88,11 +87,7 @@ func newMigrationScratchDatabase(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		dsn = "postgres://test:test@localhost:5432/village_test?sslmode=disable"
-	}
-	base, err := pgxpool.ParseConfig(dsn)
+	base, err := pgxpool.ParseConfig(testDatabaseURL())
 	if err != nil {
 		t.Fatalf("parse TEST_DATABASE_URL for real migration proof: %v", err)
 	}

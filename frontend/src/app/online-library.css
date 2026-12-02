@@ -38,7 +38,9 @@
 .on-contribute-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-3); padding: var(--sp-4); border-bottom: var(--bd); }
 .on-contribute-filters .is-field { min-width: 0; margin: 0; }
 .on-contribute-filters :is(input, select) { width: 100%; min-width: 0; height: var(--control-h); }
-.on-contribute-selection { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border-bottom: var(--bd); }
+.on-contribute-selection { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border-bottom: var(--bd); }
+.on-contribute-selection > :first-child { flex: 1 1 auto; min-width: 0; }
+.on-contribute-selection > :not(:first-child) { flex: none; }
 .on-contribute-rows { min-width: 0; min-height: 0; flex: 1; overflow: auto; }
 .on-preview-state { min-width: 0; height: 100%; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--sp-3); padding: var(--sp-6); }
 .on-preview-state > svg { width: var(--ic-lg); height: var(--ic-lg); color: var(--ink-3); }
@@ -46,6 +48,22 @@
 .on-preview-state > p { margin: 0; max-width: var(--measure-prose); }
 .on-contribute-footer { position: sticky; bottom: 0; z-index: 10; min-width: 0; background: var(--surface); border-top: var(--bd); }
 .on-contribute-footer-inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-4); padding-block: var(--sp-4); }
+/* The footer stays in view, so an open receipt scrolls inside it rather than
+   growing over the tree it reports on. The inset keeps a focused control's
+   ring inside the scroller, and the matching margin keeps the column in place. */
+.on-contribute-status {
+  --on-ring-room: calc(var(--focus-ring-width) + var(--focus-ring-offset));
+  max-block-size: 40dvh; overflow-y: auto; overscroll-behavior: contain;
+  padding: var(--on-ring-room); margin: calc(-1 * var(--on-ring-room));
+}
+/* On a phone the submit spans the footer under the status, and the footer
+   gives up its desktop breathing room so the tree keeps the screen. */
+@media (max-width: 559px) {
+  .on-contribute-footer-inner { gap: var(--sp-3); padding-block: var(--sp-3); }
+  .on-contribute-footer-inner > .btn { flex: 1 1 100%; }
+  .on-contribute-status { max-block-size: 25dvh; }
+  .on-contribute-selection { flex-wrap: wrap; }
+}
 @container (min-width: 880px) {
   .on-contribute-columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .on-contribute-browser { border-bottom: 0; border-right: var(--bd); }

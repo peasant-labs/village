@@ -1,9 +1,12 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { test, expect } from '@playwright/test'
-import { loadLegacyCollectiveFixtures } from '../../src/test/collectivesLegacyFixtures.ts'
+import { LegacyCollectiveRoute, loadLegacyCollectiveFixtures } from '../../src/test/collectivesLegacyFixtures.ts'
 import { expectTheme, expectComputedTokens, scanAxe, seriousViolations } from './lib/assertions.mjs'
 import { signedInCookies } from './lib/collectives-built-auth.mjs'
-import { zVillageGroupedContributableResponse, zVillageSessionListPayload } from '@peasant-labs/schema'
+import { HttpMethod } from '../visual/httpMethod.mjs'
+import { contributionFamily, contributionProject } from './lib/collectives-built-fixtures.mjs'
+import { contributeLabel } from '../../src/components/contribute/contributeLabel.ts'
+import { zVillageContributionPageResponse, zVillageContributionProjectPage, zVillageSessionListPayload } from '@peasant-labs/schema'
 
 test('built collective navigation and every legacy inbound link', async ({ page, context, request }, info) => {
   const theme = info.project.name
@@ -50,9 +53,13 @@ test('built collective navigation and every legacy inbound link', async ({ page,
     const response = await context.request.get(`/groups${row.suffix}?${row.query}`, { maxRedirects: 0 })
     expect(response.status(), `the legacy ${row.name} address must redirect, not render`).toBe(307)
     expect(response.headers().location, `the legacy ${row.name} address must land on its canonical route`).toBe(target)
-    const queue = row.name === 'contribute' || row.name === 'review'
-      ? page.waitForResponse((response) => response.url().includes(`/collectives${row.suffix.replace(/\/review$/, '/pending').replace(/\/contribute$/, '/contributable')}?view=grouped`))
-      : undefined
+    // The contribute page opens on its project picker; the review page reads
+    // its grouped queue.
+    const queue = row.name === LegacyCollectiveRoute.Contribute.wire
+      ? page.waitForResponse((response) => response.url().includes(`/collectives${row.suffix.replace(/\/contribute$/, '/contributable/projects')}?`))
+      : row.name === LegacyCollectiveRoute.Review.wire
+        ? page.waitForResponse((response) => response.url().includes(`/collectives${row.suffix.replace(/\/review$/, '/pending')}?view=grouped`))
+        : undefined
     await page.goto(`/groups${row.suffix}?${row.query}`)
     await expect(page).toHaveURL(`${app}${target}`)
     await expectTheme(page, theme)
@@ -65,7 +72,7 @@ test('built collective navigation and every legacy inbound link', async ({ page,
     if (queue) {
       const response = await queue
       expect(response.ok()).toBe(true)
-      const schema = row.name === 'contribute' ? zVillageGroupedContributableResponse : zVillageSessionListPayload
+      const schema = row.name === LegacyCollectiveRoute.Contribute.wire ? zVillageContributionProjectPage : zVillageSessionListPayload
       expect(schema.safeParse(await response.json()).success).toBe(true)
     }
     for (const assertion of row.assertions) {
@@ -79,7 +86,7 @@ test('built collective navigation and every legacy inbound link', async ({ page,
       if (assertion.disabled === true) await expect(locator).toBeDisabled()
       if (assertion.disabled === false) await expect(locator).toBeEnabled()
     }
-    if (row.name === 'settings') {
+    if (row.name === LegacyCollectiveRoute.Settings.wire) {
       // Execute the real mounted edit/save callback, not merely its button.
       // Restore the fixture's name through that SAME callback for later routes.
       for (const { value } of row.nameEdits) {
@@ -87,7 +94,7 @@ test('built collective navigation and every legacy inbound link', async ({ page,
         const input = main.getByRole('textbox', { name: 'name', exact: true })
         await expect(input).toBeFocused()
         await input.fill(value)
-        const saved = page.waitForResponse((response) => response.request().method() === 'PATCH' && response.url() === `${manifest.apiBase}/collectives/c011ec71-0000-4000-8000-000000000001`)
+        const saved = page.waitForResponse((response) => response.request().method() === HttpMethod.Patch && response.url() === `${manifest.apiBase}/collectives/c011ec71-0000-4000-8000-000000000001`)
         await main.getByRole('button', { name: 'save', exact: true }).click()
         const response = await saved
         expect(response.ok()).toBe(true)
@@ -115,12 +122,24 @@ test('built collective navigation and every legacy inbound link', async ({ page,
       await expect(main.getByRole(row.back.role, { name: row.back.body, exact: true })).toBeVisible()
     }
   }
-  // A nonempty grouped-only exit proves the real hook consumed the canonical
-  // envelope successfully; an empty flat body cannot hide a decode error.
+  // A nonempty project proves the page decoded both contract reads: the
+  // picker lists it, and opening it renders the family from the paged read.
+  // An empty picker cannot hide a decode error in either one.
   expect((await request.post(`${manifest.apiBase}/__built/contribution-context?enabled=1`)).ok()).toBe(true)
   await page.goto('/collectives/c011ec71-0000-4000-8000-000000000001/contribute')
-  await expect(page.getByTestId('grouped-helper-fallback').getByTestId('helper-group-toggle')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'contribute 0 transcripts', exact: true })).toBeDisabled()
+  const project = main.getByRole('region', { name: contributionProject.project_display_name, exact: false })
+  await expect(project).toBeVisible()
+  const familyPage = page.waitForResponse((response) => response.url().includes('/collectives/c011ec71-0000-4000-8000-000000000001/contributable?view=paged'))
+  await project.getByRole('button', { name: contributionProject.project_display_name, exact: true }).click()
+  const paged = await familyPage
+  expect(paged.ok()).toBe(true)
+  expect(zVillageContributionPageResponse.safeParse(await paged.json()).success).toBe(true)
+  const family = project.getByRole('checkbox', { name: contributionFamily.root.transcript.title, exact: false })
+  await expect(family).toBeVisible()
+  await expect(main.getByRole('button', { name: contributeLabel(0), exact: true })).toBeDisabled()
+  // Selecting the root selects its matched helper with it.
+  await family.click()
+  await expect(main.getByRole('button', { name: contributeLabel(1 + contributionFamily.helpers.filter((helper) => helper.matched).length), exact: true })).toBeEnabled()
   await page.goto('/collectives')
   const table = page.getByRole('table', { name: 'collectives you belong to' })
   await expect(table).toBeVisible()

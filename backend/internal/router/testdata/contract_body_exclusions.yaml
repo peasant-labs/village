@@ -1,12 +1,6 @@
 # Operations whose served OpenAPI request body is a closed object
 # (additionalProperties: false) that are intentionally outside
 # handler.ContractEnforcedOperations().
-- method: POST
-  path: /api/v1/collectives/{id}/shares/selection
-  reason: declared 501 stub with no handler implementation yet
-- method: POST
-  path: /api/v1/groups/{id}/shares/selection
-  reason: declared 501 stub with no handler implementation yet
 - method: PATCH
   path: /api/v1/transcripts/{id}
   reason: uses the schema module's own strict transcript-update decoder
