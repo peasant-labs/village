@@ -832,8 +832,10 @@ const server = createServer((req, res) => {
   if (CONTEXT_NAV && req.method === HttpMethod.Get && p === `/transcripts/${CONTEXT_TARGET_ID}/collectives`) return send(res, 200, { collectives: [] })
   // The contribute tree's own fixture ids (contributableResponse, above):
   // real turns + a tool call + a saved label, so the preview column's
-  // capture shows actual content instead of a loading/not-found state.
-  const ctMatch = /^\/transcripts\/(c0de0000-[0-9a-f-]+)(\/content|\/annotations)?$/.exec(p)
+  // capture shows actual content instead of a loading/not-found state. The
+  // journey's home and project fixtures still name their transcripts `ct-*`
+  // and open them through this mock, so both id forms are served.
+  const ctMatch = /^\/transcripts\/(c0de0000-[0-9a-f-]+|ct-[a-z0-9-]+)(\/content|\/annotations)?$/.exec(p)
   if (req.method === HttpMethod.Get && ctMatch) {
     const [, ctId, suffix] = ctMatch
     if (suffix === '/content') return send(res, 200, previewTranscriptContent)
