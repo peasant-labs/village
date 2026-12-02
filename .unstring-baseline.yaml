@@ -19,7 +19,7 @@ rules:
     frontend/scripts/journey/collective.journey.mjs: 1
     frontend/scripts/journey/collectives-built.journey.mjs: 2
     frontend/scripts/journey/discover.journey.mjs: 2
-    frontend/scripts/journey/lib/built-support.test.mjs: 4
+    frontend/scripts/journey/lib/built-support.test.mjs: 2
     frontend/scripts/journey/lib/collective-fixtures.mjs: 35
     frontend/scripts/journey/lib/collectives-built-fixtures.mjs: 5
     frontend/scripts/journey/lib/demo-contribution-fixtures.mjs: 9
@@ -213,7 +213,7 @@ rules:
     frontend/scripts/journey/account-settings.journey.mjs: 10
     frontend/scripts/journey/collective-settings.journey.mjs: 27
     frontend/scripts/journey/collective.journey.mjs: 35
-    frontend/scripts/journey/collectives-built.journey.mjs: 17
+    frontend/scripts/journey/collectives-built.journey.mjs: 16
     frontend/scripts/journey/discover.journey.mjs: 25
     frontend/scripts/journey/explore.journey.mjs: 12
     frontend/scripts/journey/home.journey.mjs: 14
@@ -837,7 +837,6 @@ rules:
     frontend/scripts/journey/account-settings.journey.mjs: 17
     frontend/scripts/journey/collective-settings.journey.mjs: 3
     frontend/scripts/journey/collective.journey.mjs: 17
-    frontend/scripts/journey/collectives-built.journey.mjs: 1
     frontend/scripts/journey/discover.journey.mjs: 1
     frontend/scripts/journey/home.journey.mjs: 21
     frontend/scripts/journey/project.journey.mjs: 4

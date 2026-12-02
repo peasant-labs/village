@@ -8,11 +8,15 @@ import { TranscriptSegmentPartitionKind, zVillageTranscriptMetadataResponse } fr
 import { makeTranscriptFixture } from '../../../src/test/transcriptRowFixture.ts'
 import { anonymousOwner, profileOwner } from '../../../src/test/publicOwnerFixture.ts'
 import { buildPositionedBodies, PositionedRoute } from './positioned-bodies.mjs'
+import { HttpMethod } from '../../visual/httpMethod.mjs'
 
 const FIXTURE = new URL('../testdata/positioned-transcript.yaml', import.meta.url)
 export const POSITIONED = parse(readFileSync(FIXTURE, 'utf8'), { strict: true })
 
-export { HttpMethod } from '../../visual/httpMethod.mjs'
+// Re-exported for the mocks that import their method set from here. The
+// import above is what this file's own handlers read: a bare re-export
+// creates no local binding.
+export { HttpMethod }
 
 /** The world a positioned request is answered in. Closed. */
 export const PositionedWorld = Object.freeze({

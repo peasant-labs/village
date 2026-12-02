@@ -1,6 +1,8 @@
 requiredNames:
   - grouped-contributable-envelope
   - grouped-pending-payload
+  - contribution-project-page
+  - contribution-paged-page
   - term-resistant-child
   - concurrent-stale-acquisition
   - interrupted-bookkeeping
@@ -14,6 +16,48 @@ contributionContext:
       purpose: helper_review
       helperThreadCount: 1
       memberScope: built-collective-context
+# What the contribute page reads once the context is on: one project in the
+# picker, and one family (a root with one helper) when that project opens.
+# Both are parsed against the contract before they are served.
+contributionProject:
+  project_hash: acacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacac
+  project_display_name: Acme Ingest
+  project_name_source: remote
+  matching_count: 2
+  selectable_count: 2
+contributionFamily:
+  root:
+    transcript:
+      id: c011ec71-0000-4000-8000-0000000000a1
+      local_id: sess_builtroot
+      title: Fix flaky ingest test
+      project_hash: acacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacac
+      project_display_name: Acme Ingest
+      project_name_source: remote
+      git_branch: main
+      parent_session_id: null
+      session_origin: user
+      model_provider: anthropic
+      published_at: "2026-11-01T00:00:00Z"
+      visibility: private
+      already_shared: false
+  helpers:
+    - matched: true
+      transcript:
+        id: c011ec71-0000-4000-8000-0000000000a2
+        local_id: sess_builthelper
+        title: Review the ingest retry
+        project_hash: acacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacac
+        project_display_name: Acme Ingest
+        project_name_source: remote
+        git_branch: main
+        parent_session_id: sess_builtroot
+        parent_transcript_id: c011ec71-0000-4000-8000-0000000000a1
+        session_origin: agent
+        model_provider: anthropic
+        published_at: "2026-11-01T00:00:00Z"
+        visibility: private
+        already_shared: false
 cases:
   - name: grouped-contributable-envelope
     route: /api/v1/collectives/c011ec71-0000-4000-8000-000000000001/contributable?view=grouped&page=1&limit=100
@@ -21,6 +65,14 @@ cases:
   - name: grouped-pending-payload
     route: /api/v1/collectives/c011ec71-0000-4000-8000-000000000001/pending?view=grouped&page=1&limit=100
     schema: pending
+  - name: contribution-project-page
+    route: /api/v1/collectives/c011ec71-0000-4000-8000-000000000001/contributable/projects?limit=500
+    schema: projects
+    context: true
+  - name: contribution-paged-page
+    route: /api/v1/collectives/c011ec71-0000-4000-8000-000000000001/contributable?view=paged&limit=500&project_hash=acacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacac
+    schema: paged
+    context: true
   - name: term-resistant-child
     termMs: 100
     killMs: 2000

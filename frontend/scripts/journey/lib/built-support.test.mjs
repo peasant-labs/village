@@ -4,10 +4,24 @@ import { spawn } from 'node:child_process'
 import { mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { zVillageGroupedContributableResponse, zVillageSessionListPayload } from '@peasant-labs/schema'
+import {
+  zVillageContributionPageResponse,
+  zVillageContributionProjectPage,
+  zVillageGroupedContributableResponse,
+  zVillageSessionListPayload,
+} from '@peasant-labs/schema'
 import { acquireBuildLifecycle, bounded, ownedGroups } from './built-lifecycle.mjs'
 import { collectiveQueueFixture } from './collectives-built-fixtures.mjs'
 import { loadBuiltSupportFixtures } from './built-support-fixtures.ts'
+
+// Each fixture schema names the one envelope its route must serve. A body that
+// another envelope also accepts would let the mock answer the wrong read.
+const SCHEMAS = {
+  contributable: zVillageGroupedContributableResponse,
+  pending: zVillageSessionListPayload,
+  projects: zVillageContributionProjectPage,
+  paged: zVillageContributionPageResponse,
+}
 
 const resources = []
 afterEach(async () => { for (const cleanup of resources.splice(0).reverse()) await cleanup() })
@@ -34,10 +48,11 @@ describe('built collective fixture and lifetime contracts', () => {
   for (const row of loadBuiltSupportFixtures()) {
     it(row.name, async () => {
       if ('route' in row) {
-        const response = collectiveQueueFixture(new URL(row.route, 'http://fixture'))
-        const schema = row.schema === 'contributable' ? zVillageGroupedContributableResponse : zVillageSessionListPayload
-        expect(schema.safeParse(response).success).toBe(true)
-        expect((row.schema === 'contributable' ? zVillageSessionListPayload : zVillageGroupedContributableResponse).safeParse(response).success).toBe(false)
+        const response = collectiveQueueFixture(new URL(row.route, 'http://fixture'), row.context ?? false)
+        expect(SCHEMAS[row.schema].safeParse(response).success).toBe(true)
+        for (const [name, other] of Object.entries(SCHEMAS)) {
+          if (name !== row.schema) expect(other.safeParse(response).success, `${row.name} parses as ${name}`).toBe(false)
+        }
         return
       }
       const root = mkdtempSync(join(tmpdir(), 'collectives-lifecycle-'))
