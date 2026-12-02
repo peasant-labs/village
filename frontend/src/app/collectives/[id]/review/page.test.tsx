@@ -12,6 +12,8 @@ import {
 } from "@/test/groupsReviewPageFixtures";
 import { profileOwner } from "@/test/publicOwnerFixture";
 import { makeTranscriptFixture } from "@/test/transcriptRowFixture";
+import { ContributeRowTestId } from "@/components/contribute/contributeTestId";
+import { ChildSessionDisclosureTestId } from "@/components/transcript/childSessionDisclosureTestId";
 
 /**
  * The REAL `/collectives/{id}/review` route, mounted inside the real
@@ -146,7 +148,7 @@ async function mountReviewRoute(
  *  control rather than through page state. */
 async function select(ids: string[]): Promise<void> {
   for (const id of ids) {
-    const row = await screen.findByTestId(`contribute-session-row-${id}`);
+    const row = await screen.findByTestId(ContributeRowTestId.session(id));
     const box = within(row).getByRole("checkbox");
     await act(async () => {
       fireEvent.click(box);
@@ -170,7 +172,7 @@ describe("/collectives/{id}/review", () => {
       expect(screen.getByText(label)).toBeTruthy();
     }
     for (const id of testCase.expect.sessionIds as string[]) {
-      expect(screen.getByTestId(`contribute-session-row-${id}`)).toBeTruthy();
+      expect(screen.getByTestId(ContributeRowTestId.session(id))).toBeTruthy();
     }
   });
 
@@ -186,11 +188,11 @@ describe("/collectives/{id}/review", () => {
       const disclosure = document.querySelector(`[data-parent-transcript-id="${parent}"]`);
       expect(disclosure).not.toBeNull();
       await act(async () => {
-        fireEvent.click(within(disclosure as HTMLElement).getByTestId("child-session-disclosure-toggle"));
+        fireEvent.click(within(disclosure as HTMLElement).getByTestId(ChildSessionDisclosureTestId.Toggle.wire));
       });
-      const rows = within(disclosure as HTMLElement).getByTestId("child-session-disclosure-rows");
+      const rows = within(disclosure as HTMLElement).getByTestId(ChildSessionDisclosureTestId.Rows.wire);
       for (const child of children) {
-        expect(within(rows).getByTestId(`contribute-session-row-${child}`)).toBeTruthy();
+        expect(within(rows).getByTestId(ContributeRowTestId.session(child))).toBeTruthy();
       }
     }
   });
@@ -204,7 +206,7 @@ describe("/collectives/{id}/review", () => {
     // disclosure, which is what would happen if the fold matched on the
     // session id without scoping to the publisher.
     for (const id of testCase.expect.topLevelSessionIds as string[]) {
-      const row = screen.getByTestId(`contribute-session-row-${id}`);
+      const row = screen.getByTestId(ContributeRowTestId.session(id));
       expect(row.closest("[data-testid=child-session-disclosure-rows]")).toBeNull();
     }
     expect(document.querySelector("[data-parent-transcript-id]")).toBeNull();
@@ -217,11 +219,11 @@ describe("/collectives/{id}/review", () => {
 
     const disclosure = document.querySelector("[data-parent-transcript-id]") as HTMLElement;
     expect(disclosure).not.toBeNull();
-    const control = within(disclosure).getByTestId("child-session-disclosure-toggle");
+    const control = within(disclosure).getByTestId(ChildSessionDisclosureTestId.Toggle.wire);
     // The LABEL element, not the whole control: the control also carries its
     // show/hide affordance, so a substring match against it cannot tell
     // "1 child session" from "1 child session, 0 selected".
-    const label = within(disclosure).getByTestId("child-session-disclosure-label");
+    const label = within(disclosure).getByTestId(ChildSessionDisclosureTestId.Label.wire);
 
     // Before anything is ticked the control says only what it HIDES: a
     // "0 selected" on every unselected fold would be noise.
@@ -244,7 +246,7 @@ describe("/collectives/{id}/review", () => {
     // And the hidden row's own visible ancestor is ticked, so the selection
     // is legible even with the fold shut.
     const parentRow = screen.getByTestId(
-      `contribute-session-row-${testCase.expect.untickVisible as string}`,
+      ContributeRowTestId.session(testCase.expect.untickVisible as string),
     );
     expect(within(parentRow).getByRole("checkbox").getAttribute("data-state")).toBe(
       testCase.expect.visibleParentRowState,
@@ -279,7 +281,7 @@ describe("/collectives/{id}/review", () => {
       await client.invalidateQueries({ queryKey: ["group-pending", GROUP_ID] });
     });
     await waitFor(() =>
-      expect(screen.queryByTestId(`contribute-session-row-${testCase.select[1]}`)).toBeNull(),
+      expect(screen.queryByTestId(ContributeRowTestId.session(testCase.select[1]))).toBeNull(),
     );
 
     expect(screen.getByTestId("review-selection-count").textContent).toBe(
@@ -287,7 +289,7 @@ describe("/collectives/{id}/review", () => {
     );
     // The row that survived is still ticked: reconciling the count must not
     // quietly clear a selection the reviewer still holds.
-    const survivor = screen.getByTestId(`contribute-session-row-${testCase.select[0]}`);
+    const survivor = screen.getByTestId(ContributeRowTestId.session(testCase.select[0]));
     expect((within(survivor).getByRole("checkbox") as HTMLInputElement).checked).toBe(true);
   });
 
@@ -346,7 +348,7 @@ describe("/collectives/{id}/review", () => {
       `${testCase.expect.selectedAfter as number} selected`,
     );
     // The stale row is still on screen, marked, and no longer selectable.
-    const staleRow = screen.getByTestId(`contribute-session-row-${testCase.alreadyDecided[0]}`);
+    const staleRow = screen.getByTestId(ContributeRowTestId.session(testCase.alreadyDecided[0]));
     expect(within(staleRow).getByText("already decided")).toBeTruthy();
     expect((within(staleRow).getByRole("checkbox") as HTMLInputElement).disabled).toBe(true);
   });
@@ -388,7 +390,7 @@ describe("review queue read failures", () => {
       }
     }
     for (const id of testCase.expect.sessionIds as string[]) {
-      expect(await screen.findByTestId(`contribute-session-row-${id}`)).toBeInTheDocument();
+      expect(await screen.findByTestId(ContributeRowTestId.session(id))).toBeInTheDocument();
     }
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
@@ -400,7 +402,7 @@ describe("direct review decisions", () => {
     const { requests } = await mountReviewRoute(testCase);
     await screen.findByTestId("review-panel");
     const clickedID = testCase.expect.clickedId as string;
-    const row = screen.getByTestId(`contribute-session-row-${clickedID}`);
+    const row = screen.getByTestId(ContributeRowTestId.session(clickedID));
     // A preview never grants selection or sends a decision.
     expect(within(row).getByRole("button", { name: clickedID })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByTestId("review-selection-count")).toHaveTextContent("0 selected");

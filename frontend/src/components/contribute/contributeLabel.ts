@@ -15,6 +15,18 @@ export const ContributeLabel = {
   Receipt: closed("contribution receipt", "the list of what a finished run settled"),
   RunFinished: closed("contribution finished", "the outcome of a run that reached every session"),
   RunStopped: closed("contribution stopped", "the outcome of a run that ended before every session"),
+  FilterByHarness: closed("filter by harness", "the filter that limits the tree to one harness"),
+  EveryHarness: closed("every harness", "the harness filter's choice that limits nothing"),
+  Refresh: closed("refresh", "the control that reads the project list again"),
+  ClearSelection: closed("clear selection", "the control that clears the whole selection"),
+  LoadMoreProjects: closed("load more projects", "the control that reads the next page of projects"),
+  RetryProject: closed("retry this project", "the retry after a project's sessions failed to load"),
+  LoadMoreSessions: closed("load more sessions", "the control that reads a project's next page of sessions"),
+  NoMatchingTranscripts: closed("no transcripts you can contribute match this search.", "the notice when the search lists no project"),
+  NothingToContributeDetail: closed(
+    "every transcript you have published is already contributed to this collective, or you have not published one yet.",
+    "why a member has no session to offer",
+  ),
 } as const;
 
 /** `count` and `noun`, with the noun made plural unless the count is one. */

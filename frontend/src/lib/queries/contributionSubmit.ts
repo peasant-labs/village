@@ -6,6 +6,7 @@ import {
   type VillageBatchShareSelectionRequest,
 } from "@peasant-labs/schema";
 import { api, ApiError } from "../api";
+import { contributableKey } from "./contributionReads";
 import {
   runContribution,
   type ContributionProgress,
@@ -108,9 +109,15 @@ export function useContributionRun(groupId: string) {
         });
         setState({ phase: ContributionRunPhase.Done, receipt });
         return receipt;
+      } catch (err) {
+        // A failure the run could not turn into a receipt leaves nothing to
+        // show, so the page returns to its idle state rather than a run that
+        // never ends; the caller still sees the error.
+        setState({ phase: ContributionRunPhase.Idle });
+        throw err;
       } finally {
         controller.current = null;
-        void client.invalidateQueries({ queryKey: ["group-contributable", groupId] });
+        void client.invalidateQueries({ queryKey: contributableKey(groupId) });
         void client.invalidateQueries({ queryKey: ["group", groupId] });
       }
     },

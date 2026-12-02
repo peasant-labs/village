@@ -18,6 +18,7 @@ import {
 } from "@/test/collectiveGroupedActionFixtures";
 import { memberUUID } from "@/test/groupedHelperMountFixtures";
 import { profileOwner } from "@/test/publicOwnerFixture";
+import { ContributeRowTestId } from "@/components/contribute/contributeTestId";
 
 /**
  * Mounted evidence for the collective grouped-helper browse and review
@@ -202,7 +203,7 @@ function memberCheckbox(label: string): HTMLInputElement {
 
 /** The ordinary flat queue checkbox drawn for one transcript identity. */
 function flatRowCheckbox(transcriptID: string): HTMLInputElement {
-  const row = document.querySelector<HTMLElement>(`[data-testid="contribute-session-row-${transcriptID}"]`);
+  const row = document.querySelector<HTMLElement>(`[data-testid="${ContributeRowTestId.session(transcriptID)}"]`);
   if (row == null) throw new Error(`row ${transcriptID} is not drawn by the flat tree`);
   const box = row.querySelector<HTMLInputElement>('input[type="checkbox"]');
   if (box == null) throw new Error(`row ${transcriptID} has no flat tree checkbox`);
@@ -256,7 +257,7 @@ for (const testCase of fixtures.cases) {
     // The flat queue row is still the row on screen; the grouped read only
     // supplements it.
     await waitFor(() =>
-      expect(screen.getByTestId(`contribute-session-row-${row.id}`)).toBeInTheDocument(),
+      expect(screen.getByTestId(ContributeRowTestId.session(row.id))).toBeInTheDocument(),
     );
     await waitFor(() => expect(calls.grouped).toHaveLength(1));
 
@@ -306,7 +307,7 @@ for (const testCase of fixtures.overlapCases) {
 
     // The identity is drawn by the flat list ...
     await waitFor(() =>
-      expect(screen.getByTestId(`contribute-session-row-${memberID}`)).toBeInTheDocument(),
+      expect(screen.getByTestId(ContributeRowTestId.session(memberID))).toBeInTheDocument(),
     );
     await waitFor(() => expect(calls.grouped).toHaveLength(1));
 
@@ -385,7 +386,7 @@ for (const testCase of fixtures.connectorCases) {
     if (testCase.surface === "browse") fireEvent.click(await screen.findByTestId(CollectiveLibraryTestId.DisclosureToggle.wire));
 
     await waitFor(() =>
-      expect(screen.getByTestId(`contribute-session-row-${row.id}`)).toBeInTheDocument(),
+      expect(screen.getByTestId(ContributeRowTestId.session(row.id))).toBeInTheDocument(),
     );
     await waitFor(() => expect(calls.grouped).toHaveLength(1));
 
@@ -393,7 +394,7 @@ for (const testCase of fixtures.connectorCases) {
     const tree = slot.querySelector<HTMLElement>("[data-helper-tree]");
     expect(tree, "the disclosure mounts Fairtrade's canonical helper tree").not.toBeNull();
     expect(
-      tree!.querySelector(`[data-testid="contribute-session-row-${row.id}"]`),
+      tree!.querySelector(`[data-testid="${ContributeRowTestId.session(row.id)}"]`),
       "the row the surface already draws is the tree's owner",
     ).not.toBeNull();
     expect(

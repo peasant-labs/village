@@ -11,7 +11,7 @@ import GroupContributePage from "@/app/collectives/[id]/contribute/page";
 import { profileOwner } from "@/test/publicOwnerFixture";
 import { GROUP_ID, projectHashOf, transcriptIdOf, transcriptOf } from "@/lib/contribute/testTokens";
 import { PrivateApproval } from "@/lib/contribute/chunkedSubmit";
-import { ContributePageTestId, ContributionReceiptTestId } from "@/components/contribute/contributeTestId";
+import { ContributePageTestId, ContributionReceiptTestId, ContributeRowTestId } from "@/components/contribute/contributeTestId";
 import { ContributeLabel, contributeLabel, deselectUnlistedLabel } from "@/components/contribute/contributeLabel";
 import { ConfirmContributeLabel } from "@/components/transcript/confirmContributeLabel";
 import { ConfirmContributeTestId } from "@/components/transcript/confirmContributeTestId";
@@ -291,8 +291,8 @@ const runOutcome = () => {
   expect(outcome).toHaveAttribute("role", "status");
   return outcome;
 };
-const section = (project: string) => screen.getByTestId(`contribute-project-${projectHashOf(project)}`);
-const sessionRow = (id: string) => screen.getByTestId(`contribute-session-row-${transcriptIdOf(id)}`);
+const section = (project: string) => screen.getByTestId(ContributeRowTestId.project(projectHashOf(project)));
+const sessionRow = (id: string) => screen.getByTestId(ContributeRowTestId.session(transcriptIdOf(id)));
 const checkboxOf = (row: HTMLElement) => row.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
 const pagedReads = (requests: RecordedRequest[]) => requests.filter((r) => r.params.get("view") === VillageContributableView.Paged);
 const shareBodies = (requests: RecordedRequest[]) =>
@@ -364,7 +364,7 @@ describe("the paged contribute route", () => {
     await waitFor(() => expect(screen.getByTestId(ContributePageTestId.SelectionTally.wire)).toBeInTheDocument());
     await waitFor(() => expect(tallyText()).toBe(c.expect.tally));
     for (const [project, counts] of Object.entries(c.expect.counts as Record<string, string>)) {
-      expect(textOf(screen.getByTestId(`contribute-project-counts-${projectHashOf(project)}`))).toBe(counts);
+      expect(textOf(screen.getByTestId(ContributeRowTestId.projectCounts(projectHashOf(project))))).toBe(counts);
     }
     for (const [project, label] of Object.entries(c.expect.select_all as Record<string, string>)) {
       expect(within(section(project)).getByRole("button", { name: /^select all/ })).toHaveTextContent(label);
@@ -381,11 +381,11 @@ describe("the paged contribute route", () => {
     const hash = projectHashOf(project);
 
     await openSection(project);
-    await waitFor(() => expect(screen.getByTestId(`contribute-project-loaded-${hash}`)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId(ContributeRowTestId.projectLoaded(hash))).toBeInTheDocument());
 
     expect(pagedReads(requests).map((r) => r.params.get("project_hash"))).toEqual([hash]);
-    expect(textOf(screen.getByTestId(`contribute-project-loaded-${hash}`))).toBe(c.expect.loaded);
-    const branches = [...section(project).querySelectorAll<HTMLElement>(`[data-testid^="contribute-branch-row-${hash}-"]`)];
+    expect(textOf(screen.getByTestId(ContributeRowTestId.projectLoaded(hash)))).toBe(c.expect.loaded);
+    const branches = [...section(project).querySelectorAll<HTMLElement>(`[data-testid^="${ContributeRowTestId.branchPrefix(hash)}"]`)];
     expect(branches.map((row) => textOf(row))).toEqual((c.expect.branches as string[]).map((b) => `branch ${b}`));
 
     const locked = sessionRow(c.expect.locked as string);
@@ -406,7 +406,7 @@ describe("the paged contribute route", () => {
     await selectAll("pA");
     await waitFor(() => expect(tallyText()).toBe(c.expect.tally_after_select_all));
     expect(requests.filter((r) => r.params.get("view") === VillageContributableView.Snapshot).map((r) => r.params.get("project_hash"))).toEqual([hash]);
-    expect(textOf(screen.getByTestId(`contribute-project-counts-${hash}`))).toBe(c.expect.counts_after_select_all);
+    expect(textOf(screen.getByTestId(ContributeRowTestId.projectCounts(hash)))).toBe(c.expect.counts_after_select_all);
     // The snapshot alone made the selection: the section was never opened.
     expect(pagedReads(requests)).toHaveLength(0);
 
@@ -430,7 +430,7 @@ describe("the paged contribute route", () => {
     await renderRoute();
 
     await selectAll("pA");
-    const notice = await screen.findByTestId(`contribute-project-notice-${projectHashOf("pA")}`);
+    const notice = await screen.findByTestId(ContributeRowTestId.projectNotice(projectHashOf("pA")));
     expect(textOf(notice)).toBe(c.expect.notice);
     expect(tallyText()).toBe(c.expect.tally);
   });
@@ -450,17 +450,17 @@ describe("the paged contribute route", () => {
 
     // One bad family does not hide its neighbours.
     await openSection("pA");
-    const rows = await screen.findByTestId(`contribute-project-unreadable-${hash}`);
+    const rows = await screen.findByTestId(ContributeRowTestId.projectUnreadable(hash));
     expect(textOf(rows)).toBe(c.expect.rows_notice);
     for (const id of c.expect.shown as string[]) expect(sessionRow(id)).toBeInTheDocument();
     for (const id of c.expect.hidden as string[]) {
-      expect(screen.queryByTestId(`contribute-session-row-${transcriptIdOf(id)}`)).not.toBeInTheDocument();
+      expect(screen.queryByTestId(ContributeRowTestId.session(transcriptIdOf(id)))).not.toBeInTheDocument();
     }
 
     // "select all" takes the readable records and says how many it could not.
     await selectAll("pA");
     await waitFor(() => expect(tallyText()).toBe(c.expect.tally_after_select_all));
-    expect(textOf(screen.getByTestId(`contribute-project-notice-${hash}`))).toBe(c.expect.snapshot_notice);
+    expect(textOf(screen.getByTestId(ContributeRowTestId.projectNotice(hash)))).toBe(c.expect.snapshot_notice);
   });
 
   it("a-private-selection-opens-the-consent-dialog", async () => {
@@ -528,7 +528,7 @@ describe("the paged contribute route", () => {
 
     // The helper is folded behind the shared child-session control under its
     // root, not drawn as a second flat row.
-    expect(screen.queryByTestId(`contribute-session-row-${transcriptIdOf(helperId)}`)).toBeNull();
+    expect(screen.queryByTestId(ContributeRowTestId.session(transcriptIdOf(helperId)))).toBeNull();
     const chip = document.querySelector<HTMLElement>(`[data-parent-transcript-id="${rootId}"]`);
     expect(chip, "the helper sits behind the control under its root").not.toBeNull();
     expect(within(chip!).getByTestId(ChildSessionDisclosureTestId.Label.wire).textContent).toBe(c.expect.disclosure_label);
@@ -542,7 +542,7 @@ describe("the paged contribute route", () => {
       fireEvent.click(within(chip!).getByTestId(ChildSessionDisclosureTestId.Toggle.wire));
     });
     const helperRow = within(within(chip!).getByTestId(ChildSessionDisclosureTestId.Rows.wire)).getByTestId(
-      `contribute-session-row-${transcriptIdOf(helperId)}`,
+      ContributeRowTestId.session(transcriptIdOf(helperId)),
     );
     expect(checkboxOf(helperRow).checked, "ticking the root takes its helper").toBe(true);
     expect(textOf(helperRow)).toContain("in project b");
@@ -570,7 +570,7 @@ describe("the paged contribute route", () => {
       fireEvent.click(within(chip!).getByTestId(ChildSessionDisclosureTestId.Toggle.wire));
     });
     const helperRow = within(within(chip!).getByTestId(ChildSessionDisclosureTestId.Rows.wire)).getByTestId(
-      `contribute-session-row-${helperId}`,
+      ContributeRowTestId.session(helperId),
     );
 
     // Ticking one helper selects that helper and nothing else: not its root,
@@ -643,7 +643,7 @@ describe("the paged contribute route", () => {
       }
     }
     for (const project of c.expect.projects as string[]) {
-      expect(await screen.findByTestId(`contribute-project-${projectHashOf(project)}`)).toBeInTheDocument();
+      expect(await screen.findByTestId(ContributeRowTestId.project(projectHashOf(project)))).toBeInTheDocument();
     }
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(requests.filter((r) => r.method === "POST")).toHaveLength(0);

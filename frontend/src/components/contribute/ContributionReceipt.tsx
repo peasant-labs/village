@@ -15,6 +15,7 @@ import {
 import { ContributionReceiptTestId } from "./contributeTestId";
 import { ContributeLabel } from "./contributeLabel";
 import type { SelectedRecord } from "@/lib/contribute/frozenSelection";
+import { listedTranscriptTitle } from "@/lib/untitledTranscript";
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
@@ -47,7 +48,7 @@ function failureCopy(failure: FailedRecord, projectLabel: (hash: string) => stri
   return reasons[failure.reason.wire];
 }
 
-const titleOf = (record: SelectedRecord) => record.title ?? "untitled transcript";
+const titleOf = (record: SelectedRecord) => listedTranscriptTitle(record.title);
 
 /**
  * How a run ended, in a word and a mark. The mark tells a clean run from one
@@ -79,7 +80,9 @@ function Bucket({ testId, label, count, children }: BucketProps) {
         type="button"
         className="inline-flex items-center gap-1 font-mono text-[length:var(--fs-label)] tabular-nums text-ink-2 hover:text-ink focus-mono"
         aria-expanded={open}
-        aria-controls={listId}
+        // The list is rendered only while open, so the button names it only
+        // then; a closed bucket never points at a missing element.
+        aria-controls={open ? listId : undefined}
         onClick={() => setOpen((was) => !was)}
       >
         <ChevronRight aria-hidden="true" className={`size-4 transition-transform ${open ? "rotate-90" : ""}`} />
@@ -109,6 +112,9 @@ interface ContributionReceiptProps {
  */
 export default function ContributionReceipt({ receipt, projectLabel, onRetry, retryDisabled = false }: ContributionReceiptProps) {
   const retryable = receipt.failed.filter((failure) => isRetryableFailure(failure.reason)).map((failure) => failure.record);
+  // What the page keeps selected after a stop: the records never attempted and
+  // the ones a retry can fix, such as the chunk in flight when the run was cancelled.
+  const staysSelected = receipt.unattempted.length + retryable.length;
   return (
     <div className="flex flex-col gap-1 text-[length:var(--fs-body)] text-ink-3" data-testid={ContributionReceiptTestId.Root.wire}>
       <ul
@@ -163,8 +169,7 @@ export default function ContributionReceipt({ receipt, projectLabel, onRetry, re
       {receipt.stopped && (
         <p role="status" data-testid={ContributionReceiptTestId.Stopped.wire}>
           {STOP_COPY[receipt.stopped.reason.wire]}
-          {receipt.unattempted.length > 0 &&
-            ` ${plural(receipt.unattempted.length, "transcript")} ${receipt.unattempted.length === 1 ? "stays" : "stay"} selected.`}
+          {staysSelected > 0 && ` ${plural(staysSelected, "transcript")} ${staysSelected === 1 ? "stays" : "stay"} selected.`}
         </p>
       )}
       {retryable.length > 0 && (

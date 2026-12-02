@@ -12,10 +12,7 @@ import {
   ContributionRead,
   ContributionReadFailureKind,
 } from "./contributionReads";
-import { expandContributionTokens, GROUP_ID, projectHashOf } from "../contribute/testTokens";
-
-/** The word a decode case uses for a body the read accepts. */
-const DECODE_ACCEPTED = "ok";
+import { DECODE_ACCEPTED, expandContributionTokens, GROUP_ID, projectHashOf } from "../contribute/testTokens";
 
 interface DecodeCase {
   name: string;
@@ -30,6 +27,8 @@ interface ClassifyCase {
   read: ContributionRead["wire"];
   status?: number;
   code?: string;
+  /** The server's own error message, when the body carried one. */
+  error?: string;
   network?: boolean;
   aborted?: boolean;
   kind: string;
@@ -99,7 +98,7 @@ describe("contribution read failure classification", () => {
     let err: unknown;
     if (testCase.aborted) err = new DOMException("the read was cancelled", "AbortError");
     else if (testCase.network) err = new TypeError("failed to fetch");
-    else err = new ApiError(testCase.status ?? 500, "refused", testCase.code ? { code: testCase.code } : undefined);
+    else err = new ApiError(testCase.status ?? 500, "refused", { code: testCase.code, error: testCase.error });
     expect(classifyContributionReadError(err, readOf(testCase.read)).kind).toBe(testCase.kind);
   });
 });

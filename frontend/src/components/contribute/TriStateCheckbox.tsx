@@ -46,7 +46,6 @@ export default function TriStateCheckbox({
         data-state={state.wire}
         data-indeterminate={mixed || undefined}
         data-contributed={contributed || undefined}
-        aria-checked={mixed ? "mixed" : state === CheckState.All}
         checked={state === CheckState.All}
         disabled={disabled || contributed}
         onChange={onChange}

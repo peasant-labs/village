@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../api";
+import { contributableKey } from "./contributionReads";
 import type { BatchShareRequest, BatchShareResponse, ContributableResponse } from "../contribute/types";
 import { requireExplicitContributionIDs } from "../contribute/groupedSelection";
 
@@ -12,7 +13,7 @@ import { requireExplicitContributionIDs } from "../contribute/groupedSelection";
  */
 export function useContributable(groupId: string) {
   return useQuery({
-    queryKey: ["group-contributable", groupId],
+    queryKey: contributableKey(groupId),
     queryFn: () => api<ContributableResponse>(`/collectives/${groupId}/contributable`),
     enabled: !!groupId,
   });
@@ -33,7 +34,7 @@ export function useBatchShareProject(groupId: string) {
         body: JSON.stringify(body),
       }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["group-contributable", groupId] });
+      qc.invalidateQueries({ queryKey: contributableKey(groupId) });
       qc.invalidateQueries({ queryKey: ["group", groupId] });
       qc.invalidateQueries({ queryKey: ["groups-public"] });
     },

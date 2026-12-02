@@ -12,6 +12,7 @@ import { isMemberRole } from "@/lib/adapters/collective";
 import { ContributionRunPhase, useContributionRun } from "@/lib/queries/contributionSubmit";
 import { isRetryableFailure, PrivateApproval, privateRecords, unchangedVisibility } from "@/lib/contribute/chunkedSubmit";
 import {
+  contributableKey,
   ContributionReadFailureKind,
   useContributionProjects,
   type ContributionFilters,
@@ -33,6 +34,7 @@ import ConfirmContributeDialog from "@/components/transcript/ConfirmContributeDi
 import { Button, Input, Select } from "@/lib/ft-ui";
 import MetaItems from "@/components/MetaItems";
 import RequestFailureState from "@/components/RequestFailureState";
+import { listedTranscriptTitle } from "@/lib/untitledTranscript";
 
 /**
  * The consent step. Before a run it lists every private session of the
@@ -92,6 +94,15 @@ export default function GroupContributePage({
   // The run's open question about sessions that turned private, answered by
   // the consent step.
   const pendingApproval = useRef<((answer: PrivateApproval) => void) | null>(null);
+  // A page that goes away mid-question declines it, so the run settles
+  // instead of waiting on a dialog nobody can answer.
+  useEffect(() => {
+    const pending = pendingApproval;
+    return () => {
+      pending.current?.(PrivateApproval.Decline);
+      pending.current = null;
+    };
+  }, []);
 
   // Every row an open project has loaded, by project. A row loaded once stays
   // known after its section closes, so its project can still be named.
@@ -192,6 +203,13 @@ export default function GroupContributePage({
     setConsent(null);
   }
 
+  // Stop declines an open question as well as aborting the run, so a run
+  // waiting on the consent step stops at once.
+  function stopRun() {
+    run.cancel();
+    if (pendingApproval.current) answerApproval(PrivateApproval.Decline);
+  }
+
   async function startRun(runSelection: FrozenSelection, approved: ReadonlySet<string>) {
     setConsent(null);
     const receipt = await run.start({ selection: runSelection, approved, approvePrivate });
@@ -255,7 +273,7 @@ export default function GroupContributePage({
         <OnEmpty
           icon={<FileText aria-hidden="true" />}
           title={ContributeLabel.NothingToContribute.wire}
-          body="every transcript you have published is already contributed to this collective, or you have not published one yet."
+          body={ContributeLabel.NothingToContributeDetail.wire}
           testId={ContributePageTestId.MemberPanel.wire}
         />
       ) : (
@@ -270,8 +288,8 @@ export default function GroupContributePage({
                     placeholder={ContributeLabel.Search.wire}
                     aria-label={ContributeLabel.Search.wire}
                   />
-                  <Select value={provider} onChange={(e) => setProvider(e.target.value)} aria-label="filter by harness">
-                    <option value="">every harness</option>
+                  <Select value={provider} onChange={(e) => setProvider(e.target.value)} aria-label={ContributeLabel.FilterByHarness.wire}>
+                    <option value="">{ContributeLabel.EveryHarness.wire}</option>
                     {picker.providers.map((facet) => (
                       <option key={facet.provider} value={facet.provider}>
                         {facet.provider} ({facet.count})
@@ -295,16 +313,16 @@ export default function GroupContributePage({
                   <div className="ml-auto flex items-center gap-2">
                     {selectedCount > 0 && (
                       <Button size="sm" variant="ghost" onClick={() => setSelection(EMPTY_SELECTION)}>
-                        clear selection
+                        {ContributeLabel.ClearSelection.wire}
                       </Button>
                     )}
                     <Button
                       size="sm"
                       variant="ghost"
                       disabled={picker.isFetching}
-                      onClick={() => void queryClient.invalidateQueries({ queryKey: ["group-contributable", id] })}
+                      onClick={() => void queryClient.invalidateQueries({ queryKey: contributableKey(id) })}
                     >
-                      refresh
+                      {ContributeLabel.Refresh.wire}
                     </Button>
                   </div>
                 </div>
@@ -361,7 +379,7 @@ export default function GroupContributePage({
                       <div className="h-12 w-full bg-surface-hover animate-shimmer" />
                     </div>
                   ) : picker.projects.length === 0 && picker.unreadable === 0 ? (
-                    <p className="px-4 py-8 text-center text-sm text-ink-3">no transcripts you can contribute match this search.</p>
+                    <p className="px-4 py-8 text-center text-sm text-ink-3">{ContributeLabel.NoMatchingTranscripts.wire}</p>
                   ) : (
                     <>
                       <PagedContributeTree
@@ -383,7 +401,7 @@ export default function GroupContributePage({
                             disabled={picker.isFetchingNextPage}
                             onClick={() => void picker.fetchNextPage()}
                           >
-                            load more projects
+                            {ContributeLabel.LoadMoreProjects.wire}
                           </Button>
                         </div>
                       )}
@@ -439,7 +457,7 @@ export default function GroupContributePage({
                   {run.state.progress.settled} of {run.state.progress.total}
                 </span>
               )}
-              <Button size="sm" variant="ghost" onClick={run.cancel}>
+              <Button size="sm" variant="ghost" onClick={stopRun}>
                 {ContributeLabel.Stop.wire}
               </Button>
             </div>
@@ -474,7 +492,7 @@ export default function GroupContributePage({
           if (consent?.kind === "during_run") answerApproval(PrivateApproval.Approve);
           else if (consent) void startRun(consent.selection, new Set(consent.records.map((record) => record.id)));
         }}
-        transcripts={(consent?.records ?? []).map((record) => ({ id: record.id, title: record.title ?? "untitled transcript" }))}
+        transcripts={(consent?.records ?? []).map((record) => ({ id: record.id, title: listedTranscriptTitle(record.title) }))}
         unchanged={consent?.kind === "before_run" ? unchangedVisibility(consent.selection) : undefined}
         collectives={[
           {

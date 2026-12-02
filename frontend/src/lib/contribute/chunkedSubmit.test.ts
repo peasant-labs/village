@@ -38,6 +38,8 @@ interface CallToken {
   refuse?: { status: number; error?: string; code?: string; details?: { code: string; id?: string; current?: string }[] };
   network?: string;
   abort?: boolean;
+  /** Answers the request, then cancels the run before the next one. */
+  abort_after?: boolean;
 }
 
 type FailedToken = string | { reason: string; current?: string };
@@ -167,6 +169,14 @@ describe("unchangedVisibility", () => {
 });
 
 describe("runContribution", () => {
+  const required = [
+    "a-session-the-answer-does-not-name-is-unconfirmed",
+    "cancelling-in-flight-leaves-the-sent-chunk-unconfirmed",
+    "cancelling-between-chunks-sends-nothing-more",
+  ];
+  it("keeps every required case", () => {
+    expect(fixtures.runs.map((fixture) => fixture.name)).toEqual(expect.arrayContaining(required));
+  });
   for (const fixture of fixtures.runs) {
     it(fixture.name, async () => {
       const selection = selectionOf(fixture.selection);
@@ -216,11 +226,13 @@ describe("runContribution", () => {
                   };
             throw new ApiError(status, error ?? `API error: ${status}`, body);
           }
-          return zVillageBatchShareResponse.parse({
+          const response = zVillageBatchShareResponse.parse({
             project_hash: request.project_hash,
             shared: Object.entries(call.answer?.shared ?? {}).map(([token, status]) => ({ transcript_id: id(token), status })),
             already_shared: (call.answer?.already ?? []).map(id),
           });
+          if (call.abort_after) controller.abort();
+          return response;
         },
       });
 

@@ -29,3 +29,35 @@ export const ContributionReceiptTestId = {
   Unattempted: closed("contribute-receipt-unattempted", "the bucket of sessions the run did not reach"),
   Stopped: closed("contribute-receipt-stopped", "why the run stopped early"),
 } as const;
+
+/**
+ * The test ids of one row or one project in a contribute tree. Each id carries
+ * the record it names, so these are builders rather than closed values; both
+ * trees and their tests build an id through the same function.
+ */
+export const ContributeRowTestId = {
+  /** One session row, by transcript id. */
+  session: (transcriptId: string) => `contribute-session-row-${transcriptId}`,
+  /** One collapsible group row in the grouped tree, by node id. */
+  group: (nodeId: string) => `contribute-group-row-${nodeId}`,
+  /** The region that holds the sessions a root session started. */
+  childSessions: (rootId: string) => `contribute-child-sessions-${rootId}`,
+  /** The prefix every branch row of one project shares. */
+  branchPrefix: (projectHash: string) => `contribute-branch-row-${projectHash}-`,
+  /** One branch row of one project. */
+  branch: (projectHash: string, branchKey: string) => `${ContributeRowTestId.branchPrefix(projectHash)}${branchKey}`,
+  /** One project section. */
+  project: (projectHash: string) => `contribute-project-${projectHash}`,
+  /** The line that counts a project's sessions. */
+  projectCounts: (projectHash: string) => `contribute-project-counts-${projectHash}`,
+  /** The notice under a project's heading. */
+  projectNotice: (projectHash: string) => `contribute-project-notice-${projectHash}`,
+  /** The placeholder while a project's sessions load. */
+  projectLoading: (projectHash: string) => `contribute-project-loading-${projectHash}`,
+  /** The opened body of a project. */
+  projectBody: (projectHash: string) => `contribute-project-body-${projectHash}`,
+  /** The line that says how many of a project's sessions are loaded. */
+  projectLoaded: (projectHash: string) => `contribute-project-loaded-${projectHash}`,
+  /** The notice that some of a project's sessions could not be shown. */
+  projectUnreadable: (projectHash: string) => `contribute-project-unreadable-${projectHash}`,
+} as const;

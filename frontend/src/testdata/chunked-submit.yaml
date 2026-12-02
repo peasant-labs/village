@@ -454,7 +454,10 @@ runs:
       unattempted: []
       remaining: [t2]
 
-  - name: cancelling-stops-the-run
+  # The request in flight at cancel time may have been written, so its
+  # records are unconfirmed and stay selected; the chunks never sent are
+  # unattempted.
+  - name: cancelling-in-flight-leaves-the-sent-chunk-unconfirmed
     size: 1
     selection:
       - { id: t1, project: pA }
@@ -465,7 +468,26 @@ runs:
     expect:
       contributed: {}
       already: []
-      failed: {}
-      unattempted: [t1, t2]
+      failed: { t1: unconfirmed }
+      unattempted: [t2]
       stopped: cancelled
       remaining: [t1, t2]
+
+  # A cancel between chunks stops before the next request: what was answered
+  # stays answered, and nothing after it is sent.
+  - name: cancelling-between-chunks-sends-nothing-more
+    size: 1
+    selection:
+      - { id: t1, project: pA }
+      - { id: t2, project: pA }
+    calls:
+      - expect: { project: pA, ids: [t1], approvals: [] }
+        answer: { shared: { t1: pending } }
+        abort_after: true
+    expect:
+      contributed: { t1: pending }
+      already: []
+      failed: {}
+      unattempted: [t2]
+      stopped: cancelled
+      remaining: [t2]

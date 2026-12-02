@@ -2,6 +2,7 @@ import { act, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect } from "vitest";
 import type { ChildSessionGroupingCase } from "@/test/childSessionGroupingFixtures";
+import { ChildSessionDisclosureTestId } from "@/components/transcript/childSessionDisclosureTestId";
 
 /**
  * The DOM readers every mounted child-session assertion shares.
@@ -82,8 +83,8 @@ export function disclosureFor(parentID: string): {
   const chip = chipFor(parentID);
   return {
     chip,
-    toggle: within(chip).getByTestId("child-session-disclosure-toggle"),
-    label: within(chip).getByTestId("child-session-disclosure-label"),
+    toggle: within(chip).getByTestId(ChildSessionDisclosureTestId.Toggle.wire),
+    label: within(chip).getByTestId(ChildSessionDisclosureTestId.Label.wire),
   };
 }
 
@@ -93,7 +94,7 @@ export async function expandDisclosure(toggle: HTMLElement, chip: HTMLElement): 
     await userEvent.click(toggle);
   });
   await flush();
-  const rows = within(chip).getByTestId("child-session-disclosure-rows");
+  const rows = within(chip).getByTestId(ChildSessionDisclosureTestId.Rows.wire);
   // The control names its own rows for assistive technology; without this a
   // page carrying several controls could point every one of them at the same
   // element and a screen reader would open the wrong group.
@@ -139,7 +140,7 @@ export async function assertDisclosures(
       `${testCase.name}: the collapsed label under ${expectedGroup.parent}`,
     ).toBe(expectedGroup.label);
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(within(chip).queryByTestId("child-session-disclosure-rows")).toBeNull();
+    expect(within(chip).queryByTestId(ChildSessionDisclosureTestId.Rows.wire)).toBeNull();
 
     const rows = await expandDisclosure(toggle, chip);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");

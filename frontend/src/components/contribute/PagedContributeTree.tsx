@@ -33,7 +33,9 @@ import RequestFailureState from "@/components/RequestFailureState";
 import { ChildSessionDisclosureTestId } from "@/components/transcript/childSessionDisclosureTestId";
 import TriStateCheckbox from "./TriStateCheckbox";
 import { ContributeLabel } from "./contributeLabel";
+import { ContributeRowTestId } from "./contributeTestId";
 import { TreeRail, useTreeRail, type RailRow } from "./treeRail";
+import { listedTranscriptTitle } from "@/lib/untitledTranscript";
 
 export type SelectionUpdate = (update: (previous: FrozenSelection) => FrozenSelection) => void;
 
@@ -79,7 +81,7 @@ function SessionRowView({
   setRowElement: (key: string, element: HTMLElement | null) => void;
 }) {
   const id = row.transcript.id;
-  const label = row.transcript.title ?? "untitled transcript";
+  const label = listedTranscriptTitle(row.transcript.title);
   const locked = isLockedRow(row);
   const isActive = previewId === id;
   const rowRef = useCallback((element: HTMLDivElement | null) => setRowElement(`s:${id}`, element), [id, setRowElement]);
@@ -93,7 +95,7 @@ function SessionRowView({
         isActive ? "bg-surface-hover" : "hover:bg-surface-hover"
       }`}
       data-preview-active={isActive || undefined}
-      data-testid={`contribute-session-row-${id}`}
+      data-testid={ContributeRowTestId.session(id)}
     >
       <TriStateCheckbox
         state={familyState(selection, family)}
@@ -137,7 +139,7 @@ function FamilyView({
   setRowElement: (key: string, element: HTMLElement | null) => void;
 }) {
   const rootId = family.root.transcript.id;
-  const rowsId = `contribute-child-sessions-${rootId}`;
+  const rowsId = ContributeRowTestId.childSessions(rootId);
   return (
     <div>
       <SessionRowView row={family.root} family={family.rows} {...rowProps} />
@@ -193,7 +195,7 @@ function BranchView({
       <h3
         ref={headingRef}
         className="flex items-center gap-3 px-4 py-2 font-mono text-sm text-ink-3"
-        data-testid={`contribute-branch-row-${projectHash}-${branch.key}`}
+        data-testid={ContributeRowTestId.branch(projectHash, branch.key)}
       >
         {/* The branch checkbox acts on the LOADED sessions only; "select all"
             on the project is what takes every matching session. */}
@@ -287,7 +289,7 @@ function ProjectBody({
 
   if (pages.isLoading) {
     return (
-      <div className="flex flex-col gap-2 px-4 py-3" aria-busy="true" data-testid={`contribute-project-loading-${projectHash}`}>
+      <div className="flex flex-col gap-2 px-4 py-3" aria-busy="true" data-testid={ContributeRowTestId.projectLoading(projectHash)}>
         <span className="sr-only">loading transcripts</span>
         <div className="h-10 w-full bg-surface-hover animate-shimmer" />
         <div className="h-10 w-full bg-surface-hover animate-shimmer" />
@@ -300,19 +302,19 @@ function ProjectBody({
   const failedLater = failure != null && items.length > 0;
 
   return (
-    <div className="contribute-subtree" data-testid={`contribute-project-body-${projectHash}`}>
+    <div className="contribute-subtree" data-testid={ContributeRowTestId.projectBody(projectHash)}>
       {failure && !failedLater && (
         <RequestFailureState
           title="this project's transcripts could not load"
           headingLevel={3}
           message={failureMessage(failure)}
-          retryLabel="retry this project"
+          retryLabel={ContributeLabel.RetryProject.wire}
           retryDisabled={pages.isFetching}
           onRetry={() => void pages.refresh()}
         />
       )}
       {unreadable > 0 && (
-        <p className="px-4 py-3 text-sm text-ink-2" role="status" data-testid={`contribute-project-unreadable-${projectHash}`}>
+        <p className="px-4 py-3 text-sm text-ink-2" role="status" data-testid={ContributeRowTestId.projectUnreadable(projectHash)}>
           {plural(unreadable, "transcript")} in this project could not be shown {unreadableReason(unreadable)}.
         </p>
       )}
@@ -339,12 +341,12 @@ function ProjectBody({
       )}
       {items.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <p className="font-mono text-[length:var(--fs-label)] tabular-nums text-ink-3" data-testid={`contribute-project-loaded-${projectHash}`}>
+          <p className="font-mono text-[length:var(--fs-label)] tabular-nums text-ink-3" data-testid={ContributeRowTestId.projectLoaded(projectHash)}>
             loaded {rows.length} of {plural(project.matching_count, "transcript")}
           </p>
           {pages.hasNextPage && !failedLater && (
             <Button size="sm" variant="secondary" loading={pages.isFetchingNextPage} disabled={pages.isFetchingNextPage} onClick={() => void pages.fetchNextPage()}>
-              load more sessions
+              {ContributeLabel.LoadMoreSessions.wire}
             </Button>
           )}
         </div>
@@ -456,10 +458,10 @@ function ProjectSection({
   const selected = selectedInProject(selection, projectHash);
   const live = project.matching_count - project.selectable_count;
   const snapshot = useProjectSnapshot(groupId, projectHash, filters, selection, onSelectionChange);
-  const bodyId = `contribute-project-${projectHash}`;
+  const bodyId = ContributeRowTestId.project(projectHash);
 
   return (
-    <section className="border-b border-rule last:border-b-0" aria-label={`project ${name}`} data-testid={`contribute-project-${projectHash}`}>
+    <section className="border-b border-rule last:border-b-0" aria-label={`project ${name}`} data-testid={ContributeRowTestId.project(projectHash)}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
         <div className="min-w-0 flex-1">
           <h2>
@@ -476,7 +478,7 @@ function ProjectSection({
           </h2>
           <p
             className="mt-1 pl-[calc(0.875rem+var(--sp-2))] font-mono text-[length:var(--fs-label)] tabular-nums text-ink-3"
-            data-testid={`contribute-project-counts-${projectHash}`}
+            data-testid={ContributeRowTestId.projectCounts(projectHash)}
           >
             <MetaItems
               items={[
@@ -505,7 +507,7 @@ function ProjectSection({
         ) : null}
       </div>
       {(snapshot.failure || snapshot.omitted > 0 || snapshot.unreadable > 0) && (
-        <div className="flex flex-col gap-1 px-4 pb-3 text-sm text-ink-2" role="status" data-testid={`contribute-project-notice-${projectHash}`}>
+        <div className="flex flex-col gap-1 px-4 pb-3 text-sm text-ink-2" role="status" data-testid={ContributeRowTestId.projectNotice(projectHash)}>
           {snapshot.failure ? (
             <p>could not select every transcript in this project: {failureMessage(snapshot.failure)}</p>
           ) : (

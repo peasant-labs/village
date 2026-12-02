@@ -9,10 +9,7 @@ import {
 import { testdataPath } from "@/test/testdataPath";
 import { ApiError } from "../api";
 import { contributionSelectionPath, decodeSelectionResponse, submitSelection } from "./contributionSubmit";
-import { expandContributionTokens, GROUP_ID, projectHashOf, transcriptIdOf } from "../contribute/testTokens";
-
-/** The fixture's word for a body the decoder accepts. */
-const DECODE_ACCEPTED = "ok";
+import { DECODE_ACCEPTED, expandContributionTokens, GROUP_ID, projectHashOf, transcriptIdOf } from "../contribute/testTokens";
 
 interface DecodeCase {
   name: string;

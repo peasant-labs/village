@@ -35,6 +35,7 @@ import {
   transcriptLinkSelector,
 } from "@/test/childSessionDom";
 import { resolvedParentTranscriptIDs } from "@/test/parentTranscriptFixture";
+import { ChildSessionDisclosureTestId } from "@/components/transcript/childSessionDisclosureTestId";
 
 /**
  * Mounted evidence for a session that another session started.
@@ -319,8 +320,8 @@ describe("discovery folds a started session away and offers no control", () => {
         chippedParentIDs(),
         `${testCase.name}: discovery must offer no control for the sessions it folded away`,
       ).toEqual([]);
-      expect(screen.queryByTestId("child-session-disclosure")).toBeNull();
-      expect(screen.queryByTestId("child-session-disclosure-toggle")).toBeNull();
+      expect(screen.queryByTestId(ChildSessionDisclosureTestId.Root.wire)).toBeNull();
+      expect(screen.queryByTestId(ChildSessionDisclosureTestId.Toggle.wire)).toBeNull();
 
       // The agent group is discovery's own collapsed group and is untouched by
       // the fold: it carries the rows no person prompted.

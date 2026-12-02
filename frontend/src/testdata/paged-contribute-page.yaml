@@ -236,7 +236,9 @@ cases:
       - hold
     expect:
       outcome: contribution stopped
-      receipt: 2 not attempted
+      # pA's request was in flight when the run stopped, so it may have been
+      # written: it is unconfirmed (not contributed, retry), not unattempted.
+      receipt: 1 not contributed, 1 not attempted
       stopped: you stopped the run. 2 transcripts stay selected.
       tally_after_stop: 2 selected, 2 selectable transcripts
 

@@ -20,6 +20,7 @@ import { type SessionIdentity, childSessionGroupLabel, childSessionsByParentID, 
 import TranscriptList, { type TranscriptRowFact } from "@/components/transcript/TranscriptList";
 import CollectiveRepos from "@/components/group/CollectiveRepos";
 import { CollectiveLibraryTestId } from "@/components/group/collectiveLibraryTestId";
+import { ChildSessionDisclosureTestId } from "@/components/transcript/childSessionDisclosureTestId";
 import { transcriptHref } from "@/lib/transcriptContext";
 import ProviderBadge from "@/components/transcript/ProviderBadge";
 import { ScopedOwnerHelperGroups, ScopedUnownedHelperGroups, helperGroupsByTranscript, unownedGroupedItems } from "@/components/transcript/ScopedHelperGroups";
@@ -91,8 +92,8 @@ function MyContributionChildren({ parentShareID, startedShares, groupID, onUnsha
     if (startedShares.length === 0)
         return null;
     return (<div data-parent-transcript-id={parentShareID}>
-      <SessionGroupDisclosure label={childSessionGroupLabel(startedShares.length)} collapsedLabel={childSessionGroupLabel(startedShares.length)} expanded={expanded} onToggle={() => setExpanded((open) => !open)} rowsID={rowsID} testID="child-session-disclosure" bare indent>
-        <div id={rowsID} data-testid="child-session-disclosure-rows" className="border-t border-rule divide-y divide-rule">
+      <SessionGroupDisclosure label={childSessionGroupLabel(startedShares.length)} collapsedLabel={childSessionGroupLabel(startedShares.length)} expanded={expanded} onToggle={() => setExpanded((open) => !open)} rowsID={rowsID} testID={ChildSessionDisclosureTestId.Root.wire} bare indent>
+        <div id={rowsID} data-testid={ChildSessionDisclosureTestId.Rows.wire} className="border-t border-rule divide-y divide-rule">
           {startedShares.map((child) => (<MyContributionRow key={child.id} share={child} groupID={groupID} onUnshare={onUnshare} unsharing={unsharing} helperGroups={helperGroupsByRowID.get(child.id)} onRefreshOrigin={onRefreshOrigin}/>))}
         </div>
       </SessionGroupDisclosure>
@@ -221,7 +222,7 @@ export default function CollectiveTranscriptLibrary({ groupID, transcripts, canR
     }) {
         return <div role="alert" className="text-[length:var(--fs-body)] text-danger px-5 py-3"><p>could not read saved transcript groups: {query.error?.message}</p><button type="button" className="btn btn-secondary btn-sm" disabled={query.isFetching} onClick={() => void query.refetch()}>try again</button></div>;
     }
-    return <div className="flex flex-col gap-4 min-w-0" data-testid="collective-transcript-library">
+    return <div className="flex flex-col gap-4 min-w-0" data-testid={CollectiveLibraryTestId.Library.wire}>
     {canRead && (transcripts.length > 0 || fallback.length > 0 || grouped.remainingItems > 0 || grouped.isError) && <div className="on-collective-library-panel">
       <SessionGroupDisclosure label="transcript groups" collapsedLabel="transcript groups" expanded={expanded} onToggle={() => setExpanded((open) => !open)} rowsID={`collective-library-${groupID}`} testID={CollectiveLibraryTestId.Disclosure.wire} bare>
         <div id={`collective-library-${groupID}`}>

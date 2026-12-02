@@ -11,6 +11,7 @@ import { childSessionGroupLabel, childSessionGroupSelectionLabel } from "@/lib/c
 import TriStateCheckbox from "./TriStateCheckbox";
 import MetaItems from "@/components/MetaItems";
 import { ContributeLabel, countOf } from "./contributeLabel";
+import { ContributeRowTestId } from "./contributeTestId";
 import { ChildSessionDisclosureTestId } from "@/components/transcript/childSessionDisclosureTestId";
 import { TreeRail, useTreeRail, type RailRow } from "./treeRail";
 
@@ -100,7 +101,7 @@ function SessionRow({
         isActive ? "bg-surface-hover" : "hover:bg-surface-hover"
       }`}
       data-preview-active={isActive || undefined}
-      data-testid={`contribute-session-row-${session.id}`}
+      data-testid={ContributeRowTestId.session(session.id)}
     >
       <TriStateCheckbox
         state={state}
@@ -149,13 +150,13 @@ function SessionRow({
         )}
         expanded={childrenOpen}
         onToggle={() => onToggleChildren(session.id)}
-        rowsID={`contribute-child-sessions-${session.id}`}
+        rowsID={ContributeRowTestId.childSessions(session.id)}
         testID={ChildSessionDisclosureTestId.Root.wire}
         bare
         indent
       >
         <div
-          id={`contribute-child-sessions-${session.id}`}
+          id={ContributeRowTestId.childSessions(session.id)}
           data-testid={ChildSessionDisclosureTestId.Rows.wire}
           className="contribute-subtree"
         >
@@ -246,7 +247,7 @@ function GroupRow({
       <h3
         ref={groupRef}
         className="flex items-center gap-3 px-4 py-2 font-mono text-sm text-ink-3"
-        data-testid={`contribute-group-row-${node.id}`}
+        data-testid={ContributeRowTestId.group(node.id)}
       >
         <TriStateCheckbox
           state={state}
@@ -437,9 +438,9 @@ export default function ContributeTree({
           onChange={(e) =>
             onFiltersChange({ ...filters, harness: e.target.value === "" ? null : e.target.value })
           }
-          aria-label="filter by harness"
+          aria-label={ContributeLabel.FilterByHarness.wire}
         >
-          <option value="">every harness</option>
+          <option value="">{ContributeLabel.EveryHarness.wire}</option>
           {[...harnessCounts.entries()].map(([harness, count]) => (
             <option key={harness} value={harness}>
               {harness} ({count})

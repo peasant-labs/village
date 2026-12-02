@@ -6,6 +6,7 @@ import { makeTranscriptFixture } from "@/test/transcriptRowFixture";
 import { installGroupRouteREST, renderGroupDetailRoute, type GroupRouteFixture } from "@/test/mountedGroupRoute";
 import { loadCollectiveRemovalAccountFixtures } from "@/test/collectiveRemovalAccountFixtures";
 import { profileOwner } from "@/test/publicOwnerFixture";
+import { CollectiveLibraryTestId } from "@/components/group/collectiveLibraryTestId";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); clearAuthTokenCookie(); });
 
@@ -33,8 +34,8 @@ for (const testCase of loadCollectiveRemovalAccountFixtures()) {
     }));
     setAuthTokenCookie("first-credential");
     const client = await renderGroupDetailRoute(world.groupId);
-    fireEvent.click(await screen.findByTestId("collective-library-disclosure-toggle"));
-    const library = await screen.findByTestId("collective-transcript-library");
+    fireEvent.click(await screen.findByTestId(CollectiveLibraryTestId.DisclosureToggle.wire));
+    const library = await screen.findByTestId(CollectiveLibraryTestId.Library.wire);
     await screen.findByText("private-own");
     fireEvent.click(within(library).getByRole("checkbox", { name: "select all" }));
     fireEvent.click(within(library).getByRole("button", { name: "remove selected (2)" }));

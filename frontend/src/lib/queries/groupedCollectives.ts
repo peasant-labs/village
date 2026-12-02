@@ -7,6 +7,7 @@ import {
 } from "@peasant-labs/schema";
 import { useAuth } from "@/providers/AuthProvider";
 import { api } from "../api";
+import { CONTRIBUTABLE_KEY_ROOT } from "./contributionReads";
 
 /** Parsed filters owned by the collective route, not by a helper disclosure. */
 export interface CollectiveListFilters {
@@ -109,7 +110,7 @@ export function useGroupedCollective(groupId: string, filters: CollectiveListFil
 }
 
 export function useGroupedContributable(groupId: string, filters: CollectiveListFilters, enabled = true) {
-  return useCollectiveReadPaged("group-contributable", groupId, "/contributable", filters, enabled, (raw) => {
+  return useCollectiveReadPaged(CONTRIBUTABLE_KEY_ROOT, groupId, "/contributable", filters, enabled, (raw) => {
     const response = zVillageGroupedContributableResponse.parse(raw);
     if (response.group_id !== groupId) {
       throw new Error("collective grouped contribution read refused before caching: the response identifies a different collective; no selectable rows were retained; refresh the originating collective list");

@@ -2,6 +2,8 @@ import { useMemo } from "react";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { closed } from "@peasant-labs/fairtrade/closed-value";
 import {
+  VillageContributableView,
+  VillageContributionErrorCode,
   zVillageContributionFamilyMember,
   zVillageContributionPageResponse,
   zVillageContributionProjectPage,
@@ -69,7 +71,7 @@ export class ContributionDeploymentError extends Error {
 const ContributionReadValues = {
   Page: closed("page", "the contribution page"),
   Projects: closed("projects", "the project list"),
-  Snapshot: closed("snapshot", "the project snapshot"),
+  Snapshot: closed(VillageContributableView.Snapshot, "the project snapshot"),
 } as const;
 export type ContributionRead = (typeof ContributionReadValues)[keyof typeof ContributionReadValues];
 export const ContributionRead = ContributionReadValues;
@@ -248,13 +250,15 @@ export function classifyContributionReadError(err: unknown, read: ContributionRe
     if (err.status === 413) {
       // The snapshot's own size limit is the only 413 the new reads give. Any
       // other 413 is the flat read's cap, which only an older backend serves.
-      if (read === ContributionRead.Snapshot && err.code === "snapshot_too_large") return { kind: ContributionReadFailureKind.TooLarge };
+      if (read === ContributionRead.Snapshot && err.code === VillageContributionErrorCode.SnapshotTooLarge) return { kind: ContributionReadFailureKind.TooLarge };
       return { kind: ContributionReadFailureKind.Deployment, message: `the ${read.wire} read was refused as too large without the snapshot limit code; the backend deployment is incomplete` };
     }
-    if (read === ContributionRead.Projects && (err.status === 404 || err.status === 405)) {
+    // Only a 404 without the server's own error message is a missing route: a
+    // 404 the handler wrote (an unknown collective, say) is an ordinary failure.
+    if (read === ContributionRead.Projects && ((err.status === 404 && !err.fromServer) || err.status === 405)) {
       return { kind: ContributionReadFailureKind.Deployment, message: "the project list is not served; the backend deployment is incomplete" };
     }
-    if (read === ContributionRead.Snapshot && err.status === 503 && (err.code === "snapshot_timeout" || err.code === "snapshot_busy")) {
+    if (read === ContributionRead.Snapshot && err.status === 503 && (err.code === VillageContributionErrorCode.SnapshotTimeout || err.code === VillageContributionErrorCode.SnapshotBusy)) {
       return { kind: ContributionReadFailureKind.Busy };
     }
     return { kind: ContributionReadFailureKind.Failed, message: err.message };
@@ -268,7 +272,7 @@ function setFilters(query: URLSearchParams, filters: ContributionFilters): void 
 }
 
 export function contributionPagePath(groupId: string, filters: ContributionPageFilters, cursor?: string): string {
-  const query = new URLSearchParams({ view: "paged", limit: String(CONTRIBUTION_PAGE_ROOTS) });
+  const query = new URLSearchParams({ view: VillageContributableView.Paged, limit: String(CONTRIBUTION_PAGE_ROOTS) });
   setFilters(query, filters);
   if (filters.project_hash) query.set("project_hash", filters.project_hash);
   if (cursor) query.set("cursor", cursor);
@@ -283,14 +287,19 @@ export function contributionProjectsPath(groupId: string, filters: ContributionF
 }
 
 export function contributionSnapshotPath(groupId: string, projectHash: string, filters: ContributionFilters): string {
-  const query = new URLSearchParams({ view: "snapshot", project_hash: projectHash });
+  const query = new URLSearchParams({ view: VillageContributableView.Snapshot, project_hash: projectHash });
   setFilters(query, filters);
   return `/collectives/${encodeURIComponent(groupId)}/contributable?${query.toString()}`;
 }
 
-/** The query-key root every contribution read shares, so a submission's
- *  invalidation of `["group-contributable", groupId]` refreshes all of them. */
-const KEY_ROOT = "group-contributable";
+/** The query-key root every read of a collective's contributable sessions
+ *  shares, so one invalidation of {@link contributableKey} refreshes them all. */
+export const CONTRIBUTABLE_KEY_ROOT = "group-contributable";
+
+/** The query-key prefix of every contributable read for one collective. */
+export function contributableKey(groupId: string): readonly [typeof CONTRIBUTABLE_KEY_ROOT, string] {
+  return [CONTRIBUTABLE_KEY_ROOT, groupId];
+}
 
 /**
  * The paged families, one page at a time. A later page resumes from the
@@ -300,7 +309,7 @@ const KEY_ROOT = "group-contributable";
 export function useContributionPages(groupId: string, filters: ContributionPageFilters) {
   const { user, isLoading } = useAuth();
   const client = useQueryClient();
-  const queryKey = [KEY_ROOT, groupId, "paged", user?.id ?? "anonymous", filters] as const;
+  const queryKey = [...contributableKey(groupId), ContributionRead.Page.wire, user?.id ?? "anonymous", filters] as const;
   const query = useInfiniteQuery({
     queryKey,
     queryFn: async ({ pageParam, signal }) =>
@@ -330,7 +339,7 @@ export function useContributionPages(groupId: string, filters: ContributionPageF
 export function useContributionProjects(groupId: string, filters: ContributionFilters) {
   const { user, isLoading } = useAuth();
   const client = useQueryClient();
-  const queryKey = [KEY_ROOT, groupId, "projects", user?.id ?? "anonymous", filters] as const;
+  const queryKey = [...contributableKey(groupId), ContributionRead.Projects.wire, user?.id ?? "anonymous", filters] as const;
   const query = useInfiniteQuery({
     queryKey,
     queryFn: async ({ pageParam, signal }) =>

@@ -232,7 +232,7 @@ export function classifyRefusal(err: unknown, signal?: AbortSignal): Refusal {
     case 403:
       // A request-level refusal: the code says which, and anything else is
       // still a refusal of the whole request.
-      return { kind: RefusalKind.Stop, reason: err.code === "policy" ? ContributionStopReason.Policy : ContributionStopReason.Membership, message };
+      return { kind: RefusalKind.Stop, reason: err.code === VillageContributionErrorCode.Policy ? ContributionStopReason.Policy : ContributionStopReason.Membership, message };
     case 404:
       // The handler names a deleted collective in its own words; a route the
       // server does not mount answers with the router's plain-text default.
@@ -305,6 +305,13 @@ export async function runContribution(input: ContributionRunInput): Promise<Cont
         const refusal = classifyRefusal(err, signal);
         if (refusal.kind === RefusalKind.Stop) {
           stopped = { reason: refusal.reason, ...(refusal.message ? { message: refusal.message } : {}) };
+          // A request cancelled in flight may still have been written, so its
+          // records are unconfirmed rather than unattempted: they stay
+          // selected, and a resend is safe because the server answers a record
+          // already shared as already shared.
+          if (refusal.reason === ContributionStopReason.Cancelled) {
+            for (const record of pending) settle(record.id, { bucket: "failed", reason: ContributionFailureReason.Unconfirmed });
+          }
           break;
         }
         if (refusal.kind === RefusalKind.FailAll) {

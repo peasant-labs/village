@@ -11,6 +11,7 @@ import {
 } from "@peasant-labs/fairtrade/ui";
 import type { HelperGroupSummary, VillageSessionListItem } from "@peasant-labs/schema";
 import { useHelperGroupMembers } from "@/lib/queries/helperGroups";
+import { listedTranscriptTitle } from "@/lib/untitledTranscript";
 
 /**
  * The Village host for Fairtrade's canonical helper-group primitives.
@@ -214,7 +215,7 @@ export function ScopedHelperGroup({
       return (
         <HelperThreadRow
           id={session.id}
-          title={session.title ?? "untitled transcript"}
+          title={listedTranscriptTitle(session.title)}
           provider={session.model_provider}
           inputSubmissionCount={session.input_submission_count ?? undefined}
           turnCount={session.displayed_turn_count ?? undefined}
@@ -465,7 +466,7 @@ export function ScopedHelperGroupedRow({
       owner={
         <HelperThreadRow
           id={session.id}
-          title={session.title ?? "untitled transcript"}
+          title={listedTranscriptTitle(session.title)}
           provider={session.model_provider}
           inputSubmissionCount={session.input_submission_count ?? undefined}
           turnCount={session.displayed_turn_count ?? undefined}

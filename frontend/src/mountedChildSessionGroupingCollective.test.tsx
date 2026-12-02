@@ -25,6 +25,7 @@ import {
 } from "@/test/childSessionGroupingFixtures";
 import { profileOwner } from "@/test/publicOwnerFixture";
 import { resolvedParentTranscriptIDs } from "@/test/parentTranscriptFixture";
+import { CollectiveLibraryTestId } from "@/components/group/collectiveLibraryTestId";
 
 /**
  * Mounted evidence for a session that another session started, on the REAL
@@ -62,7 +63,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-function library(): HTMLElement { const element = document.querySelector<HTMLElement>('[data-testid="collective-transcript-library"]'); if (!element) throw new Error("the real collective page did not mount its transcript library"); return element; }
+function library(): HTMLElement { const element = document.querySelector<HTMLElement>(`[data-testid="${CollectiveLibraryTestId.Library.wire}"]`); if (!element) throw new Error("the real collective page did not mount its transcript library"); return element; }
 
 const fixtures = loadChildSessionGroupingFixtures();
 
@@ -227,7 +228,7 @@ async function renderCollectiveDetail(
   });
   await renderGroupDetailRoute(GROUP_ID);
   await flush();
-  if (fixtureRows.length > 0) await userEvent.click(await screen.findByTestId("collective-library-disclosure-toggle"));
+  if (fixtureRows.length > 0) await userEvent.click(await screen.findByTestId(CollectiveLibraryTestId.DisclosureToggle.wire));
   return requests;
 }
 

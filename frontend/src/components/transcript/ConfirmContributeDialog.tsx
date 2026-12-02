@@ -7,6 +7,7 @@ import IntegrityDisclosure from "./IntegrityDisclosure";
 import { countOf } from "@/components/contribute/contributeLabel";
 import { ConfirmContributeLabel } from "./confirmContributeLabel";
 import { ConfirmContributeTestId } from "./confirmContributeTestId";
+import { listedTranscriptTitle } from "@/lib/untitledTranscript";
 
 interface CollectiveTarget {
   id: string;
@@ -113,7 +114,7 @@ export default function ConfirmContributeDialog({
         <ul>
           {listed.map((t) => (
             <li key={t.id}>
-              <span className="cns-list-name">{t.title || "Untitled"}</span>
+              <span className="cns-list-name">{listedTranscriptTitle(t.title)}</span>
               <FileText
                 size={14}
                 aria-hidden

@@ -64,8 +64,10 @@ export async function api<T>(
   });
 
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new ApiError(res.status, body.error || `API error: ${res.status}`, body);
+    // A JSON `null` body is as empty as an unparseable one.
+    const body = ((await res.json().catch(() => null)) ?? {}) as { error?: unknown; code?: unknown; details?: unknown };
+    const message = typeof body.error === "string" && body.error !== "" ? body.error : `API error: ${res.status}`;
+    throw new ApiError(res.status, message, body);
   }
 
   return res.json();

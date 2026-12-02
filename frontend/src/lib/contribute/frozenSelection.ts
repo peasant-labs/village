@@ -43,6 +43,13 @@ export const EMPTY_SELECTION: FrozenSelection = new Map();
  * approved. The set is the contract's `VillageContributionStatus`, the status a
  * contribution holds while it is open, so this reads the contract's own list.
  * A closed attempt (rejected, retracted, revoked) leaves the row selectable.
+ *
+ * A snapshot record carries `latest_status` but not the `already_shared` flag a
+ * loaded row has, so {@link mergeSnapshot} reads liveness this way. That is a
+ * comparison against the contract's list, not a second copy of the server's
+ * rule: the backend pins its own live set to the same contract list, and its
+ * consistency test checks that this reading agrees with `already_shared` and
+ * with each project's `selectable_count`.
  */
 export function isLiveStatus(status: VillageShareStatus | undefined): boolean {
   return status !== undefined && zVillageContributionStatus.safeParse(status).success;

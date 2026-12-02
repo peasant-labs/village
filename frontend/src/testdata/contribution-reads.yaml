@@ -175,8 +175,8 @@ decode:
     body: { group_id: $group, project_hash: $pB, count: 0, records: [] }
     expect: { deployment: a different project }
 
-# A thrown ApiError (status, optional code) or a network failure, and the kind
-# the page acts on.
+# A thrown ApiError (status, optional code, optional server error message) or a
+# network failure, and the kind the page acts on.
 classify:
   - { name: the-snapshot-size-limit-asks-to-narrow, read: snapshot, status: 413, code: snapshot_too_large, kind: too_large }
   - { name: a-bare-413-on-the-snapshot-is-an-old-backend, read: snapshot, status: 413, kind: deployment }
@@ -184,6 +184,7 @@ classify:
   - { name: a-413-with-the-snapshot-code-on-the-paged-read-is-still-an-old-backend, read: page, status: 413, code: snapshot_too_large, kind: deployment }
   - { name: a-404-from-the-picker-is-an-incomplete-deployment, read: projects, status: 404, kind: deployment }
   - { name: a-405-from-the-picker-is-an-incomplete-deployment, read: projects, status: 405, kind: deployment }
+  - { name: a-404-the-picker-route-wrote-is-an-ordinary-failure, read: projects, status: 404, error: collective not found, kind: failed }
   - { name: a-404-from-the-paged-read-is-an-ordinary-failure, read: page, status: 404, kind: failed }
   - { name: a-snapshot-timeout-is-busy, read: snapshot, status: 503, code: snapshot_timeout, kind: busy }
   - { name: a-busy-snapshot-is-busy, read: snapshot, status: 503, code: snapshot_busy, kind: busy }

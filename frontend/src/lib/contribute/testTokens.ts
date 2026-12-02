@@ -6,6 +6,9 @@
 export const GROUP_ID = "0c0c0c0c-0000-4000-8000-000000000001";
 export const OTHER_GROUP_ID = "0c0c0c0c-0000-4000-8000-000000000002";
 
+/** The word a contribution fixture's decode case uses for a body the decoder accepts. */
+export const DECODE_ACCEPTED = "ok";
+
 /** "t7" -> a transcript id ending in 7. */
 export function transcriptIdOf(token: string): string {
   const n = Number(token.replace(/^\$?t/, ""));
