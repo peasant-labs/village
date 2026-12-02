@@ -26,6 +26,9 @@ requiredPathCases:
   - artifacts-segment-is-named-by-the-local-directory
   - recorded-path-outside-artifacts-directory-is-rejected
   - traversal-after-artifacts-segment-is-rejected
+  - sibling-prefix-directory-is-rejected
+  - container-traversal-to-sibling-prefix-is-rejected
+  - artifacts-directory-itself-is-rejected
 
 requiredReportCases:
   - container-report-resolves-every-file
@@ -40,16 +43,36 @@ requiredWalkCases:
   - flaky-retry-picks-final-attempt
   - persistent-retry-failure-picks-final-attempt
   - skipped-test-with-empty-results
+  - skipped-test-with-expected-status-and-empty-results
+  - unrun-test-with-empty-results-and-no-status
+
+requiredStatusCases:
+  - passed-is-not-failed
+  - skipped-is-not-failed
+  - undefined-status-is-not-failed
+  - failed-is-failed
+  - timed-out-is-failed
+  - interrupted-is-failed
 
 requiredFfmpegCases:
   - playwright-browsers-path-ffmpeg-linux
   - home-cache-ffmpeg
+  - custom-browsers-path-miss-falls-back-to-home-cache
   - system-ffmpeg-on-path-when-cache-absent
   - null-when-ffmpeg-unavailable
 
 requiredRenderCases:
   - all-passed-renders-collapsed-details
   - failed-journey-renders-open-details
+  - skipped-and-undefined-status-journeys-render-collapsed
+  - timed-out-journey-renders-expanded-with-run-unknown-and-problem
+
+requiredRealFsCases:
+  - three-arg-custom-exists-enforces-symlink-confinement
+  - direct-local-file-symlink-escaping-artifacts-dir-is-rejected
+  - escaping-subdirectory-symlink-is-rejected
+  - existing-subdirectory-inside-artifacts-dir-is-rejected
+  - valid-file-inside-artifacts-dir-resolves
 
 pathCases:
   - name: container-path-re-roots-to-local
@@ -161,6 +184,39 @@ pathCases:
     recorded: /__w/village/village/frontend/scripts/journey/.artifacts/../reviewed/package.json
     present:
       - /home/runner/work/village/village/reviewed/package.json
+    want: null
+    probed: []
+
+  - name: sibling-prefix-directory-is-rejected
+    why: >-
+      A sibling directory whose name begins with the artifacts directory prefix
+      must never satisfy confinement even if its file exists on disk.
+    artifactsDir: /home/runner/work/village/village/notes
+    recorded: /home/runner/work/village/village/notes-evil/secret.png
+    present:
+      - /home/runner/work/village/village/notes-evil/secret.png
+    want: null
+    probed: []
+
+  - name: container-traversal-to-sibling-prefix-is-rejected
+    why: >-
+      A container path traversing into a sibling directory sharing the artifacts
+      directory prefix must be rejected before probing disk.
+    artifactsDir: /home/runner/work/village/village/notes
+    recorded: /__w/village/village/frontend/scripts/journey/.artifacts/../notes-evil/secret.png
+    present:
+      - /home/runner/work/village/village/notes-evil/secret.png
+    want: null
+    probed: []
+
+  - name: artifacts-directory-itself-is-rejected
+    why: >-
+      The artifacts directory root itself is not an attachment file and must
+      never be probed or accepted as a media attachment.
+    artifactsDir: /home/runner/work/village/village/notes
+    recorded: /home/runner/work/village/village/notes
+    present:
+      - /home/runner/work/village/village/notes
     want: null
     probed: []
 
@@ -420,8 +476,9 @@ walkCases:
 
   - name: skipped-test-with-empty-results
     why: >-
-      Playwright can emit an empty results array for skipped specs; walking such a
-      test must return an empty attachments list without throwing.
+      Playwright can emit an empty results array for skipped specs while
+      recording status: skipped on the test entry; walkTests must propagate the
+      skipped status so summary counts include it.
     report:
       suites:
         - specs:
@@ -429,12 +486,88 @@ walkCases:
               file: skip.journey.mjs
               tests:
                 - projectName: light
+                  status: skipped
                   results: []
     want:
       - title: skipped journey
         file: skip.journey.mjs
         project: light
+        status: skipped
         attachments: []
+
+  - name: skipped-test-with-expected-status-and-empty-results
+    why: >-
+      When Playwright emits expectedStatus: skipped on a test with empty
+      results, walkTests must preserve skipped status for fallback counts.
+    report:
+      suites:
+        - specs:
+            - title: expected skipped journey
+              file: skip.journey.mjs
+              tests:
+                - projectName: dark
+                  expectedStatus: skipped
+                  results: []
+    want:
+      - title: expected skipped journey
+        file: skip.journey.mjs
+        project: dark
+        status: skipped
+        attachments: []
+
+  - name: unrun-test-with-empty-results-and-no-status
+    why: >-
+      An unrun test with empty results and no test-level status leaves status
+      undefined and attachments empty without being counted as failed.
+    report:
+      suites:
+        - specs:
+            - title: unrun journey
+              file: unrun.journey.mjs
+              tests:
+                - projectName: light
+                  results: []
+    want:
+      - title: unrun journey
+        file: unrun.journey.mjs
+        project: light
+        attachments: []
+
+statusCases:
+  - name: passed-is-not-failed
+    why: Passed test status is neither failed nor skipped.
+    status: passed
+    wantFailed: false
+    wantSkipped: false
+
+  - name: skipped-is-not-failed
+    why: Skipped test status counts as skipped and must not mark a run failed.
+    status: skipped
+    wantFailed: false
+    wantSkipped: true
+
+  - name: undefined-status-is-not-failed
+    why: Unrun tests without a recorded status must not mark a run failed.
+    wantFailed: false
+    wantSkipped: false
+
+  - name: failed-is-failed
+    why: Failed Playwright tests must be reported as failures.
+    status: failed
+    wantFailed: true
+    wantSkipped: false
+
+  - name: timed-out-is-failed
+    why: Timed-out Playwright tests must be reported as failures.
+    status: timedOut
+    wantFailed: true
+    wantSkipped: false
+
+  - name: interrupted-is-failed
+    why: Interrupted Playwright tests must be reported as failures.
+    status: interrupted
+    wantFailed: true
+    wantSkipped: false
 
 ffmpegCases:
   - name: playwright-browsers-path-ffmpeg-linux
@@ -475,6 +608,27 @@ ffmpegCases:
     executable: []
     want: /home/runner/.cache/ms-playwright/ffmpeg-1011/ffmpeg
 
+  - name: custom-browsers-path-miss-falls-back-to-home-cache
+    why: >-
+      When PLAYWRIGHT_BROWSERS_PATH exists but holds no matching ffmpeg-*
+      directory, discovery continues to ~/.cache/ms-playwright.
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: /opt/ms-playwright
+    home: /home/runner
+    dirs:
+      /opt/ms-playwright:
+        - name: ffmpeg-1011
+          dir: false
+      /home/runner/.cache/ms-playwright:
+        - name: ffmpeg-1011
+          dir: true
+    present:
+      - /opt/ms-playwright
+      - /home/runner/.cache/ms-playwright
+      - /home/runner/.cache/ms-playwright/ffmpeg-1011/ffmpeg-linux
+    executable: []
+    want: /home/runner/.cache/ms-playwright/ffmpeg-1011/ffmpeg-linux
+
   - name: system-ffmpeg-on-path-when-cache-absent
     why: >-
       The evidence job runs on ubuntu-latest outside the Playwright container,
@@ -505,8 +659,6 @@ renderCases:
       When every journey passes, each journey's media block starts collapsed in a
       <details> element so PR comments stay compact.
     input:
-      labels:
-        - explore › filters list by provider
       media:
         - label: explore › filters list by provider
           theme: dark
@@ -519,7 +671,7 @@ renderCases:
           image: /notes/light.png
           video: null
       failed: []
-      mediaNote: []
+      problem: null
       runId: "12345"
       runUrl: https://github.com/peasant-labs/village/actions/runs/12345
       sha7: abc1234
@@ -557,9 +709,6 @@ renderCases:
       and that journey's block uses <details open> while passing journeys stay
       collapsed.
     input:
-      labels:
-        - transcript › opens a stored transcript
-        - explore › filters list by provider
       media:
         - label: transcript › opens a stored transcript
           theme: dark
@@ -584,7 +733,7 @@ renderCases:
       failed:
         - project: dark
           title: opens a stored transcript
-      mediaNote: []
+      problem: null
       runId: "999"
       runUrl: https://github.com/peasant-labs/village/actions/runs/999
       sha7: def5678
@@ -635,3 +784,269 @@ renderCases:
       </details>
 
       ---
+
+  - name: skipped-and-undefined-status-journeys-render-collapsed
+    why: >-
+      Skipped and unrun journeys do not fail the run, so both render collapsed
+      under <details> with a passed heading.
+    input:
+      media:
+        - label: skip › skipped journey
+          theme: light
+          status: skipped
+          image: null
+          video: null
+        - label: unrun › unrun journey
+          theme: dark
+          image: null
+          video: null
+      failed: []
+      problem: null
+      runId: "200"
+      runUrl: https://github.com/peasant-labs/village/actions/runs/200
+      sha7: "1112223"
+      imageUrls: {}
+      videoUrls: {}
+    want: |-
+      # journey results: all passed
+
+      workflow run: [200](https://github.com/peasant-labs/village/actions/runs/200)
+      commit: 1112223
+
+      <h3>skip › skipped journey — passed</h3>
+      <details>
+      <summary>validation media</summary>
+
+      ---
+
+
+      </details>
+
+      ---
+
+      <h3>unrun › unrun journey — passed</h3>
+      <details>
+      <summary>validation media</summary>
+
+      ---
+
+
+      </details>
+
+      ---
+
+  - name: timed-out-journey-renders-expanded-with-run-unknown-and-problem
+    why: >-
+      A timedOut journey expands with <details open>, renders workflow run:
+      unknown when runUrl is absent, includes the media problem banner, omits
+      missing upload URLs cleanly, and renders extra themes present in media.
+    input:
+      media:
+        - label: project › timed out journey
+          theme: dark
+          status: timedOut
+          image: /notes/missing-upload.png
+          video: null
+        - label: project › timed out journey
+          theme: high-contrast
+          status: passed
+          image: /notes/hc.png
+          video: /notes/hc.mp4
+      failed:
+        - project: dark
+          title: timed out journey
+      problem: "no screenshots or clips: the report lists 1, but none of them is in the downloaded artifact."
+      runId: null
+      runUrl: null
+      sha7: "4445556"
+      imageUrls:
+        /notes/hc.png: https://uploads.invalid/hc.png
+      videoUrls:
+        /notes/hc.mp4: https://uploads.invalid/hc.mp4
+    want: |-
+      # journey results: 1 failed
+
+      workflow run: unknown
+      commit: 4445556
+
+      **no screenshots or clips: the report lists 1, but none of them is in the downloaded artifact.**
+
+      Failing:
+      - [dark] timed out journey
+
+      <h3>project › timed out journey — failed</h3>
+      <details open>
+      <summary>validation media</summary>
+
+      ---
+
+      ![high-contrast](https://uploads.invalid/hc.png)
+
+      [clip](https://uploads.invalid/hc.mp4)
+
+
+      </details>
+
+      ---
+
+realFsCases:
+  - name: three-arg-custom-exists-enforces-symlink-confinement
+    why: >-
+      Passing a custom exists predicate without overriding realpath still uses
+      realpathSync by default so escaping symlinks fail closed.
+    dirName: notes
+    dirs:
+      - notes/results
+      - outside
+    files:
+      - outside/secret.png
+    symlinks:
+      - link: notes/results/escape.png
+        target: outside/secret.png
+    recordedRel: notes/results/escape.png
+    useCustomExists: true
+    wantRel: null
+
+  - name: direct-local-file-symlink-escaping-artifacts-dir-is-rejected
+    why: >-
+      A direct local path inside notes/ that is a symlink pointing outside
+      notes/ must be rejected via realpathSync.
+    dirName: notes
+    dirs:
+      - notes/results
+      - outside
+    files:
+      - outside/secret.png
+    symlinks:
+      - link: notes/results/escape.png
+        target: outside/secret.png
+    recordedRel: notes/results/escape.png
+    useCustomExists: false
+    wantRel: null
+
+  - name: escaping-subdirectory-symlink-is-rejected
+    why: >-
+      A symlinked subdirectory inside notes/ whose target sits outside notes/
+      must be rejected when resolving files beneath it.
+    dirName: notes
+    dirs:
+      - notes
+      - outside
+    files:
+      - outside/secret.png
+    symlinks:
+      - link: notes/results
+        target: outside
+    recordedRel: notes/results/secret.png
+    useCustomExists: false
+    wantRel: null
+
+  - name: existing-subdirectory-inside-artifacts-dir-is-rejected
+    why: >-
+      An existing subdirectory inside notes/ is not a regular file and must
+      return null rather than causing readFileSync to fail with EISDIR later.
+    dirName: notes
+    dirs:
+      - notes/results
+    files: []
+    symlinks: []
+    recordedRel: notes/results
+    useCustomExists: false
+    wantRel: null
+
+  - name: valid-file-inside-artifacts-dir-resolves
+    why: >-
+      A regular file inside notes/ passes confinement, realpathSync, and
+      statSync.isFile checks and resolves to its full path.
+    dirName: notes
+    dirs:
+      - notes/results/explore-dark
+    files:
+      - notes/results/explore-dark/test-finished-1.png
+    symlinks: []
+    recordedRel: notes/results/explore-dark/test-finished-1.png
+    useCustomExists: false
+    wantRel: notes/results/explore-dark/test-finished-1.png
+
+cliSmokeCase:
+  why: >-
+    End-to-end subprocess check running ci-post-evidence.mjs against a real
+    temp EVIDENCE_DIR with a stub gh CLI to verify final-attempt retry
+    selection, renamed notes confinement, escaping symlink rejection, and
+    summary rendering together.
+  script: ci-post-evidence.mjs
+  dirName: notes
+  reportFile: report.json
+  ghBinDir: bin
+  ghName: gh
+  ghLogName: gh-call.json
+  ghLogEnvVar: GH_STUB_LOG
+  pathEnvKey: PATH
+  pathSeparator: ":"
+  evidenceDirEnvKey: EVIDENCE_DIR
+  dirs:
+    - notes/results/explore-dark
+    - notes/results/transcript-dark
+    - outside
+    - bin
+  files:
+    - notes/results/explore-dark/test-finished-1.png
+    - outside/secret.png
+  symlinks:
+    - link: notes/results/transcript-dark/escape.png
+      target: outside/secret.png
+  ghStub: |
+    #!/usr/bin/env node
+    const { readFileSync, writeFileSync } = require('node:fs')
+    const args = process.argv.slice(2)
+    if (args[0] === 'api') process.exit(1)
+    const idx = args.indexOf('--body-file')
+    const body = idx >= 0 ? readFileSync(args[idx + 1], 'utf8') : ''
+    writeFileSync(process.env.GH_STUB_LOG, JSON.stringify({ args, body }))
+  env:
+    GH_TOKEN: ghp_smoke_test_token
+    JOURNEY_APP_TOKEN: ""
+    PR_NUMBER: "460"
+    GITHUB_REPOSITORY: peasant-labs/village
+    GITHUB_RUN_ID: "98765"
+    GITHUB_SHA: "0123456789abcdef"
+  report:
+    suites:
+      - specs:
+          - title: retries flaky pass
+            file: explore.journey.mjs
+            tests:
+              - projectName: dark
+                results:
+                  - status: failed
+                    attachments:
+                      - contentType: image/png
+                        path: /__w/village/village/frontend/scripts/journey/.artifacts/results/explore-dark/missing-retry0.png
+                  - status: passed
+                    attachments:
+                      - contentType: image/png
+                        path: /__w/village/village/frontend/scripts/journey/.artifacts/results/explore-dark/test-finished-1.png
+          - title: escapes artifacts dir
+            file: transcript.journey.mjs
+            tests:
+              - projectName: dark
+                results:
+                  - status: failed
+                    attachments:
+                      - contentType: image/png
+                        path: /__w/village/village/frontend/scripts/journey/.artifacts/results/transcript-dark/escape.png
+          - title: skipped empty results
+            file: skip.journey.mjs
+            tests:
+              - projectName: light
+                status: skipped
+                results: []
+  wantAttachRel: notes/results/explore-dark/test-finished-1.png
+  forbidAttachRel: notes/results/transcript-dark/escape.png
+  wantBodyIncludes:
+    - "## workflow 98765: journey results, 1 failed"
+    - "**1 passed**, **1 failed**, 1 skipped (both themes)."
+    - "- [dark] escapes artifacts dir"
+    - "explore.journey › retries flaky pass"
+    - "transcript.journey › escapes artifacts dir"
+    - "skip.journey › skipped empty results"

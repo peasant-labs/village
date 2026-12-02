@@ -14,10 +14,11 @@
  * otherwise force several comments. If a direct upload is unavailable, it falls
  * back to `gh --attach` tables, then to a text-only comment.
  *
- * The journey job records container paths in report.json; each one that does not
- * exist here is re-rooted under EVIDENCE_DIR (the downloaded artifact directory).
- * (evidence-paths.mjs). When the report lists media and none of it is on disk, the
- * run gets an ::error:: annotation and the comment says so.
+ * The journey job records container paths in report.json; evidence-paths.mjs
+ * confines direct paths within EVIDENCE_DIR or re-roots container /.artifacts/
+ * paths under EVIDENCE_DIR (verified via realpathSync without probing outside
+ * paths). When the report lists media and none of it is on disk, the run gets
+ * an ::error:: annotation and the comment says so.
  *
  * env: GH_TOKEN (primary, must be a user token to upload), JOURNEY_APP_TOKEN
  *      (fallback), PR_NUMBER, GITHUB_REPOSITORY, GITHUB_SERVER_URL, GITHUB_RUN_ID
@@ -27,7 +28,20 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { PLAYWRIGHT_STATUS, buildRunContent, collectMedia, findFfmpeg, isFailedStatus, walkTests } from './evidence-paths.mjs'
+import {
+  PLAYWRIGHT_STATUS,
+  buildRunContent,
+  collectMedia,
+  deriveLabels,
+  deriveThemes,
+  findFfmpeg,
+  findMediaCell,
+  formatFailingLines,
+  formatProblemNote,
+  isFailedStatus,
+  isSkippedStatus,
+  walkTests,
+} from './evidence-paths.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ARTIFACTS = process.env.EVIDENCE_DIR ? resolve(process.env.EVIDENCE_DIR) : join(HERE, '.artifacts')
@@ -53,16 +67,14 @@ const runGh = (args, token, opts = {}) =>
 const tests = walkTests(JSON.parse(readFileSync(REPORT, 'utf8')))
 const failed = tests.filter((t) => isFailedStatus(t.status))
 const passed = tests.filter((t) => t.status === PLAYWRIGHT_STATUS.passed)
-const skipped = tests.filter((t) => t.status === PLAYWRIGHT_STATUS.skipped)
+const skipped = tests.filter((t) => isSkippedStatus(t.status))
 
 const evidence = collectMedia(tests, ARTIFACTS)
 if (evidence.problem) console.log(`::error title=journey evidence::${evidence.problem}`)
-const mediaNote = evidence.problem ? ['', `**${evidence.problem}**`] : []
 const label = (t) => `${basename(t.file || 'journey').replace(/\.[^.]+$/, '')} › ${t.title}`
 const media = evidence.media.map(({ test: t, image, video }) => ({ label: label(t), theme: t.project, status: t.status, image, video }))
-const labels = [...new Set(media.map((m) => m.label))]
-const themes = [...new Set(media.map((m) => m.theme))].sort()
-const cell = (l, theme) => media.find((m) => m.label === l && m.theme === theme)
+const labels = deriveLabels(media)
+const themes = deriveThemes(media)
 
 // Convert clips to H.264 mp4 for the widest playback support (webm as fallback).
 const ffmpeg = findFfmpeg()
@@ -93,8 +105,8 @@ const summaryLines = () => [
   heading(`results, ${failed.length ? `${failed.length} failed` : 'all passed'}`),
   '',
   `**${passed.length} passed**, **${failed.length} failed**, ${skipped.length} skipped (both themes).`,
-  ...(failed.length ? ['', 'Failing:', ...failed.map((f) => `- [${f.project}] ${f.title}`)] : []),
-  ...mediaNote,
+  ...formatFailingLines(failed),
+  ...formatProblemNote(evidence.problem),
   '',
   runUrl ? `Full traces and artifacts: [workflow run](${runUrl})` : 'Full traces and artifacts are attached to the workflow run.',
 ]
@@ -200,12 +212,12 @@ if (attachToken) {
     const repositoryId = runGh(['api', `repos/${GITHUB_REPOSITORY}`, '--jq', '.id'], attachToken, { encoding: 'utf8' }).trim()
     const imageUrls = new Map()
     for (const [l, theme] of labels.flatMap((l) => themes.map((t) => [l, t]))) {
-      const m = cell(l, theme)
+      const m = findMediaCell(media, l, theme)
       if (m?.image) imageUrls.set(m.image, await uploadAsset(m.image, 'image/png', attachToken, repositoryId))
     }
     const videoUrls = new Map()
     for (const [l, theme] of labels.flatMap((l) => themes.map((t) => [l, t]))) {
-      const m = cell(l, theme)
+      const m = findMediaCell(media, l, theme)
       if (m?.video) {
         const p = clipPath(m.video)
         videoUrls.set(m.video, await uploadAsset(p, p.endsWith('.mp4') ? 'video/mp4' : 'video/webm', attachToken, repositoryId))
@@ -216,7 +228,18 @@ if (attachToken) {
       writeFileSync(bodyFile, bodyText)
       runGh(['api', '--method', 'PATCH', `repos/${GITHUB_REPOSITORY}/issues/comments/${commentId}`, '-F', `body=@${bodyFile}`], attachToken, { stdio: 'inherit' })
     }
-    const newBlock = buildBlock(buildRunContent({ labels, media, failed, mediaNote, runId: GITHUB_RUN_ID, runUrl, sha7, imageUrls, videoUrls }))
+    const newBlock = buildBlock(
+      buildRunContent({
+        media,
+        failed,
+        problem: evidence.problem,
+        runId: GITHUB_RUN_ID,
+        runUrl,
+        sha7,
+        imageUrls,
+        videoUrls,
+      }),
+    )
     const existing = listEvidenceComments(attachToken)
     const rendered = renderComment([newBlock, ...existing.flatMap((c) => extractBlocks(c.body))])
     if (existing.length) {
@@ -245,10 +268,10 @@ if (!posted && attachToken) {
   try {
     const header = `| journey | ${themes.join(' | ')} |`
     const sep = `|---|${themes.map(() => '---').join('|')}|`
-    const imageRows = labels.map((l) => `| ${l} | ${themes.map((t) => { const m = cell(l, t); return m?.image ? `![${t}](${m.image})` : '—' }).join(' | ')} |`)
-    const videoRows = labels.map((l) => `| ${l} | ${themes.map((t) => { const m = cell(l, t); return m?.video ? `[${t}](${clipPath(m.video)})` : '—' }).join(' | ')} |`)
-    const imageAttachments = labels.flatMap((l) => themes.map((t) => cell(l, t)?.image).filter(Boolean))
-    const videoAttachments = labels.flatMap((l) => themes.map((t) => cell(l, t)?.video).filter(Boolean)).map(clipPath)
+    const imageRows = labels.map((l) => `| ${l} | ${themes.map((t) => { const m = findMediaCell(media, l, t); return m?.image ? `![${t}](${m.image})` : '—' }).join(' | ')} |`)
+    const videoRows = labels.map((l) => `| ${l} | ${themes.map((t) => { const m = findMediaCell(media, l, t); return m?.video ? `[${t}](${clipPath(m.video)})` : '—' }).join(' | ')} |`)
+    const imageAttachments = labels.flatMap((l) => themes.map((t) => findMediaCell(media, l, t)?.image).filter(Boolean))
+    const videoAttachments = labels.flatMap((l) => themes.map((t) => findMediaCell(media, l, t)?.video).filter(Boolean)).map(clipPath)
     postComment(attachToken, [`<!-- ${MARKER} -->`, ...summaryLines(), '', header, sep, ...imageRows].join('\n'), imageAttachments)
     if (videoAttachments.length) {
       postComment(attachToken, [`<!-- ${MARKER}-videos -->`, heading('clips'), '', header, sep, ...videoRows].join('\n'), videoAttachments)

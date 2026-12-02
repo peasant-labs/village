@@ -6,13 +6,22 @@
  * collectMedia against the real filesystem, the check the posting script gets by
  * default.
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import YAML from 'yaml'
-import { buildRunContent, collectMedia, findFfmpeg, resolveAttachmentPath, walkTests } from './evidence-paths.mjs'
+import {
+  buildRunContent,
+  collectMedia,
+  findFfmpeg,
+  isFailedStatus,
+  isSkippedStatus,
+  resolveAttachmentPath,
+  walkTests,
+} from './evidence-paths.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const fixture = YAML.parse(readFileSync(join(here, 'testdata/evidence-paths.yaml'), 'utf8'))
@@ -32,19 +41,22 @@ describe('evidence path fixtures', () => {
       [fixture.requiredPathCases, fixture.pathCases],
       [fixture.requiredReportCases, fixture.reportCases],
       [fixture.requiredWalkCases, fixture.walkCases],
+      [fixture.requiredStatusCases, fixture.statusCases],
       [fixture.requiredFfmpegCases, fixture.ffmpegCases],
       [fixture.requiredRenderCases, fixture.renderCases],
+      [fixture.requiredRealFsCases, fixture.realFsCases],
     ]
     for (const [required, cases] of groups) {
       expect(Array.isArray(required)).toBe(true)
       expect(Array.isArray(cases)).toBe(true)
       expect(new Set(required).size).toBe(required.length)
       const names = cases.map((c) => c.name)
-      for (const name of required) expect(names).toContain(name)
       expect(new Set(names).size).toBe(names.length)
+      expect([...names].sort()).toEqual([...required].sort())
       for (const c of cases) expect(c.why?.trim(), `${c.name} has no why`).toBeTruthy()
     }
     for (const c of fixture.pathCases) expect(Array.isArray(c.probed), `${c.name} has no probed list`).toBe(true)
+    expect(fixture.cliSmokeCase?.why?.trim(), 'cliSmokeCase has no why').toBeTruthy()
   })
 })
 
@@ -52,9 +64,33 @@ describe('resolveAttachmentPath', () => {
   for (const c of fixture.pathCases) {
     it(c.name, () => {
       const probed = []
-      const got = resolveAttachmentPath(c.recorded, c.artifactsDir ?? fixture.artifactsDir, existsIn(c.present, probed))
+      const got = resolveAttachmentPath(c.recorded, c.artifactsDir ?? fixture.artifactsDir, existsIn(c.present, probed), null)
       expect(got).toBe(c.want)
       expect(probed).toEqual(c.probed)
+    })
+  }
+
+  for (const c of fixture.realFsCases) {
+    it(c.name, () => {
+      const root = mkdtempSync(join(tmpdir(), 'evidence-realfs-'))
+      try {
+        for (const d of c.dirs ?? []) mkdirSync(join(root, d), { recursive: true })
+        for (const f of c.files ?? []) {
+          const fp = join(root, f)
+          mkdirSync(dirname(fp), { recursive: true })
+          writeFileSync(fp, '')
+        }
+        for (const s of c.symlinks ?? []) symlinkSync(join(root, s.target), join(root, s.link))
+        const artifactsDir = join(root, c.dirName)
+        const recorded = join(root, c.recordedRel)
+        const want = c.wantRel ? join(root, c.wantRel) : null
+        const got = c.useCustomExists
+          ? resolveAttachmentPath(recorded, artifactsDir, (p) => existsSync(p))
+          : resolveAttachmentPath(recorded, artifactsDir)
+        expect(got).toBe(want)
+      } finally {
+        rmSync(root, { recursive: true, force: true })
+      }
     })
   }
 })
@@ -109,7 +145,7 @@ describe('the journey workflow failure gate', () => {
 describe('collectMedia', () => {
   for (const c of fixture.reportCases) {
     it(c.name, () => {
-      const got = collectMedia(c.tests, fixture.artifactsDir, existsIn(c.present))
+      const got = collectMedia(c.tests, fixture.artifactsDir, existsIn(c.present), null)
       got.media.forEach((m, i) => expect(m.test).toBe(c.tests[i]))
       const media = got.media.map(({ image, video }) => ({ image, video }))
       expect({ ...got, media }).toEqual(c.want)
@@ -158,9 +194,22 @@ describe('collectMedia', () => {
 })
 
 describe('walkTests', () => {
+  it('returns an empty list for null reports', () => {
+    expect(walkTests(null)).toEqual([])
+  })
+
   for (const c of fixture.walkCases) {
     it(c.name, () => {
       expect(walkTests(c.report)).toEqual(c.want)
+    })
+  }
+})
+
+describe('isFailedStatus', () => {
+  for (const c of fixture.statusCases) {
+    it(c.name, () => {
+      expect(isFailedStatus(c.status)).toBe(c.wantFailed)
+      expect(isSkippedStatus(c.status)).toBe(c.wantSkipped)
     })
   }
 })
@@ -191,4 +240,46 @@ describe('buildRunContent', () => {
       expect(got).toBe(c.want)
     })
   }
+})
+
+describe('ci-post-evidence CLI', () => {
+  it('resolves confined media, drops escaping symlinks, and posts fallback summary', () => {
+    const smoke = fixture.cliSmokeCase
+    const root = mkdtempSync(join(tmpdir(), 'evidence-cli-'))
+    try {
+      for (const d of smoke.dirs) mkdirSync(join(root, d), { recursive: true })
+      for (const f of smoke.files) {
+        const fp = join(root, f)
+        mkdirSync(dirname(fp), { recursive: true })
+        writeFileSync(fp, '')
+      }
+      for (const s of smoke.symlinks) symlinkSync(join(root, s.target), join(root, s.link))
+      const artifactsDir = join(root, smoke.dirName)
+      writeFileSync(join(artifactsDir, smoke.reportFile), JSON.stringify(smoke.report))
+      const binDir = join(root, smoke.ghBinDir)
+      const ghBin = join(binDir, smoke.ghName)
+      writeFileSync(ghBin, smoke.ghStub)
+      chmodSync(ghBin, 0o755)
+      const ghLog = join(root, smoke.ghLogName)
+
+      execFileSync(process.execPath, [join(here, smoke.script)], {
+        env: {
+          ...process.env,
+          ...smoke.env,
+          [smoke.evidenceDirEnvKey]: artifactsDir,
+          [smoke.ghLogEnvVar]: ghLog,
+          [smoke.pathEnvKey]: `${binDir}${smoke.pathSeparator}${process.env[smoke.pathEnvKey] ?? ''}`,
+        },
+        encoding: 'utf8',
+        stdio: 'pipe',
+      })
+
+      const call = JSON.parse(readFileSync(ghLog, 'utf8'))
+      expect(call.args).toContain(join(root, smoke.wantAttachRel))
+      expect(call.args.some((arg) => arg.endsWith(smoke.forbidAttachRel))).toBe(false)
+      for (const snippet of smoke.wantBodyIncludes) expect(call.body).toContain(snippet)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
 })

@@ -7,13 +7,13 @@
  * The evidence job runs on the host and downloads the artifact into its own
  * directory (such as notes/). Both direct local paths and re-rooted container
  * paths are confined strictly inside artifactsDir (and verified via realpathSync
- * when using the real filesystem) so untrusted report.json entries cannot probe
- * or read files outside the downloaded artifact directory.
+ * and statSync by default) so untrusted report.json entries cannot probe or
+ * read directories, symlinks, or files outside the downloaded artifact directory.
  *
  * The cases live in testdata/evidence-paths.yaml.
  */
 import { execFileSync } from 'node:child_process'
-import { existsSync, readdirSync, realpathSync } from 'node:fs'
+import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
@@ -23,13 +23,20 @@ const VIDEO = 'video/webm'
 // as the blank page axe opens, as video-1.webm, video-2.webm and so on.
 const PAGE_CLIP = 'video.webm'
 const DEFAULT_ARTIFACTS_SEGMENT = '/.artifacts/'
+const DEFAULT_THEMES = Object.freeze(['dark', 'light'])
+
 export const PLAYWRIGHT_STATUS = Object.freeze({
   passed: 'passed',
+  failed: 'failed',
+  timedOut: 'timedOut',
   skipped: 'skipped',
+  interrupted: 'interrupted',
 })
 
 export const isFailedStatus = (status) =>
   Boolean(status) && status !== PLAYWRIGHT_STATUS.passed && status !== PLAYWRIGHT_STATUS.skipped
+
+export const isSkippedStatus = (status) => status === PLAYWRIGHT_STATUS.skipped
 
 const withinDir = (dir, target) => {
   const rel = relative(dir, target)
@@ -37,12 +44,13 @@ const withinDir = (dir, target) => {
 }
 
 // The local file a recorded attachment path names inside artifactsDir, or null
-// when it is missing or resolves outside artifactsDir.
+// when it is missing, not a regular file, or resolves outside artifactsDir.
 export const resolveAttachmentPath = (
   recorded,
   artifactsDir,
   exists = existsSync,
-  realpath = exists === existsSync ? realpathSync : null,
+  realpath = realpathSync,
+  isFile = realpath ? (p) => statSync(p).isFile() : null,
 ) => {
   if (typeof recorded !== 'string' || !recorded || typeof artifactsDir !== 'string' || !artifactsDir) return null
   const root = resolve(artifactsDir)
@@ -59,6 +67,7 @@ export const resolveAttachmentPath = (
         const realRoot = realpath(root)
         const realTarget = realpath(resolved)
         if (!withinDir(realRoot, realTarget)) return null
+        if (isFile && !isFile(realTarget)) return null
       } catch {
         return null
       }
@@ -66,7 +75,7 @@ export const resolveAttachmentPath = (
     return resolved
   }
 
-  if (isAbsolute(recorded) && withinDir(root, resolve(recorded))) {
+  if (isAbsolute(recorded)) {
     const direct = acceptCandidate(recorded)
     if (direct) return direct
   }
@@ -91,7 +100,8 @@ export const collectMedia = (
   tests,
   artifactsDir,
   exists = existsSync,
-  realpath = exists === existsSync ? realpathSync : null,
+  realpath = realpathSync,
+  isFile = realpath ? (p) => statSync(p).isFile() : null,
 ) => {
   let listed = 0
   let resolved = 0
@@ -100,7 +110,7 @@ export const collectMedia = (
     for (const a of test.attachments || []) {
       if (!Object.hasOwn(found, a.contentType) || !a.path) continue
       listed++
-      const local = resolveAttachmentPath(a.path, artifactsDir, exists, realpath)
+      const local = resolveAttachmentPath(a.path, artifactsDir, exists, realpath, isFile)
       if (!local) continue
       resolved++
       found[a.contentType].push(local)
@@ -125,13 +135,24 @@ export const walkTests = (report) => {
     for (const spec of suite.specs || []) {
       for (const t of spec.tests || []) {
         const results = t.results || []
-        const result = results.length ? results[results.length - 1] : {}
+        let status
+        let attachments = []
+        if (results.length > 0) {
+          const result = results[results.length - 1]
+          status = result.status
+          attachments = result.attachments || []
+        } else {
+          status =
+            t.status === PLAYWRIGHT_STATUS.skipped || t.expectedStatus === PLAYWRIGHT_STATUS.skipped
+              ? PLAYWRIGHT_STATUS.skipped
+              : undefined
+        }
         tests.push({
           title: spec.title,
           file: spec.file,
           project: t.projectName,
-          status: result.status,
-          attachments: result.attachments || [],
+          status,
+          attachments,
         })
       }
     }
@@ -178,38 +199,59 @@ export const findFfmpeg = ({
   return canExec('ffmpeg') ? 'ffmpeg' : null
 }
 
+export const deriveLabels = (media) => [...new Set(media.map((m) => m.label))]
+
+export const deriveThemes = (media) => {
+  const seen = [...new Set(media.map((m) => m.theme).filter(Boolean))]
+  if (!seen.length) return [...DEFAULT_THEMES]
+  const ordered = DEFAULT_THEMES.filter((t) => seen.includes(t))
+  for (const t of seen.sort()) {
+    if (!ordered.includes(t)) ordered.push(t)
+  }
+  return ordered
+}
+
+export const findMediaCell = (media, label, theme) => media.find((m) => m.label === label && m.theme === theme)
+
+export const formatProblemNote = (problem) => (problem ? ['', `**${problem}**`] : [])
+
+export const formatFailingLines = (failed) =>
+  failed.length ? ['', 'Failing:', ...failed.map((f) => `- [${f.project}] ${f.title}`)] : []
+
 // The body of one run: a title with the run/commit, then one collapsible block
 // per journey. Failed journeys render expanded (`<details open>`); passing
 // journeys start collapsed. The summary text is an H3, and the body holds four
 // media blocks, each alone in its own paragraph so GitHub embeds images and
 // renders clips as players.
 export const buildRunContent = ({
-  labels,
   media,
-  failed,
-  mediaNote = [],
+  failed = [],
+  labels = deriveLabels(media),
+  themes = deriveThemes(media),
+  problem = null,
   runId,
   runUrl,
   sha7,
   imageUrls,
   videoUrls,
 }) => {
-  const cell = (l, theme) => media.find((m) => m.label === l && m.theme === theme)
   const lines = [
     `# journey results: ${failed.length ? `${failed.length} failed` : 'all passed'}`,
     '',
     runUrl ? `workflow run: [${runId}](${runUrl})` : 'workflow run: unknown',
     `commit: ${sha7}`,
-    ...mediaNote,
+    ...formatProblemNote(problem),
+    ...formatFailingLines(failed),
   ]
-  if (failed.length) lines.push('', 'Failing:', ...failed.map((f) => `- [${f.project}] ${f.title}`))
   for (const l of labels) {
     const ok = !media.filter((m) => m.label === l).some((m) => isFailedStatus(m.status))
     lines.push('', `<h3>${l} — ${ok ? 'passed' : 'failed'}</h3>`, ok ? '<details>' : '<details open>', '<summary>validation media</summary>', '', '---', '')
-    for (const theme of ['dark', 'light']) {
-      const m = cell(l, theme)
-      if (m?.image) lines.push(`![${theme}](${imageUrls.get(m.image)})`, '')
-      if (m?.video) lines.push(`[clip](${videoUrls.get(m.video)})`, '')
+    for (const theme of themes) {
+      const m = findMediaCell(media, l, theme)
+      const imgUrl = m?.image ? imageUrls?.get(m.image) : null
+      if (imgUrl) lines.push(`![${theme}](${imgUrl})`, '')
+      const vidUrl = m?.video ? videoUrls?.get(m.video) : null
+      if (vidUrl) lines.push(`[clip](${vidUrl})`, '')
     }
     lines.push('', '</details>', '', '---')
   }

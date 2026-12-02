@@ -148,8 +148,8 @@ Media is uploaded to GitHub's user-attachments endpoint to get URLs, so a single
 comment carries all images and clips without hitting `gh`'s 50-file cap. GitHub
 renders a video player only when the video link is alone in its paragraph or
 cell; any text sharing the line turns it into a plain link. Clips are converted
-to H.264 mp4 where the bundled ffmpeg is available, and full traces stay in the
-workflow artifact.
+to H.264 mp4 where Playwright's bundled ffmpeg or system `ffmpeg` on `PATH` is
+available, and full traces stay in the workflow artifact.
 
 The journey job runs inside the Playwright container, so `report.json` records
 container paths (`/__w/...`). The `evidence` job runs outside the container on
@@ -198,7 +198,7 @@ and symlinked paths inside `artifactsDir` via `realpathSync`, untrusted paths in
 | `lib/scenario.mjs` | Sets the composed mock's scenario from a journey |
 | `*.journey.mjs` | One file per fundamental feature |
 | `ci-post-evidence.mjs` | Posts the sticky evidence comment on a pull request |
-| `evidence-paths.mjs` | Finds each recorded screenshot and clip in the downloaded artifact, and picks the ones each journey posts |
+| `evidence-paths.mjs` | Confines and resolves recorded media paths (`resolveAttachmentPath`, `collectMedia`), selects final attempts (`walkTests`), locates ffmpeg (`findFfmpeg`), and formats run blocks (`buildRunContent`) |
 
 ## Adding a journey
 
