@@ -11,20 +11,20 @@ import (
 	"strings"
 )
 
-// resultMode says how a result row was measured.
-type resultMode string
-
+// The modes say how a result row was measured. They stay untyped: a typed
+// string set would join the repository-wide closed-set catalog, and "write"
+// and "build" are ordinary words in unrelated packages.
 const (
 	// modeWarm is a read measured with a warm cache.
-	modeWarm resultMode = "warm"
+	modeWarm = "warm"
 	// modeCold is a read measured after a server restart.
-	modeCold resultMode = "cold"
+	modeCold = "cold"
 	// modeWrite is a write workload.
-	modeWrite resultMode = "write"
+	modeWrite = "write"
 	// modeBuild is an index build.
-	modeBuild resultMode = "build"
+	modeBuild = "build"
 	// modeSetup is preparation that is reported but not a workload.
-	modeSetup resultMode = "setup"
+	modeSetup = "setup"
 )
 
 // result is one measured workload under one configuration. Every value in the
@@ -33,7 +33,7 @@ type result struct {
 	Dataset     datasetName `json:"dataset"`
 	Config      string      `json:"config"`
 	Workload    string      `json:"workload"`
-	Mode        resultMode  `json:"mode"`
+	Mode        string      `json:"mode"`
 	Samples     int         `json:"samples"`
 	P50Ms       float64     `json:"p50_ms"`
 	P95Ms       float64     `json:"p95_ms"`

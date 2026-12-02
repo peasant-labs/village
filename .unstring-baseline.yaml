@@ -17,12 +17,12 @@ rules:
     frontend/scripts/journey/ci-post-evidence.mjs: 4
     frontend/scripts/journey/collective-settings.journey.mjs: 5
     frontend/scripts/journey/collective.journey.mjs: 1
-    frontend/scripts/journey/collectives-built.journey.mjs: 2
+    frontend/scripts/journey/collectives-built.journey.mjs: 1
     frontend/scripts/journey/discover.journey.mjs: 2
     frontend/scripts/journey/lib/built-support.test.mjs: 2
     frontend/scripts/journey/lib/collective-fixtures.mjs: 35
     frontend/scripts/journey/lib/collectives-built-fixtures.mjs: 5
-    frontend/scripts/journey/lib/demo-contribution-fixtures.mjs: 9
+    frontend/scripts/journey/lib/demo-contribution-fixtures.mjs: 2
     frontend/scripts/journey/lib/home-fixtures.mjs: 16
     frontend/scripts/journey/lib/long-transcript-demo.mjs: 2
     frontend/scripts/journey/lib/long-transcript-demo.test.mjs: 7
@@ -49,9 +49,8 @@ rules:
     frontend/scripts/visual/integrity-shoot.mjs: 7
     frontend/scripts/visual/manage-boot-village.mjs: 2
     frontend/scripts/visual/manage-shoot.mjs: 4
-    frontend/scripts/visual/mock-rest-child-sessions.mjs: 1
     frontend/scripts/visual/mock-rest-explore.mjs: 11
-    frontend/scripts/visual/mock-rest-grouped-collective.mjs: 10
+    frontend/scripts/visual/mock-rest-grouped-collective.mjs: 1
     frontend/scripts/visual/mock-rest-home.mjs: 2
     frontend/scripts/visual/mock-rest-integrity.mjs: 4
     frontend/scripts/visual/mock-rest-invitations.mjs: 3
@@ -487,7 +486,6 @@ rules:
     backend/internal/handler/attempt_emission_integration_test.go: 3
     backend/internal/handler/authority_boundaries_integration_test.go: 14
     backend/internal/handler/blob_cleanup_test.go: 1
-    backend/internal/handler/collective_authority.go: 1
     backend/internal/handler/collective_authority_integration_test.go: 1
     backend/internal/handler/collective_grouped.go: 1
     backend/internal/handler/collective_grouped_detail.go: 1
@@ -818,7 +816,7 @@ rules:
     frontend/src/components/contribute/ContributeTree.tsx: 1
     frontend/src/components/contribute/TranscriptPreview.test.tsx: 1
     frontend/src/components/contribute/TranscriptPreview.tsx: 1
-    frontend/src/components/group/CollectiveTranscriptLibrary.tsx: 5
+    frontend/src/components/group/CollectiveTranscriptLibrary.tsx: 3
     frontend/src/components/home/HomeRecent.tsx: 1
     frontend/src/components/home/HomeWaiting.tsx: 3
     frontend/src/components/home/PullRequestCell.tsx: 2
@@ -849,13 +847,12 @@ rules:
     frontend/src/accountProfileRecovery.test.tsx: 7
     frontend/src/accountSettings.test.tsx: 5
     frontend/src/app/collectives/[id]/groupContributeNav.test.tsx: 4
-    frontend/src/app/collectives/[id]/review/page.test.tsx: 28
+    frontend/src/app/collectives/[id]/review/page.test.tsx: 24
     frontend/src/app/collectives/collectivesList.test.tsx: 2
     frontend/src/app/discover/discover.test.tsx: 3
     frontend/src/app/sessionPageOrchestration.test.tsx: 8
     frontend/src/collectiveInviteSearch.test.tsx: 1
     frontend/src/collectivePage.test.tsx: 5
-    frontend/src/collectiveRemovalAccount.test.tsx: 2
     frontend/src/collectiveSettings.test.tsx: 1
     frontend/src/components/contribute/TranscriptPreview.test.tsx: 6
     frontend/src/components/transcript/ScopedHelperGroups.test.tsx: 2
@@ -866,9 +863,8 @@ rules:
     frontend/src/homeWaitingActions.test.tsx: 1
     frontend/src/lowercaseChrome.test.tsx: 6
     frontend/src/mountedAgentSessionGrouping.test.tsx: 10
-    frontend/src/mountedChildSessionGrouping.test.tsx: 7
-    frontend/src/mountedChildSessionGroupingCollective.test.tsx: 1
-    frontend/src/mountedCollectiveGroupedFallback.test.tsx: 5
+    frontend/src/mountedChildSessionGrouping.test.tsx: 5
+    frontend/src/mountedCollectiveGroupedFallback.test.tsx: 3
     frontend/src/mountedCollectiveGroupedMyShares.test.tsx: 4
     frontend/src/mountedGroupedHelperBrowse.test.tsx: 1
     frontend/src/mountedGroupedHelperSurfaces.test.tsx: 3
@@ -884,7 +880,6 @@ rules:
     frontend/src/sidebar.test.tsx: 3
     frontend/src/signInPage.test.tsx: 1
     frontend/src/signedOutTranscript.test.tsx: 11
-    frontend/src/test/childSessionDom.ts: 4
     frontend/src/transcriptHeaderActions.test.tsx: 4
     frontend/src/transcriptPullRequests.test.tsx: 6
   testid-selector-string:
