@@ -119,8 +119,11 @@ the following and record the choice in the deployment record:
    production inside the window, before the new backend starts.
 
 Do not change either migration to `CREATE INDEX CONCURRENTLY`. A concurrent
-build cannot run inside the migration transaction. It would need a different
-migration design, and that design was rejected.
+build cannot run inside the migration transaction, so it would need a migration
+path outside the transactional runner. That path was considered and not built:
+the measured builds pause writes for about a second at 1,000,000 transcripts,
+and the runner has no non-transactional step. The benchmark did not measure a
+concurrent build ([contribution-scale-benchmark.md](contribution-scale-benchmark.md)).
 
 ## Release order
 
@@ -206,9 +209,9 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SELECT pg_advisory_xact_lock(24287440042805061);  -- the Village migration lock
 DROP INDEX IF EXISTS idx_transcripts_owner_last_activity;
-DELETE FROM schema_migrations WHERE version = 52;
+DELETE FROM schema_migrations WHERE version = 56;
 DROP INDEX IF EXISTS idx_transcripts_owner_parent_session;
-DELETE FROM schema_migrations WHERE version = 51;
+DELETE FROM schema_migrations WHERE version = 55;
 COMMIT;
 ```
 

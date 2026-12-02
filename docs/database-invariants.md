@@ -1364,10 +1364,10 @@ The audit triggers (migration 026), the share-derivation triggers
   project, while a helper keeps its own `project_hash`. One statement, scoped to
   `owner_id`, reads the page and its families from a single snapshot, descending
   from the page roots set-wise because `project_hash` carries no index, and
-  `(owner_id, parent_session_id)` is indexed only by migration 051; each descent
+  `(owner_id, parent_session_id)` is indexed only by migration 055; each descent
   step looks up the children of the page's working set through that index, one
   reached row at a time, rather than scanning the owner's transcripts at each
-  level. Migration 052 indexes `(owner_id, COALESCE(session_end, session_start,
+  level. Migration 056 indexes `(owner_id, COALESCE(session_end, session_start,
   published_at, 'epoch') DESC, id)`, the root order itself, so an unfiltered page
   and a cursor page read their roots in order from the index and stop at the
   root limit instead of sorting every transcript of the owner. That key and the
@@ -1387,7 +1387,7 @@ The audit triggers (migration 026), the share-derivation triggers
   holds the last root's (last activity, id) at cursor version 2, and a cursor of
   version 1 (the earlier order by `session_start`) is a 400 that says to start
   from the first page. Its only schema additions are the two indexes above
-  (migrations 051 and 052); it adds no table and no column, and touches
+  (migrations 055 and 056); it adds no table and no column, and touches
   `transcript_shares` nowhere.
 - **The project picker, the paged view and the snapshot view share ONE
   contribution-family rule.** For the same viewer, collective, `q` and
