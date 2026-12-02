@@ -99,7 +99,7 @@ func TestPresetsAreConsistent(t *testing.T) {
 			t.Errorf("preset %s names %d rows but totals %d", name, named, p.Total)
 		}
 	}
-	if presets["reported"].Total != 12148 {
+	if presets[datasetReported].Total != 12148 {
 		t.Errorf("reported dataset must hold 12,148 transcripts")
 	}
 }

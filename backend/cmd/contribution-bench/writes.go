@@ -30,9 +30,9 @@ const contributionRows = 800
 // writeReps is the number of repetitions for chunk and visibility writes.
 const writeReps = 10
 
-func loadManifest(out, dataset string) (Manifest, error) {
+func loadManifest(out string, dataset datasetName) (Manifest, error) {
 	var m Manifest
-	b, err := os.ReadFile(filepath.Join(out, dataset, "manifest.json"))
+	b, err := os.ReadFile(filepath.Join(out, string(dataset), "manifest.json"))
 	if err != nil {
 		return m, fmt.Errorf("read manifest (run seed first): %w", err)
 	}
@@ -64,8 +64,8 @@ func writeText(path, text string) error {
 
 // writeProjectName is the project the write workloads draw from: the 3,000-row
 // project, or the 250-row project in the smoke dataset.
-func writeProjectName(dataset string) string {
-	if dataset == "small" {
+func writeProjectName(dataset datasetName) string {
+	if dataset == datasetSmall {
 		return "project-250"
 	}
 	return "project-3000"
@@ -339,7 +339,7 @@ func runWrites(ctx context.Context, e *env, p Preset, cfg indexConfig, work stri
 	// The Reported and Large write project has 1,250 unsubmitted rows, so the
 	// concurrent set is half the primary set and the visibility set is 50.
 	rowsPerSet, concRows, visRows := contributionRows, contributionRows/2, 50
-	if p.Name == "small" {
+	if p.Name == datasetSmall {
 		rowsPerSet, concRows, visRows = 30, 30, 40
 	}
 	sel, err := selectWriteSet(ctx, pool, owner, projHash, rowsPerSet+concRows+visRows)
@@ -391,7 +391,7 @@ func runWrites(ctx context.Context, e *env, p Preset, cfg indexConfig, work stri
 		}
 		r := base
 		r.Workload = fmt.Sprintf("contribute_chunk_size_%d_of_%d_rows", size, len(chunkIDs))
-		r.Mode = "write"
+		r.Mode = modeWrite
 		r.Rows = int64(len(chunkIDs))
 		summarizeSamples(&r, lat)
 		r.WalBytesAvg = mean(wal)
@@ -415,7 +415,7 @@ func runWrites(ctx context.Context, e *env, p Preset, cfg indexConfig, work stri
 	}
 	r := base
 	r.Workload = "republish_one_transcript"
-	r.Mode = "write"
+	r.Mode = modeWrite
 	summarizeSamples(&r, rlat)
 	r.WalBytesAvg = mean(rwal)
 	if err := appendResult(dir, r); err != nil {
@@ -435,7 +435,7 @@ func runWrites(ctx context.Context, e *env, p Preset, cfg indexConfig, work stri
 	}
 	r = base
 	r.Workload = "visibility_update_one_transcript"
-	r.Mode = "write"
+	r.Mode = modeWrite
 	summarizeSamples(&r, vlat)
 	r.WalBytesAvg = mean(vwal)
 	if err := appendResult(dir, r); err != nil {
@@ -451,7 +451,7 @@ func runWrites(ctx context.Context, e *env, p Preset, cfg indexConfig, work stri
 	for op, samples := range conc.lat {
 		r := base
 		r.Workload = "concurrent_" + op
-		r.Mode = "write"
+		r.Mode = modeWrite
 		summarizeSamples(&r, samples)
 		r.Note = fmt.Sprintf("run of %ds with publish, republish, contribution and visibility workers; errors=%d; lock-waiting sessions max=%d mean=%.2f over %d samples",
 			opts.concurrentSeconds, conc.errs[op], conc.lockMax, conc.lockMean, conc.lockSamples)
@@ -628,7 +628,7 @@ func median(xs []float64) float64 {
 // cmdMeasure runs one configuration: a fresh copy of the seeded base database,
 // the configuration's indexes, the read matrix, then the write matrix.
 func cmdMeasure(ctx context.Context, e *env, p Preset, cfg indexConfig, base, work string, matrix []string, opts measureOpts) error {
-	dir := filepath.Join(e.out, p.Name, configSlug(cfg.Name))
+	dir := filepath.Join(e.out, string(p.Name), configSlug(cfg.Name))
 	if err := copyDatabase(ctx, e, base, work); err != nil {
 		return err
 	}
@@ -648,7 +648,7 @@ func cmdMeasure(ctx context.Context, e *env, p Preset, cfg indexConfig, base, wo
 		return fmt.Errorf("apply %s: %w", cfg.Name, err)
 	}
 	fmt.Printf("applied %s in %.1f ms\n", cfg.Name, float64(took.Microseconds())/1000)
-	if err := appendResult(dir, result{Dataset: p.Name, Config: cfg.Name, Workload: "apply_indexes_and_analyze", Mode: "setup", Samples: 1, P50Ms: float64(took.Microseconds()) / 1000, Note: "index creation for this configuration, plus ANALYZE"}); err != nil {
+	if err := appendResult(dir, result{Dataset: p.Name, Config: cfg.Name, Workload: "apply_indexes_and_analyze", Mode: modeSetup, Samples: 1, P50Ms: float64(took.Microseconds()) / 1000, Note: "index creation for this configuration, plus ANALYZE"}); err != nil {
 		return err
 	}
 

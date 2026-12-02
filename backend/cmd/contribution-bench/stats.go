@@ -11,31 +11,47 @@ import (
 	"strings"
 )
 
+// resultMode says how a result row was measured.
+type resultMode string
+
+const (
+	// modeWarm is a read measured with a warm cache.
+	modeWarm resultMode = "warm"
+	// modeCold is a read measured after a server restart.
+	modeCold resultMode = "cold"
+	// modeWrite is a write workload.
+	modeWrite resultMode = "write"
+	// modeBuild is an index build.
+	modeBuild resultMode = "build"
+	// modeSetup is preparation that is reported but not a workload.
+	modeSetup resultMode = "setup"
+)
+
 // result is one measured workload under one configuration. Every value in the
 // results document is copied from a line of results.jsonl written here.
 type result struct {
-	Dataset     string  `json:"dataset"`
-	Config      string  `json:"config"`
-	Workload    string  `json:"workload"`
-	Mode        string  `json:"mode"` // warm, cold, or write
-	Samples     int     `json:"samples"`
-	P50Ms       float64 `json:"p50_ms"`
-	P95Ms       float64 `json:"p95_ms"`
-	P99Ms       float64 `json:"p99_ms"`
-	MinMs       float64 `json:"min_ms"`
-	MaxMs       float64 `json:"max_ms"`
-	Rows        int64   `json:"rows,omitempty"`
-	Bytes       int64   `json:"bytes,omitempty"`
-	AllocBytes  uint64  `json:"alloc_bytes,omitempty"`
-	PeakHeap    uint64  `json:"peak_heap_bytes,omitempty"`
-	WalBytesAvg float64 `json:"wal_bytes_avg,omitempty"`
-	WalSyncs    int64   `json:"wal_syncs,omitempty"`
-	Plan        string  `json:"plan,omitempty"`
-	BuildMs     float64 `json:"build_ms,omitempty"`
-	IndexBytes  int64   `json:"index_bytes,omitempty"`
-	WriterOps   int     `json:"writer_ops,omitempty"`
-	WriterMaxMs float64 `json:"writer_max_ms,omitempty"`
-	Note        string  `json:"note,omitempty"`
+	Dataset     datasetName `json:"dataset"`
+	Config      string      `json:"config"`
+	Workload    string      `json:"workload"`
+	Mode        resultMode  `json:"mode"`
+	Samples     int         `json:"samples"`
+	P50Ms       float64     `json:"p50_ms"`
+	P95Ms       float64     `json:"p95_ms"`
+	P99Ms       float64     `json:"p99_ms"`
+	MinMs       float64     `json:"min_ms"`
+	MaxMs       float64     `json:"max_ms"`
+	Rows        int64       `json:"rows,omitempty"`
+	Bytes       int64       `json:"bytes,omitempty"`
+	AllocBytes  uint64      `json:"alloc_bytes,omitempty"`
+	PeakHeap    uint64      `json:"peak_heap_bytes,omitempty"`
+	WalBytesAvg float64     `json:"wal_bytes_avg,omitempty"`
+	WalSyncs    int64       `json:"wal_syncs,omitempty"`
+	Plan        string      `json:"plan,omitempty"`
+	BuildMs     float64     `json:"build_ms,omitempty"`
+	IndexBytes  int64       `json:"index_bytes,omitempty"`
+	WriterOps   int         `json:"writer_ops,omitempty"`
+	WriterMaxMs float64     `json:"writer_max_ms,omitempty"`
+	Note        string      `json:"note,omitempty"`
 }
 
 // percentile returns the nearest-rank percentile of samples in milliseconds.

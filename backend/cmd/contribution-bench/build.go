@@ -25,7 +25,7 @@ var buildCandidates = [][]string{
 // latency shows how long writes are blocked. The build statement is the plain
 // form the migration runner would execute in its transaction, not CONCURRENTLY.
 func cmdBuild(ctx context.Context, e *env, p Preset, base, work string) error {
-	dir := filepath.Join(e.out, p.Name, "build")
+	dir := filepath.Join(e.out, string(p.Name), "build")
 	if err := copyDatabase(ctx, e, base, work); err != nil {
 		return err
 	}
@@ -98,7 +98,7 @@ func cmdBuild(ctx context.Context, e *env, p Preset, base, work string) error {
 			Dataset:     p.Name,
 			Config:      name,
 			Workload:    "build_" + name,
-			Mode:        "build",
+			Mode:        modeBuild,
 			Samples:     1,
 			P50Ms:       buildMs,
 			BuildMs:     buildMs,

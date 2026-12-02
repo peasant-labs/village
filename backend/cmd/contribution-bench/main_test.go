@@ -18,28 +18,28 @@ func TestRunRejectsUnknownDataset(t *testing.T) {
 }
 
 func TestRunRejectsUnknownConfig(t *testing.T) {
-	err := run([]string{"measure", "-dataset", "small", "-config", "ZZ", "-out", t.TempDir(), "-admin-dsn", unreachableAdmin})
+	err := run([]string{"measure", "-dataset", string(datasetSmall), "-config", "ZZ", "-out", t.TempDir(), "-admin-dsn", unreachableAdmin})
 	if err == nil || !strings.Contains(err.Error(), "config must be one of") {
 		t.Fatalf("want config error, got %v", err)
 	}
 }
 
 func TestRunRefusesNonLocalHost(t *testing.T) {
-	err := run([]string{"seed", "-dataset", "small", "-out", t.TempDir(), "-admin-dsn", "postgres://test:test@db.example.invalid/postgres"})
+	err := run([]string{"seed", "-dataset", string(datasetSmall), "-out", t.TempDir(), "-admin-dsn", "postgres://test:test@db.example.invalid/postgres"})
 	if err == nil || !strings.Contains(err.Error(), "refusing non-local") {
 		t.Fatalf("want non-local refusal, got %v", err)
 	}
 }
 
 func TestRunRequiresOutputDirectory(t *testing.T) {
-	err := run([]string{"seed", "-dataset", "small", "-out", "", "-admin-dsn", unreachableAdmin})
+	err := run([]string{"seed", "-dataset", string(datasetSmall), "-out", "", "-admin-dsn", unreachableAdmin})
 	if err == nil || !strings.Contains(err.Error(), "output directory is required") {
 		t.Fatalf("want output directory error, got %v", err)
 	}
 }
 
 func TestMissingManifestIsAnError(t *testing.T) {
-	if _, err := loadManifest(t.TempDir(), "small"); err == nil {
+	if _, err := loadManifest(t.TempDir(), datasetSmall); err == nil {
 		t.Fatalf("missing manifest must be an error")
 	}
 }

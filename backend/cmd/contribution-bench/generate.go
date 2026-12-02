@@ -29,24 +29,37 @@ type namedProject struct {
 // Preset describes one synthetic dataset. Total counts the target owner's
 // transcripts; the named projects come first and a long tail fills the rest.
 type Preset struct {
-	Name  string
+	Name  datasetName
 	Total int
 	Named []namedProject
 }
 
-var presets = map[string]Preset{
-	"small": {
-		Name:  "small",
+// datasetName names one generated dataset. It keys the presets, the output
+// directory, the manifest, and the scratch database names.
+type datasetName string
+
+const (
+	// datasetSmall is the smoke dataset, too small for the full write sets.
+	datasetSmall datasetName = "small"
+	// datasetReported is the library size the scale problem was reported at.
+	datasetReported datasetName = "reported"
+	// datasetLarge is the million-transcript library.
+	datasetLarge datasetName = "large"
+)
+
+var presets = map[datasetName]Preset{
+	datasetSmall: {
+		Name:  datasetSmall,
 		Total: 1000,
 		Named: []namedProject{{"project-250", 250}, {"project-40", 40}},
 	},
-	"reported": {
-		Name:  "reported",
+	datasetReported: {
+		Name:  datasetReported,
 		Total: 12148,
 		Named: []namedProject{{"project-3000", 3000}, {"project-40", 40}},
 	},
-	"large": {
-		Name:  "large",
+	datasetLarge: {
+		Name:  datasetLarge,
 		Total: 1000000,
 		Named: []namedProject{{"project-250000", 250000}, {"project-3000", 3000}, {"project-40", 40}},
 	},
@@ -89,7 +102,7 @@ type Row struct {
 // Manifest records what was generated. It is written next to the results so a
 // reader can check the shape of the data each measurement ran against.
 type Manifest struct {
-	Dataset             string         `json:"dataset"`
+	Dataset             datasetName    `json:"dataset"`
 	Seed                uint64         `json:"seed"`
 	OwnerID             string         `json:"owner_id"`
 	GroupID             string         `json:"group_id"`

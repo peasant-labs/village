@@ -230,7 +230,7 @@ func projectHash(m Manifest, name string) (string, error) {
 
 // buildReadCases returns the read matrix for one dataset. The browse cursor
 // for the deep page is resolved first, outside the measured time.
-func buildReadCases(ctx context.Context, conn *pgx.Conn, m Manifest, owner [16]byte, dataset string) ([]readCase, error) {
+func buildReadCases(ctx context.Context, conn *pgx.Conn, m Manifest, owner [16]byte, dataset datasetName) ([]readCase, error) {
 	big, err := projectHash(m, writeProjectName(dataset))
 	if err != nil {
 		return nil, err
@@ -240,7 +240,7 @@ func buildReadCases(ctx context.Context, conn *pgx.Conn, m Manifest, owner [16]b
 		return nil, err
 	}
 	var deepOffset int
-	if dataset == "large" {
+	if dataset == datasetLarge {
 		deepOffset = 99499 // last root of browse page 199, so the next page is page 200
 	} else {
 		var roots int
@@ -263,7 +263,7 @@ func buildReadCases(ctx context.Context, conn *pgx.Conn, m Manifest, owner [16]b
 		{name: "snapshot_project_large_uncapped", sql: snapshotSQL(true), args: []any{owner, groupID(m), big}, snapshot: true},
 		{name: "snapshot_library_uncapped", sql: snapshotSQL(false), args: []any{owner, groupID(m)}, snapshot: true},
 	}
-	if dataset == "large" {
+	if dataset == datasetLarge {
 		huge, err := projectHash(m, "project-250000")
 		if err != nil {
 			return nil, err
@@ -383,7 +383,7 @@ func measureRead(ctx context.Context, conn *pgx.Conn, dir string, base result, r
 	}
 	r := base
 	r.Workload = rc.name
-	r.Mode = "warm"
+	r.Mode = modeWarm
 	r.Rows = last.rows
 	r.Bytes = last.bytes
 	r.AllocBytes = last.alloc
@@ -508,7 +508,7 @@ func runColdSamples(ctx context.Context, e *env, work string, base result, rc re
 	}
 	r := base
 	r.Workload = rc.name
-	r.Mode = "cold"
+	r.Mode = modeCold
 	r.Note = "first execution after a PostgreSQL restart; operating system page cache not dropped"
 	summarizeSamples(&r, samples)
 	return r, nil

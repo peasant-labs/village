@@ -191,15 +191,15 @@ func parseSeed(s string) (uint64, error) {
 }
 
 func preset(name string) (Preset, error) {
-	p, ok := presets[name]
+	p, ok := presets[datasetName(name)]
 	if !ok {
-		return Preset{}, fmt.Errorf("dataset must be one of small, reported, large; got %q", name)
+		return Preset{}, fmt.Errorf("dataset must be one of %s, %s, %s; got %q", datasetSmall, datasetReported, datasetLarge, name)
 	}
 	return p, nil
 }
 
-func (e *env) dbName(dataset, suffix string) string {
-	return e.prefix + "_" + dataset + "_" + suffix
+func (e *env) dbName(dataset datasetName, suffix string) string {
+	return e.prefix + "_" + string(dataset) + "_" + suffix
 }
 
 // dsnFor returns the admin DSN with its database path replaced.
@@ -325,7 +325,7 @@ func cmdSeed(ctx context.Context, e *env, p Preset, name string, replace bool) e
 	if err != nil {
 		return err
 	}
-	dir := filepath.Join(e.out, p.Name)
+	dir := filepath.Join(e.out, string(p.Name))
 	if err := writeJSON(filepath.Join(dir, "manifest.json"), m); err != nil {
 		return err
 	}
