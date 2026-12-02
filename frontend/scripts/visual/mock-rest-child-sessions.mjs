@@ -10,7 +10,10 @@
      pending-share queue    GET /collectives/{id}/pending
      your contributions     GET /collectives/{id}/my-shares
      contribute tree        GET /collectives/{id}/contributable/projects, then
-                            ?view=paged per project (the server's families)
+                            ?view=paged per project (the server's families),
+                            ?view=snapshot for "select all", and
+                            POST /collectives/{id}/shares/selection, which
+                            contributes and approves every session it is sent
 
    EVERY one of those datasets carries the same two cases, because the contrast
    is the evidence:
@@ -26,6 +29,7 @@
      MOCK_REST_PORT=8846 node scripts/visual/mock-rest-child-sessions.mjs
 */
 import { createServer } from 'node:http'
+import { VillageContributableView } from '@peasant-labs/schema'
 import { HttpMethod } from './httpMethod.mjs'
 
 const PORT = Number(process.env.MOCK_REST_PORT || 8846)
@@ -676,7 +680,7 @@ const send = (res, code, body) => {
   res.end(body == null ? '' : JSON.stringify(body))
 }
 
-const server = createServer((req, res) => {
+const server = createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`)
   const p = url.pathname.replace(/^\/api\/v1/, '')
   if (req.method === HttpMethod.Options) return send(res, 204, null)
@@ -700,12 +704,29 @@ const server = createServer((req, res) => {
     return send(res, 200, { transcripts: withResolvedParents(groupTranscripts) })
   }
   if (req.method === HttpMethod.Get && p === `/collectives/${GROUP_ID}/contributable/projects`) return send(res, 200, contributableProjects())
-  if (req.method === HttpMethod.Get && p === `/collectives/${GROUP_ID}/contributable` && url.searchParams.get('view') === 'paged') {
+  if (req.method === HttpMethod.Get && p === `/collectives/${GROUP_ID}/contributable` && url.searchParams.get('view') === VillageContributableView.Paged) {
     const projectHash = url.searchParams.get('project_hash')
     return send(res, 200, {
       group_id: GROUP_ID,
       has_more: false,
       items: contributableFamilies.filter((family) => family.root.transcript.project_hash === projectHash),
+    })
+  }
+  if (req.method === HttpMethod.Get && p === `/collectives/${GROUP_ID}/contributable` && url.searchParams.get('view') === VillageContributableView.Snapshot) {
+    const projectHash = url.searchParams.get('project_hash')
+    const records = contributable.transcripts
+      .filter((row) => row.project_hash === projectHash && !row.already_shared)
+      .map(({ id, title, project_hash, visibility }) => ({ id, title, project_hash, visibility }))
+    return send(res, 200, { group_id: GROUP_ID, project_hash: projectHash, count: records.length, records })
+  }
+  if (req.method === HttpMethod.Post && p === `/collectives/${GROUP_ID}/shares/selection`) {
+    let body = ''
+    for await (const chunk of req) body += chunk
+    const { project_hash, transcript_ids = [] } = JSON.parse(body || '{}')
+    return send(res, 200, {
+      project_hash,
+      shared: transcript_ids.map((id) => ({ transcript_id: id, status: 'approved' })),
+      already_shared: [],
     })
   }
   // No repository is linked here. Answered rather than refused, so the panel

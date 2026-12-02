@@ -22,6 +22,7 @@
      MOCK_REST_PORT=8847 node scripts/visual/mock-rest-grouped-collective.mjs
 */
 import { createServer } from 'node:http'
+import { HttpMethod } from './httpMethod.mjs'
 
 const PORT = Number(process.env.MOCK_REST_PORT || 8847)
 const GROUP_ID = '50000000-0000-4000-8000-000000000001'
@@ -31,18 +32,17 @@ const HASH = 'a'.repeat(64)
 /* Capture states for the grouped collective exits:
      MOCK_COLLECTIVE_EMPTY_FLAT=1  every flat list is empty, while the grouped
                                    pages still carry the saved helper groups.
-     MOCK_COLLECTIVE_LATER_PAGE=1  the grouped reads page: a full first page of
-                                   ordinary owners, then the grouped content on
-                                   page two, so the continuation is the only way
-                                   to reach it.
      MOCK_COLLECTIVE_MY_SHARES=1   the viewer's own contributions carry a saved
                                    helper group, so the collective page's
                                    "your contributions" panel mounts its grouped
                                    disclosure under the contribution row. */
 const EMPTY_FLAT = process.env.MOCK_COLLECTIVE_EMPTY_FLAT === '1'
-const LATER_PAGE = process.env.MOCK_COLLECTIVE_LATER_PAGE === '1'
 const MY_SHARES = process.env.MOCK_COLLECTIVE_MY_SHARES === '1'
 const LIST_PAGE_SIZE = 100
+// The view value the collective, pending and my-shares reads take for their
+// grouped envelope. The contract names no enum for it (only the contributable
+// read's view is closed), so the mock names it once here.
+const GROUPED_VIEW = 'grouped'
 
 const user = {
   id: OWNER_ID,
@@ -63,8 +63,9 @@ const OWNER_PROFILE = { kind: 'profile', id: OWNER_ID, username: 'alice-dev', di
 const VISITOR_PROFILE = { kind: 'profile', id: VISITOR_ID, username: 'bob-ai', display_name: null, avatar_url: null }
 
 /* Each route variant mints its OWN opaque member scope for the same group, so
-   the member page can answer with the route's own row arm: the contribute route
-   gets contributable rows, the review route gets pending rows. */
+   the member page can answer with the route's own row arm: the collective
+   browse list (variant `collective`) gets plain session rows, as its grouped
+   page does, and the review route (variant `pending`) gets pending rows. */
 const ownerGroup = (variant) => ({
   groupId: 'hg_capture_owner',
   purpose: 'helper_review',
@@ -166,22 +167,6 @@ const session = ({ id, local, title, parent = null }) => ({
   license_id: null,
 })
 
-const contributableArm = (row) => ({
-  id: row.id,
-  local_id: row.local,
-  title: row.title,
-  visibility: 'shared',
-  project_hash: HASH,
-  project_display_name: 'village',
-  project_name_source: 'consented',
-  git_branch: 'develop',
-  parent_session_id: null,
-  session_origin: 'user',
-  model_provider: 'claude-code',
-  published_at: '2026-09-01T11:00:00Z',
-  already_shared: false,
-})
-
 const pendingArm = (row) => ({
   transcript_id: row.id,
   title: row.title,
@@ -232,7 +217,6 @@ const flatPending = EMPTY_FLAT ? [] : [...owned, ...members].map(pendingArm)
 /* The route arm a row is served with: the grouped page and the member page
    both nest it under the session row, never flattening its fields onto the row. */
 const withArm = (row, arm) => {
-  if (arm === 'contributable') return { contributable: contributableArm(row) }
   if (arm === 'pending') return { pending: pendingArm(row) }
   if (arm === 'my-share') return { myShare: myShareArm(row) }
   return {}
@@ -248,35 +232,9 @@ const groupedItems = (arm, variant) => [
   },
 ]
 
-/* A page-one ordinary owner that carries no saved helpers, so it mounts no
-   grouped disclosure and draws no owner fallback row. */
-const ordinaryOwner = (index) => ({
-  id: `33333333-3333-4333-8333-${String(index).padStart(12, '0')}`,
-  local: `ses_laterordinary${index}`,
-  title: `ordinary grouped owner ${index}`,
-})
-
-const ordinaryPage = () =>
-  Array.from({ length: LIST_PAGE_SIZE }, (_, index) => ({
-    kind: 'transcript',
-    transcript: { owner: VISITOR_PROFILE, session: session(ordinaryOwner(index)) },
-  }))
-
-const listPage = (arm, variant, requestedPage = 1) => {
-  if (!LATER_PAGE) {
-    const items = groupedItems(arm, variant)
-    return { items, page: 1, limit: LIST_PAGE_SIZE, totalItems: items.length, ordinarySessionTotal: owned.length, helperThreadTotal: 3 }
-  }
-  const page = requestedPage
-  const items = page === 1 ? ordinaryPage() : groupedItems(arm, variant)
-  return {
-    items,
-    page,
-    limit: LIST_PAGE_SIZE,
-    totalItems: LIST_PAGE_SIZE + 1,
-    ordinarySessionTotal: page === 1 ? LIST_PAGE_SIZE : owned.length,
-    helperThreadTotal: page === 1 ? 0 : 3,
-  }
+const listPage = (arm, variant) => {
+  const items = groupedItems(arm, variant)
+  return { items, page: 1, limit: LIST_PAGE_SIZE, totalItems: items.length, ordinarySessionTotal: owned.length, helperThreadTotal: 3 }
 }
 
 const groupRecord = {
@@ -305,10 +263,10 @@ const flatGroupDetail = {
   pending_members: [],
 }
 
-const groupedGroupDetail = (page = 1) => ({
+const groupedGroupDetail = () => ({
   ...flatGroupDetail,
   transcripts: undefined,
-  transcriptList: listPage(null, 'collective', page),
+  transcriptList: listPage(null, 'collective'),
 })
 
 const memberPayload = (arm) => ({
@@ -371,37 +329,33 @@ const send = (res, status, body) => {
 const server = createServer((req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`)
   const path = url.pathname.replace(/^\/api\/v1/, '')
-  if (req.method === 'OPTIONS') return send(res, 204, null)
+  if (req.method === HttpMethod.Options) return send(res, 204, null)
   console.log(`${req.method} ${url.pathname}${url.search}`)
 
   if (path === '/auth/me') return send(res, 200, user)
   if (path === '/auth/orgs') return send(res, 200, [])
   if (path === '/collectives/visible' || path === '/collectives') return send(res, 200, [flatGroupDetail.group])
 
-  if (req.method === 'GET' && path === `/collectives/${GROUP_ID}`) {
-    const grouped = url.searchParams.get('view') === 'grouped'
-    const requestedPage = Number(url.searchParams.get('page') || 1)
-    return send(res, 200, grouped ? groupedGroupDetail(requestedPage) : flatGroupDetail)
+  if (req.method === HttpMethod.Get && path === `/collectives/${GROUP_ID}`) {
+    const grouped = url.searchParams.get('view') === GROUPED_VIEW
+    return send(res, 200, grouped ? groupedGroupDetail() : flatGroupDetail)
   }
-  if (req.method === 'GET' && path === `/collectives/${GROUP_ID}/pending`) {
-    if (url.searchParams.get('view') === 'grouped') {
-      const requestedPage = Number(url.searchParams.get('page') || 1)
-      return send(res, 200, listPage('pending', 'pending', requestedPage))
-    }
+  if (req.method === HttpMethod.Get && path === `/collectives/${GROUP_ID}/pending`) {
+    if (url.searchParams.get('view') === GROUPED_VIEW) return send(res, 200, listPage('pending', 'pending'))
     return send(res, 200, flatPending)
   }
-  if (req.method === 'GET' && path === `/collectives/${GROUP_ID}/my-shares`) {
-    if (url.searchParams.get('view') === 'grouped') return send(res, 200, groupedMySharesPage())
+  if (req.method === HttpMethod.Get && path === `/collectives/${GROUP_ID}/my-shares`) {
+    if (url.searchParams.get('view') === GROUPED_VIEW) return send(res, 200, groupedMySharesPage())
     return send(res, 200, flatMyShares)
   }
-  if (req.method === 'GET' && path === `/collectives/${GROUP_ID}/repositories`) {
+  if (req.method === HttpMethod.Get && path === `/collectives/${GROUP_ID}/repositories`) {
     // The repository feature is optional server-side; 501 is a clean
     // not-configured state the panel states itself.
     return send(res, 501, { error: 'not configured' })
   }
 
   const membersMatch = path.match(/^\/transcript-groups\/([^/]+)\/members$/)
-  if (req.method === 'GET' && membersMatch) {
+  if (req.method === HttpMethod.Get && membersMatch) {
     const scope = url.searchParams.get('scope') ?? ''
     const known = [
       ownerGroup('collective'),
@@ -414,7 +368,9 @@ const server = createServer((req, res) => {
       return send(res, 409, { code: 'group_scope_expired', error: 'refresh the originating list' })
     }
     if (scope.endsWith('-my-share')) return send(res, 200, myShareMemberPayload)
-    return send(res, 200, scope.endsWith('-pending') ? memberPayload('pending') : memberPayload('contributable'))
+    if (scope.endsWith('-pending')) return send(res, 200, memberPayload('pending'))
+    // The collective browse scope: plain session rows, like its grouped page.
+    return send(res, 200, memberPayload(null))
   }
 
   return send(res, 404, { error: `no mock route for ${req.method} ${url.pathname}` })

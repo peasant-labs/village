@@ -17,12 +17,15 @@
 import { createServer, request as httpRequest } from 'node:http'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { VillageContributableView } from '@peasant-labs/schema'
 import { handlePositionedRequest, HttpMethod, POSITIONED, PositionedWorld } from '../journey/lib/positioned-transcript-fixtures.mjs'
 
 const WHERE = 'mock-rest-positioned.mjs'
 const PORT = Number(process.env.MOCK_REST_PORT || 8795)
 const UPSTREAM_PORT = PORT + 1
-const GROUP = process.env.MOCK_GROUP_ID || 'demo-group'
+// The bundled mock's own default collective id; the paged contribute read parses
+// group_id as a UUID, so a non-UUID default would fail the page.
+const GROUP = process.env.MOCK_GROUP_ID || '9a11e000-0000-4000-8000-000000000001'
 const WORLDS = Object.values(PositionedWorld)
 let world = process.env.MOCK_POSITIONED_WORLD || PositionedWorld.Served
 if (!WORLDS.includes(world)) {
@@ -56,12 +59,16 @@ function fetchUpstream(req, path = req.url) {
   })
 }
 
-/** The preview transcript stands in for the first row of the contributable list and the review queue. */
+/** The preview transcript stands in for the first root of the paged contribute read and the first
+    row of the review queue. A rewrite returns undefined to pass an answer through unchanged: the
+    contributable path also serves the project picker's sibling views, which are not row lists. */
 const preview = POSITIONED.preview
 const leadWithPreview = {
-  [`/collectives/${GROUP}/contributable`]: (body) => {
-    const [first, ...rest] = body.transcripts
-    return { ...body, transcripts: [{ ...first, id: preview.transcriptId, title: preview.title }, ...rest] }
+  [`/collectives/${GROUP}/contributable`]: (body, url) => {
+    if (url.searchParams.get('view') !== VillageContributableView.Paged || body.items.length === 0) return undefined
+    const [first, ...rest] = body.items
+    const transcript = { ...first.root.transcript, id: preview.transcriptId, title: preview.title }
+    return { ...body, items: [{ ...first, root: { ...first.root, transcript } }, ...rest] }
   },
   [`/collectives/${GROUP}/pending`]: (body) => {
     const [first, ...rest] = body
@@ -89,8 +96,9 @@ if (!(await waitForUpstream())) {
 }
 
 const server = createServer(async (req, res) => {
-  const path = new URL(req.url, 'http://fixture').pathname.replace(/^\/api\/v1/, '')
-  if (req.method === 'OPTIONS') return send(res, 204, {})
+  const url = new URL(req.url, 'http://fixture')
+  const path = url.pathname.replace(/^\/api\/v1/, '')
+  if (req.method === HttpMethod.Options) return send(res, 204, {})
   if (path === '/__mock/positioned' && req.method === HttpMethod.Post) {
     let text = ''
     for await (const chunk of req) text += chunk
@@ -103,7 +111,8 @@ const server = createServer(async (req, res) => {
   try {
     const answer = await fetchUpstream(req)
     const rewrite = req.method === HttpMethod.Get && answer.status === 200 ? leadWithPreview[path] : undefined
-    if (rewrite) return send(res, 200, rewrite(JSON.parse(answer.body.toString('utf8'))))
+    const rewritten = rewrite ? rewrite(JSON.parse(answer.body.toString('utf8')), url) : undefined
+    if (rewritten !== undefined) return send(res, 200, rewritten)
     res.writeHead(answer.status, answer.headers)
     res.end(answer.body)
   } catch {

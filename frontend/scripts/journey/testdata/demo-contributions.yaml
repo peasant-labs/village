@@ -5,7 +5,7 @@ cases:
       - method: GET
         path: /collectives/{owner}/contributable
         handled: false
-  - name: flat-and-grouped-pickers-share-the-same-owned-catalog
+  - name: every-contributable-view-reads-the-same-owned-catalog
     enabled: true
     steps:
       - method: GET
@@ -20,6 +20,59 @@ cases:
         schema: groupedContributable
         eligible: true
         hasAlreadyShared: true
+      - method: GET
+        path: /collectives/{owner}/contributable/projects
+        status: 200
+        schema: projects
+      - method: GET
+        path: /collectives/{owner}/contributable?view=paged&project_hash=dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+        status: 200
+        schema: page
+        eligible: true
+      - method: GET
+        path: /collectives/{owner}/contributable?view=snapshot&project_hash=dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+        status: 200
+        schema: snapshot
+        inSnapshot: true
+  - name: a-selection-needs-each-private-approval-and-updates-the-queue
+    enabled: true
+    steps:
+      - method: POST
+        path: /collectives/{owner}/shares/selection
+        body: { project_hash: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd", transcript_ids: ["{eligible}"], private_approvals: [] }
+        status: 409
+        schema: refusal
+        refusalCode: private_unapproved
+        refusedIds: ["{eligible}"]
+      - method: POST
+        path: /collectives/{owner}/shares/selection
+        body: { project_hash: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd", transcript_ids: ["{eligible}"], private_approvals: ["{eligible}"] }
+        status: 200
+        schema: share
+        shared: [{ transcript_id: "{eligible}", status: pending }]
+        alreadyShared: []
+      - method: GET
+        path: /collectives/{owner}/contributable?view=paged&project_hash=dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+        status: 200
+        schema: page
+        eligible: false
+      - method: GET
+        path: /collectives/{owner}/contributable?view=snapshot&project_hash=dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+        status: 200
+        schema: snapshot
+        inSnapshot: false
+      - method: GET
+        path: /collectives/{owner}/pending
+        status: 200
+        schema: pending
+        contains: ["{queued}", "{eligible}"]
+      - method: POST
+        path: /collectives/{owner}/shares/selection
+        body: { project_hash: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd", transcript_ids: ["{eligible}"], private_approvals: [] }
+        status: 200
+        schema: share
+        shared: []
+        alreadyShared: ["{eligible}"]
   - name: private-contribution-needs-consent-and-updates-the-queue
     enabled: true
     steps:

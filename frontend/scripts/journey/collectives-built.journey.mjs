@@ -3,6 +3,7 @@ import { test, expect } from '@playwright/test'
 import { LegacyCollectiveRoute, loadLegacyCollectiveFixtures } from '../../src/test/collectivesLegacyFixtures.ts'
 import { expectTheme, expectComputedTokens, scanAxe, seriousViolations } from './lib/assertions.mjs'
 import { signedInCookies } from './lib/collectives-built-auth.mjs'
+import { HttpMethod } from '../visual/httpMethod.mjs'
 import { contributionFamily, contributionProject } from './lib/collectives-built-fixtures.mjs'
 import { contributeLabel } from '../../src/components/contribute/contributeLabel.ts'
 import { zVillageContributionPageResponse, zVillageContributionProjectPage, zVillageSessionListPayload } from '@peasant-labs/schema'
@@ -93,7 +94,7 @@ test('built collective navigation and every legacy inbound link', async ({ page,
         const input = main.getByRole('textbox', { name: 'name', exact: true })
         await expect(input).toBeFocused()
         await input.fill(value)
-        const saved = page.waitForResponse((response) => response.request().method() === 'PATCH' && response.url() === `${manifest.apiBase}/collectives/c011ec71-0000-4000-8000-000000000001`)
+        const saved = page.waitForResponse((response) => response.request().method() === HttpMethod.Patch && response.url() === `${manifest.apiBase}/collectives/c011ec71-0000-4000-8000-000000000001`)
         await main.getByRole('button', { name: 'save', exact: true }).click()
         const response = await saved
         expect(response.ok()).toBe(true)

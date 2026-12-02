@@ -17,8 +17,10 @@
    env: MOCK_REST_PORT (default 8788), MOCK_TRANSCRIPT_ID (default `demo`), MOCK_TITLE_HERO_DIAGNOSTIC
    (default off; set `1` for the title-hero + breadcrumb evidence case — see below), MOCK_ROLE
    (`owner` | `member`, default `owner`), MOCK_SELECTION_ANSWER (`approved` | `mixed`, default
-   `approved`: how the contribute page's selection write answers, see its handler). Runs until
-   killed.
+   `approved`: how the contribute page's selection write answers, see its handler). `mixed` answers
+   the first selection write the process receives; POST /__mock/selection-reset re-arms it, so a
+   second capture in the same process (another theme, a retry) shows the mixed outcome again.
+   Runs until killed.
 
    MOCK_ROLE decides what the signed-in viewer is IN THE COLLECTIVE, so a capture can show either
    header-action path. It rewrites every role-derived field of the group payload together — the
@@ -750,6 +752,18 @@ const send = (res, code, body) => {
   res.end(body == null ? '' : JSON.stringify(body))
 }
 
+/** Whether a contributable row matches the page's search (q, on the title, case-insensitive). */
+function matchesSearch(row, url) {
+  const q = (url.searchParams.get('q') || '').toLowerCase()
+  return !q || row.title.toLowerCase().includes(q)
+}
+
+/** Whether a contributable row matches the page's provider filter, when one is set. */
+function matchesProvider(row, url) {
+  const provider = url.searchParams.get('provider')
+  return !provider || row.model_provider === provider
+}
+
 // Attestations created via the mock POST below, held in-memory for the life of the process —
 // The review page's own corpus: the pending queue a curated collective's owner
 // decides. Two projects, two publishers, and one submission started by another
@@ -982,12 +996,18 @@ const server = createServer((req, res) => {
   }
   if (req.method === HttpMethod.Get && p === `/collectives/${groupId}/transcripts`) return send(res, 200, { transcripts: groupDetail.transcripts })
   if (req.method === HttpMethod.Get && p === `/collectives/${groupId}/settings`) return send(res, 200, groupDetail)
+  if (req.method === HttpMethod.Post && p === '/__mock/selection-reset') {
+    selectionAnswered = false
+    return send(res, 200, { selection_answer: SELECTION_ANSWER })
+  }
   // The contribute page's paged reads, all derived from contributableResponse:
   // the project list, one project's families (every row a root here), and
-  // the "select all" snapshot of a project's selectable rows.
+  // the "select all" snapshot of a project's selectable rows. All three apply
+  // the page's search (q, on the title) and provider filter the same way, so a
+  // select-all after a search selects only the rows the page shows.
   if (req.method === HttpMethod.Get && p === `/collectives/${groupId}/contributable/projects`) {
-    const q = (url.searchParams.get('q') || '').toLowerCase()
-    const rows = contributableResponse.transcripts.filter((t) => !q || t.title.toLowerCase().includes(q))
+    const searched = contributableResponse.transcripts.filter((t) => matchesSearch(t, url))
+    const rows = searched.filter((t) => matchesProvider(t, url))
     const byProject = new Map()
     for (const t of rows) {
       const entry = byProject.get(t.project_hash) ?? {
@@ -1002,7 +1022,9 @@ const server = createServer((req, res) => {
       byProject.set(t.project_hash, entry)
     }
     const providers = new Map()
-    for (const t of rows) providers.set(t.model_provider, (providers.get(t.model_provider) ?? 0) + 1)
+    // The provider facet counts the searched rows before the provider filter,
+    // so choosing one provider still lists the others to switch to.
+    for (const t of searched) providers.set(t.model_provider, (providers.get(t.model_provider) ?? 0) + 1)
     const projects = [...byProject.values()]
     return send(res, 200, {
       has_more: false,
@@ -1014,9 +1036,8 @@ const server = createServer((req, res) => {
   }
   if (req.method === HttpMethod.Get && p === `/collectives/${groupId}/contributable` && url.searchParams.get('view') === 'paged') {
     const projectHash = url.searchParams.get('project_hash')
-    const q = (url.searchParams.get('q') || '').toLowerCase()
     const rows = contributableResponse.transcripts.filter(
-      (t) => t.project_hash === projectHash && (!q || t.title.toLowerCase().includes(q)),
+      (t) => t.project_hash === projectHash && matchesSearch(t, url) && matchesProvider(t, url),
     )
     return send(res, 200, {
       group_id: groupId,
@@ -1027,7 +1048,7 @@ const server = createServer((req, res) => {
   if (req.method === HttpMethod.Get && p === `/collectives/${groupId}/contributable` && url.searchParams.get('view') === 'snapshot') {
     const projectHash = url.searchParams.get('project_hash')
     const records = contributableResponse.transcripts
-      .filter((t) => t.project_hash === projectHash && !t.already_shared)
+      .filter((t) => t.project_hash === projectHash && !t.already_shared && matchesSearch(t, url) && matchesProvider(t, url))
       .map(({ id, title, project_hash, visibility }) => ({ id, title, project_hash, visibility }))
     return send(res, 200, { group_id: groupId, project_hash: projectHash, count: records.length, records })
   }
