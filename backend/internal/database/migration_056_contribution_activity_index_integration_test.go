@@ -94,18 +94,18 @@ func TestMigration056ContributionActivityIndexLifecycle(t *testing.T) {
 	pool := newMigrationScratchDatabase(t)
 	mustRunMigrations(t, pool)
 
-	const indexName = "idx_transcripts_owner_last_activity"
+	indexName := contributionActivityIndexName
 	indexCount := func() int {
 		t.Helper()
 		var n int
-		if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_indexes WHERE tablename = 'transcripts' AND indexname = $1`, indexName).Scan(&n); err != nil {
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_indexes WHERE tablename = $1 AND indexname = $2`, transcriptsTable, indexName).Scan(&n); err != nil {
 			t.Fatalf("count %s: %v", indexName, err)
 		}
 		return n
 	}
 
 	var definition string
-	if err := pool.QueryRow(ctx, `SELECT indexdef FROM pg_indexes WHERE tablename = 'transcripts' AND indexname = $1`, indexName).Scan(&definition); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT indexdef FROM pg_indexes WHERE tablename = $1 AND indexname = $2`, transcriptsTable, indexName).Scan(&definition); err != nil {
 		t.Fatalf("the index must exist after the migrations: %v", err)
 	}
 	// The key in its order: owner, last activity newest first, then id. The
@@ -117,11 +117,11 @@ func TestMigration056ContributionActivityIndexLifecycle(t *testing.T) {
 		t.Fatalf("index definition = %q, want a btree on (owner_id, last activity DESC, id)", definition)
 	}
 
-	up, err := migrationsFS.ReadFile("migrations/056_contribution_activity_index.up.sql")
+	up, err := migrationsFS.ReadFile(contributionActivityIndexUpFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	down, err := migrationsFS.ReadFile("migrations/056_contribution_activity_index.down.sql")
+	down, err := migrationsFS.ReadFile(contributionActivityIndexDownFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,14 +155,15 @@ func TestMigration056ContributionActivityIndexLifecycle(t *testing.T) {
 		}
 		return db.plan.String()
 	}
-	for name, params := range map[string]sqlc.ListContributionPageParams{"first page": firstPage, "cursor page": cursorPage} {
-		if p := plan(params); !pageRootsReadInIndexOrder(p, indexName) {
-			t.Fatalf("the %s of the paged contribution query does not cut its roots straight off the index; plan=%s", name, p)
-		}
+	if p := plan(firstPage); !pageRootsReadInIndexOrder(p, indexName) {
+		t.Fatalf("the first page of the paged contribution query does not cut its roots straight off the index; plan=%s", p)
+	}
+	if p := plan(cursorPage); !pageRootsReadInIndexOrder(p, indexName) {
+		t.Fatalf("a cursor page of the paged contribution query does not cut its roots straight off the index; plan=%s", p)
 	}
 
 	if _, err := pool.Exec(ctx, string(down)); err != nil {
-		t.Fatalf("reverse migration 056: %v", err)
+		t.Fatalf("reverse migration %d: %v", contributionActivityIndexVersion, err)
 	}
 	if n := indexCount(); n != 0 {
 		t.Fatalf("after the down migration the index count = %d, want 0", n)
@@ -172,7 +173,7 @@ func TestMigration056ContributionActivityIndexLifecycle(t *testing.T) {
 	}
 
 	if _, err := pool.Exec(ctx, string(up)); err != nil {
-		t.Fatalf("re-run migration 056 up after down: %v", err)
+		t.Fatalf("re-run migration %d up after down: %v", contributionActivityIndexVersion, err)
 	}
 	if n := indexCount(); n != 1 {
 		t.Fatalf("after re-running the up migration the index count = %d, want 1", n)

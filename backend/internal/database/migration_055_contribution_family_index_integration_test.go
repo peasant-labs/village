@@ -4,31 +4,35 @@ package database
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 )
 
 // TestMigration055ContributionFamilyIndexLifecycle proves the index exists after
 // the migrations with its columns in order, goes away with the down migration,
 // is created again by re-running the up migration, and is chosen by the planner
-// for the family expansion's owner and parent lookup.
+// for the family expansion of the generated paged contribution query.
 func TestMigration055ContributionFamilyIndexLifecycle(t *testing.T) {
 	ctx := context.Background()
 	pool := newMigrationScratchDatabase(t)
 	mustRunMigrations(t, pool)
 
-	const indexName = "idx_transcripts_owner_parent_session"
 	indexCount := func() int {
 		t.Helper()
 		var n int
-		if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_indexes WHERE tablename = 'transcripts' AND indexname = $1`, indexName).Scan(&n); err != nil {
-			t.Fatalf("count %s: %v", indexName, err)
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_indexes WHERE tablename = $1 AND indexname = $2`, transcriptsTable, contributionFamilyIndexName).Scan(&n); err != nil {
+			t.Fatalf("count %s: %v", contributionFamilyIndexName, err)
 		}
 		return n
 	}
 
 	var definition string
-	if err := pool.QueryRow(ctx, `SELECT indexdef FROM pg_indexes WHERE tablename = 'transcripts' AND indexname = $1`, indexName).Scan(&definition); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT indexdef FROM pg_indexes WHERE tablename = $1 AND indexname = $2`, transcriptsTable, contributionFamilyIndexName).Scan(&definition); err != nil {
 		t.Fatalf("the index must exist after the migrations: %v", err)
 	}
 	// The column list in its order: the owner leads so the pair is one range.
@@ -36,17 +40,26 @@ func TestMigration055ContributionFamilyIndexLifecycle(t *testing.T) {
 		t.Fatalf("index definition = %q, want a btree on (owner_id, parent_session_id)", definition)
 	}
 
-	up, err := migrationsFS.ReadFile("migrations/055_contribution_family_index.up.sql")
+	up, err := migrationsFS.ReadFile(contributionFamilyIndexUpFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	down, err := migrationsFS.ReadFile("migrations/055_contribution_family_index.down.sql")
+	down, err := migrationsFS.ReadFile(contributionFamilyIndexDownFile)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// The planner question: with sequential scans off, the family expansion's
-	// owner and parent lookup must plan onto the new index.
+	params := sqlc.ListContributionPageParams{
+		GroupID:          pgtype.UUID{Bytes: [16]byte{0x05, 0x05, 0x01}, Valid: true},
+		OwnerID:          pgtype.UUID{Bytes: [16]byte{0x05, 0x05}, Valid: true},
+		MatchingProjects: []string{},
+		RootLimit:        500,
+	}
+
+	// The planner question: with sequential scans off, the family expansion of
+	// the generated page query must plan onto the index. The query is the one
+	// the application sends, so a rewrite of its family descent that stops
+	// using the index fails here.
 	plan := func() string {
 		t.Helper()
 		tx, err := pool.Begin(ctx)
@@ -57,54 +70,30 @@ func TestMigration055ContributionFamilyIndexLifecycle(t *testing.T) {
 		if _, err := tx.Exec(ctx, "SET LOCAL enable_seqscan = off"); err != nil {
 			t.Fatalf("disable sequential scans for the explain: %v", err)
 		}
-		// On the empty scratch table every index that leads with owner_id
-		// costs the same for this lookup, so the planner may break the tie
-		// toward the last-activity index. Drop that index inside this
-		// rolled-back transaction so the plan answers only whether the
-		// edge index serves the lookup.
-		if _, err := tx.Exec(ctx, "DROP INDEX IF EXISTS idx_transcripts_owner_last_activity"); err != nil {
-			t.Fatalf("hide the last-activity index for the explain: %v", err)
+		db := &explainDBTX{tx: tx}
+		if _, err := sqlc.New(db).ListContributionPage(ctx, params); !errors.Is(err, errPlanCaptured) {
+			t.Fatalf("plan the paged contribution query: %v", err)
 		}
-		rows, err := tx.Query(ctx, `
-			EXPLAIN SELECT id FROM transcripts
-			WHERE owner_id = $1 AND parent_session_id = $2
-		`, "00000000-0000-0000-0000-000000000951", "family-root")
-		if err != nil {
-			t.Fatalf("explain the family expansion lookup: %v", err)
-		}
-		var b strings.Builder
-		for rows.Next() {
-			var line string
-			if err := rows.Scan(&line); err != nil {
-				t.Fatalf("scan the plan: %v", err)
-			}
-			b.WriteString(line)
-			b.WriteByte('\n')
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			t.Fatalf("read the plan: %v", err)
-		}
-		return b.String()
+		return db.plan.String()
 	}
-	if p := plan(); !strings.Contains(p, indexName) {
-		t.Fatalf("the family expansion lookup does not plan onto the index; plan=%s", p)
+	if p := plan(); !strings.Contains(p, contributionFamilyIndexName) {
+		t.Fatalf("the family expansion does not plan onto the index; plan=%s", p)
 	}
 
 	if _, err := pool.Exec(ctx, string(down)); err != nil {
-		t.Fatalf("reverse migration 055: %v", err)
+		t.Fatalf("reverse migration %d: %v", contributionFamilyIndexVersion, err)
 	}
 	if n := indexCount(); n != 0 {
 		t.Fatalf("after the down migration the index count = %d, want 0", n)
 	}
 
 	if _, err := pool.Exec(ctx, string(up)); err != nil {
-		t.Fatalf("re-run migration 055 up after down: %v", err)
+		t.Fatalf("re-run migration %d up after down: %v", contributionFamilyIndexVersion, err)
 	}
 	if n := indexCount(); n != 1 {
 		t.Fatalf("after re-running the up migration the index count = %d, want 1", n)
 	}
-	if p := plan(); !strings.Contains(p, indexName) {
-		t.Fatalf("after re-running the up migration the lookup does not plan onto the index; plan=%s", p)
+	if p := plan(); !strings.Contains(p, contributionFamilyIndexName) {
+		t.Fatalf("after re-running the up migration the family expansion does not plan onto the index; plan=%s", p)
 	}
 }

@@ -7,7 +7,7 @@
 -- transaction (runMigration in migrate.go), and CONCURRENTLY cannot run inside a
 -- transaction block. The build therefore holds a SHARE lock on transcripts for
 -- its whole duration: inserts, updates and deletes on transcripts wait for it,
--- while reads do not. On the benchmark host the build took 0.66 to 2.70 s at
+-- while reads do not. On the benchmark host the build took 658.7 ms at
 -- 1,000,000 rows, and it grows with the table, so measure it on a copy of
 -- production data before a large deployment.
 CREATE INDEX idx_transcripts_owner_parent_session

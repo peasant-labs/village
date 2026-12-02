@@ -4,7 +4,6 @@ package database
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
 
@@ -12,29 +11,35 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// nonUTCProcessZone stands in for a server host whose local zone is not UTC.
+// pgx scans timestamptz into the process's local zone unless the connection
+// says otherwise, so this is the zone the test runs the scan in.
+var nonUTCProcessZone = time.FixedZone("UTC-7", -7*60*60)
+
 // TestPoolConfigReadsTimesInUTC proves a pool built by PoolConfig scans stored
-// times into UTC, alone or in an array, whatever zone the database session or
-// the test process is in. The session is pinned to a non-UTC zone so the proof
-// does not depend on how the test database is configured.
+// times into UTC, alone or in an array, on a host whose local zone is not UTC.
+// The process's local zone is switched for the test, so the proof does not
+// depend on where the test runs. The database session's zone is not changed:
+// pgx reads timestamptz in binary, which carries no zone, so the session zone
+// cannot affect the scan.
 func TestPoolConfigReadsTimesInUTC(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		dsn = "postgres://test:test@localhost:5432/village_test?sslmode=disable"
-	}
-	cfg, err := PoolConfig(dsn)
+	processZone := time.Local
+	time.Local = nonUTCProcessZone
+	t.Cleanup(func() { time.Local = processZone })
+
+	cfg, err := PoolConfig(testDatabaseURL())
 	if err != nil {
 		t.Fatalf("PoolConfig: %v", err)
 	}
-	cfg.ConnConfig.RuntimeParams["timezone"] = "America/Denver"
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		t.Skipf("PostgreSQL unavailable while opening the pool: %v", err)
 	}
 	defer pool.Close()
 	if err := pool.Ping(ctx); err != nil {
-		t.Skipf("PostgreSQL unavailable; preflight TEST_DATABASE_URL before trusting this skip: %v", err)
+		t.Skipf("PostgreSQL unavailable; preflight %s before trusting this skip: %v", testDatabaseURLEnv, err)
 	}
 
 	const stored = "2026-01-02T03:04:05Z"
