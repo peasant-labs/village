@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/peasant-labs/schema"
 )
 
 //go:embed testdata/contribution-family-fragments.yaml
@@ -171,5 +172,33 @@ func TestContributionSnapshotSQLIsBuiltFromTheCanonicalFragments(t *testing.T) {
 	}
 	if strings.Contains(got, squeezeSQL(contributionRootNameMatchSQL("c", "$6::text[]"))) {
 		t.Error("a helper's own project name must not match the search")
+	}
+}
+
+// TestContributionLiveStatusesAreTheContractsOpenStatuses pins the server's
+// live set to the contract's open contribution statuses. The contribute page
+// reads a snapshot record as live by that same contract list, so the two can
+// only agree while this set is exactly the contract's.
+func TestContributionLiveStatusesAreTheContractsOpenStatuses(t *testing.T) {
+	got := map[string]bool{}
+	for _, status := range contributionLiveStatuses {
+		if got[string(status)] {
+			t.Errorf("live status %q is listed twice", status)
+		}
+		got[string(status)] = true
+	}
+	want := map[string]bool{}
+	for _, status := range schema.AllVillageContributionStatuses {
+		want[string(status)] = true
+	}
+	for status := range want {
+		if !got[status] {
+			t.Errorf("the contract's open status %q is not a live status", status)
+		}
+	}
+	for status := range got {
+		if !want[status] {
+			t.Errorf("live status %q is not one of the contract's open statuses", status)
+		}
 	}
 }

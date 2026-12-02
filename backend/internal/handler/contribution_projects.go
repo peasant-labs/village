@@ -7,9 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
-	"strconv"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/peasant-labs/schema"
 
@@ -19,6 +17,7 @@ import (
 // The project picker page size is counted in projects, 1 to 500, and 500 when
 // the caller names none. Every count it returns is in sessions.
 const (
+	contributionProjectsLimitMinimum = 1
 	contributionProjectsLimitDefault = 500
 	contributionProjectsLimitMaximum = 500
 )
@@ -67,7 +66,7 @@ func decodeContributionProjectCursor(raw string) (contributionProjectCursor, err
 // valid.
 func parseContributionProjectsQuery(values url.Values) (contributionProjectsParams, string) {
 	params := contributionProjectsParams{limit: contributionProjectsLimitDefault}
-	if refusal := refuseRepeatedParameters(values, "limit", "cursor"); refusal != "" {
+	if refusal := refuseRepeatedParameters(values, paramLimit, paramCursor); refusal != "" {
 		return params, refusal
 	}
 	search, refusal := parseContributionSearch(values)
@@ -75,15 +74,15 @@ func parseContributionProjectsQuery(values url.Values) (contributionProjectsPara
 		return params, refusal
 	}
 	params.query, params.provider = search.Query, search.Provider
-	if values.Has("limit") {
-		limit, err := strconv.Atoi(values.Get("limit"))
-		if err != nil || limit < 1 || limit > contributionProjectsLimitMaximum {
-			return params, fmt.Sprintf("limit must be a whole number from 1 through %d, counted in projects. Nothing was read.", contributionProjectsLimitMaximum)
+	if values.Has(paramLimit) {
+		limit, ok := parseContributionLimit(values.Get(paramLimit), contributionProjectsLimitMinimum, contributionProjectsLimitMaximum)
+		if !ok {
+			return params, fmt.Sprintf("limit must be a whole number from %d through %d, counted in projects. Nothing was read.", contributionProjectsLimitMinimum, contributionProjectsLimitMaximum)
 		}
 		params.limit = limit
 	}
-	if values.Has("cursor") {
-		cursor, err := decodeContributionProjectCursor(values.Get("cursor"))
+	if values.Has(paramCursor) {
+		cursor, err := decodeContributionProjectCursor(values.Get(paramCursor))
 		if err != nil {
 			return params, "the cursor is not one this project picker issued. Start again from the first page. Nothing was read."
 		}
@@ -112,27 +111,14 @@ func (h *Handler) ListContributionProjects(w http.ResponseWriter, r *http.Reques
 	ctx := r.Context()
 	user := GetUser(ctx)
 
-	groupID, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, fmt.Sprintf(
-			"the collective id %q in this address is not a valid identifier, so there is no collective to answer for. "+
-				"Nothing was read. Open the collective from its own page and retry from there.", chi.URLParam(r, "id")))
-		return
-	}
-
-	pgGroupID := toPgUUID(groupID)
-	viewer := user.PgID()
 	// The gate comes before the parameters, and a collective that does not exist
 	// answers as one the caller is not in, exactly as the flat listing does.
-	if _, err := h.queries.GetGroupMember(ctx, sqlc.GetGroupMemberParams{
-		GroupID: pgGroupID,
-		UserID:  viewer,
-	}); err != nil {
-		writeError(w, http.StatusForbidden, fmt.Sprintf(
-			"you are not a member of collective %s, so Village will not list what you could contribute to it. Nothing "+
-				"was read. Join the collective first, then open its contribute page.", groupID))
+	groupID, ok := h.contributionCollective(w, r)
+	if !ok {
 		return
 	}
+	pgGroupID := toPgUUID(groupID)
+	viewer := user.PgID()
 
 	params, refusal := parseContributionProjectsQuery(r.URL.Query())
 	if refusal != "" {
@@ -246,7 +232,7 @@ func (h *Handler) ListContributionProjects(w http.ResponseWriter, r *http.Reques
 		SelectableTotal: selectableTotal,
 		Providers:       providers,
 	}
-	if response.HasMore && len(page) > 0 {
+	if response.HasMore {
 		last := page[len(page)-1]
 		next := encodeContributionProjectCursor(contributionProjectCursor{
 			Collective: collective,

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -51,6 +52,7 @@ var requiredContributionPageRequestCases = []string{
 	"limit_zero_is_refused",
 	"limit_over_the_maximum_is_refused",
 	"an_empty_limit_is_refused",
+	"a_signed_limit_is_refused",
 	"q_is_trimmed_and_blank_q_is_no_search",
 	"a_blank_q_is_absent",
 	"q_with_a_nul_byte_is_refused",
@@ -146,6 +148,9 @@ func TestContributionPageRequest(t *testing.T) {
 				t.Fatalf("the request was refused: %s (%s)", problem, c.Why)
 			}
 			want := c.Expect
+			if want == nil {
+				t.Fatalf("the case states neither expect nor expect_refusal (%s)", c.Why)
+			}
 			if got.Limit != want.Limit || got.Q != want.Q || got.Provider != want.Provider || got.ProjectHash != want.ProjectHash || (got.Cursor != nil) != want.Cursor {
 				t.Errorf("parsed %+v (cursor %v), want %+v (%s)", got, got.Cursor != nil, *want, c.Why)
 			}
@@ -164,29 +169,56 @@ func TestContributionPageLimitMatchesTheContract(t *testing.T) {
 	if problem != "" || req.Limit != schema.VillageContributionPageLimitDefault {
 		t.Fatalf("default limit = %d (%q), want the contract default %d", req.Limit, problem, schema.VillageContributionPageLimitDefault)
 	}
-	for _, limit := range []string{"1", "500"} {
-		values, _ := url.ParseQuery("limit=" + limit)
+	for _, limit := range []int{schema.VillageContributionPageLimitMinimum, schema.VillageContributionPageLimitMaximum} {
+		values := url.Values{paramLimit: {strconv.Itoa(limit)}}
 		if _, problem := contributionPageParams(values, "v", "g"); problem != "" {
-			t.Errorf("limit %s is inside the contract's range but was refused: %s", limit, problem)
+			t.Errorf("limit %d is inside the contract's range but was refused: %s", limit, problem)
 		}
 	}
 }
 
+//go:embed testdata/contribution-view-menu.yaml
+var contributionViewMenuYAML []byte
+
+type contributionViewMenuCase struct {
+	Name string `yaml:"name"`
+	Why  string `yaml:"why"`
+	View string `yaml:"view"`
+}
+
+var requiredContributionViewMenuCases = []string{
+	"a_misspelt_view_is_refused",
+	"an_uppercase_view_is_refused",
+	"the_flat_response_is_not_a_named_view",
+	"a_blank_view_is_refused",
+}
+
 // The dispatcher answers the views that need no database itself.
 func TestDispatchContributableViewMenu(t *testing.T) {
+	cases, err := decodeFixtureRows[contributionViewMenuCase](contributionViewMenuYAML)
+	if err != nil {
+		t.Fatalf("load the view menu corpus: %v", err)
+	}
+	present := map[string]bool{}
+	for _, c := range cases {
+		present[c.Name] = true
+	}
+	requireFixtureNames(t, "contribution-view-menu.yaml", present, requiredContributionViewMenuCases)
+
 	h := &Handler{}
-	for _, view := range []string{"pagd", "PAGED", "flat", "%20"} {
+	for _, c := range cases {
+		view := c.View
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodGet, contractPath(t)(schemaRoute.VillageListContributableTranscriptsPath("x"))+"?view="+view, nil)
+		req := httptest.NewRequest(http.MethodGet, contractPath(t)(schemaRoute.VillageListContributableTranscriptsPath("x"))+"?"+paramView+"="+view, nil)
 		if !h.dispatchContributableView(rec, req) {
 			t.Errorf("view=%s was not answered by the dispatcher", view)
 		}
 		if rec.Code != http.StatusBadRequest {
 			t.Errorf("view=%s answered %d, want 400 (body %s)", view, rec.Code, rec.Body.String())
 		}
-		for _, accepted := range []string{"grouped", "paged", "snapshot"} {
-			if !strings.Contains(rec.Body.String(), accepted) {
-				t.Errorf("view=%s: the refusal does not name %q: %s", view, accepted, rec.Body.String())
+		for _, accepted := range schema.AllVillageContributableViews {
+			if !strings.Contains(rec.Body.String(), string(accepted)) {
+				t.Errorf("view=%s: the refusal does not name %q (%s): %s", view, accepted, c.Why, rec.Body.String())
 			}
 		}
 	}

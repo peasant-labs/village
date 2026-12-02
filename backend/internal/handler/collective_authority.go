@@ -119,7 +119,12 @@ func (e *shareOperationRefusal) Error() string { return e.message }
 // the collective. A pending member has asked to join and has not been accepted,
 // so it may not.
 func contributingRole(role string) bool {
-	return role == "owner" || role == "member" || role == "contributor"
+	switch schema.VillageGroupRole(role) {
+	case schema.VillageGroupRoleOwner, schema.VillageGroupRoleMember, schema.VillageGroupRoleContributor:
+		return true
+	default:
+		return false
+	}
 }
 
 // shareAuthorityRefusal is a refusal of the final authority check, typed by what

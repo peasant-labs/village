@@ -521,9 +521,20 @@ func TestContributionReadsAgree(t *testing.T) {
 				}
 				gotMembers := map[string]bool{}
 				var gotRoots []string
+				snapshotSelectable := 0
 				for _, record := range snapshot.Records {
 					key := world.keyOf(string(record.ID))
 					gotMembers[key] = true
+					// The snapshot carries latest_status rather than already_shared,
+					// so the page reads a record as live when its status is one of
+					// the contract's open contribution statuses. That reading must
+					// agree with the flag the paged view serves for the same session.
+					if snapshotLive := snapshotRecordLive(record); snapshotLive != read.live[key] {
+						t.Errorf("project %s: session %s is live=%v by its snapshot status, already_shared=%v in the paged view (%s)", project, key, snapshotLive, read.live[key], why)
+					}
+					if !snapshotRecordLive(record) {
+						snapshotSelectable++
+					}
 					if record.ParentTranscriptID == nil {
 						gotRoots = append(gotRoots, key)
 					}
@@ -539,6 +550,9 @@ func TestContributionReadsAgree(t *testing.T) {
 				}
 				if pickerCount[project] != len(snapshot.Records) {
 					t.Errorf("project %s: the picker counts %d matching sessions, the snapshot holds %d (%s)", project, pickerCount[project], len(snapshot.Records), why)
+				}
+				if pickerSelectable[project] != snapshotSelectable {
+					t.Errorf("project %s: the picker counts %d selectable sessions, the snapshot holds %d with no open status (%s)", project, pickerSelectable[project], snapshotSelectable, why)
 				}
 				if pickerSelectable[project] != selectable {
 					t.Errorf("project %s: the picker counts %d selectable sessions, the paged view shows %d not yet live (%s)", project, pickerSelectable[project], selectable, why)
@@ -685,4 +699,18 @@ func TestContributionReadsAgreeOnTheGate(t *testing.T) {
 			}
 		})
 	}
+}
+
+// snapshotRecordLive is how the contribute page reads a snapshot record: live
+// when its latest status is one of the contract's open contribution statuses.
+func snapshotRecordLive(record schema.VillageContributionSnapshotRecord) bool {
+	if record.LatestStatus == nil {
+		return false
+	}
+	for _, status := range schema.AllVillageContributionStatuses {
+		if string(*record.LatestStatus) == string(status) {
+			return true
+		}
+	}
+	return false
 }

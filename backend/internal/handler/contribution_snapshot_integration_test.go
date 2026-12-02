@@ -38,6 +38,49 @@ import (
 //go:embed testdata/contribution-snapshot.yaml
 var contributionSnapshotYAML []byte
 
+//go:embed testdata/contribution-snapshot-queries.yaml
+var contributionSnapshotQueriesYAML []byte
+
+// snapshotQueryCase is one query string of the snapshot view. {hash} and
+// {hash_upper} stand for the seeded project's identity.
+type snapshotQueryCase struct {
+	Name  string `yaml:"name"`
+	Query string `yaml:"query"`
+}
+
+type snapshotQueryCases struct {
+	Refused []snapshotQueryCase `yaml:"refused"`
+	Ignored []snapshotQueryCase `yaml:"ignored"`
+}
+
+// loadSnapshotQueryCases decodes the query fixture strictly and refuses one
+// that has lost a named case.
+func loadSnapshotQueryCases(t *testing.T) snapshotQueryCases {
+	t.Helper()
+	cases, err := decodeFixtureDocument[snapshotQueryCases](contributionSnapshotQueriesYAML)
+	if err != nil {
+		t.Fatalf("decode the contribution snapshot query fixture: %v", err)
+	}
+	const fixture = "testdata/contribution-snapshot-queries.yaml"
+	names := func(list []snapshotQueryCase) map[string]bool {
+		present := map[string]bool{}
+		for _, c := range list {
+			if present[c.Name] {
+				t.Fatalf("%s declares %q twice", fixture, c.Name)
+			}
+			present[c.Name] = true
+		}
+		return present
+	}
+	requireFixtureNames(t, fixture+" refused", names(cases.Refused), []string{
+		"malformed_hash", "uppercase_hash", "repeated_hash", "repeated_q", "nul_in_q", "bad_utf8_in_q", "bad_utf8_in_provider",
+	})
+	requireFixtureNames(t, fixture+" ignored", names(cases.Ignored), []string{
+		"cursor_of_the_paged_view", "limit_of_the_paged_view", "retired_snapshot_limit", "undeclared_parameter",
+	})
+	return cases
+}
+
 // snapshotSeed is one transcript of a fixture case. Attempts are the ledger
 // events in the collective under test, oldest first; OtherAttempts are events
 // in a different collective.
@@ -577,31 +620,20 @@ func TestContributionSnapshotRefusalsAndViews(t *testing.T) {
 			if missing.Code != http.StatusBadRequest || !strings.Contains(missing.Body.String(), "project_hash") {
 				t.Errorf("a snapshot without project_hash = %d %s, want 400 naming project_hash", missing.Code, missing.Body.String())
 			}
-			for name, query := range map[string]string{
-				"malformed hash":       "view=snapshot&project_hash=not-a-hash",
-				"uppercase hash":       "view=snapshot&project_hash=" + strings.ToUpper(hash),
-				"repeated hash":        "view=snapshot&project_hash=" + hash + "&project_hash=" + hash,
-				"repeated q":           "view=snapshot&project_hash=" + hash + "&q=a&q=b",
-				"nul in q":             "view=snapshot&project_hash=" + hash + "&q=a%00b",
-				"bad utf8 in q":        "view=snapshot&project_hash=" + hash + "&q=%ff",
-				"bad utf8 in provider": "view=snapshot&project_hash=" + hash + "&provider=%ff",
-			} {
-				rec := s.get(prefix, query)
+			queries := loadSnapshotQueryCases(t)
+			expand := strings.NewReplacer("{hash_upper}", strings.ToUpper(hash), "{hash}", hash)
+			for _, c := range queries.Refused {
+				rec := s.get(prefix, expand.Replace(c.Query))
 				if rec.Code != http.StatusBadRequest {
-					t.Errorf("%s: status %d, want 400; body %s", name, rec.Code, rec.Body.String())
+					t.Errorf("%s: status %d, want 400; body %s", c.Name, rec.Code, rec.Body.String())
 				}
 			}
 			// A parameter another view uses, or one nobody declares, is ignored
 			// so the three contribution reads treat one request alike.
-			for name, query := range map[string]string{
-				"cursor":          "view=snapshot&project_hash=" + hash + "&cursor=x",
-				"limit":           "view=snapshot&project_hash=" + hash + "&limit=999999",
-				"retired snapcap": "view=snapshot&project_hash=" + hash + "&snapshot_limit=5",
-				"unknown":         "view=snapshot&project_hash=" + hash + "&anything=1",
-			} {
-				rec := s.get(prefix, query)
+			for _, c := range queries.Ignored {
+				rec := s.get(prefix, expand.Replace(c.Query))
 				if rec.Code != http.StatusOK {
-					t.Errorf("%s: status %d, want 200 (ignored); body %s", name, rec.Code, rec.Body.String())
+					t.Errorf("%s: status %d, want 200 (ignored); body %s", c.Name, rec.Code, rec.Body.String())
 				}
 			}
 
@@ -609,8 +641,8 @@ func TestContributionSnapshotRefusalsAndViews(t *testing.T) {
 			if unknown.Code != http.StatusBadRequest {
 				t.Fatalf("an unknown view = %d, want 400; body %s", unknown.Code, unknown.Body.String())
 			}
-			for _, accepted := range []string{"grouped", "paged", "snapshot"} {
-				if !strings.Contains(unknown.Body.String(), accepted) {
+			for _, accepted := range schema.AllVillageContributableViews {
+				if !strings.Contains(unknown.Body.String(), string(accepted)) {
 					t.Errorf("the unknown-view refusal does not name %q: %s", accepted, unknown.Body.String())
 				}
 			}
@@ -649,16 +681,24 @@ func TestContributionSnapshotRefusalsAndViews(t *testing.T) {
 	t.Run("not a member and unknown collective answer alike", func(t *testing.T) {
 		stranger := s.getAs(s.h, s.w.other, "stranger", s.w.groupID(), "/collectives", s.snapshotQuery("p", nil))
 		flatStranger := s.getAs(s.h, s.w.other, "stranger", s.w.groupID(), "/collectives", "")
-		unknown := s.getAs(s.h, s.w.member, s.w.memberName, uuid.NewString(), "/collectives", s.snapshotQuery("p", nil))
+		unknownID := uuid.NewString()
+		unknown := s.getAs(s.h, s.w.member, s.w.memberName, unknownID, "/collectives", s.snapshotQuery("p", nil))
 		if stranger.Code != flatStranger.Code {
 			t.Errorf("a non-member gets %d from the snapshot but %d from the flat route", stranger.Code, flatStranger.Code)
 		}
 		if stranger.Code == http.StatusOK {
 			t.Fatalf("a non-member was served: %s", stranger.Body.String())
 		}
-		if stranger.Body.String() != unknown.Body.String() && stranger.Code != unknown.Code {
-			t.Errorf("a stranger and an unknown collective are distinguishable: %d %s / %d %s",
-				stranger.Code, stranger.Body.String(), unknown.Code, unknown.Body.String())
+		if stranger.Code != unknown.Code {
+			t.Errorf("a stranger gets %d and an unknown collective %d; they must answer alike", stranger.Code, unknown.Code)
+		}
+		// The refusal names the collective asked for, so compare the bodies with
+		// each collective id taken out: anything else that differs tells the two
+		// apart.
+		strangerBody := strings.ReplaceAll(stranger.Body.String(), s.w.groupID(), "{collective}")
+		unknownBody := strings.ReplaceAll(unknown.Body.String(), unknownID, "{collective}")
+		if strangerBody != unknownBody {
+			t.Errorf("a stranger and an unknown collective are distinguishable:\n%s\n%s", strangerBody, unknownBody)
 		}
 		if strings.Contains(stranger.Body.String(), uuid.UUID(s.w.transcripts["r"].Bytes).String()) {
 			t.Errorf("a refusal leaked a transcript id: %s", stranger.Body.String())
@@ -816,7 +856,7 @@ func TestContributionSnapshotHasNoRecordCapAndRefusesPastTheByteLimit(t *testing
 	// One byte over is refused whole.
 	s.h.contributionSnapshot.maxBytes = size - 1
 	body := decodeRefusalStatus(t, s.get("/collectives", query), http.StatusRequestEntityTooLarge,
-		string(schema.VillageContributionErrorSnapshotTooLarge))
+		schema.VillageContributionErrorSnapshotTooLarge)
 	if !strings.Contains(body.Error, "q or provider") {
 		t.Errorf("the refusal must say how to narrow the search: %q", body.Error)
 	}
@@ -824,7 +864,7 @@ func TestContributionSnapshotHasNoRecordCapAndRefusesPastTheByteLimit(t *testing
 	// The contract's own limit refuses this snapshot too.
 	s.h.contributionSnapshot.maxBytes = 0
 	body = decodeRefusalStatus(t, s.get("/collectives", query), http.StatusRequestEntityTooLarge,
-		string(schema.VillageContributionErrorSnapshotTooLarge))
+		schema.VillageContributionErrorSnapshotTooLarge)
 	if !strings.Contains(body.Error, "8 MiB") {
 		t.Errorf("the refusal must name the 8 MiB limit: %q", body.Error)
 	}
@@ -834,12 +874,12 @@ func TestContributionSnapshotHasNoRecordCapAndRefusesPastTheByteLimit(t *testing
 // Refusals: timeout and busy
 // ---------------------------------------------------------------------------
 
-func decodeRefusal(t *testing.T, rec *httptest.ResponseRecorder, wantCode string) errorBody {
+func decodeRefusal(t *testing.T, rec *httptest.ResponseRecorder, wantCode schema.VillageContributionErrorCode) errorBody {
 	t.Helper()
 	return decodeRefusalStatus(t, rec, http.StatusServiceUnavailable, wantCode)
 }
 
-func decodeRefusalStatus(t *testing.T, rec *httptest.ResponseRecorder, wantStatus int, wantCode string) errorBody {
+func decodeRefusalStatus(t *testing.T, rec *httptest.ResponseRecorder, wantStatus int, wantCode schema.VillageContributionErrorCode) errorBody {
 	t.Helper()
 	if rec.Code != wantStatus {
 		t.Fatalf("status = %d, want %d; body %s", rec.Code, wantStatus, rec.Body.String())
@@ -848,7 +888,7 @@ func decodeRefusalStatus(t *testing.T, rec *httptest.ResponseRecorder, wantStatu
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode the refusal: %v; body %s", err, rec.Body.String())
 	}
-	if body.Code != wantCode || body.Error == "" {
+	if body.Code != string(wantCode) || body.Error == "" {
 		t.Fatalf("refusal = %+v, want code %q with a message", body, wantCode)
 	}
 	if strings.Contains(rec.Body.String(), `"records"`) {
@@ -866,7 +906,7 @@ func TestContributionSnapshotTimeout(t *testing.T) {
 	s.seed([]snapshotSeed{{Key: "r", Project: "p"}})
 
 	s.h.contributionSnapshot.afterSnapshot = func(ctx context.Context) { <-ctx.Done() }
-	body := decodeRefusal(t, s.get("/collectives", s.snapshotQuery("p", nil)), "snapshot_timeout")
+	body := decodeRefusal(t, s.get("/collectives", s.snapshotQuery("p", nil)), schema.VillageContributionErrorSnapshotTimeout)
 	if !strings.Contains(body.Error, "retry") && !strings.Contains(body.Error, "Retry") {
 		t.Errorf("the timeout refusal gives no way forward: %q", body.Error)
 	}
@@ -913,7 +953,7 @@ func TestContributionSnapshotBusy(t *testing.T) {
 		go func() { done <- s.get("/collectives", s.snapshotQuery("p", nil)) }()
 		<-held.entered
 
-		decodeRefusal(t, s.get("/collectives", s.snapshotQuery("p", nil)), "snapshot_busy")
+		decodeRefusal(t, s.get("/collectives", s.snapshotQuery("p", nil)), schema.VillageContributionErrorSnapshotBusy)
 		close(held.release)
 		if wire := decodeSnapshot(t, <-done); wire.Count != 1 {
 			t.Fatalf("the held snapshot finished with %d records, want 1", wire.Count)
@@ -939,7 +979,7 @@ func TestContributionSnapshotBusy(t *testing.T) {
 
 		// Another viewer's own slot is free; the instance bound is what refuses.
 		second := s.getAs(s.h, s.w.other, "other", s.w.groupID(), "/collectives", s.snapshotQuery("p", nil))
-		decodeRefusal(t, second, "snapshot_busy")
+		decodeRefusal(t, second, schema.VillageContributionErrorSnapshotBusy)
 		close(held.release)
 		decodeSnapshot(t, <-done)
 		s.h.contributionSnapshot.afterSnapshot = nil
@@ -996,6 +1036,14 @@ func TestContributionSnapshotOneConnectionPool(t *testing.T) {
 	// While one snapshot holds the only connection, a second request waits for
 	// it behind the pool (even its membership check needs a connection) and is
 	// served once the first finishes; neither deadlocks and neither is refused.
+	// The second request reaches the gate and the snapshot's own connection
+	// only after the first has given the connection back, so the queue wait is
+	// generous: under load, a short wait would answer snapshot_busy for a
+	// request that was never going to deadlock. A deadlock still fails below.
+	// The pool does not report a waiting acquire until it succeeds, so the
+	// release is not ordered after the second request's wait; either order must
+	// serve both.
+	h.contributionSnapshot.queueWait = 10 * time.Second
 	held := newHeldSnapshot()
 	h.contributionSnapshot.afterSnapshot = held.hook
 	second := make(chan *httptest.ResponseRecorder, 1)
@@ -1007,8 +1055,14 @@ func TestContributionSnapshotOneConnectionPool(t *testing.T) {
 		second <- s.getAs(h, s.w.member, s.w.memberName, s.w.groupID(), "/collectives", s.snapshotQuery("p", nil))
 	}()
 	close(held.release)
-	decodeSnapshot(t, <-done)
-	decodeSnapshot(t, <-second)
+	for name, ch := range map[string]chan *httptest.ResponseRecorder{"held": done, "queued": second} {
+		select {
+		case rec := <-ch:
+			decodeSnapshot(t, rec)
+		case <-time.After(30 * time.Second):
+			t.Fatalf("the %s snapshot deadlocked on a one-connection pool", name)
+		}
+	}
 	h.contributionSnapshot.afterSnapshot = nil
 	if wire := decodeSnapshot(t, s.getAs(h, s.w.member, s.w.memberName, s.w.groupID(), "/collectives", s.snapshotQuery("p", nil))); wire.Count != 2 {
 		t.Fatalf("recovery count = %d, want 2", wire.Count)
@@ -1020,12 +1074,13 @@ func TestContributionSnapshotOneConnectionPool(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // snapshotContractSchema compiles a component of the served contract that
-// declares the snapshot, or skips when the pinned module does not carry it yet.
+// declares the snapshot. The pinned module must carry it, so a missing component
+// fails rather than skips.
 func snapshotContractSchema(t *testing.T, component string) *jsonschema.Schema {
 	t.Helper()
 	out, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/peasant-labs/schema").Output()
 	if err != nil {
-		t.Skipf("cannot locate the schema module: %v", err)
+		t.Fatalf("cannot locate the pinned schema module: %v", err)
 	}
 	matches, _ := filepath.Glob(filepath.Join(strings.TrimSpace(string(out)), "generated", "village-api-*.json"))
 	sort.Strings(matches)
@@ -1044,7 +1099,7 @@ func snapshotContractSchema(t *testing.T, component string) *jsonschema.Schema {
 		}
 		return schema
 	}
-	t.Skipf("no served contract declares %s; re-pin the schema module to a release that does", component)
+	t.Fatalf("no served contract of the pinned schema module declares %s; re-pin the schema module to a release that does", component)
 	return nil
 }
 
@@ -1086,7 +1141,7 @@ func TestContributionSnapshotMatchesServedContract(t *testing.T) {
 	busy := s.get("/collectives", s.snapshotQuery("p", nil))
 	close(held.release)
 	<-done
-	decodeRefusal(t, busy, "snapshot_busy")
+	decodeRefusal(t, busy, schema.VillageContributionErrorSnapshotBusy)
 	var document any
 	if err := json.Unmarshal(busy.Body.Bytes(), &document); err != nil {
 		t.Fatal(err)

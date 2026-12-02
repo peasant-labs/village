@@ -2,13 +2,19 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
+	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
@@ -104,9 +110,21 @@ import (
 // three reads stop agreeing or a session of the library is listed other than
 // exactly once.
 
+// The query parameters the contribution reads (and the grouped listing) accept.
+// The three contribution reads must agree on these names, so they are named once.
+const (
+	paramView        = "view"
+	paramPage        = "page"
+	paramQ           = "q"
+	paramProvider    = "provider"
+	paramLimit       = "limit"
+	paramCursor      = "cursor"
+	paramProjectHash = "project_hash"
+)
+
 // contributionLiveStatuses are the latest-attempt statuses that make a session
 // live in a collective.
-var contributionLiveStatuses = []string{"pending", "approved"}
+var contributionLiveStatuses = []ShareStatus{ShareStatusPending, ShareStatusApproved}
 
 // contributionOnLoopSQL is true when the session aliased alias is on a parent
 // loop: walking up its parents comes back to it. The child test comes first and
@@ -199,7 +217,7 @@ func contributionLatestAttemptSQL(member, group, outer string) string {
 func contributionLiveSQL(outer string) string {
 	quoted := make([]string, len(contributionLiveStatuses))
 	for i, status := range contributionLiveStatuses {
-		quoted[i] = "'" + status + "'"
+		quoted[i] = "'" + string(status) + "'"
 	}
 	return "COALESCE(" + outer + ".status IN (" + strings.Join(quoted, ", ") + "), false)"
 }
@@ -247,12 +265,12 @@ func refuseRepeatedParameters(values url.Values, keys ...string) string {
 // read does: each at most once, trimmed, valid text. A refusal is a message for
 // the caller, already actionable.
 func parseContributionSearch(values url.Values) (contributionSearch, string) {
-	if refusal := refuseRepeatedParameters(values, "q", "provider"); refusal != "" {
+	if refusal := refuseRepeatedParameters(values, paramQ, paramProvider); refusal != "" {
 		return contributionSearch{}, refusal
 	}
 	search := contributionSearch{
-		Query:    normalizeContributionQuery(values.Get("q")),
-		Provider: strings.TrimSpace(values.Get("provider")),
+		Query:    normalizeContributionQuery(values.Get(paramQ)),
+		Provider: strings.TrimSpace(values.Get(paramProvider)),
 	}
 	if !validSearchText(search.Query) {
 		return contributionSearch{}, "q contains a character a search cannot use (a NUL byte or invalid UTF-8). Nothing was read. Retype the search."
@@ -306,8 +324,6 @@ func projectHashesNamed(q string, displayNames map[string]string) []string {
 // contributionRootProjects are the projects of an owner's roots, which are the
 // only projects a family can belong to, with the displayed name of each.
 type contributionRootProjects struct {
-	// Hashes are the root projects, sorted.
-	Hashes []string
 	// Identities hold the resolved name of each root project.
 	Identities map[projectIdentityKey]projectname.Resolved
 	// Named are the root projects whose displayed name contains the search,
@@ -331,7 +347,6 @@ func (h *Handler) readContributionRootProjects(ctx context.Context, queries *sql
 		keys = append(keys, projectIdentityKey{OwnerID: owner, ProjectHash: hash})
 	}
 	out := contributionRootProjects{
-		Hashes:     hashes,
 		Identities: h.resolveProjectIdentitiesFrom(ctx, queries, keys),
 	}
 	if q != "" {
@@ -408,4 +423,64 @@ func buildContributionFamilySQL(f contributionFamilyFilter, firstArg int) contri
 	out.MemberColumns = func(alias string) string { return columns(alias, false) }
 	out.Having = strings.Join(having, " AND ")
 	return out
+}
+
+// contributionCollective parses the collective id of a contribution read and
+// checks that the caller is in that collective. The paged view, the project
+// picker and the snapshot all answer through it, so they refuse alike: a
+// malformed id is 400, and a collective that does not exist answers exactly as
+// one the caller is not in, 403. Any other failure of the membership read is a
+// 500, never reported as a refusal. It writes the answer itself and reports
+// false when it did.
+//
+// A pending join request passes this gate, as it passes the flat and grouped
+// listings: the read lists only the caller's own library, and the collective's
+// acceptance is checked again when anything is submitted.
+func (h *Handler) contributionCollective(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	raw := chi.URLParam(r, "id")
+	groupID, err := uuid.Parse(raw)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf(
+			"the collective id %q in this address is not a valid identifier, so there is no collective to answer for. "+
+				"Nothing was read. Open the collective from its own page and retry from there.", raw))
+		return uuid.UUID{}, false
+	}
+	ctx := r.Context()
+	_, err = h.queries.GetGroupMember(ctx, sqlc.GetGroupMemberParams{GroupID: toPgUUID(groupID), UserID: GetUser(ctx).PgID()})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		writeError(w, http.StatusForbidden, fmt.Sprintf(
+			"you are not a member of collective %s, so Village will not list what you could contribute to it. Nothing "+
+				"was read. Join the collective first, then open its contribute page.", groupID))
+		return uuid.UUID{}, false
+	case err != nil:
+		slog.Error("contribution read membership check failed",
+			"operation", "contribution_membership",
+			"consequence", "the read answered 500 and nothing was read",
+			"remediation", "check database connectivity; the caller can retry",
+			"cause_type", fmt.Sprintf("%T", err))
+		writeError(w, http.StatusInternalServerError,
+			"Village could not check your membership of this collective, so nothing was read. Retry in a moment.")
+		return uuid.UUID{}, false
+	}
+	return groupID, true
+}
+
+// parseContributionLimit reads a page size written in decimal digits only, so a
+// sign, a blank or any other character is refused rather than read. It reports
+// whether the value is a whole number from minimum through maximum.
+func parseContributionLimit(raw string, minimum, maximum int) (int, bool) {
+	if raw == "" {
+		return 0, false
+	}
+	for _, r := range raw {
+		if r < '0' || r > '9' {
+			return 0, false
+		}
+	}
+	limit, err := strconv.Atoi(raw)
+	if err != nil || limit < minimum || limit > maximum {
+		return 0, false
+	}
+	return limit, true
 }

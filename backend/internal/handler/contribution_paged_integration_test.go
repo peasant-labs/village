@@ -18,7 +18,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -707,7 +709,7 @@ func (w *pagedWorld) assertWalk(t *testing.T, walk pagedWalkSpec, why string) {
 	cursor := ""
 	pages := 0
 	for {
-		query := "view=paged&limit=" + string(rune('0'+walk.Limit))
+		query := url.Values{paramView: {string(schema.VillageContributableViewPaged)}, paramLimit: {strconv.Itoa(walk.Limit)}}.Encode()
 		if walk.Query != "" {
 			query += "&" + walk.Query
 		}

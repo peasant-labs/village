@@ -377,6 +377,15 @@
   raw_query: limit=many
   expect_status: 400
 
+- name: a_signed_limit_is_refused
+  why: >
+    A limit is written in digits only, so a leading plus sign is refused
+    rather than read as the number after it.
+  transcripts:
+    - {key: r, project: p1}
+  raw_query: limit=%2B5
+  expect_status: 400
+
 - name: the_maximum_limit_is_accepted
   why: >
     The bound is inclusive, so the maximum page size still answers.

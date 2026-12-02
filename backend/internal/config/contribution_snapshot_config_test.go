@@ -1,37 +1,98 @@
 package config
 
 import (
+	"bytes"
+	_ "embed"
 	"strings"
 	"testing"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
-func TestParseContributionSnapshotTimeout(t *testing.T) {
-	if d, err := ParseContributionSnapshotTimeout(""); err != nil || d != 0 {
-		t.Fatalf("unset = %v, %v; want zero so the handler applies its default", d, err)
+//go:embed testdata/contribution_snapshot/cases.yaml
+var contributionSnapshotCasesYAML []byte
+
+type contributionSnapshotCase[T any] struct {
+	Name  string `yaml:"name"`
+	Raw   string `yaml:"raw"`
+	Want  T      `yaml:"want"`
+	Error bool   `yaml:"error"`
+}
+
+type contributionSnapshotCases struct {
+	Timeout       []contributionSnapshotCase[time.Duration] `yaml:"timeout"`
+	MaxConcurrent []contributionSnapshotCase[int]           `yaml:"max_concurrent"`
+}
+
+// requiredContributionSnapshotCases names the cases the fixture must keep, so
+// deleting one fails here instead of silently dropping its coverage.
+var requiredContributionSnapshotCases = map[string][]string{
+	"timeout": {
+		"unset applies the handler default",
+		"one millisecond is the floor",
+		"zero",
+		"below a millisecond would disable the database timeout",
+	},
+	"max_concurrent": {
+		"unset derives the bound from the pool",
+		"zero",
+		"negative",
+	},
+}
+
+func loadContributionSnapshotCases(t *testing.T) contributionSnapshotCases {
+	t.Helper()
+	dec := yaml.NewDecoder(bytes.NewReader(contributionSnapshotCasesYAML))
+	dec.KnownFields(true)
+	var cases contributionSnapshotCases
+	if err := dec.Decode(&cases); err != nil {
+		t.Fatal(err)
 	}
-	if d, err := ParseContributionSnapshotTimeout(" 30s "); err != nil || d != 30*time.Second {
-		t.Fatalf("30s = %v, %v", d, err)
+	present := map[string]map[string]bool{"timeout": {}, "max_concurrent": {}}
+	for _, c := range cases.Timeout {
+		present["timeout"][c.Name] = true
 	}
-	for _, bad := range []string{"soon", "0s", "-5s", "15"} {
-		_, err := ParseContributionSnapshotTimeout(bad)
-		if err == nil || !strings.Contains(err.Error(), "CONTRIBUTION_SNAPSHOT_TIMEOUT") {
-			t.Errorf("%q: error = %v; want one naming the variable", bad, err)
+	for _, c := range cases.MaxConcurrent {
+		present["max_concurrent"][c.Name] = true
+	}
+	for group, names := range requiredContributionSnapshotCases {
+		for _, name := range names {
+			if !present[group][name] {
+				t.Fatalf("contribution snapshot fixture lost required %s case %q", group, name)
+			}
 		}
+	}
+	return cases
+}
+
+func TestParseContributionSnapshotTimeout(t *testing.T) {
+	for _, tc := range loadContributionSnapshotCases(t).Timeout {
+		t.Run(tc.Name, func(t *testing.T) {
+			got, err := ParseContributionSnapshotTimeout(tc.Raw)
+			checkContributionSnapshotParse(t, EnvContributionSnapshotTimeout, tc, got, err)
+		})
 	}
 }
 
 func TestParseContributionSnapshotMaxConcurrent(t *testing.T) {
-	if n, err := ParseContributionSnapshotMaxConcurrent(""); err != nil || n != 0 {
-		t.Fatalf("unset = %d, %v; want zero so the handler derives a default", n, err)
+	for _, tc := range loadContributionSnapshotCases(t).MaxConcurrent {
+		t.Run(tc.Name, func(t *testing.T) {
+			got, err := ParseContributionSnapshotMaxConcurrent(tc.Raw)
+			checkContributionSnapshotParse(t, EnvContributionSnapshotMaxConcurrent, tc, got, err)
+		})
 	}
-	if n, err := ParseContributionSnapshotMaxConcurrent("3"); err != nil || n != 3 {
-		t.Fatalf("3 = %d, %v", n, err)
-	}
-	for _, bad := range []string{"many", "0", "-1", "1.5"} {
-		_, err := ParseContributionSnapshotMaxConcurrent(bad)
-		if err == nil || !strings.Contains(err.Error(), "CONTRIBUTION_SNAPSHOT_MAX_CONCURRENT") {
-			t.Errorf("%q: error = %v; want one naming the variable", bad, err)
+}
+
+func checkContributionSnapshotParse[T comparable](t *testing.T, variable string, tc contributionSnapshotCase[T], got T, err error) {
+	t.Helper()
+	if tc.Error {
+		if err == nil || !strings.Contains(err.Error(), variable) {
+			t.Fatalf("%q: error = %v; want one naming %s", tc.Raw, err, variable)
 		}
+		return
+	}
+	if err != nil || got != tc.Want {
+		t.Fatalf("%q = %v, %v; want %v", tc.Raw, got, err, tc.Want)
 	}
 }

@@ -1,0 +1,33 @@
+# Queries of the snapshot view that must be refused, and parameters the snapshot
+# must ignore, driven through the real handler on both route prefixes.
+#
+# {hash} stands for the project identity of the seeded project and {hash_upper}
+# for the same identity in capitals, because the identity only exists once the
+# project is seeded. refused cases answer 400; ignored cases answer 200, so the
+# three contribution reads treat one request alike.
+
+refused:
+  - name: malformed_hash
+    query: "view=snapshot&project_hash=not-a-hash"
+  - name: uppercase_hash
+    query: "view=snapshot&project_hash={hash_upper}"
+  - name: repeated_hash
+    query: "view=snapshot&project_hash={hash}&project_hash={hash}"
+  - name: repeated_q
+    query: "view=snapshot&project_hash={hash}&q=a&q=b"
+  - name: nul_in_q
+    query: "view=snapshot&project_hash={hash}&q=a%00b"
+  - name: bad_utf8_in_q
+    query: "view=snapshot&project_hash={hash}&q=%ff"
+  - name: bad_utf8_in_provider
+    query: "view=snapshot&project_hash={hash}&provider=%ff"
+
+ignored:
+  - name: cursor_of_the_paged_view
+    query: "view=snapshot&project_hash={hash}&cursor=x"
+  - name: limit_of_the_paged_view
+    query: "view=snapshot&project_hash={hash}&limit=999999"
+  - name: retired_snapshot_limit
+    query: "view=snapshot&project_hash={hash}&snapshot_limit=5"
+  - name: undeclared_parameter
+    query: "view=snapshot&project_hash={hash}&anything=1"

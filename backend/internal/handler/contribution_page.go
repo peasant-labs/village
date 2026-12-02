@@ -20,11 +20,9 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -36,35 +34,42 @@ import (
 
 // contributableViewMenu names the accepted values of the view parameter, in the
 // order the contract lists them. It is what an unknown value is told.
-var contributableViewMenu = []string{contributableViewGrouped, contributableViewPaged, contributableViewSnapshot}
+func contributableViewMenu() string {
+	names := make([]string, 0, len(schema.AllVillageContributableViews))
+	for _, view := range schema.AllVillageContributableViews {
+		names = append(names, string(view))
+	}
+	return strings.Join(names, ", ")
+}
 
 // dispatchContributableView serves the non-flat views of the contributable read
 // and reports whether it did. An omitted view is the flat response, which the
 // caller serves itself.
 func (h *Handler) dispatchContributableView(w http.ResponseWriter, r *http.Request) bool {
-	views := r.URL.Query()["view"]
+	views := r.URL.Query()[paramView]
 	view := ""
 	if len(views) > 0 {
 		view = views[0]
 	}
-	if len(views) > 1 && (slices.Contains(views, contributableViewPaged) || slices.Contains(views, contributableViewSnapshot)) {
+	if len(views) > 1 && (slices.Contains(views, string(schema.VillageContributableViewPaged)) ||
+		slices.Contains(views, string(schema.VillageContributableViewSnapshot))) {
 		writeError(w, http.StatusBadRequest, fmt.Sprintf(
-			"the parameter \"view\" was sent %d times; send it once. Nothing was read.", len(views)))
+			"the parameter %q was sent %d times; send it once. Nothing was read.", paramView, len(views)))
 		return true
 	}
-	switch view {
+	switch schema.VillageContributableView(view) {
 	case "":
 		return false
-	case contributableViewGrouped:
+	case schema.VillageContributableViewGrouped:
 		h.listCollectiveGrouped(w, r, GroupedRouteContributable)
-	case contributableViewPaged:
+	case schema.VillageContributableViewPaged:
 		h.listContributablePaged(w, r)
-	case contributableViewSnapshot:
+	case schema.VillageContributableViewSnapshot:
 		h.listContributionSnapshot(w, r)
 	default:
 		writeError(w, http.StatusBadRequest, fmt.Sprintf(
 			"the view %q is not one this listing serves. The accepted values are %s. Omit view for the flat list. "+
-				"Nothing was read.", view, strings.Join(contributableViewMenu, ", ")))
+				"Nothing was read.", view, contributableViewMenu()))
 	}
 	return true
 }
@@ -126,10 +131,33 @@ const contributionCursorVersion = 2
 // viewer and the collective are re-checked on every request, and the cursor
 // carries a position, never an owner.
 func contributionCursorFingerprint(viewer, group string, req contributionPageRequest) string {
-	sum := sha256.Sum256([]byte(strings.Join([]string{
-		"v1", viewer, group, req.Q, req.ProjectHash, req.Provider,
-	}, "\x1f")))
+	// Marshalling a struct of strings cannot fail, and JSON keeps every field
+	// distinct whatever characters a search or filter holds.
+	raw, _ := json.Marshal(contributionCursorBinding{
+		Version:     contributionCursorBindingVersion,
+		Viewer:      viewer,
+		Collective:  group,
+		Q:           req.Q,
+		ProjectHash: req.ProjectHash,
+		Provider:    req.Provider,
+	})
+	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:16])
+}
+
+// contributionCursorBindingVersion names the layout of contributionCursorBinding.
+// Changing the fields the fingerprint covers bumps it, so a cursor issued under
+// the old layout is refused instead of matching by accident.
+const contributionCursorBindingVersion = 1
+
+// contributionCursorBinding is what a cursor's fingerprint is a digest of.
+type contributionCursorBinding struct {
+	Version     int    `json:"v"`
+	Viewer      string `json:"viewer"`
+	Collective  string `json:"collective"`
+	Q           string `json:"q"`
+	ProjectHash string `json:"project_hash"`
+	Provider    string `json:"provider"`
 }
 
 func encodeContributionCursor(sortTime time.Time, rootID uuid.UUID, fingerprint string) string {
@@ -163,12 +191,12 @@ func decodeContributionCursor(raw, fingerprint string) (*contributionPageCursor,
 }
 
 // contributionPageParams reads and validates the query of a paged read. It
-// uses view, project_hash, q, provider, limit and cursor; every other parameter
-// is ignored. A failure is a message for the caller, already actionable.
+// uses project_hash, q, provider, limit and cursor; the dispatcher has already
+// read view, and every other parameter is ignored. A failure is a message for the caller, already actionable.
 func contributionPageParams(query url.Values, viewer, group string) (contributionPageRequest, string) {
 	req := contributionPageRequest{Limit: schema.VillageContributionPageLimitDefault}
 
-	if refusal := refuseRepeatedParameters(query, "project_hash", "limit", "cursor"); refusal != "" {
+	if refusal := refuseRepeatedParameters(query, paramProjectHash, paramLimit, paramCursor); refusal != "" {
 		return req, refusal
 	}
 	search, refusal := parseContributionSearch(query)
@@ -176,20 +204,20 @@ func contributionPageParams(query url.Values, viewer, group string) (contributio
 		return req, refusal
 	}
 	req.Q, req.Provider = search.Query, search.Provider
-	req.ProjectHash = query.Get("project_hash")
+	req.ProjectHash = query.Get(paramProjectHash)
 	if req.ProjectHash != "" && !projectHashPattern.MatchString(req.ProjectHash) {
 		return req, "project_hash is not a project identity (64 lowercase hexadecimal characters). Nothing was read. Copy the exact hash from the project's page."
 	}
-	if query.Has("limit") {
-		limit, err := strconv.Atoi(query.Get("limit"))
-		if err != nil || limit < schema.VillageContributionPageLimitMinimum || limit > schema.VillageContributionPageLimitMaximum {
+	if query.Has(paramLimit) {
+		limit, ok := parseContributionLimit(query.Get(paramLimit), schema.VillageContributionPageLimitMinimum, schema.VillageContributionPageLimitMaximum)
+		if !ok {
 			return req, fmt.Sprintf("limit must be a whole number of root sessions from %d to %d. Nothing was read. Ask for a page size in that range, or omit limit to read %d.",
 				schema.VillageContributionPageLimitMinimum, schema.VillageContributionPageLimitMaximum, schema.VillageContributionPageLimitDefault)
 		}
 		req.Limit = limit
 	}
-	if query.Has("cursor") {
-		cursor, ok := decodeContributionCursor(query.Get("cursor"), contributionCursorFingerprint(viewer, group, req))
+	if query.Has(paramCursor) {
+		cursor, ok := decodeContributionCursor(query.Get(paramCursor), contributionCursorFingerprint(viewer, group, req))
 		if !ok {
 			return req, "cursor is not a position in this listing: it is malformed, or it was issued for another search, filter or collective. Nothing was read. Start from the first page by omitting cursor."
 		}
@@ -204,21 +232,11 @@ func (h *Handler) listContributablePaged(w http.ResponseWriter, r *http.Request)
 	ctx := r.Context()
 	user := GetUser(ctx)
 
-	groupID, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, fmt.Sprintf(
-			"the collective id %q in this address is not a valid identifier, so there is no collective to answer for. "+
-				"Nothing was read. Open the collective from its own page and retry from there.", chi.URLParam(r, "id")))
+	groupID, ok := h.contributionCollective(w, r)
+	if !ok {
 		return
 	}
 	pgGroupID := toPgUUID(groupID)
-
-	if _, err := h.queries.GetGroupMember(ctx, sqlc.GetGroupMemberParams{GroupID: pgGroupID, UserID: user.PgID()}); err != nil {
-		writeError(w, http.StatusForbidden, fmt.Sprintf(
-			"you are not a member of collective %s, so Village will not list what you could contribute to it. Nothing "+
-				"was read. Join the collective first, then open its contribute page.", groupID))
-		return
-	}
 
 	viewer := uuid.UUID(user.PgID().Bytes).String()
 	req, problem := contributionPageParams(r.URL.Query(), viewer, groupID.String())

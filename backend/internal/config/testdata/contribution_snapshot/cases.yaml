@@ -1,0 +1,47 @@
+# Values of the contribution snapshot settings and how they parse. A case with
+# an error expects the error to name its variable; a case without one expects
+# the parsed value. An empty value means the setting is unset.
+timeout:
+  - name: unset applies the handler default
+    raw: ""
+    want: 0s
+  - name: padded duration
+    raw: " 30s "
+    want: 30s
+  - name: one millisecond is the floor
+    raw: 1ms
+    want: 1ms
+  - name: not a duration
+    raw: soon
+    error: true
+  - name: zero
+    raw: 0s
+    error: true
+  - name: negative
+    raw: -5s
+    error: true
+  - name: bare number without a unit
+    raw: "15"
+    error: true
+  - name: below a millisecond would disable the database timeout
+    raw: 500us
+    error: true
+max_concurrent:
+  - name: unset derives the bound from the pool
+    raw: ""
+    want: 0
+  - name: positive integer
+    raw: "3"
+    want: 3
+  - name: not a number
+    raw: many
+    error: true
+  - name: zero
+    raw: "0"
+    error: true
+  - name: negative
+    raw: "-1"
+    error: true
+  - name: fraction
+    raw: "1.5"
+    error: true

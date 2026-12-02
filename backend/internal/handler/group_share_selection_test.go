@@ -94,9 +94,9 @@ func TestBatchShareSelectionAnswersALedgerRefusal(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			var inserted []uuid.UUID
 			q := &mockQuerier{
-				getGroupMember: memberStub("member"),
+				getGroupMember: memberStub(string(schema.VillageGroupRoleMember)),
 				getGroupByID: func(_ context.Context, id pgtype.UUID) (sqlc.Group, error) {
-					return sqlc.Group{ID: id, AcceptanceMode: "open"}, nil
+					return sqlc.Group{ID: id, AcceptanceMode: string(schema.VillageGroupAcceptanceOpen)}, nil
 				},
 				listOwnerSelectionShareStates: func(_ context.Context, arg sqlc.ListOwnerSelectionShareStatesParams) ([]sqlc.ListOwnerSelectionShareStatesRow, error) {
 					var rows []sqlc.ListOwnerSelectionShareStatesRow

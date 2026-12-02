@@ -3,9 +3,11 @@ package handler
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,24 +20,89 @@ import (
 	"github.com/peasant-labs/schema"
 )
 
-func TestContributionSnapshotCapacityDefault(t *testing.T) {
-	cases := []struct {
-		configured int
-		poolMax    int32
-		want       int
-	}{
-		{0, 10, 2},
-		{0, 2, 1},
-		{0, 1, 1},
-		{0, 16, 4},
-		{0, 400, 4},
-		{-3, 16, 4},
-		{7, 10, 7},
-		{1, 400, 1},
+// contributionSnapshotUnitPath names the embedded fixture in failure messages.
+const contributionSnapshotUnitPath = "testdata/contribution-snapshot-unit.yaml"
+
+//go:embed testdata/contribution-snapshot-unit.yaml
+var contributionSnapshotUnitYAML []byte
+
+type contributionSnapshotUnitFixture struct {
+	Capacity []struct {
+		Name       string `yaml:"name"`
+		Configured int    `yaml:"configured"`
+		PoolMax    int32  `yaml:"pool_max"`
+		Want       int    `yaml:"want"`
+	} `yaml:"capacity"`
+	Classify []struct {
+		Name      string `yaml:"name"`
+		Error     string `yaml:"error"`
+		SQLState  string `yaml:"sqlstate"`
+		Wrapped   bool   `yaml:"wrapped"`
+		TimeBound bool   `yaml:"time_bound"`
+	} `yaml:"classify"`
+	LikeEscape []struct {
+		Name string `yaml:"name"`
+		In   string `yaml:"in"`
+		Want string `yaml:"want"`
+	} `yaml:"like_escape"`
+	ProjectNames struct {
+		DisplayNames map[string]string `yaml:"display_names"`
+		Cases        []struct {
+			Name string   `yaml:"name"`
+			Q    string   `yaml:"q"`
+			Want []string `yaml:"want"`
+		} `yaml:"cases"`
+	} `yaml:"project_names"`
+}
+
+// requiredContributionSnapshotUnitCases names, per section, the cases the
+// fixture must keep.
+var requiredContributionSnapshotUnitCases = map[string][]string{
+	"capacity": {
+		"unset_is_a_quarter_of_the_pool", "unset_on_a_small_pool_is_at_least_one",
+		"unset_on_a_large_pool_is_at_most_four", "a_negative_value_is_unset", "a_configured_value_is_taken_as_given",
+	},
+	"classify": {
+		"deadline", "wrapped_deadline", "statement_timeout", "lock_timeout", "a_cancelled_request_is_not_a_time_bound",
+		"another_postgres_error_is_not_a_time_bound",
+	},
+	"like_escape": {"percent_is_escaped", "underscore_is_escaped", "backslash_is_escaped"},
+	"project_names": {
+		"matching_ignores_case_and_sorts", "a_percent_sign_is_literal_text", "no_query_matches_no_project",
+	},
+}
+
+func loadContributionSnapshotUnitFixture(t *testing.T) contributionSnapshotUnitFixture {
+	t.Helper()
+	fixture, err := decodeFixtureDocument[contributionSnapshotUnitFixture](contributionSnapshotUnitYAML)
+	if err != nil {
+		t.Fatalf("%s: %v", contributionSnapshotUnitPath, err)
 	}
-	for _, c := range cases {
-		if got := contributionSnapshotCapacity(c.configured, c.poolMax); got != c.want {
-			t.Errorf("capacity(configured %d, pool %d) = %d, want %d", c.configured, c.poolMax, got, c.want)
+	present := map[string]map[string]bool{
+		"capacity": {}, "classify": {}, "like_escape": {}, "project_names": {},
+	}
+	for _, c := range fixture.Capacity {
+		present["capacity"][c.Name] = true
+	}
+	for _, c := range fixture.Classify {
+		present["classify"][c.Name] = true
+	}
+	for _, c := range fixture.LikeEscape {
+		present["like_escape"][c.Name] = true
+	}
+	for _, c := range fixture.ProjectNames.Cases {
+		present["project_names"][c.Name] = true
+	}
+	for section, names := range requiredContributionSnapshotUnitCases {
+		requireFixtureNames(t, contributionSnapshotUnitPath+" "+section, present[section], names)
+	}
+	return fixture
+}
+
+func TestContributionSnapshotCapacityDefault(t *testing.T) {
+	for _, c := range loadContributionSnapshotUnitFixture(t).Capacity {
+		if got := contributionSnapshotCapacity(c.Configured, c.PoolMax); got != c.Want {
+			t.Errorf("%s: capacity(configured %d, pool %d) = %d, want %d", c.Name, c.Configured, c.PoolMax, got, c.Want)
 		}
 	}
 }
@@ -163,27 +230,38 @@ func TestContributionSnapshotGateNeverExceedsTheBoundUnderLoad(t *testing.T) {
 	}
 }
 
-func TestClassifyContributionSnapshotError(t *testing.T) {
-	for name, err := range map[string]error{
-		"deadline":          context.DeadlineExceeded,
-		"wrapped deadline":  fmt.Errorf("read: %w", context.DeadlineExceeded),
-		"statement timeout": &pgconn.PgError{Code: "57014", Message: "canceling statement due to statement timeout"},
-		"lock timeout":      &pgconn.PgError{Code: "55P03", Message: "canceling statement due to lock timeout"},
-		"wrapped pg":        fmt.Errorf("query: %w", &pgconn.PgError{Code: "57014"}),
-	} {
-		code, ok := classifyContributionSnapshotError(err)
-		if !ok || code != contributionSnapshotTimeoutCode {
-			t.Errorf("%s: classified as %q, %v; want snapshot_timeout", name, code, ok)
-		}
+// snapshotFixtureErrors maps each error a classify case can name to the
+// error it builds. A "postgres" case carries its SQLSTATE in the fixture.
+var snapshotFixtureErrors = map[string]func(sqlstate string) error{
+	"nil":       func(string) error { return nil },
+	"deadline":  func(string) error { return context.DeadlineExceeded },
+	"cancelled": func(string) error { return context.Canceled },
+	"plain":     func(string) error { return errors.New("boom") },
+	"postgres":  func(sqlstate string) error { return &pgconn.PgError{Code: sqlstate, Message: "from the fixture"} },
+}
+
+// snapshotFixtureError builds the error a classify case names.
+func snapshotFixtureError(t *testing.T, kind, sqlstate string, wrapped bool) error {
+	t.Helper()
+	build, ok := snapshotFixtureErrors[kind]
+	if !ok {
+		t.Fatalf("classify case names the error %q, which %s does not define", kind, contributionSnapshotUnitPath)
 	}
-	for name, err := range map[string]error{
-		"nil":            nil,
-		"plain":          errors.New("boom"),
-		"cancelled":      context.Canceled,
-		"other pg error": &pgconn.PgError{Code: "42P01", Message: "relation does not exist"},
-	} {
-		if code, ok := classifyContributionSnapshotError(err); ok {
-			t.Errorf("%s: classified as %q; only a time bound is a snapshot refusal", name, code)
+	err := build(sqlstate)
+	if err != nil && wrapped {
+		err = fmt.Errorf("read: %w", err)
+	}
+	return err
+}
+
+func TestClassifyContributionSnapshotError(t *testing.T) {
+	for _, c := range loadContributionSnapshotUnitFixture(t).Classify {
+		code, ok := classifyContributionSnapshotError(snapshotFixtureError(t, c.Error, c.SQLState, c.Wrapped))
+		switch {
+		case c.TimeBound && (!ok || code != schema.VillageContributionErrorSnapshotTimeout):
+			t.Errorf("%s: classified as %q, %v; want %s", c.Name, code, ok, schema.VillageContributionErrorSnapshotTimeout)
+		case !c.TimeBound && ok:
+			t.Errorf("%s: classified as %q; only a time bound is a snapshot refusal", c.Name, code)
 		}
 	}
 }
@@ -379,37 +457,19 @@ func TestContributionSnapshotSetInternsRepeatedText(t *testing.T) {
 }
 
 func TestEscapeLikePattern(t *testing.T) {
-	for in, want := range map[string]string{
-		"plain":    "plain",
-		"100%":     `100\%`,
-		"a_b":      `a\_b`,
-		`a\b`:      `a\\b`,
-		`%_\`:      `\%\_\\`,
-		"":         "",
-		"Mixed Ca": "Mixed Ca",
-	} {
-		if got := escapeLikePattern(in); got != want {
-			t.Errorf("escapeLikePattern(%q) = %q, want %q", in, got, want)
+	for _, c := range loadContributionSnapshotUnitFixture(t).LikeEscape {
+		if got := escapeLikePattern(c.In); got != c.Want {
+			t.Errorf("%s: escapeLikePattern(%q) = %q, want %q", c.Name, c.In, got, c.Want)
 		}
 	}
 }
 
 func TestProjectHashesNamed(t *testing.T) {
-	names := map[string]string{
-		"h1": "Orchard Alpha",
-		"h2": "Zeta Service",
-		"h3": "orchard beta",
-	}
-	if got := projectHashesNamed("ORCHARD", names); strings.Join(got, ",") != "h1,h3" {
-		t.Errorf("case-insensitive substring = %v, want [h1 h3] sorted", got)
-	}
-	if got := projectHashesNamed("service", names); strings.Join(got, ",") != "h2" {
-		t.Errorf("= %v, want [h2]", got)
-	}
-	if got := projectHashesNamed("%", names); len(got) != 0 {
-		t.Errorf("a percent sign is literal text, not a wildcard: %v", got)
-	}
-	if got := projectHashesNamed("", names); len(got) != 0 {
-		t.Errorf("no query matches no project name: %v", got)
+	names := loadContributionSnapshotUnitFixture(t).ProjectNames
+	for _, c := range names.Cases {
+		got := projectHashesNamed(c.Q, names.DisplayNames)
+		if !slices.Equal(got, c.Want) && !(len(got) == 0 && len(c.Want) == 0) {
+			t.Errorf("%s: projectHashesNamed(%q) = %v, want %v", c.Name, c.Q, got, c.Want)
+		}
 	}
 }

@@ -118,7 +118,7 @@ func parseCollectiveGroupedRequest(r *http.Request, variant GroupedRouteVariant)
 	query := r.URL.Query()
 	for key, values := range query {
 		switch key {
-		case "view", "page", "limit", "q", "project_hash":
+		case paramView, paramPage, paramLimit, paramQ, paramProjectHash:
 		default:
 			return request, 0, 0, collectiveGroupedFailure(400, "parseCollectiveGroupedRequest", "an unsupported filter was supplied", "use only view, page, limit, q and project_hash on this list")
 		}
@@ -126,19 +126,19 @@ func parseCollectiveGroupedRequest(r *http.Request, variant GroupedRouteVariant)
 			return request, 0, 0, collectiveGroupedFailure(400, "parseCollectiveGroupedRequest", "a query parameter was repeated", "send each filter once")
 		}
 	}
-	request.Query = strings.TrimSpace(query.Get("q"))
-	request.ProjectHash = query.Get("project_hash")
+	request.Query = strings.TrimSpace(query.Get(paramQ))
+	request.ProjectHash = query.Get(paramProjectHash)
 	if request.ProjectHash != "" && !projectHashPattern.MatchString(request.ProjectHash) {
 		return request, 0, 0, collectiveGroupedFailure(400, "parseCollectiveGroupedRequest", "the project hash is invalid", "copy the exact project hash from your project page")
 	}
 	page, limit := 1, 20
-	if raw := query.Get("page"); raw != "" {
+	if raw := query.Get(paramPage); raw != "" {
 		page, err = strconv.Atoi(raw)
 		if err != nil || page < 1 {
 			return request, 0, 0, collectiveGroupedFailure(400, "parseCollectiveGroupedRequest", "page must be a positive integer", "request page 1 and retry")
 		}
 	}
-	if raw := query.Get("limit"); raw != "" {
+	if raw := query.Get(paramLimit); raw != "" {
 		limit, err = strconv.Atoi(raw)
 		if err != nil || limit < 1 || limit > 200 {
 			return request, 0, 0, collectiveGroupedFailure(400, "parseCollectiveGroupedRequest", "limit must be an integer from 1 through 200", "request a supported page size")

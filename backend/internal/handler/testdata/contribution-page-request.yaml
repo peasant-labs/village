@@ -44,6 +44,18 @@
   query: "view=paged&limit=ten"
   expect_refusal: ["limit"]
 
+- name: a_signed_limit_is_refused
+  why: >
+    A limit is written in digits only. A leading plus sign is not a count,
+    although a lenient integer parser would read it as one.
+  query: "view=paged&limit=%2B5"
+  expect_refusal: ["limit"]
+
+- name: a_limit_with_a_blank_is_refused
+  why: A blank around the digits makes the count malformed, not trimmed.
+  query: "view=paged&limit=%205"
+  expect_refusal: ["limit"]
+
 - name: an_empty_limit_is_refused
   why: A present but empty limit is not the default; it is a malformed count.
   query: "view=paged&limit="

@@ -25,7 +25,7 @@
     - {key: a1h2, project: beta, visibility: shared, parent: a1, attempts: [approved, revoked]}
     - {key: a1h2g, project: alpha, visibility: private, parent: a1h2, attempts: [rejected]}
     - {key: a2, project: alpha, visibility: private, untitled: true, other_attempts: [pending]}
-    - {key: a3, project: alpha, visibility: shared, title: 'say "hi" <b>\u2028', orphan_parent: true, attempts: [retracted]}
+    - {key: a3, project: alpha, visibility: shared, title: "say \"hi\" <b>\u2028", orphan_parent: true, attempts: [retracted]}
     - {key: b1, project: beta, visibility: shared}
     - {key: b1h, project: alpha, visibility: shared, parent: b1}
     - {key: x1, project: alpha, visibility: shared, owner: other}

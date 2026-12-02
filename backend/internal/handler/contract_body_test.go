@@ -40,8 +40,8 @@ type contractBodyOperationCase struct {
 }
 
 // requiredContractBodyOperations names the operations the fixture must cover,
-// keyed by method and path as the contract's route table spells them. It lives here so deleting fixture rows cannot
-// delete the manifest that protects them.
+// keyed by method and path as the contract's route table spells them. It lives
+// here so deleting fixture rows cannot delete the manifest that protects them.
 var requiredContractBodyOperations = []string{
 	schemaRoute.VillageCreateGroup.MuxPattern(),
 	schemaRoute.VillageUpdateGroup.MuxPattern(),

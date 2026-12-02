@@ -16,7 +16,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -24,6 +23,7 @@ import (
 
 	"github.com/peasant-labs/schema"
 
+	"github.com/peasant-labs/village/backend/internal/config"
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 )
 
@@ -52,10 +52,6 @@ import (
 // written to the client, so a slow client holds neither.
 
 const (
-	// defaultContributionSnapshotTimeout is the time bound when none is
-	// configured. Measured reads take about 0.3 s for twelve thousand sessions
-	// and 3 to 6 s for a quarter of a million.
-	defaultContributionSnapshotTimeout = 15 * time.Second
 	// contributionSnapshotQueueWait is how long a snapshot waits for a free
 	// slot or a free connection before it answers snapshot_busy.
 	contributionSnapshotQueueWait = 2 * time.Second
@@ -65,17 +61,13 @@ const (
 	// contributionSnapshotPerViewer is how many snapshots one person may have
 	// in flight. A second open page of the same person queues behind the first.
 	contributionSnapshotPerViewer = 1
-
-	contributionSnapshotTimeoutCode = "snapshot_timeout"
-	contributionSnapshotBusyCode    = "snapshot_busy"
 )
 
-// The contributableView constants are the values of the view query
-// parameter the contributable route accepts.
+// PostgreSQL's SQLSTATEs for a time bound inside the read: the statement
+// timeout (and a cancelled query) and the lock timeout.
 const (
-	contributableViewGrouped  = "grouped"
-	contributableViewPaged    = "paged"
-	contributableViewSnapshot = "snapshot"
+	sqlStateQueryCanceled    = "57014"
+	sqlStateLockNotAvailable = "55P03"
 )
 
 // contributionSnapshotControl is the handler's snapshot state. The zero value
@@ -117,7 +109,7 @@ func contributionSnapshotDeadline(configured time.Duration) time.Duration {
 	if configured > 0 {
 		return configured
 	}
-	return defaultContributionSnapshotTimeout
+	return config.DefaultContributionSnapshotTimeout
 }
 
 // contributionSnapshotCapacity is how many snapshots this process builds at
@@ -143,8 +135,9 @@ func contributionSnapshotCapacity(configured int, poolMax int32) int {
 
 // contributionSnapshotGate bounds in-flight snapshots per viewer and per
 // process. Its zero value is usable; the instance bound is fixed by the first
-// acquire. Slots are taken BEFORE a database connection, so a burst of snapshots
-// queues here instead of exhausting the pool.
+// acquire. Slots are taken BEFORE the snapshot's own connection, so a burst of
+// snapshots queues here instead of exhausting the pool. The membership check
+// that comes first is one short indexed read outside the gate.
 type contributionSnapshotGate struct {
 	mu       sync.Mutex
 	instance chan struct{}
@@ -220,32 +213,32 @@ func (g *contributionSnapshotGate) acquire(ctx context.Context, viewer uuid.UUID
 // ---------------------------------------------------------------------------
 
 // classifyContributionSnapshotError reports whether err is a time bound being
-// hit: the deadline, the statement timeout (57014) or the lock timeout (55P03).
-func classifyContributionSnapshotError(err error) (code string, ok bool) {
+// hit: the deadline, the statement timeout or the lock timeout.
+func classifyContributionSnapshotError(err error) (code schema.VillageContributionErrorCode, ok bool) {
 	if err == nil {
 		return "", false
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		return contributionSnapshotTimeoutCode, true
+		return schema.VillageContributionErrorSnapshotTimeout, true
 	}
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && (pgErr.Code == "57014" || pgErr.Code == "55P03") {
-		return contributionSnapshotTimeoutCode, true
+	if errors.As(err, &pgErr) && (pgErr.Code == sqlStateQueryCanceled || pgErr.Code == sqlStateLockNotAvailable) {
+		return schema.VillageContributionErrorSnapshotTimeout, true
 	}
 	return "", false
 }
 
 // writeErrorCode writes an error that also carries a machine-readable code, the
 // shape the contract's error response declares.
-func writeErrorCode(w http.ResponseWriter, status int, msg, code string) {
-	writeJSON(w, status, map[string]string{"error": msg, "code": code})
+func writeErrorCode(w http.ResponseWriter, status int, msg string, code schema.VillageContributionErrorCode) {
+	writeJSON(w, status, map[string]string{"error": msg, "code": string(code)})
 }
 
 func writeSnapshotBusy(w http.ResponseWriter) {
 	writeErrorCode(w, http.StatusServiceUnavailable,
 		"Village is already building as many contribution snapshots as it allows (or you already have one running), so "+
 			"this one was not started. Nothing was changed. Wait a moment, then retry.",
-		contributionSnapshotBusyCode)
+		schema.VillageContributionErrorSnapshotBusy)
 }
 
 func writeSnapshotTooLarge(w http.ResponseWriter, sessions, limit int) {
@@ -253,7 +246,7 @@ func writeSnapshotTooLarge(w http.ResponseWriter, sessions, limit int) {
 		"this snapshot holds %d sessions, which encode to more than the %s limit of one snapshot, so no snapshot was "+
 			"returned and nothing partial was sent. Nothing was changed. Narrow the search with q or provider, then "+
 			"read the snapshot again.", sessions, formatByteLimit(limit)),
-		string(schema.VillageContributionErrorSnapshotTooLarge))
+		schema.VillageContributionErrorSnapshotTooLarge)
 }
 
 // formatByteLimit names a byte limit the way the contract states it: in MiB
@@ -297,8 +290,8 @@ func writeSnapshotTimeout(w http.ResponseWriter, limit time.Duration) {
 	writeErrorCode(w, http.StatusServiceUnavailable, fmt.Sprintf(
 		"reading this project's contribution took longer than the %s limit, so no snapshot was returned. Nothing was "+
 			"changed. Retry in a moment; if it keeps happening, narrow the search with q or provider, or ask the "+
-			"operator to raise CONTRIBUTION_SNAPSHOT_TIMEOUT.", limit),
-		contributionSnapshotTimeoutCode)
+			"operator to raise %s.", limit, config.EnvContributionSnapshotTimeout),
+		schema.VillageContributionErrorSnapshotTimeout)
 }
 
 // ---------------------------------------------------------------------------
@@ -516,14 +509,14 @@ type snapshotParams struct {
 // them limit and cursor: a snapshot has no page, cursor or record limit, it is
 // always the whole project (or a 413 when that would pass the byte limit).
 func parseSnapshotParams(query url.Values) (snapshotParams, string) {
-	if refusal := refuseRepeatedParameters(query, "project_hash"); refusal != "" {
+	if refusal := refuseRepeatedParameters(query, paramProjectHash); refusal != "" {
 		return snapshotParams{}, refusal
 	}
 	search, refusal := parseContributionSearch(query)
 	if refusal != "" {
 		return snapshotParams{}, refusal
 	}
-	hash := query.Get("project_hash")
+	hash := query.Get(paramProjectHash)
 	if hash == "" {
 		return snapshotParams{}, "project_hash is required with view=snapshot: name the project whose sessions you want, as 64 " +
 			"lowercase hexadecimal characters exactly as a transcript reports it. Nothing was read."
@@ -543,33 +536,15 @@ func (h *Handler) listContributionSnapshot(w http.ResponseWriter, r *http.Reques
 	ctx := r.Context()
 	user := GetUser(ctx)
 
-	groupID, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, fmt.Sprintf(
-			"the collective id %q in this address is not a valid identifier, so there is no collective to answer for. "+
-				"Nothing was read. Open the collective from its own page and retry from there.", chi.URLParam(r, "id")))
+	groupID, ok := h.contributionCollective(w, r)
+	if !ok {
 		return
 	}
 	pgGroupID := toPgUUID(groupID)
 
-	// The same gate, and the same answer for a collective that does not exist
-	// and one the caller is not in, as the flat listing.
-	if _, err := h.queries.GetGroupMember(ctx, sqlc.GetGroupMemberParams{GroupID: pgGroupID, UserID: user.PgID()}); err != nil {
-		writeError(w, http.StatusForbidden, fmt.Sprintf(
-			"you are not a member of collective %s, so Village will not list what you could contribute to it. Nothing "+
-				"was read. Join the collective first, then open its contribute page.", groupID))
-		return
-	}
-
 	params, refusal := parseSnapshotParams(r.URL.Query())
 	if refusal != "" {
 		writeError(w, http.StatusBadRequest, refusal)
-		return
-	}
-	if h.pool == nil {
-		writeError(w, http.StatusInternalServerError,
-			"contribution snapshots need a database pool and this server has none, so nothing was read. This is a server "+
-				"wiring fault; construct the handler with a pool and restart.")
 		return
 	}
 
@@ -577,8 +552,8 @@ func (h *Handler) listContributionSnapshot(w http.ResponseWriter, r *http.Reques
 	limit := contributionSnapshotDeadline(h.cfg.ContributionSnapshotTimeout)
 	capacity := contributionSnapshotCapacity(h.cfg.ContributionSnapshotMaxConcurrent, h.pool.Config().MaxConns)
 
-	release, ok := control.gate.acquire(ctx, uuid.UUID(user.PgID().Bytes), capacity, control.wait())
-	if !ok {
+	release, acquired := control.gate.acquire(ctx, uuid.UUID(user.PgID().Bytes), capacity, control.wait())
+	if !acquired {
 		if ctx.Err() == nil {
 			writeSnapshotBusy(w)
 		}
