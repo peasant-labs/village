@@ -14,6 +14,7 @@ export const ContributePageTestId = {
   SelectionTally: closed("contribute-selection-tally", "the line that counts the selection"),
   UnlistedNotice: closed("contribute-unlisted-notice", "the notice that selected sessions no longer match the search"),
   MeanwhileNotice: closed("contribute-meanwhile-notice", "the notice that selected sessions were contributed meanwhile"),
+  UnreadableNotice: closed("contribute-unreadable-notice", "the notice that some projects could not be shown"),
   ProjectsLoading: closed("contribute-projects-loading", "the placeholder while the project list loads"),
   RunProgress: closed("contribute-run-progress", "the progress of a running contribution"),
   RunOutcome: closed("contribute-run-outcome", "the line that says how the last run ended"),

@@ -25,7 +25,12 @@ interface SessionToken {
   visibility?: string;
   title?: string | null;
   already_shared?: boolean;
+  /** The stored row is outside the contract: its project hash is too short. */
+  malformed?: boolean;
 }
+
+/** A project hash no contract row can carry: the contract wants 64 hex characters. */
+const MALFORMED_HASH = "abc";
 
 interface FamilyToken {
   root: SessionToken;
@@ -36,6 +41,8 @@ interface ProjectToken {
   project: string;
   matching: number;
   selectable: number;
+  /** The project summary is outside the contract: its hash is too short. */
+  malformed?: boolean;
 }
 
 type SnapshotToken = string[] | { status: number; code: string };
@@ -80,6 +87,7 @@ const REQUIRED_CASES = [
   "the-receipt-counts-every-bucket-and-a-retry-sends-the-failures",
   "stopping-a-run-leaves-the-rest-unattempted",
   "a-session-that-turned-private-is-asked-about-again",
+  "rows-outside-the-contract-are-left-out-and-named",
 ];
 
 {
@@ -104,12 +112,13 @@ function sessionOf(token: SessionToken): Record<string, unknown> {
       title: token.title,
     }),
     git_branch: token.branch ?? "main",
+    ...(token.malformed ? { project_hash: MALFORMED_HASH } : {}),
   };
 }
 
 function summaryOf(token: ProjectToken) {
   return {
-    project_hash: projectHashOf(token.project),
+    project_hash: token.malformed ? MALFORMED_HASH : projectHashOf(token.project),
     project_display_name: `project ${token.project.replace(/^p/, "").toLowerCase()}`,
     project_name_source: "remote",
     matching_count: token.matching,
@@ -208,7 +217,7 @@ function installLibrary(testCase: PageCase): RecordedRequest[] {
           return {
             id: transcriptIdOf(id),
             title: session.title === undefined ? `session ${id.slice(1)}` : session.title,
-            project_hash: projectHashOf(session.project),
+            project_hash: session.malformed ? MALFORMED_HASH : projectHashOf(session.project),
             visibility: session.visibility ?? "public",
           };
         });
@@ -424,6 +433,34 @@ describe("the paged contribute route", () => {
     const notice = await screen.findByTestId(`contribute-project-notice-${projectHashOf("pA")}`);
     expect(textOf(notice)).toBe(c.expect.notice);
     expect(tallyText()).toBe(c.expect.tally);
+  });
+
+  it("rows-outside-the-contract-are-left-out-and-named", async () => {
+    const c = caseNamed("rows-outside-the-contract-are-left-out-and-named");
+    installLibrary(c);
+    await renderRoute();
+    const hash = projectHashOf("pA");
+
+    // The picker keeps every project it can read and names the one it cannot.
+    const picker = await screen.findByTestId(ContributePageTestId.UnreadableNotice.wire);
+    expect(textOf(picker)).toBe(c.expect.picker_notice);
+    expect(screen.getAllByRole("region").map((region) => region.getAttribute("aria-label"))).toEqual(
+      c.expect.sections,
+    );
+
+    // One bad family does not hide its neighbours.
+    await openSection("pA");
+    const rows = await screen.findByTestId(`contribute-project-unreadable-${hash}`);
+    expect(textOf(rows)).toBe(c.expect.rows_notice);
+    for (const id of c.expect.shown as string[]) expect(sessionRow(id)).toBeInTheDocument();
+    for (const id of c.expect.hidden as string[]) {
+      expect(screen.queryByTestId(`contribute-session-row-${transcriptIdOf(id)}`)).not.toBeInTheDocument();
+    }
+
+    // "select all" takes the readable records and says how many it could not.
+    await selectAll("pA");
+    await waitFor(() => expect(tallyText()).toBe(c.expect.tally_after_select_all));
+    expect(textOf(screen.getByTestId(`contribute-project-notice-${hash}`))).toBe(c.expect.snapshot_notice);
   });
 
   it("a-private-selection-opens-the-consent-dialog", async () => {

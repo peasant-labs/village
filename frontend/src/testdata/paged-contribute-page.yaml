@@ -267,3 +267,25 @@ cases:
         receipt: 1 contributed, 1 not contributed
         failed_named: "session 1: private, and you kept it private"
         tally_after_run: 0 selected, 2 selectable transcripts
+
+  # A stored row can be outside the contract while the deployment is fine. The
+  # page leaves out only that row and says how many it left out.
+  - name: rows-outside-the-contract-are-left-out-and-named
+    projects:
+      - { project: pA, matching: 3, selectable: 3 }
+      - { project: pB, matching: 1, selectable: 1, malformed: true }
+    families:
+      pA:
+        - { root: { id: t1, project: pA } }
+        - { root: { id: t2, project: pA, malformed: true } }
+        - { root: { id: t3, project: pA } }
+    snapshot:
+      pA: [t1, t2, t3]
+    expect:
+      picker_notice: 1 project could not be shown because its stored record is not in the expected format.
+      sections: [project project a]
+      rows_notice: 1 transcript in this project could not be shown because its stored record is not in the expected format.
+      shown: [t1, t3]
+      hidden: [t2]
+      tally_after_select_all: 2 selected, 4 selectable transcripts
+      snapshot_notice: 1 transcript could not be selected because its stored record is not in the expected format.

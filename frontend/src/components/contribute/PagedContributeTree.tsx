@@ -55,6 +55,11 @@ const RAIL_DEPTH = { branch: 0, root: 1, helper: 2 } as const;
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
+/** Why some transcripts are missing: their stored rows are outside the
+ *  contract, which the member cannot fix from here. */
+const unreadableReason = (count: number) =>
+  `because ${count === 1 ? "its stored record is" : "their stored records are"} not in the expected format`;
+
 function SessionRowView({
   row,
   family,
@@ -248,7 +253,7 @@ function ProjectBody({
   const projectHash = project.project_hash;
   const pageFilters = useMemo(() => ({ ...filters, project_hash: projectHash }), [filters, projectHash]);
   const pages = useContributionPages(groupId, pageFilters);
-  const { items } = pages;
+  const { items, unreadable } = pages;
   const rows = useMemo(() => loadedRows(items), [items]);
   const branches = useMemo(() => sectionBranches(items), [items]);
   const [openFamilies, setOpenFamilies] = useState<ReadonlySet<string>>(new Set());
@@ -306,7 +311,12 @@ function ProjectBody({
           onRetry={() => void pages.refresh()}
         />
       )}
-      {!failure && items.length === 0 && (
+      {unreadable > 0 && (
+        <p className="px-4 py-3 text-sm text-ink-2" role="status" data-testid={`contribute-project-unreadable-${projectHash}`}>
+          {plural(unreadable, "transcript")} in this project could not be shown {unreadableReason(unreadable)}.
+        </p>
+      )}
+      {!failure && items.length === 0 && unreadable === 0 && (
         <p className="px-4 py-4 text-sm text-ink-3">no transcripts in this project match any more. refresh to update the counts.</p>
       )}
       {branches.length > 0 && (
@@ -359,6 +369,8 @@ interface SnapshotTaken {
   listed: ReadonlySet<string>;
   /** The ids "select all" took: the deselect control clears exactly these. */
   selectableIds: string[];
+  /** Records the snapshot listed that were outside the contract, so were not selected. */
+  unreadable: number;
 }
 
 /**
@@ -408,6 +420,7 @@ function useProjectSnapshot(
         filtersKey,
         listed: new Set(snapshot.records.map((record) => record.id)),
         selectableIds: snapshot.records.filter((record) => !isLiveStatus(record.latest_status)).map((record) => record.id),
+        unreadable: snapshot.unreadable,
       });
     } catch (err) {
       const classified = classifyContributionReadError(err, ContributionRead.Snapshot);
@@ -424,7 +437,7 @@ function useProjectSnapshot(
     if (current) onSelectionChange((previous) => deselectIds(previous, current.selectableIds));
   };
 
-  return { covered, omitted, failure: currentFailure, loading, selectAll, deselectAll };
+  return { covered, omitted, unreadable: current?.unreadable ?? 0, failure: currentFailure, loading, selectAll, deselectAll };
 }
 
 function ProjectSection({
@@ -491,13 +504,25 @@ function ProjectSection({
           </Button>
         ) : null}
       </div>
-      {(snapshot.failure || snapshot.omitted > 0) && (
-        <div className="px-4 pb-3 text-sm text-ink-2" role="status" data-testid={`contribute-project-notice-${projectHash}`}>
-          {snapshot.failure
-            ? `could not select every transcript in this project: ${failureMessage(snapshot.failure)}`
-            : `${plural(snapshot.omitted, "transcript")} selected earlier ${snapshot.omitted === 1 ? "is" : "are"} not in this search. ${
-                snapshot.omitted === 1 ? "it stays" : "they stay"
-              } selected.`}
+      {(snapshot.failure || snapshot.omitted > 0 || snapshot.unreadable > 0) && (
+        <div className="flex flex-col gap-1 px-4 pb-3 text-sm text-ink-2" role="status" data-testid={`contribute-project-notice-${projectHash}`}>
+          {snapshot.failure ? (
+            <p>could not select every transcript in this project: {failureMessage(snapshot.failure)}</p>
+          ) : (
+            <>
+              {snapshot.unreadable > 0 && (
+                <p>
+                  {plural(snapshot.unreadable, "transcript")} could not be selected {unreadableReason(snapshot.unreadable)}.
+                </p>
+              )}
+              {snapshot.omitted > 0 && (
+                <p>
+                  {plural(snapshot.omitted, "transcript")} selected earlier {snapshot.omitted === 1 ? "is" : "are"} not in this search.{" "}
+                  {snapshot.omitted === 1 ? "it stays" : "they stay"} selected.
+                </p>
+              )}
+            </>
+          )}
         </div>
       )}
       <div id={bodyId}>{open && <ProjectBody project={project} {...bodyProps} />}</div>

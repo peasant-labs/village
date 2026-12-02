@@ -22,7 +22,7 @@ interface DecodeCase {
   read: ContributionRead["wire"];
   project?: string;
   body: unknown;
-  expect: typeof DECODE_ACCEPTED | { deployment: string };
+  expect: typeof DECODE_ACCEPTED | { kept: number; unreadable: number } | { deployment: string };
 }
 
 interface ClassifyCase {
@@ -40,16 +40,29 @@ const fixtures = parse(readFileSync(testdataPath("contribution-reads.yaml"), "ut
   classify: ClassifyCase[];
 };
 
-function decode(testCase: DecodeCase): unknown {
+/** The rows a decoded body kept, in the unit its `unreadable` count uses. */
+interface DecodedRows {
+  kept: number;
+  unreadable: number;
+}
+
+function decode(testCase: DecodeCase): DecodedRows {
   const body = expandContributionTokens(testCase.body);
   switch (readOf(testCase.read)) {
-    case ContributionRead.Page:
-      return decodeContributionPage(body, GROUP_ID);
-    case ContributionRead.Projects:
-      return decodeContributionProjects(body);
-    case ContributionRead.Snapshot:
-      return decodeContributionSnapshot(body, GROUP_ID, projectHashOf(testCase.project ?? ""));
+    case ContributionRead.Page: {
+      const page = decodeContributionPage(body, GROUP_ID);
+      return { kept: page.items.reduce((sum, item) => sum + 1 + item.helpers.length, 0), unreadable: page.unreadable };
+    }
+    case ContributionRead.Projects: {
+      const page = decodeContributionProjects(body);
+      return { kept: page.projects.length, unreadable: page.unreadable };
+    }
+    case ContributionRead.Snapshot: {
+      const snapshot = decodeContributionSnapshot(body, GROUP_ID, projectHashOf(testCase.project ?? ""));
+      return { kept: snapshot.records.length, unreadable: snapshot.unreadable };
+    }
   }
+  throw new Error(`the test does not decode read ${JSON.stringify(testCase.read)}`);
 }
 
 function readOf(wire: ContributionRead["wire"]): ContributionRead {
@@ -61,7 +74,11 @@ function readOf(wire: ContributionRead["wire"]): ContributionRead {
 describe("contribution read decoding", () => {
   it.each(fixtures.decode.map((c) => [c.name, c] as const))("%s", (_name, testCase) => {
     if (testCase.expect === DECODE_ACCEPTED) {
-      expect(() => decode(testCase)).not.toThrow();
+      expect(decode(testCase).unreadable).toBe(0);
+      return;
+    }
+    if (!("deployment" in testCase.expect)) {
+      expect(decode(testCase)).toEqual(testCase.expect);
       return;
     }
     const wanted = testCase.expect.deployment;

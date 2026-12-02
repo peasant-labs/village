@@ -2,9 +2,14 @@ import { useMemo } from "react";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { closed } from "@peasant-labs/fairtrade/closed-value";
 import {
+  zVillageContributionFamilyMember,
   zVillageContributionPageResponse,
   zVillageContributionProjectPage,
+  zVillageContributionProjectSummary,
+  zVillageContributionProviderFacet,
+  zVillageContributionSnapshotRecord,
   zVillageContributionSnapshotResponse,
+  type VillageContributionPageItem,
   type VillageContributionPageResponse,
   type VillageContributionProjectPage,
   type VillageContributionSnapshotResponse,
@@ -24,6 +29,11 @@ import { api, ApiError } from "../api";
  * there. A status alone therefore proves nothing: every body is checked for the
  * variant that was asked for, and a body of another variant is a deployment
  * mismatch that shows no rows at all.
+ *
+ * The rows inside a body are a different matter. The database does not hold
+ * every field to the contract's shape, so one stored row can be outside it
+ * while the deployment is fine. Each row is therefore read on its own: a row
+ * outside the contract is left out and counted, and its neighbours are shown.
  */
 
 /** Families per page, counted in ROOT sessions: a root's helpers ride with it. */
@@ -115,48 +125,119 @@ function parseOrMismatch<T>(read: string, result: { success: true; data: T } | {
   return result.data;
 }
 
+/** A parse that reports success or failure without throwing. */
+interface RowSchema<T> {
+  safeParse(value: unknown): { success: true; data: T } | { success: false };
+}
+
+/** A decoded body, and how many of its transcript rows were left out because
+ *  they are outside the contract. */
+export type Decoded<T> = T & { unreadable: number };
+
+/**
+ * The rows of one list that are inside the contract, and how many were not.
+ * One row outside the contract is a fault in that stored row, not in the
+ * deployment, so it is left out and counted while its neighbours are shown.
+ */
+function readableRows<T>(rows: readonly unknown[], schema: RowSchema<T>): { rows: T[]; unreadable: number } {
+  const kept: T[] = [];
+  for (const row of rows) {
+    const parsed = schema.safeParse(row);
+    if (parsed.success) kept.push(parsed.data);
+  }
+  return { rows: kept, unreadable: rows.length - kept.length };
+}
+
+/**
+ * The families of one page that can be shown, counted in transcripts. A root
+ * outside the contract leaves out its whole family, because its helpers ride
+ * with it; a helper outside the contract leaves out only itself.
+ */
+function readableFamilies(items: readonly unknown[]): { items: VillageContributionPageItem[]; unreadable: number } {
+  const kept: VillageContributionPageItem[] = [];
+  let unreadable = 0;
+  for (const item of items) {
+    const helpers = isRecord(item) && Array.isArray(item.helpers) ? item.helpers : null;
+    const root = isRecord(item) ? zVillageContributionFamilyMember.safeParse(item.root) : null;
+    if (!root?.success || !helpers) {
+      unreadable += 1 + (helpers?.length ?? 0);
+      continue;
+    }
+    const members = readableRows(helpers, zVillageContributionFamilyMember);
+    kept.push({ root: root.data, helpers: members.rows });
+    unreadable += members.unreadable;
+  }
+  return { items: kept, unreadable };
+}
+
+/**
+ * The list of rows under `key`, which must be an array. The rest of the body is
+ * checked against the contract with that list emptied, so the envelope stays
+ * as strict as before while its rows are read one by one.
+ */
+function rowList(read: string, raw: Record<string, unknown>, key: string): unknown[] {
+  const rows = raw[key];
+  if (!Array.isArray(rows)) throw mismatch(read, `${key} that is not a list`);
+  return rows;
+}
+
 /** Validates one paged-view body before it can become cache data. */
-export function decodeContributionPage(raw: unknown, groupId: string): VillageContributionPageResponse {
+export function decodeContributionPage(raw: unknown, groupId: string): Decoded<VillageContributionPageResponse> {
   const read = "contribution page";
   if (!isRecord(raw)) throw mismatch(read, "a body that is not an object");
   const legacy = legacyVariant(raw);
   if (legacy) throw mismatch(read, legacy);
   if (!("items" in raw) || !("has_more" in raw)) throw mismatch(read, "a body without items and has_more");
-  const page = parseOrMismatch(read, zVillageContributionPageResponse.safeParse(raw));
+  const rawItems = rowList(read, raw, "items");
+  const page = parseOrMismatch(read, zVillageContributionPageResponse.safeParse({ ...raw, items: [] }));
   if (page.group_id !== groupId) throw mismatch(read, "a different collective");
   if (page.has_more && !page.next_cursor) throw mismatch(read, "more pages but no cursor");
-  return page;
+  const families = readableFamilies(rawItems);
+  return { ...page, items: families.items, unreadable: families.unreadable };
 }
 
-/** Validates one picker body before it can become cache data. */
-export function decodeContributionProjects(raw: unknown): VillageContributionProjectPage {
+/**
+ * Validates one picker body before it can become cache data. Here `unreadable`
+ * counts projects, not transcripts: a project summary outside the contract
+ * cannot be opened, so all of its transcripts are out of reach.
+ */
+export function decodeContributionProjects(raw: unknown): Decoded<VillageContributionProjectPage> {
   const read = "project list";
   if (!isRecord(raw)) throw mismatch(read, "a body that is not an object");
   const legacy = legacyVariant(raw);
   if (legacy) throw mismatch(read, legacy);
   if (!("projects" in raw)) throw mismatch(read, "a body without projects");
-  const page = parseOrMismatch(read, zVillageContributionProjectPage.safeParse(raw));
+  const rawProjects = rowList(read, raw, "projects");
+  const rawProviders = rowList(read, raw, "providers");
+  const page = parseOrMismatch(read, zVillageContributionProjectPage.safeParse({ ...raw, projects: [], providers: [] }));
   if (page.has_more && !page.next_cursor) throw mismatch(read, "more pages but no cursor");
-  return page;
+  const projects = readableRows(rawProjects, zVillageContributionProjectSummary);
+  // A provider facet outside the contract only loses one filter option. The
+  // rows it counts are still listed, so it is left out without a notice.
+  const providers = readableRows(rawProviders, zVillageContributionProviderFacet);
+  return { ...page, projects: projects.rows, providers: providers.rows, unreadable: projects.unreadable };
 }
 
 /** Validates a snapshot body. Its `count` must equal its records: the client
- *  never trusts a count it cannot see. */
+ *  never trusts a count it cannot see. A record outside the contract is left
+ *  out of the selection and counted. */
 export function decodeContributionSnapshot(
   raw: unknown,
   groupId: string,
   projectHash: string,
-): VillageContributionSnapshotResponse {
+): Decoded<VillageContributionSnapshotResponse> {
   const read = "project snapshot";
   if (!isRecord(raw)) throw mismatch(read, "a body that is not an object");
   const legacy = legacyVariant(raw);
   if (legacy) throw mismatch(read, legacy);
   if (!("records" in raw)) throw mismatch(read, "a body without records");
-  const snapshot = parseOrMismatch(read, zVillageContributionSnapshotResponse.safeParse(raw));
-  if (snapshot.count !== snapshot.records.length) throw mismatch(read, "a count that differs from its records");
+  const rawRecords = rowList(read, raw, "records");
+  const snapshot = parseOrMismatch(read, zVillageContributionSnapshotResponse.safeParse({ ...raw, records: [] }));
+  if (snapshot.count !== rawRecords.length) throw mismatch(read, "a count that differs from its records");
   if (snapshot.group_id !== groupId) throw mismatch(read, "a different collective");
   if (snapshot.project_hash !== projectHash) throw mismatch(read, "a different project");
-  return snapshot;
+  const records = readableRows(rawRecords, zVillageContributionSnapshotRecord);
+  return { ...snapshot, records: records.rows, unreadable: records.unreadable };
 }
 
 /** Turns a thrown read failure into what the page does about it. */
@@ -233,9 +314,12 @@ export function useContributionPages(groupId: string, filters: ContributionPageF
   // One array per loaded set of pages, not per render: the page reports these
   // rows upward in an effect, and a fresh array each render would loop.
   const items = useMemo(() => query.data?.pages.flatMap((page) => page.items) ?? [], [query.data]);
+  const unreadable = query.data?.pages.reduce((sum, page) => sum + page.unreadable, 0) ?? 0;
   return {
     ...query,
     items,
+    /** Transcripts the loaded pages left out because their rows are outside the contract. */
+    unreadable,
     failure: query.error ? classifyContributionReadError(query.error, ContributionRead.Page) : null,
     refresh: () => client.invalidateQueries({ queryKey, exact: true }),
   };
@@ -262,6 +346,8 @@ export function useContributionProjects(groupId: string, filters: ContributionFi
   return {
     ...query,
     projects,
+    /** Projects the loaded pages left out because their summaries are outside the contract. */
+    unreadable: query.data?.pages.reduce((sum, page) => sum + page.unreadable, 0) ?? 0,
     // The totals and facets describe the whole filtered library, so they come
     // from the first page and do not grow as later pages load.
     matchingTotal: first?.matching_total ?? 0,
@@ -282,7 +368,7 @@ export async function fetchContributionSnapshot(
   projectHash: string,
   filters: ContributionFilters,
   signal?: AbortSignal,
-): Promise<VillageContributionSnapshotResponse> {
+): Promise<Decoded<VillageContributionSnapshotResponse>> {
   const raw = await api<unknown>(contributionSnapshotPath(groupId, projectHash, filters), { signal });
   return decodeContributionSnapshot(raw, groupId, projectHash);
 }

@@ -4,7 +4,14 @@
 # Tokens the test expands: "$group" and "$other_group" are collective ids,
 # "$t<n>" a transcript id, "$p<X>" a project hash, and an object
 # { $transcript: { id, project, already_shared?, visibility?, status? } } a full
-# contributable transcript. expect is "ok" or { deployment: <message part> }.
+# contributable transcript.
+#
+# expect is one of:
+# - "ok": the body decodes and every row in it is kept;
+# - { kept, unreadable }: the body decodes, but rows outside the contract are
+#   left out. Page reads count transcripts (a root and its helpers), the
+#   picker counts projects, and the snapshot counts records;
+# - { deployment: <message part> }: the body is refused as a whole.
 decode:
   - name: a-paged-body-with-families-decodes
     read: page
@@ -45,9 +52,46 @@ decode:
     read: page
     body: { group_id: $group, has_more: true, items: [] }
     expect: { deployment: more pages but no cursor }
-  - name: a-paged-body-outside-the-contract-is-a-mismatch
+  - name: a-family-whose-root-is-outside-the-contract-is-left-out-with-its-helpers
     read: page
-    body: { group_id: $group, has_more: false, items: [{ root: { transcript: { id: t1 } }, helpers: [] }] }
+    body:
+      group_id: $group
+      has_more: false
+      items:
+        - root: { transcript: { id: $t1 } }
+          helpers:
+            - { transcript: { $transcript: { id: t2, project: pA } }, matched: true }
+        - root: { transcript: { $transcript: { id: t3, project: pA } } }
+          helpers: []
+    expect: { kept: 1, unreadable: 2 }
+  - name: a-helper-outside-the-contract-leaves-out-only-itself
+    read: page
+    body:
+      group_id: $group
+      has_more: false
+      items:
+        - root: { transcript: { $transcript: { id: t1, project: pA } } }
+          helpers:
+            - { transcript: { id: $t2, project_hash: abc }, matched: true }
+            - { transcript: { $transcript: { id: t3, project: pA } }, matched: false }
+    expect: { kept: 2, unreadable: 1 }
+  - name: a-family-without-a-helper-list-is-left-out
+    read: page
+    body:
+      group_id: $group
+      has_more: false
+      items:
+        - root: { transcript: { $transcript: { id: t1, project: pA } } }
+        - root: { transcript: { $transcript: { id: t2, project: pA } } }
+          helpers: []
+    expect: { kept: 1, unreadable: 1 }
+  - name: a-paged-body-whose-items-are-not-a-list-is-a-mismatch
+    read: page
+    body: { group_id: $group, has_more: false, items: {} }
+    expect: { deployment: items that is not a list }
+  - name: a-paged-envelope-outside-the-contract-is-still-a-mismatch
+    read: page
+    body: { group_id: $group, has_more: "yes", items: [] }
     expect: { deployment: outside the contract }
   - name: a-picker-body-decodes
     read: projects
@@ -59,6 +103,31 @@ decode:
       projects:
         - { project_hash: $pA, project_display_name: alpha, project_name_source: remote, matching_count: 7, selectable_count: 5 }
     expect: ok
+  - name: a-project-outside-the-contract-is-left-out-of-the-picker
+    read: projects
+    body:
+      has_more: false
+      matching_total: 9
+      selectable_total: 7
+      providers: [{ provider: anthropic, count: 9 }]
+      projects:
+        - { project_hash: abc, project_display_name: short hash, project_name_source: remote, matching_count: 2, selectable_count: 2 }
+        - { project_hash: $pA, project_display_name: alpha, project_name_source: remote, matching_count: 7, selectable_count: 5 }
+    expect: { kept: 1, unreadable: 1 }
+  - name: a-provider-facet-outside-the-contract-only-loses-its-filter-option
+    read: projects
+    body:
+      has_more: false
+      matching_total: 7
+      selectable_total: 5
+      providers: [{ provider: anthropic, count: many }]
+      projects:
+        - { project_hash: $pA, project_display_name: alpha, project_name_source: remote, matching_count: 7, selectable_count: 5 }
+    expect: { kept: 1, unreadable: 0 }
+  - name: a-picker-envelope-outside-the-contract-is-still-a-mismatch
+    read: projects
+    body: { has_more: false, matching_total: many, selectable_total: 0, providers: [], projects: [] }
+    expect: { deployment: outside the contract }
   - name: a-flat-body-to-the-picker-is-a-mismatch
     read: projects
     body: { group_id: $group, transcripts: [] }
@@ -74,11 +143,17 @@ decode:
         - { id: $t1, title: fix the importer, project_hash: $pA, visibility: private }
         - { id: $t2, title: null, project_hash: $pB, visibility: shared, parent_transcript_id: $t1, latest_status: approved }
     expect: ok
-  - name: a-snapshot-record-without-a-title-is-outside-the-contract
+  - name: a-snapshot-record-outside-the-contract-is-left-out-of-the-selection
     read: snapshot
     project: pA
-    body: { group_id: $group, project_hash: $pA, count: 1, records: [{ id: $t1, project_hash: $pA, visibility: private }] }
-    expect: { deployment: outside the contract }
+    body:
+      group_id: $group
+      project_hash: $pA
+      count: 2
+      records:
+        - { id: $t1, project_hash: $pA, visibility: private }
+        - { id: $t2, title: null, project_hash: $pA, visibility: private }
+    expect: { kept: 1, unreadable: 1 }
   - name: a-snapshot-count-that-differs-from-its-records-is-a-mismatch
     read: snapshot
     project: pA

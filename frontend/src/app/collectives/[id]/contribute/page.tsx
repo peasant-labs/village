@@ -224,7 +224,12 @@ export default function GroupContributePage({
 
   const pickerFailure = picker.failure && picker.failure.kind !== ContributionReadFailureKind.Cancelled ? picker.failure : null;
   const nothingToContribute =
-    !filtersActive && !picker.isLoading && !pickerFailure && picker.projects.length === 0 && selectedCount === 0;
+    !filtersActive &&
+    !picker.isLoading &&
+    !pickerFailure &&
+    picker.projects.length === 0 &&
+    picker.unreadable === 0 &&
+    selectedCount === 0;
 
   return (
     <>
@@ -303,8 +308,14 @@ export default function GroupContributePage({
                     </Button>
                   </div>
                 </div>
-                {(unlistedIds.length > 0 || contributedMeanwhile > 0) && (
+                {(unlistedIds.length > 0 || contributedMeanwhile > 0 || picker.unreadable > 0) && (
                   <div className="flex flex-col gap-2 border-b border-rule px-4 py-3 text-sm text-ink-2" role="status">
+                    {picker.unreadable > 0 && (
+                      <p data-testid={ContributePageTestId.UnreadableNotice.wire}>
+                        {countOf(picker.unreadable, "project")} could not be shown because{" "}
+                        {picker.unreadable === 1 ? "its stored record is" : "their stored records are"} not in the expected format.
+                      </p>
+                    )}
                     {unlistedIds.length > 0 && (
                       <div className="flex flex-wrap items-center justify-between gap-2" data-testid={ContributePageTestId.UnlistedNotice.wire}>
                         <p>
@@ -349,7 +360,7 @@ export default function GroupContributePage({
                       <div className="h-12 w-full bg-surface-hover animate-shimmer" />
                       <div className="h-12 w-full bg-surface-hover animate-shimmer" />
                     </div>
-                  ) : picker.projects.length === 0 ? (
+                  ) : picker.projects.length === 0 && picker.unreadable === 0 ? (
                     <p className="px-4 py-8 text-center text-sm text-ink-3">no transcripts you can contribute match this search.</p>
                   ) : (
                     <>
