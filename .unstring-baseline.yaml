@@ -14,7 +14,6 @@ rules:
     frontend/src/transcriptHeaderActions.test.tsx: 1
   closed-set-literal:
     frontend/playwright.journey.config.mjs: 1
-    frontend/scripts/journey/ci-post-evidence.mjs: 4
     frontend/scripts/journey/collective-settings.journey.mjs: 5
     frontend/scripts/journey/collective.journey.mjs: 1
     frontend/scripts/journey/collectives-built.journey.mjs: 1
