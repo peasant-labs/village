@@ -9,6 +9,16 @@ cases:
     contract: ""
     revision: 7
     present: false
+  - name: list_current_envelope_serves_zero_revision
+    surface: list
+    contract: "0.3.0"
+    revision: 0
+    present: true
+  - name: single_current_envelope_serves_nonzero_revision
+    surface: single
+    contract: "0.3.0"
+    revision: 7
+    present: true
   - name: single_current_envelope_serves_zero_revision
     surface: single
     contract: "0.3.0"

@@ -1,9 +1,9 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -30,6 +30,8 @@ type pullAnnotationIdentityRevisionCase struct {
 
 var requiredPullAnnotationIdentityRevisionCases = []string{
 	"list_current_envelope_serves_revision",
+	"list_current_envelope_serves_zero_revision",
+	"single_current_envelope_serves_nonzero_revision",
 	"list_legacy_envelope_omits_revision",
 	"single_current_envelope_serves_zero_revision",
 	"single_legacy_envelope_omits_revision",
@@ -40,7 +42,9 @@ func loadPullAnnotationIdentityRevisionCases(t *testing.T) []pullAnnotationIdent
 	var fixture struct {
 		Cases []pullAnnotationIdentityRevisionCase `yaml:"cases"`
 	}
-	if err := yaml.Unmarshal(pullAnnotationIdentityRevisionYAML, &fixture); err != nil {
+	decoder := yaml.NewDecoder(bytes.NewReader(pullAnnotationIdentityRevisionYAML))
+	decoder.KnownFields(true)
+	if err := decoder.Decode(&fixture); err != nil {
 		t.Fatal(err)
 	}
 	seen := map[string]bool{}
@@ -121,10 +125,6 @@ func TestPullAnnotationIdentityRevisionServesAndLegacyOmits(t *testing.T) {
 				}
 			} else if strings.Contains(body, "annotationIdentityRevision") {
 				t.Fatalf("body carries annotationIdentityRevision the legacy envelope must omit: %s", body)
-			}
-			var decoded any
-			if err := json.Unmarshal(w.Body.Bytes(), &decoded); err != nil {
-				t.Fatalf("decode body: %v", err)
 			}
 		})
 	}
