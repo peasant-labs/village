@@ -376,17 +376,27 @@ boundary are documented in
   `transcripts.annotation_identity_revision` is a `BIGINT NOT NULL DEFAULT 0`
   counter (nonnegative CHECK), served on the pull envelope as
   `annotationIdentityRevision` and never written by application code. Three
-  triggers own it, so no write path can forget a bump:
+  triggers own it, so no application write path can forget a bump:
   `trg_annotations_annotation_identity_revision` advances every transcript an
   annotation targets on INSERT and DELETE, and on UPDATEs that change the
-  author (`owner_id`) or the targeting (`target_transcript_id`, `session_id`,
-  `entry_session_id`, `target_association_id`) - the union of the old and new
-  targets, once per transcript. `trg_users_annotation_identity_revision`
+  author (`owner_id`), the targeting (`target_transcript_id`, `session_id`,
+  `entry_session_id`, `target_association_id`), or the stored author display
+  (`annotator_name`, `annotator_kind` - an agent annotation's served author
+  name is the stored `annotator_name`) - the union of the old and new
+  targets, once per transcript per row. Explicit non-events: annotation
+  value/content edits, `updated_at`-only changes (an idempotent push replay
+  whose upsert conflicts and touches nothing else), and transcript
+  title/metadata writes. `trg_users_annotation_identity_revision`
   advances every transcript targeted by at least one annotation of a user
   whose served profile changed: `github_username`, `display_name`,
   `avatar_url`, or `is_discoverable` (clearing `is_discoverable` withdraws
-  the profile so other viewers see an anonymous person; setting it again
-  restores the profile - both are changes of the served identity).
+  discoverability, so the person is anonymous to viewers with no other
+  reveal basis - the person themself and collective owners with a consented
+  basis still see the profile; setting it again restores discoverability -
+  both are changes of the served identity). Users columns the public-owner
+  read does not serve (`provider_username`, the attach settings,
+  `updated_at`) are non-events, as are same-value updates (the WHEN clause
+  requires an actual change, not merely a listed column).
   `trg_transcript_associations_annotation_identity_revision` advances the
   bound transcript on association INSERT and DELETE, because an association
   change can make an existing annotation start or stop targeting that
@@ -399,9 +409,25 @@ boundary are documented in
   ledger row. The bump is a plain UPDATE of this column only: it names no
   governance axis, writer-fence column, or content-revision column, so it
   fires no other transcripts trigger and cannot recurse, and it rolls back
-  with the transaction that caused it. The legacy pull envelope does not
-  carry the field. The down migration drops the triggers, functions, and
-  column cleanly.
+  with the transaction that caused it. The triggers are row-level: a
+  multi-row statement advances an affected transcript once per row, so the
+  counter jumps by the row count; the client contract is equality only,
+  never arithmetic. A bulk annotation push therefore rescans the
+  transcript set once per pushed row; accepted at the current scale. Coverage scope is application writers: association
+  UPDATE is impossible (the ledger is immutable since migration 028), so
+  only INSERT and DELETE exist to track; no application query mutates a
+  transcript's `owner_id` or `local_id`; and the per-viewer reveal clauses
+  of `ListPublicOwnersForViewer` (a collective owner sees a member's
+  profile through a consented membership or submission) are NOT tracked -
+  the counter tracks the global identity (handle, display name, avatar,
+  discoverability), so a viewer gaining profile visibility through a
+  collective relationship alone does not advance it. That is a documented
+  scope gap; fan-out triggers per viewer relationship are a possible
+  follow-up decision and are not implemented. The legacy pull envelope
+  does not carry the field. The down migration drops the triggers,
+  functions, and column cleanly, but dropping the column while the new
+  binary runs breaks its full-row transcript queries: binary rollback
+  must precede or accompany the down migration.
 
 ## 2. Licensing data model
 

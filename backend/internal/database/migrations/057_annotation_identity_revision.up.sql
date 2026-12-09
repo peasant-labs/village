@@ -7,8 +7,14 @@
 -- The counter starts at zero (a transcript with no annotation history) and
 -- is advanced only by the triggers below. Application code never writes it:
 -- a forgotten bump in application code is exactly the failure these
--- triggers remove, because every path that can change the served identity
--- crosses one of these tables.
+-- triggers remove, because every application write path that can change the
+-- served identity crosses one of these tables. The coverage scope is
+-- application writers (see the events list): no application query mutates
+-- a transcript's owner_id or local_id, and the per-viewer reveal clauses of
+-- ListPublicOwnersForViewer (a collective owner seeing a member's profile)
+-- are not tracked - this counter tracks the global identity (handle,
+-- display name, avatar, discoverability) a viewer resolves, so gaining
+-- visibility through a collective membership alone does not advance it.
 --
 -- Targeting is the same three predicates the pull counts use
 -- (CountTranscriptAnnotations and ListAnnotationsByTranscriptID in
@@ -32,15 +38,24 @@
 -- Events that advance the counter, once per affected transcript:
 --   * annotations INSERT, DELETE, and UPDATEs that change the author or
 --     the targeting (owner_id, target_transcript_id, session_id,
---     entry_session_id, target_association_id). An UPDATE advances both
---     the transcripts the old row targeted and the ones the new row
---     targets, once each.
+--     entry_session_id, target_association_id), or the stored author
+--     display (annotator_name, annotator_kind: an agent annotation's served
+--     author name is the stored annotator_name, so changing it changes the
+--     identity a viewer sees). An UPDATE advances both the transcripts the
+--     old row targeted and the ones the new row targets, once each.
+--     Explicit non-events: annotation value/content edits, updated_at-only
+--     changes (including idempotent upsert replays that touch nothing
+--     else), and transcript metadata writes.
 --   * users UPDATEs that change a column ListPublicOwnersForViewer serves
 --     beside a person: github_username, display_name, avatar_url, or the
 --     discoverability flag is_discoverable (the profile-withdrawal column:
---     clearing it makes every other viewer see that person as anonymous,
---     setting it again restores the profile). Every transcript targeted by
---     at least one annotation of that author advances.
+--     clearing it makes that person anonymous to viewers who have no other
+--     reveal basis - the person themself and collective owners with a
+--     consented basis still see the profile - and setting it again restores
+--     discoverability). Every transcript targeted by at least one
+--     annotation of that author advances. Users columns the public-owner
+--     read does not serve (provider_username, settings choices, updated_at)
+--     are non-events.
 --   * transcript_associations INSERT and DELETE. An association change can
 --     make an existing annotation start or stop targeting a transcript
 --     under predicate (iii), which the annotation row itself never shows.
@@ -52,7 +67,10 @@
 -- governance axis (license_id, visibility), no writer-fence column, and no
 -- content-revision column, so it fires none of the transcripts triggers
 -- and cannot recurse. An annotation or association write inside a
--- transaction that later rolls back rolls its bump back with it.
+-- transaction that later rolls back rolls its bump back with it. Triggers
+-- are row-level: a multi-row statement advances an affected transcript
+-- once per row, so the counter jumps by the row count. Clients compare
+-- the value for equality only, never arithmetically.
 
 ALTER TABLE transcripts
     ADD COLUMN annotation_identity_revision BIGINT NOT NULL DEFAULT 0,
@@ -115,7 +133,9 @@ BEGIN
            AND OLD.target_transcript_id IS NOT DISTINCT FROM NEW.target_transcript_id
            AND OLD.session_id IS NOT DISTINCT FROM NEW.session_id
            AND OLD.entry_session_id IS NOT DISTINCT FROM NEW.entry_session_id
-           AND OLD.target_association_id IS NOT DISTINCT FROM NEW.target_association_id THEN
+           AND OLD.target_association_id IS NOT DISTINCT FROM NEW.target_association_id
+           AND OLD.annotator_name IS NOT DISTINCT FROM NEW.annotator_name
+           AND OLD.annotator_kind IS NOT DISTINCT FROM NEW.annotator_kind THEN
             RETURN NEW;
         END IF;
         UPDATE transcripts t
