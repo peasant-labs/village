@@ -266,7 +266,7 @@ SELECT t.id, t.owner_id, t.local_id, t.title, t.description, t.visibility,
        t.input_submission_count, t.root_session_id, t.session_purpose, t.session_relationships,
     t.publish_metadata_key, t.publish_metadata_hash, t.publish_metadata_size,
     t.conversation_turn_count, t.displayed_turn_count,
-    t.content_revision, t.segmented_identity_hash, t.segmented_identity_size, t.content_state
+    t.content_revision, t.segmented_identity_hash, t.segmented_identity_size, t.content_state, t.annotation_identity_revision
 FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
 WHERE ts.group_id = $1 AND ts.status = 'approved'
@@ -281,88 +281,89 @@ type ListGroupTranscriptsParams struct {
 }
 
 type ListGroupTranscriptsRow struct {
-	ID                      pgtype.UUID        `db:"id" json:"id"`
-	OwnerID                 pgtype.UUID        `db:"owner_id" json:"owner_id"`
-	LocalID                 string             `db:"local_id" json:"local_id"`
-	Title                   pgtype.Text        `db:"title" json:"title"`
-	Description             pgtype.Text        `db:"description" json:"description"`
-	Visibility              string             `db:"visibility" json:"visibility"`
-	ModelProvider           string             `db:"model_provider" json:"model_provider"`
-	ModelName               pgtype.Text        `db:"model_name" json:"model_name"`
-	HarnessVersion          pgtype.Text        `db:"harness_version" json:"harness_version"`
-	SessionStart            pgtype.Timestamptz `db:"session_start" json:"session_start"`
-	SessionEnd              pgtype.Timestamptz `db:"session_end" json:"session_end"`
-	TurnCount               pgtype.Int4        `db:"turn_count" json:"turn_count"`
-	TokenCount              pgtype.Int4        `db:"token_count" json:"token_count"`
-	BlobKey                 string             `db:"blob_key" json:"blob_key"`
-	BlobSizeBytes           pgtype.Int8        `db:"blob_size_bytes" json:"blob_size_bytes"`
-	SchemaVersion           string             `db:"schema_version" json:"schema_version"`
-	PublishedAt             pgtype.Timestamptz `db:"published_at" json:"published_at"`
-	UpdatedAt               pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
-	ParentSessionID         pgtype.Text        `db:"parent_session_id" json:"parent_session_id"`
-	IngestedAt              pgtype.Timestamptz `db:"ingested_at" json:"ingested_at"`
-	SourceFilePath          pgtype.Text        `db:"source_file_path" json:"source_file_path"`
-	SourceFormat            pgtype.Text        `db:"source_format" json:"source_format"`
-	GitBranch               pgtype.Text        `db:"git_branch" json:"git_branch"`
-	GitRemote               pgtype.Text        `db:"git_remote" json:"git_remote"`
-	GitWorktree             pgtype.Text        `db:"git_worktree" json:"git_worktree"`
-	ProjectHash             string             `db:"project_hash" json:"project_hash"`
-	ProjectPath             pgtype.Text        `db:"project_path" json:"project_path"`
-	ProjectName             pgtype.Text        `db:"project_name" json:"project_name"`
-	ToolCallCount           pgtype.Int4        `db:"tool_call_count" json:"tool_call_count"`
-	SubagentCount           pgtype.Int4        `db:"subagent_count" json:"subagent_count"`
-	DurationMs              pgtype.Int8        `db:"duration_ms" json:"duration_ms"`
-	Subagents               []byte             `db:"subagents" json:"subagents"`
-	DiagnosticsWarnings     []byte             `db:"diagnostics_warnings" json:"diagnostics_warnings"`
-	DiagnosticsPartial      pgtype.Bool        `db:"diagnostics_partial" json:"diagnostics_partial"`
-	TokensIn                pgtype.Int8        `db:"tokens_in" json:"tokens_in"`
-	TokensOut               pgtype.Int8        `db:"tokens_out" json:"tokens_out"`
-	TitleGenerated          pgtype.Text        `db:"title_generated" json:"title_generated"`
-	Outcome                 pgtype.Text        `db:"outcome" json:"outcome"`
-	FilesTouched            pgtype.Int4        `db:"files_touched" json:"files_touched"`
-	LinesChanged            pgtype.Int4        `db:"lines_changed" json:"lines_changed"`
-	RetryLoops              pgtype.Int4        `db:"retry_loops" json:"retry_loops"`
-	RetryTokensWasted       pgtype.Int4        `db:"retry_tokens_wasted" json:"retry_tokens_wasted"`
-	WithinSessionReverts    pgtype.Int4        `db:"within_session_reverts" json:"within_session_reverts"`
-	SignalDensity           pgtype.Float4      `db:"signal_density" json:"signal_density"`
-	SpecQualityScore        pgtype.Float4      `db:"spec_quality_score" json:"spec_quality_score"`
-	ExplorationRatio        pgtype.Float4      `db:"exploration_ratio" json:"exploration_ratio"`
-	ScopeBreadth            pgtype.Int4        `db:"scope_breadth" json:"scope_breadth"`
-	DiscoveryTurns          pgtype.Int4        `db:"discovery_turns" json:"discovery_turns"`
-	M2TokenOutcomeRatio     pgtype.Float4      `db:"m2_token_outcome_ratio" json:"m2_token_outcome_ratio"`
-	M3UniqueToolCount       pgtype.Int4        `db:"m3_unique_tool_count" json:"m3_unique_tool_count"`
-	M4ErrorRecoveryCount    pgtype.Int4        `db:"m4_error_recovery_count" json:"m4_error_recovery_count"`
-	M4ConsecutiveErrorMax   pgtype.Int4        `db:"m4_consecutive_error_max" json:"m4_consecutive_error_max"`
-	M5ContextUtilizationPct pgtype.Float4      `db:"m5_context_utilization_pct" json:"m5_context_utilization_pct"`
-	M5PeakContextTokens     pgtype.Int4        `db:"m5_peak_context_tokens" json:"m5_peak_context_tokens"`
-	M5AvgMessageTokens      pgtype.Int4        `db:"m5_avg_message_tokens" json:"m5_avg_message_tokens"`
-	M6OutputSurvivalPct     pgtype.Float4      `db:"m6_output_survival_pct" json:"m6_output_survival_pct"`
-	M6LinesSurvived         pgtype.Int4        `db:"m6_lines_survived" json:"m6_lines_survived"`
-	M6LinesTotal            pgtype.Int4        `db:"m6_lines_total" json:"m6_lines_total"`
-	M7SpecWordCount         pgtype.Int4        `db:"m7_spec_word_count" json:"m7_spec_word_count"`
-	M7SpecHasExamples       pgtype.Bool        `db:"m7_spec_has_examples" json:"m7_spec_has_examples"`
-	M7SpecHasConstraints    pgtype.Bool        `db:"m7_spec_has_constraints" json:"m7_spec_has_constraints"`
-	ComputedAt              pgtype.Timestamptz `db:"computed_at" json:"computed_at"`
-	ComputeVersion          pgtype.Int4        `db:"compute_version" json:"compute_version"`
-	ContentHash             pgtype.Text        `db:"content_hash" json:"content_hash"`
-	LicenseID               pgtype.Text        `db:"license_id" json:"license_id"`
-	WrappedDataKey          []byte             `db:"wrapped_data_key" json:"wrapped_data_key"`
-	EncryptionAlgorithm     string             `db:"encryption_algorithm" json:"encryption_algorithm"`
-	KeyVersion              int32              `db:"key_version" json:"key_version"`
-	SessionOrigin           string             `db:"session_origin" json:"session_origin"`
-	InputSubmissionCount    pgtype.Int8        `db:"input_submission_count" json:"input_submission_count"`
-	RootSessionID           pgtype.Text        `db:"root_session_id" json:"root_session_id"`
-	SessionPurpose          pgtype.Text        `db:"session_purpose" json:"session_purpose"`
-	SessionRelationships    []byte             `db:"session_relationships" json:"session_relationships"`
-	PublishMetadataKey      pgtype.Text        `db:"publish_metadata_key" json:"publish_metadata_key"`
-	PublishMetadataHash     pgtype.Text        `db:"publish_metadata_hash" json:"publish_metadata_hash"`
-	PublishMetadataSize     pgtype.Int8        `db:"publish_metadata_size" json:"publish_metadata_size"`
-	ConversationTurnCount   pgtype.Int8        `db:"conversation_turn_count" json:"conversation_turn_count"`
-	DisplayedTurnCount      pgtype.Int8        `db:"displayed_turn_count" json:"displayed_turn_count"`
-	ContentRevision         int64              `db:"content_revision" json:"-"`
-	SegmentedIdentityHash   pgtype.Text        `db:"segmented_identity_hash" json:"-"`
-	SegmentedIdentitySize   pgtype.Int8        `db:"segmented_identity_size" json:"-"`
-	ContentState            string             `db:"content_state" json:"-"`
+	ID                         pgtype.UUID        `db:"id" json:"id"`
+	OwnerID                    pgtype.UUID        `db:"owner_id" json:"owner_id"`
+	LocalID                    string             `db:"local_id" json:"local_id"`
+	Title                      pgtype.Text        `db:"title" json:"title"`
+	Description                pgtype.Text        `db:"description" json:"description"`
+	Visibility                 string             `db:"visibility" json:"visibility"`
+	ModelProvider              string             `db:"model_provider" json:"model_provider"`
+	ModelName                  pgtype.Text        `db:"model_name" json:"model_name"`
+	HarnessVersion             pgtype.Text        `db:"harness_version" json:"harness_version"`
+	SessionStart               pgtype.Timestamptz `db:"session_start" json:"session_start"`
+	SessionEnd                 pgtype.Timestamptz `db:"session_end" json:"session_end"`
+	TurnCount                  pgtype.Int4        `db:"turn_count" json:"turn_count"`
+	TokenCount                 pgtype.Int4        `db:"token_count" json:"token_count"`
+	BlobKey                    string             `db:"blob_key" json:"blob_key"`
+	BlobSizeBytes              pgtype.Int8        `db:"blob_size_bytes" json:"blob_size_bytes"`
+	SchemaVersion              string             `db:"schema_version" json:"schema_version"`
+	PublishedAt                pgtype.Timestamptz `db:"published_at" json:"published_at"`
+	UpdatedAt                  pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
+	ParentSessionID            pgtype.Text        `db:"parent_session_id" json:"parent_session_id"`
+	IngestedAt                 pgtype.Timestamptz `db:"ingested_at" json:"ingested_at"`
+	SourceFilePath             pgtype.Text        `db:"source_file_path" json:"source_file_path"`
+	SourceFormat               pgtype.Text        `db:"source_format" json:"source_format"`
+	GitBranch                  pgtype.Text        `db:"git_branch" json:"git_branch"`
+	GitRemote                  pgtype.Text        `db:"git_remote" json:"git_remote"`
+	GitWorktree                pgtype.Text        `db:"git_worktree" json:"git_worktree"`
+	ProjectHash                string             `db:"project_hash" json:"project_hash"`
+	ProjectPath                pgtype.Text        `db:"project_path" json:"project_path"`
+	ProjectName                pgtype.Text        `db:"project_name" json:"project_name"`
+	ToolCallCount              pgtype.Int4        `db:"tool_call_count" json:"tool_call_count"`
+	SubagentCount              pgtype.Int4        `db:"subagent_count" json:"subagent_count"`
+	DurationMs                 pgtype.Int8        `db:"duration_ms" json:"duration_ms"`
+	Subagents                  []byte             `db:"subagents" json:"subagents"`
+	DiagnosticsWarnings        []byte             `db:"diagnostics_warnings" json:"diagnostics_warnings"`
+	DiagnosticsPartial         pgtype.Bool        `db:"diagnostics_partial" json:"diagnostics_partial"`
+	TokensIn                   pgtype.Int8        `db:"tokens_in" json:"tokens_in"`
+	TokensOut                  pgtype.Int8        `db:"tokens_out" json:"tokens_out"`
+	TitleGenerated             pgtype.Text        `db:"title_generated" json:"title_generated"`
+	Outcome                    pgtype.Text        `db:"outcome" json:"outcome"`
+	FilesTouched               pgtype.Int4        `db:"files_touched" json:"files_touched"`
+	LinesChanged               pgtype.Int4        `db:"lines_changed" json:"lines_changed"`
+	RetryLoops                 pgtype.Int4        `db:"retry_loops" json:"retry_loops"`
+	RetryTokensWasted          pgtype.Int4        `db:"retry_tokens_wasted" json:"retry_tokens_wasted"`
+	WithinSessionReverts       pgtype.Int4        `db:"within_session_reverts" json:"within_session_reverts"`
+	SignalDensity              pgtype.Float4      `db:"signal_density" json:"signal_density"`
+	SpecQualityScore           pgtype.Float4      `db:"spec_quality_score" json:"spec_quality_score"`
+	ExplorationRatio           pgtype.Float4      `db:"exploration_ratio" json:"exploration_ratio"`
+	ScopeBreadth               pgtype.Int4        `db:"scope_breadth" json:"scope_breadth"`
+	DiscoveryTurns             pgtype.Int4        `db:"discovery_turns" json:"discovery_turns"`
+	M2TokenOutcomeRatio        pgtype.Float4      `db:"m2_token_outcome_ratio" json:"m2_token_outcome_ratio"`
+	M3UniqueToolCount          pgtype.Int4        `db:"m3_unique_tool_count" json:"m3_unique_tool_count"`
+	M4ErrorRecoveryCount       pgtype.Int4        `db:"m4_error_recovery_count" json:"m4_error_recovery_count"`
+	M4ConsecutiveErrorMax      pgtype.Int4        `db:"m4_consecutive_error_max" json:"m4_consecutive_error_max"`
+	M5ContextUtilizationPct    pgtype.Float4      `db:"m5_context_utilization_pct" json:"m5_context_utilization_pct"`
+	M5PeakContextTokens        pgtype.Int4        `db:"m5_peak_context_tokens" json:"m5_peak_context_tokens"`
+	M5AvgMessageTokens         pgtype.Int4        `db:"m5_avg_message_tokens" json:"m5_avg_message_tokens"`
+	M6OutputSurvivalPct        pgtype.Float4      `db:"m6_output_survival_pct" json:"m6_output_survival_pct"`
+	M6LinesSurvived            pgtype.Int4        `db:"m6_lines_survived" json:"m6_lines_survived"`
+	M6LinesTotal               pgtype.Int4        `db:"m6_lines_total" json:"m6_lines_total"`
+	M7SpecWordCount            pgtype.Int4        `db:"m7_spec_word_count" json:"m7_spec_word_count"`
+	M7SpecHasExamples          pgtype.Bool        `db:"m7_spec_has_examples" json:"m7_spec_has_examples"`
+	M7SpecHasConstraints       pgtype.Bool        `db:"m7_spec_has_constraints" json:"m7_spec_has_constraints"`
+	ComputedAt                 pgtype.Timestamptz `db:"computed_at" json:"computed_at"`
+	ComputeVersion             pgtype.Int4        `db:"compute_version" json:"compute_version"`
+	ContentHash                pgtype.Text        `db:"content_hash" json:"content_hash"`
+	LicenseID                  pgtype.Text        `db:"license_id" json:"license_id"`
+	WrappedDataKey             []byte             `db:"wrapped_data_key" json:"wrapped_data_key"`
+	EncryptionAlgorithm        string             `db:"encryption_algorithm" json:"encryption_algorithm"`
+	KeyVersion                 int32              `db:"key_version" json:"key_version"`
+	SessionOrigin              string             `db:"session_origin" json:"session_origin"`
+	InputSubmissionCount       pgtype.Int8        `db:"input_submission_count" json:"input_submission_count"`
+	RootSessionID              pgtype.Text        `db:"root_session_id" json:"root_session_id"`
+	SessionPurpose             pgtype.Text        `db:"session_purpose" json:"session_purpose"`
+	SessionRelationships       []byte             `db:"session_relationships" json:"session_relationships"`
+	PublishMetadataKey         pgtype.Text        `db:"publish_metadata_key" json:"publish_metadata_key"`
+	PublishMetadataHash        pgtype.Text        `db:"publish_metadata_hash" json:"publish_metadata_hash"`
+	PublishMetadataSize        pgtype.Int8        `db:"publish_metadata_size" json:"publish_metadata_size"`
+	ConversationTurnCount      pgtype.Int8        `db:"conversation_turn_count" json:"conversation_turn_count"`
+	DisplayedTurnCount         pgtype.Int8        `db:"displayed_turn_count" json:"displayed_turn_count"`
+	ContentRevision            int64              `db:"content_revision" json:"-"`
+	SegmentedIdentityHash      pgtype.Text        `db:"segmented_identity_hash" json:"-"`
+	SegmentedIdentitySize      pgtype.Int8        `db:"segmented_identity_size" json:"-"`
+	ContentState               string             `db:"content_state" json:"-"`
+	AnnotationIdentityRevision int64              `db:"annotation_identity_revision" json:"-"`
 }
 
 // The pull-share query ListApprovedTranscriptShareGroups lives in the sibling
@@ -461,6 +462,7 @@ func (q *Queries) ListGroupTranscripts(ctx context.Context, arg ListGroupTranscr
 			&i.SegmentedIdentityHash,
 			&i.SegmentedIdentitySize,
 			&i.ContentState,
+			&i.AnnotationIdentityRevision,
 		); err != nil {
 			return nil, err
 		}

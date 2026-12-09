@@ -52,7 +52,8 @@ const transcriptSelectColumns = `t.id, t.owner_id, t.local_id, t.title, t.descri
 	t.input_submission_count, t.root_session_id, t.session_purpose, t.session_relationships,
 	t.publish_metadata_key, t.publish_metadata_hash, t.publish_metadata_size,
 	t.conversation_turn_count, t.displayed_turn_count,
-	t.content_revision, t.segmented_identity_hash, t.segmented_identity_size, t.content_state`
+	t.content_revision, t.segmented_identity_hash, t.segmented_identity_size, t.content_state,
+	t.annotation_identity_revision`
 
 // publishRequest is the v2 nested metadata schema from the local transcript store.
 type publishRequest struct {

@@ -1,0 +1,21 @@
+cases:
+  - name: list_current_envelope_serves_revision
+    surface: list
+    contract: "0.3.0"
+    revision: 7
+    present: true
+  - name: list_legacy_envelope_omits_revision
+    surface: list
+    contract: ""
+    revision: 7
+    present: false
+  - name: single_current_envelope_serves_zero_revision
+    surface: single
+    contract: "0.3.0"
+    revision: 0
+    present: true
+  - name: single_legacy_envelope_omits_revision
+    surface: single
+    contract: ""
+    revision: 3
+    present: false

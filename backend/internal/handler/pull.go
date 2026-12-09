@@ -135,6 +135,8 @@ func (h *Handler) pullTranscriptInfo(ctx context.Context, t sqlc.Transcript, own
 	if t.ContentHash.Valid {
 		info.ContentHash = t.ContentHash.String
 	}
+	revision := t.AnnotationIdentityRevision
+	info.AnnotationIdentityRevision = &revision
 	if !owner.IsProfile() {
 		// The project name describes an anonymous owner's repository.
 		info.ProjectName = nil
@@ -343,6 +345,8 @@ func pullInfoFromListRow(row sqlc.ListPullableTranscriptsRow, owner schema.Villa
 	if row.ContentHash.Valid {
 		info.ContentHash = row.ContentHash.String
 	}
+	revision := row.AnnotationIdentityRevision
+	info.AnnotationIdentityRevision = &revision
 	if !owner.IsProfile() {
 		// The project name describes an anonymous owner's repository.
 		info.ProjectName = nil

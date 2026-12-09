@@ -301,6 +301,7 @@ type Transcript struct {
 	SegmentedIdentityHash               pgtype.Text        `db:"segmented_identity_hash" json:"-"`
 	SegmentedIdentitySize               pgtype.Int8        `db:"segmented_identity_size" json:"-"`
 	ContentState                        string             `db:"content_state" json:"-"`
+	AnnotationIdentityRevision          int64              `db:"annotation_identity_revision" json:"-"`
 }
 
 type TranscriptAssociation struct {
