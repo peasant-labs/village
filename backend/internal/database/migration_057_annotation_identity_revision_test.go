@@ -1,6 +1,7 @@
 package database
 
 import (
+	"bytes"
 	_ "embed"
 	"strings"
 	"testing"
@@ -42,7 +43,9 @@ var requiredMigration057Functions = []string{
 func loadMigration057Fixture(t *testing.T) migration057Fixture {
 	t.Helper()
 	var fixture migration057Fixture
-	if err := yaml.Unmarshal(migration057YAML, &fixture); err != nil {
+	decoder := yaml.NewDecoder(bytes.NewReader(migration057YAML))
+	decoder.KnownFields(true)
+	if err := decoder.Decode(&fixture); err != nil {
 		t.Fatal(err)
 	}
 	seen := map[string]bool{}
@@ -59,6 +62,9 @@ func loadMigration057Fixture(t *testing.T) migration057Fixture {
 	}
 	seenFunctions := map[string]bool{}
 	for _, name := range fixture.Functions {
+		if name == "" || seenFunctions[name] {
+			t.Fatalf("invalid or repeated migration 057 function %q", name)
+		}
 		seenFunctions[name] = true
 	}
 	for _, name := range requiredMigration057Functions {
@@ -79,6 +85,9 @@ func TestMigration057AnnotationIdentityRevisionStructure(t *testing.T) {
 		t.Fatal(err)
 	}
 	up := string(upBytes)
+	if fixture.Column.Table != "transcripts" {
+		t.Fatalf("migration 057 fixture column table = %q, want transcripts", fixture.Column.Table)
+	}
 	if !strings.Contains(up, fixture.Column.Definition) {
 		t.Fatalf("migration 057 does not add %s", fixture.Column.Definition)
 	}
@@ -107,6 +116,14 @@ func TestMigration057AnnotationIdentityRevisionStructure(t *testing.T) {
 		if !strings.Contains(down, "DROP TRIGGER IF EXISTS "+trigger.Name+" ON "+trigger.Table) {
 			t.Fatalf("migration 057 down does not drop trigger %s", trigger.Name)
 		}
+	}
+	for _, name := range fixture.Functions {
+		if !strings.Contains(down, "DROP FUNCTION IF EXISTS "+name+"(") {
+			t.Fatalf("migration 057 down does not drop function %s", name)
+		}
+	}
+	if !strings.Contains(up, "CHECK (annotation_identity_revision >= 0)") {
+		t.Fatal("migration 057 does not carry the nonnegative check on the revision column")
 	}
 	if !strings.Contains(down, "DROP COLUMN IF EXISTS "+fixture.Column.Name) {
 		t.Fatalf("migration 057 down does not drop column %s", fixture.Column.Name)
