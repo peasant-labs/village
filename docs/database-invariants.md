@@ -372,6 +372,36 @@ boundary are documented in
   unfiltered and filtered by collective, exclude `unavailable` rows, because
   every pull read of such a row answers 404. A transcript the list offers can
   be fetched; a restored transcript reappears with no other change.
+- **057 tracks the annotation identity a transcript serves.**
+  `transcripts.annotation_identity_revision` is a `BIGINT NOT NULL DEFAULT 0`
+  counter (nonnegative CHECK), served on the pull envelope as
+  `annotationIdentityRevision` and never written by application code. Three
+  triggers own it, so no write path can forget a bump:
+  `trg_annotations_annotation_identity_revision` advances every transcript an
+  annotation targets on INSERT and DELETE, and on UPDATEs that change the
+  author (`owner_id`) or the targeting (`target_transcript_id`, `session_id`,
+  `entry_session_id`, `target_association_id`) - the union of the old and new
+  targets, once per transcript. `trg_users_annotation_identity_revision`
+  advances every transcript targeted by at least one annotation of a user
+  whose served profile changed: `github_username`, `display_name`,
+  `avatar_url`, or `is_discoverable` (clearing `is_discoverable` withdraws
+  the profile so other viewers see an anonymous person; setting it again
+  restores the profile - both are changes of the served identity).
+  `trg_transcript_associations_annotation_identity_revision` advances the
+  bound transcript on association INSERT and DELETE, because an association
+  change can make an existing annotation start or stop targeting that
+  transcript under the association predicate without the annotation row
+  changing; that bump is conservative by design. Targeting is the one
+  predicate `annotation_targets_transcript()` states, mirroring the three
+  predicates `CountTranscriptAnnotations` and
+  `ListAnnotationsByTranscriptID` count by: the exact transcript UUID, the
+  owner-scoped local session/entry id, and the owner-scoped association
+  ledger row. The bump is a plain UPDATE of this column only: it names no
+  governance axis, writer-fence column, or content-revision column, so it
+  fires no other transcripts trigger and cannot recurse, and it rolls back
+  with the transaction that caused it. The legacy pull envelope does not
+  carry the field. The down migration drops the triggers, functions, and
+  column cleanly.
 
 ## 2. Licensing data model
 

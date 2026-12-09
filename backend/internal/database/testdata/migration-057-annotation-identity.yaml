@@ -1,0 +1,22 @@
+column:
+  table: transcripts
+  name: annotation_identity_revision
+  definition: annotation_identity_revision BIGINT NOT NULL DEFAULT 0
+triggers:
+  - name: trg_annotations_annotation_identity_revision
+    table: annotations
+    events: AFTER INSERT OR DELETE OR UPDATE
+    function: bump_annotation_identity_revision
+  - name: trg_users_annotation_identity_revision
+    table: users
+    events: AFTER UPDATE OF github_username, display_name, avatar_url, is_discoverable
+    function: bump_annotation_identity_revision_for_author
+  - name: trg_transcript_associations_annotation_identity_revision
+    table: transcript_associations
+    events: AFTER INSERT OR DELETE
+    function: bump_annotation_identity_revision_for_association
+functions:
+  - annotation_targets_transcript
+  - bump_annotation_identity_revision
+  - bump_annotation_identity_revision_for_author
+  - bump_annotation_identity_revision_for_association
