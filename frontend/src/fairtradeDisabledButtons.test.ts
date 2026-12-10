@@ -1,54 +1,82 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { loadFairtradeDisabledButtonsFixtures } from "@/test/fairtradeDisabledButtonsFixtures";
+import { productionSourceFiles, sourcePath } from "@/test/productionSource";
 
 /**
  * A disabled button takes fairtrade's disabled state (an --ink-4 label, no fade,
  * a neutral fill on the primary) only when it is fairtrade's `Button` or carries
  * its `.btn` classes. A Tailwind fade such as `disabled:opacity-50` on a
  * hand-rolled button keeps the variant's own colours at half strength instead,
- * so the guard refuses the fade anywhere in production source.
+ * so this guard refuses a Tailwind opacity utility behind any disabled-state
+ * variant, wherever the class text is written (JSX, `cn()` arguments, `@apply`).
+ *
+ * It reads class text, not CSS rules: a stylesheet rule such as
+ * `.x:disabled { opacity: .5 }` is caught by the computed-style journey
+ * assertion (`scripts/journey/lib/disabled-button.mjs`) on the mounted page.
  */
-const FADE = /(?<![\w-])(?:aria-|group-)?disabled:!?opacity-/;
 
-const fixtures = loadFairtradeDisabledButtonsFixtures();
-const SOURCE_ROOT = resolve(process.cwd(), "src");
+/** Splits class text into tokens: whitespace, quotes, commas and semicolons
+ *  end a token, so `cn()` arguments and `@apply` lines read like markup. */
+const TOKEN_BOUNDARY = /[\s"'`,;]+/;
 
-/** Every production file under `src`: tests, test support and fixtures are
- *  left out, because they spell the refused class on purpose. */
-function productionSourceFiles(dir: string, found: string[] = []): string[] {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      if (entry.name === "test" || entry.name === "testdata") continue;
-      productionSourceFiles(full, found);
+/** A token's variant chain and its utility, split on the `:` outside brackets,
+ *  so an arbitrary variant such as `[&:disabled]` stays one variant. */
+function variantChain(token: string): { variants: string[]; utility: string } {
+  const parts: string[] = [];
+  let depth = 0;
+  let current = "";
+  for (const character of token) {
+    if (character === "[") depth += 1;
+    if (character === "]") depth -= 1;
+    if (character === ":" && depth === 0) {
+      parts.push(current);
+      current = "";
       continue;
     }
-    if (!/\.(tsx?|css)$/.test(entry.name)) continue;
-    if (/\.(test|spec|stories|type-test)\.tsx?$/.test(entry.name)) continue;
-    found.push(full);
+    current += character;
   }
-  return found;
+  return { variants: parts, utility: current };
 }
 
-function posix(path: string): string {
-  return path.split(sep).join("/");
+/** A variant that applies while the element, the group it sits in, or an
+ *  element it contains is disabled: `disabled`, `aria-disabled`,
+ *  `group-disabled/row`, `in-disabled`, `[&:disabled]`, `data-[disabled]`,
+ *  `not-enabled`. `peer-*` is left out: it styles the sibling of a disabled
+ *  input, not a button. */
+function isDisabledVariant(variant: string): boolean {
+  if (variant.startsWith("peer-")) return false;
+  return variant.includes("disabled") || variant === "not-enabled";
 }
+
+/** An opacity utility, with the important modifier on either side. */
+function isOpacityUtility(utility: string): boolean {
+  return utility.replace(/^!|!$/g, "").startsWith("opacity-");
+}
+
+/** The tokens in `text` that fade an element while it is disabled. */
+function disabledFades(text: string): string[] {
+  return text.split(TOKEN_BOUNDARY).filter((token) => {
+    const { variants, utility } = variantChain(token);
+    return isOpacityUtility(utility) && variants.some(isDisabledVariant);
+  });
+}
+
+const fixtures = loadFairtradeDisabledButtonsFixtures();
 
 describe("no disabled button fades instead of taking fairtrade's disabled state", () => {
   it.each(fixtures.refused)("refuses $name", ({ classes }) => {
-    expect(FADE.test(classes)).toBe(true);
+    expect(disabledFades(classes)).not.toEqual([]);
   });
 
   it.each(fixtures.allowed)("accepts $name", ({ classes }) => {
-    expect(FADE.test(classes)).toBe(false);
+    expect(disabledFades(classes)).toEqual([]);
   });
 
-  const files = productionSourceFiles(SOURCE_ROOT);
+  const files = productionSourceFiles(/\.(?:[cm]?[jt]sx?|css)$/);
 
   it("walks the production source the fade was removed from", () => {
-    const walked = new Set(files.map((file) => posix(relative(process.cwd(), file))));
+    const walked = new Set(files.map(sourcePath));
     for (const path of fixtures.walked) expect(walked, `${path} must be in the walk`).toContain(path);
   });
 
@@ -57,7 +85,7 @@ describe("no disabled button fades instead of taking fairtrade's disabled state"
       readFileSync(file, "utf8")
         .split("\n")
         .flatMap((line, index) =>
-          FADE.test(line) ? [`${posix(relative(process.cwd(), file))}:${index + 1}: ${line.trim()}`] : [],
+          disabledFades(line).length > 0 ? [`${sourcePath(file)}:${index + 1}: ${line.trim()}`] : [],
         ),
     );
     expect(

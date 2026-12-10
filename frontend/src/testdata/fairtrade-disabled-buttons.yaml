@@ -13,7 +13,9 @@
 # `src/test/fairtradeDisabledButtonsFixtures.ts`.
 
 # Class text the guard must refuse. Each is a fade that applies while the button
-# (or the `.group` button it sits in) is disabled.
+# (or the `.group` button it sits in, or an element inside it) is disabled. The
+# guard reads a class's variant chain, so the disabled variant may sit anywhere
+# in it.
 refused:
   - name: a-disabled-fade
     why: the form the five hand-rolled buttons carried.
@@ -33,6 +35,42 @@ refused:
   - name: a-fade-among-cn-arguments
     why: the components assemble classes with cn(), one string per argument.
     classes: '"hover:opacity-90 focus-mono", "disabled:opacity-60 disabled:cursor-not-allowed"'
+  - name: a-fade-after-a-breakpoint
+    why: a breakpoint before the disabled variant still fades the button at that width.
+    classes: md:disabled:opacity-50
+  - name: a-dark-only-fade
+    why: a variant after the disabled one still fades it; this one only in the dark theme, where a fade reads as available.
+    classes: disabled:dark:opacity-50
+  - name: a-fade-on-hover-while-disabled
+    why: the order of stacked variants does not change what they select.
+    classes: hover:disabled:opacity-50
+  - name: an-important-suffix-fade
+    why: Tailwind v4 also writes the important modifier after the utility.
+    classes: disabled:opacity-60!
+  - name: a-fade-inside-a-named-disabled-group
+    why: a named group is the same group, one element down.
+    classes: group-disabled/row:opacity-50
+  - name: a-fade-inside-an-aria-disabled-group
+    why: fairtrade treats aria-disabled as disabled, for a group as for the button.
+    classes: group-aria-disabled:opacity-50
+  - name: a-fade-inside-any-disabled-ancestor
+    why: in-disabled selects any disabled ancestor, which includes the button.
+    classes: in-disabled:opacity-50
+  - name: an-arbitrary-disabled-variant
+    why: an arbitrary variant spells the same selector.
+    classes: '[&:disabled]:opacity-50'
+  - name: a-data-disabled-fade
+    why: a data attribute that marks the button disabled is the same state.
+    classes: data-[disabled]:opacity-50
+  - name: an-aria-disabled-value-fade
+    why: an arbitrary aria value is the same attribute as aria-disabled.
+    classes: aria-[disabled=true]:opacity-50
+  - name: a-not-enabled-fade
+    why: not-enabled selects exactly the disabled button.
+    classes: not-enabled:opacity-50
+  - name: a-fade-in-an-apply-rule
+    why: a stylesheet that applies the utility writes the same class text.
+    classes: '@apply disabled:opacity-50;'
 
 # Class text the guard must accept, so it refuses the fade and nothing near it.
 allowed:
@@ -48,12 +86,25 @@ allowed:
   - name: a-plain-opacity
     why: the selected collective's role dims at every state, disabled or not.
     classes: font-mono opacity-80
+  - name: a-fade-beside-a-disabled-peer
+    why: a named peer is still a sibling, not the button.
+    classes: peer-disabled/field:opacity-70
+  - name: a-disabled-colour
+    why: the guard refuses the fade, not every disabled style.
+    classes: disabled:text-ink-4 disabled:bg-transparent
+  - name: an-enabled-fade-in
+    why: a state that applies while the button is enabled is not a disabled fade.
+    classes: enabled:opacity-100
 
-# Production files the walk must reach, so a walk that reads nothing cannot pass.
-# Each carried the fade before it moved onto fairtrade's Button.
+# Production files the walk must reach, so a walk that reads nothing, or loses
+# a kind of file, cannot pass. The five components carried the fade before they
+# moved onto fairtrade's Button; the stylesheet and the root layout prove the
+# walk still reads CSS and the app directory.
 walked:
   - src/components/transcript/TranscriptEditDialog.tsx
   - src/components/transcript/ContributePicker.tsx
   - src/components/transcript/TranscriptList.tsx
   - src/components/group/CollectiveTranscriptLibrary.tsx
   - src/components/group/CommitTimeline.tsx
+  - src/app/online.css
+  - src/app/layout.tsx

@@ -28,8 +28,37 @@ const requiredRefused = [
   "an-aria-disabled-fade",
   "a-fade-inside-a-disabled-group-button",
   "a-fade-among-cn-arguments",
+  "a-fade-after-a-breakpoint",
+  "a-dark-only-fade",
+  "a-fade-on-hover-while-disabled",
+  "an-important-suffix-fade",
+  "a-fade-inside-a-named-disabled-group",
+  "a-fade-inside-an-aria-disabled-group",
+  "a-fade-inside-any-disabled-ancestor",
+  "an-arbitrary-disabled-variant",
+  "a-data-disabled-fade",
+  "an-aria-disabled-value-fade",
+  "a-not-enabled-fade",
+  "a-fade-in-an-apply-rule",
 ];
-const requiredAllowed = ["a-hover-fade", "a-disabled-cursor", "a-label-beside-a-disabled-input", "a-plain-opacity"];
+const requiredAllowed = [
+  "a-hover-fade",
+  "a-disabled-cursor",
+  "a-label-beside-a-disabled-input",
+  "a-plain-opacity",
+  "a-fade-beside-a-disabled-peer",
+  "a-disabled-colour",
+  "an-enabled-fade-in",
+];
+const requiredWalked = [
+  "src/components/transcript/TranscriptEditDialog.tsx",
+  "src/components/transcript/ContributePicker.tsx",
+  "src/components/transcript/TranscriptList.tsx",
+  "src/components/group/CollectiveTranscriptLibrary.tsx",
+  "src/components/group/CommitTimeline.tsx",
+  "src/app/online.css",
+  "src/app/layout.tsx",
+];
 
 export function loadFairtradeDisabledButtonsFixtures(): FairtradeDisabledButtonsFixtures {
   const parsed = parse(readFileSync(testdataPath("fairtrade-disabled-buttons.yaml"), "utf8"), {
@@ -44,8 +73,6 @@ export function loadFairtradeDisabledButtonsFixtures(): FairtradeDisabledButtons
   }
   assertNamesMatch(parsed.refused.map((c) => c.name), requiredRefused, "fairtrade-disabled-buttons refused");
   assertNamesMatch(parsed.allowed.map((c) => c.name), requiredAllowed, "fairtrade-disabled-buttons allowed");
-  if (parsed.walked.length === 0) {
-    throw new Error("fairtrade-disabled-buttons walked must name at least one production file the walk reaches");
-  }
+  assertNamesMatch(parsed.walked, requiredWalked, "fairtrade-disabled-buttons walked");
   return parsed;
 }
