@@ -1129,19 +1129,6 @@ textarea.on-input {
   max-width: 56ch;
   color: var(--ink-3);
 }
-.btn.on-btn-danger {
-  background: var(--clay);
-  border-color: var(--clay);
-  color: var(--canvas);
-  font-weight: 600;
-}
-@media (hover: hover) and (pointer: fine) {
-  .btn.on-btn-danger:hover:not(:disabled) {
-    background: var(--clay);
-    color: var(--canvas);
-    filter: none;
-  }
-}
 
 /* ---------- step dialog ---------- */
 
