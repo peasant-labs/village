@@ -15,7 +15,6 @@ rules:
   closed-set-literal:
     frontend/playwright.journey.config.mjs: 1
     frontend/scripts/journey/collective-settings.journey.mjs: 5
-    frontend/scripts/journey/collective.journey.mjs: 1
     frontend/scripts/journey/collectives-built.journey.mjs: 1
     frontend/scripts/journey/discover.journey.mjs: 2
     frontend/scripts/journey/lib/built-support.test.mjs: 2
@@ -292,7 +291,6 @@ rules:
     frontend/src/components/AppShellGeometry.test.ts: 1
     frontend/src/homePage.test.tsx: 1
     frontend/src/lib/adapters/exploreProfilePath.test.ts: 1
-    frontend/src/lib/childSessionLabel.test.ts: 1
     frontend/src/lib/contentHashHeader.test.ts: 1
     frontend/src/lib/contractTypes.test.ts: 1
     frontend/src/lib/contribute/collectiveGroupedSelection.test.ts: 1

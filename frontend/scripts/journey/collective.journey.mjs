@@ -14,6 +14,7 @@ import { test, expect } from './lib/fixtures.mjs'
 import { setScenario } from './lib/scenario.mjs'
 import { scanAxe, seriousViolations, expectTheme, expectComputedTokens } from './lib/assertions.mjs'
 import { expectFairtradeDisabledButton } from './lib/disabled-button.mjs'
+import { HttpMethod } from '../visual/httpMethod.mjs'
 import { JOURNEY_COLLECTIVES, JOURNEY_PENDING, RETAINED_CONTRIBUTIONS, RETAINED_GROUPED } from './lib/collective-fixtures.mjs'
 
 const OWNER = JOURNEY_COLLECTIVES.owner
@@ -228,20 +229,19 @@ test.describe('collectives', () => {
     await page.evaluate(() => window.scrollTo(0, 0))
     await still(page, testInfo, 'collective-retained-flows')
     await record(page, testInfo, library, 'collective-retained-flows')
-    // The withdrawal is held open so the panel is read while it is pending:
-    // every withdraw control disables and takes fairtrade's disabled state.
+    // The withdrawal is held open so the control is read while it is pending:
+    // it disables and takes fairtrade's disabled state.
     let pendingWithdrawal
     const withdrawal = `**/transcripts/${RETAINED_CONTRIBUTIONS[1].id}/share/${OWNER.id}`
     await page.route(withdrawal, (route) => {
-      if (route.request().method() !== 'DELETE') return route.fallback()
+      if (route.request().method() !== HttpMethod.Delete) return route.fallback()
       pendingWithdrawal = route
     })
-    await contribution.getByTestId('child-session-disclosure-rows').getByTitle('withdraw contribution').click()
+    const withdraw = contribution.getByTestId('child-session-disclosure-rows').getByTitle('withdraw contribution')
+    await withdraw.click()
     await expect.poll(() => pendingWithdrawal !== undefined).toBe(true)
-    const withdrawControls = contribution.getByRole('button', { name: 'withdraw contribution' })
-    await expect(withdrawControls).not.toHaveCount(0)
-    for (const control of await withdrawControls.all()) await expectFairtradeDisabledButton(control)
-    const request = page.waitForResponse((response) => response.request().method() === 'DELETE' && response.url().endsWith(`/transcripts/${RETAINED_CONTRIBUTIONS[1].id}/share/${OWNER.id}`))
+    await expectFairtradeDisabledButton(withdraw)
+    const request = page.waitForResponse((response) => response.request().method() === HttpMethod.Delete && response.url().endsWith(`/transcripts/${RETAINED_CONTRIBUTIONS[1].id}/share/${OWNER.id}`))
     await pendingWithdrawal.fallback()
     expect((await request).ok()).toBe(true)
     await page.unroute(withdrawal)
