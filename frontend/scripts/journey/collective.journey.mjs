@@ -230,20 +230,19 @@ test.describe('collectives', () => {
     await record(page, testInfo, library, 'collective-retained-flows')
     // The withdrawal is held open so the panel is read while it is pending:
     // every withdraw control disables and takes fairtrade's disabled state.
-    let release
-    const held = new Promise((resolve) => { release = resolve })
+    let pendingWithdrawal
     const withdrawal = `**/transcripts/${RETAINED_CONTRIBUTIONS[1].id}/share/${OWNER.id}`
-    await page.route(withdrawal, async (route) => {
+    await page.route(withdrawal, (route) => {
       if (route.request().method() !== 'DELETE') return route.fallback()
-      await held
-      return route.fallback()
+      pendingWithdrawal = route
     })
-    const request = page.waitForResponse((response) => response.request().method() === 'DELETE' && response.url().endsWith(`/transcripts/${RETAINED_CONTRIBUTIONS[1].id}/share/${OWNER.id}`))
     await contribution.getByTestId('child-session-disclosure-rows').getByTitle('withdraw contribution').click()
+    await expect.poll(() => pendingWithdrawal !== undefined).toBe(true)
     const withdrawControls = contribution.getByRole('button', { name: 'withdraw contribution' })
     await expect(withdrawControls).not.toHaveCount(0)
     for (const control of await withdrawControls.all()) await expectFairtradeDisabledButton(control)
-    release()
+    const request = page.waitForResponse((response) => response.request().method() === 'DELETE' && response.url().endsWith(`/transcripts/${RETAINED_CONTRIBUTIONS[1].id}/share/${OWNER.id}`))
+    await pendingWithdrawal.fallback()
     expect((await request).ok()).toBe(true)
     await page.unroute(withdrawal)
     await expect(contribution.getByRole('link', { name: RETAINED_CONTRIBUTIONS[1].title })).toHaveCount(0)
