@@ -1,29 +1,9 @@
 [
   {
-    "name": "edit-dialog-saving-dark-desktop",
-    "measured": [
-      {
-        "text": "saving",
-        "className": "btn btn-primary btn-sm",
-        "disabled": true,
-        "fades": [],
-        "color": "rgb(161, 155, 142)",
-        "ink4": "rgb(161, 155, 142)",
-        "background": "rgb(28, 27, 24)",
-        "surface2": "rgb(28, 27, 24)",
-        "border": "rgb(118, 113, 101)",
-        "ruleStrong": "rgb(118, 113, 101)",
-        "pointerEvents": "none",
-        "height": "28px",
-        "font": "atkinsonHyperlegibleMono"
-      }
-    ]
-  },
-  {
     "name": "transcript-list-removing-dark-desktop",
     "measured": [
       {
-        "text": "removing…",
+        "text": "removing\u2026",
         "className": "btn btn-danger btn-sm",
         "disabled": true,
         "fades": [],
@@ -40,11 +20,91 @@
     ]
   },
   {
+    "name": "transcript-list-removing-dark-phone",
+    "measured": [
+      {
+        "text": "removing\u2026",
+        "className": "btn btn-danger btn-sm",
+        "disabled": true,
+        "fades": [],
+        "color": "rgb(161, 155, 142)",
+        "ink4": "rgb(161, 155, 142)",
+        "background": "rgba(0, 0, 0, 0)",
+        "surface2": "rgb(28, 27, 24)",
+        "border": "rgb(118, 113, 101)",
+        "ruleStrong": "rgb(118, 113, 101)",
+        "pointerEvents": "none",
+        "height": "44px",
+        "font": "atkinsonHyperlegibleMono"
+      }
+    ]
+  },
+  {
+    "name": "transcript-list-removing-light-desktop",
+    "measured": [
+      {
+        "text": "removing\u2026",
+        "className": "btn btn-danger btn-sm",
+        "disabled": true,
+        "fades": [],
+        "color": "rgb(98, 92, 81)",
+        "ink4": "rgb(98, 92, 81)",
+        "background": "rgba(0, 0, 0, 0)",
+        "surface2": "rgb(241, 238, 230)",
+        "border": "rgb(127, 119, 98)",
+        "ruleStrong": "rgb(127, 119, 98)",
+        "pointerEvents": "none",
+        "height": "28px",
+        "font": "atkinsonHyperlegibleMono"
+      }
+    ]
+  },
+  {
+    "name": "transcript-list-removing-light-phone",
+    "measured": [
+      {
+        "text": "removing\u2026",
+        "className": "btn btn-danger btn-sm",
+        "disabled": true,
+        "fades": [],
+        "color": "rgb(98, 92, 81)",
+        "ink4": "rgb(98, 92, 81)",
+        "background": "rgba(0, 0, 0, 0)",
+        "surface2": "rgb(241, 238, 230)",
+        "border": "rgb(127, 119, 98)",
+        "ruleStrong": "rgb(127, 119, 98)",
+        "pointerEvents": "none",
+        "height": "44px",
+        "font": "atkinsonHyperlegibleMono"
+      }
+    ]
+  },
+  {
+    "name": "edit-dialog-saving-dark-desktop",
+    "measured": [
+      {
+        "text": "saving",
+        "className": "btn btn-primary",
+        "disabled": true,
+        "fades": [],
+        "color": "rgb(161, 155, 142)",
+        "ink4": "rgb(161, 155, 142)",
+        "background": "rgb(28, 27, 24)",
+        "surface2": "rgb(28, 27, 24)",
+        "border": "rgb(118, 113, 101)",
+        "ruleStrong": "rgb(118, 113, 101)",
+        "pointerEvents": "none",
+        "height": "36px",
+        "font": "atkinsonHyperlegibleMono"
+      }
+    ]
+  },
+  {
     "name": "collective-withdraw-pending-dark-desktop",
     "measured": [
       {
         "text": "withdraw contribution",
-        "className": "btn btn-secondary btn-sm btn-icon shrink-0",
+        "className": "btn btn-danger btn-sm btn-icon shrink-0",
         "disabled": true,
         "fades": [],
         "color": "rgb(161, 155, 142)",
@@ -64,7 +124,7 @@
     "measured": [
       {
         "text": "saving",
-        "className": "btn btn-primary btn-sm",
+        "className": "btn btn-primary",
         "disabled": true,
         "fades": [],
         "color": "rgb(161, 155, 142)",
@@ -80,31 +140,11 @@
     ]
   },
   {
-    "name": "transcript-list-removing-dark-phone",
-    "measured": [
-      {
-        "text": "removing…",
-        "className": "btn btn-danger btn-sm",
-        "disabled": true,
-        "fades": [],
-        "color": "rgb(161, 155, 142)",
-        "ink4": "rgb(161, 155, 142)",
-        "background": "rgba(0, 0, 0, 0)",
-        "surface2": "rgb(28, 27, 24)",
-        "border": "rgb(118, 113, 101)",
-        "ruleStrong": "rgb(118, 113, 101)",
-        "pointerEvents": "none",
-        "height": "44px",
-        "font": "atkinsonHyperlegibleMono"
-      }
-    ]
-  },
-  {
     "name": "collective-withdraw-pending-dark-phone",
     "measured": [
       {
         "text": "withdraw contribution",
-        "className": "btn btn-secondary btn-sm btn-icon shrink-0",
+        "className": "btn btn-danger btn-sm btn-icon shrink-0",
         "disabled": true,
         "fades": [],
         "color": "rgb(161, 155, 142)",
@@ -124,7 +164,7 @@
     "measured": [
       {
         "text": "saving",
-        "className": "btn btn-primary btn-sm",
+        "className": "btn btn-primary",
         "disabled": true,
         "fades": [],
         "color": "rgb(98, 92, 81)",
@@ -134,27 +174,7 @@
         "border": "rgb(127, 119, 98)",
         "ruleStrong": "rgb(127, 119, 98)",
         "pointerEvents": "none",
-        "height": "28px",
-        "font": "atkinsonHyperlegibleMono"
-      }
-    ]
-  },
-  {
-    "name": "transcript-list-removing-light-desktop",
-    "measured": [
-      {
-        "text": "removing…",
-        "className": "btn btn-danger btn-sm",
-        "disabled": true,
-        "fades": [],
-        "color": "rgb(98, 92, 81)",
-        "ink4": "rgb(98, 92, 81)",
-        "background": "rgba(0, 0, 0, 0)",
-        "surface2": "rgb(241, 238, 230)",
-        "border": "rgb(127, 119, 98)",
-        "ruleStrong": "rgb(127, 119, 98)",
-        "pointerEvents": "none",
-        "height": "28px",
+        "height": "36px",
         "font": "atkinsonHyperlegibleMono"
       }
     ]
@@ -164,7 +184,7 @@
     "measured": [
       {
         "text": "withdraw contribution",
-        "className": "btn btn-secondary btn-sm btn-icon shrink-0",
+        "className": "btn btn-danger btn-sm btn-icon shrink-0",
         "disabled": true,
         "fades": [],
         "color": "rgb(98, 92, 81)",
@@ -184,7 +204,7 @@
     "measured": [
       {
         "text": "saving",
-        "className": "btn btn-primary btn-sm",
+        "className": "btn btn-primary",
         "disabled": true,
         "fades": [],
         "color": "rgb(98, 92, 81)",
@@ -200,31 +220,11 @@
     ]
   },
   {
-    "name": "transcript-list-removing-light-phone",
-    "measured": [
-      {
-        "text": "removing…",
-        "className": "btn btn-danger btn-sm",
-        "disabled": true,
-        "fades": [],
-        "color": "rgb(98, 92, 81)",
-        "ink4": "rgb(98, 92, 81)",
-        "background": "rgba(0, 0, 0, 0)",
-        "surface2": "rgb(241, 238, 230)",
-        "border": "rgb(127, 119, 98)",
-        "ruleStrong": "rgb(127, 119, 98)",
-        "pointerEvents": "none",
-        "height": "44px",
-        "font": "atkinsonHyperlegibleMono"
-      }
-    ]
-  },
-  {
     "name": "collective-withdraw-pending-light-phone",
     "measured": [
       {
         "text": "withdraw contribution",
-        "className": "btn btn-secondary btn-sm btn-icon shrink-0",
+        "className": "btn btn-danger btn-sm btn-icon shrink-0",
         "disabled": true,
         "fades": [],
         "color": "rgb(98, 92, 81)",
