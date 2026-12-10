@@ -48,7 +48,7 @@
     "shoot:profile-prompt-settings": "node scripts/visual/profile-prompt-settings-shoot.mjs"
   },
   "dependencies": {
-    "@peasant-labs/fairtrade": "0.7.4",
+    "@peasant-labs/fairtrade": "0.7.6",
     "@peasant-labs/schema": "0.70.0",
     "@tanstack/react-query": "^5.90.21",
     "@tanstack/react-table": "^8.21.3",
