@@ -53,7 +53,7 @@ function MyContributionRow({ share, groupID, onUnshare, unsharing, helperGroups,
             day: "numeric",
         })}
       </span>
-      <Button type="button" size="sm" icon={Trash2} onClick={() => onUnshare({ transcriptId: share.id, groupId: groupID })} disabled={unsharing} title="withdraw contribution" aria-label="withdraw contribution" className="shrink-0"/>
+      <Button type="button" variant="danger" size="sm" icon={Trash2} onClick={() => onUnshare({ transcriptId: share.id, groupId: groupID })} disabled={unsharing} title="withdraw contribution" aria-label="withdraw contribution" className="shrink-0"/>
     </div>);
     // A contribution the server grouped helpers under reads them beneath its own
     // row, exactly like every other collective surface. A contribution with no

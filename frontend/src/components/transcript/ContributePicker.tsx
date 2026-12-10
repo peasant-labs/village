@@ -139,13 +139,12 @@ export default function ContributePicker({
           </div>
 
           <footer className="flex items-center justify-end gap-2 px-4 py-2.5 border-t border-rule">
-            <Button type="button" size="sm" onClick={onClose}>
+            <Button type="button" variant="ghost" onClick={onClose}>
               cancel
             </Button>
             <Button
               type="button"
               variant="primary"
-              size="sm"
               onClick={submit}
               disabled={!selected || share.isPending || !!confirmation}
             >

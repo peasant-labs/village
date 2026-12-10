@@ -148,10 +148,10 @@ function DialogBody({
         </div>
 
         <footer className="flex items-center justify-end gap-2 px-4 py-2.5 border-t border-rule">
-          <Button type="button" size="sm" onClick={onClose}>
+          <Button type="button" variant="ghost" onClick={onClose}>
             cancel
           </Button>
-          <Button type="submit" variant="primary" size="sm" disabled={update.isPending}>
+          <Button type="submit" variant="primary" disabled={update.isPending}>
             {update.isPending ? "saving" : "save"}
           </Button>
         </footer>
