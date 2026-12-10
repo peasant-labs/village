@@ -44,6 +44,12 @@ refused:
   - name: a-fade-on-hover-while-disabled
     why: the order of stacked variants does not change what they select.
     classes: hover:disabled:opacity-50
+  - name: a-fade-while-disabled-on-hover
+    why: the same pair of variants, the other way round.
+    classes: disabled:hover:opacity-50
+  - name: an-arbitrary-opacity-property
+    why: an arbitrary property sets the same opacity as the utility.
+    classes: disabled:[opacity:.5]
   - name: an-important-suffix-fade
     why: Tailwind v4 also writes the important modifier after the utility.
     classes: disabled:opacity-60!
@@ -62,6 +68,9 @@ refused:
   - name: a-data-disabled-fade
     why: a data attribute that marks the button disabled is the same state.
     classes: data-[disabled]:opacity-50
+  - name: a-bare-data-disabled-fade
+    why: Tailwind v4 also reads a bare data attribute name.
+    classes: data-disabled:opacity-50
   - name: an-aria-disabled-value-fade
     why: an arbitrary aria value is the same attribute as aria-disabled.
     classes: aria-[disabled=true]:opacity-50

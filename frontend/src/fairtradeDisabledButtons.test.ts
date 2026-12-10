@@ -13,7 +13,9 @@ import { productionSourceFiles, sourcePath } from "@/test/productionSource";
  *
  * It reads class text, not CSS rules: a stylesheet rule such as
  * `.x:disabled { opacity: .5 }` is caught by the computed-style journey
- * assertion (`scripts/journey/lib/disabled-button.mjs`) on the mounted page.
+ * assertion (`scripts/journey/lib/disabled-button.mjs`), on the pages whose
+ * journeys call it. A comma inside an arbitrary variant ends a token, so
+ * `[&:is(:disabled,…)]:opacity-50` is not read as one class.
  */
 
 /** Splits class text into tokens: whitespace, quotes, commas and semicolons
@@ -49,9 +51,11 @@ function isDisabledVariant(variant: string): boolean {
   return variant.includes("disabled") || variant === "not-enabled";
 }
 
-/** An opacity utility, with the important modifier on either side. */
+/** An opacity utility (`opacity-50`, `!opacity-50`, `opacity-50!`) or an
+ *  arbitrary opacity property (`[opacity:.5]`). */
 function isOpacityUtility(utility: string): boolean {
-  return utility.replace(/^!|!$/g, "").startsWith("opacity-");
+  const bare = utility.replace(/^!/, "");
+  return bare.startsWith("opacity-") || bare.startsWith("[opacity:");
 }
 
 /** The tokens in `text` that fade an element while it is disabled. */
