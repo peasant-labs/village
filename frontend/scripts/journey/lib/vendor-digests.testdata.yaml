@@ -39,6 +39,8 @@ files:
     kind: app-local
   - name: demo-contribution-fixtures.test.mjs
     kind: app-local
+  - name: disabled-button.mjs
+    kind: app-local
   - name: home-fixtures.mjs
     kind: app-local
   - name: lifecycle-disposable.mjs

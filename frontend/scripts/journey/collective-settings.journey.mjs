@@ -12,6 +12,7 @@ import { writeFileSync } from 'node:fs'
 import { test, expect } from './lib/fixtures.mjs'
 import { setScenario } from './lib/scenario.mjs'
 import { scanAxe, seriousViolations, expectTheme, expectComputedTokens } from './lib/assertions.mjs'
+import { expectFairtradeDisabledButton } from './lib/disabled-button.mjs'
 import { loadCollectiveInviteSearchFixtures } from '../../src/test/collectiveInviteSearchFixtures.ts'
 import { JOURNEY_COLLECTIVES } from './lib/collective-fixtures.mjs'
 
@@ -217,7 +218,7 @@ test.describe('collective settings', () => {
     const dialog = page.getByRole('dialog')
     await expect(dialog).toContainText(`delete ${OWNER.name}?`)
     const confirm = dialog.getByRole('button', { name: 'delete collective' })
-    await expect(confirm).toBeDisabled()
+    await expectFairtradeDisabledButton(confirm)
     await still(page, testInfo, 'settings-delete-confirm')
     await axe(page, testInfo)
     expect(deletes).toEqual([])
