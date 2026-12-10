@@ -1,0 +1,59 @@
+# Case corpus for `src/fairtradeDisabledButtons.test.ts`: the source guard that
+# keeps a faded disabled button out of production source.
+#
+# fairtrade builds a disabled button from tokens (its DESIGN.md, Buttons >
+# Disabled): an --ink-4 label, no fade, and the filled primary on a neutral
+# --surface-2 fill. A hand-rolled button carrying a Tailwind fade such as
+# `disabled:opacity-50` never receives that state; it shows its enabled colours
+# at half strength instead, which in the dark theme still reads as available.
+# A button takes fairtrade's state by using fairtrade's `Button` (or its `.btn`
+# classes), so the guard refuses the fade in every production file.
+#
+# Deletion protection is the required-NAME manifest in
+# `src/test/fairtradeDisabledButtonsFixtures.ts`.
+
+# Class text the guard must refuse. Each is a fade that applies while the button
+# (or the `.group` button it sits in) is disabled.
+refused:
+  - name: a-disabled-fade
+    why: the form the five hand-rolled buttons carried.
+    classes: inline-flex h-8 disabled:opacity-50 disabled:cursor-not-allowed
+  - name: an-arbitrary-disabled-fade
+    why: an arbitrary value is the same fade.
+    classes: disabled:opacity-[.6]
+  - name: an-important-disabled-fade
+    why: the important modifier still fades the button.
+    classes: disabled:!opacity-60
+  - name: an-aria-disabled-fade
+    why: fairtrade gives aria-disabled the same disabled state as the attribute.
+    classes: px-2 aria-disabled:opacity-40
+  - name: a-fade-inside-a-disabled-group-button
+    why: fading the label or glyph of a disabled button is the same fade, one element down.
+    classes: size-3.5 group-disabled:opacity-50
+  - name: a-fade-among-cn-arguments
+    why: the components assemble classes with cn(), one string per argument.
+    classes: '"hover:opacity-90 focus-mono", "disabled:opacity-60 disabled:cursor-not-allowed"'
+
+# Class text the guard must accept, so it refuses the fade and nothing near it.
+allowed:
+  - name: a-hover-fade
+    why: a hover state is not a disabled state.
+    classes: hover:opacity-90 transition-opacity
+  - name: a-disabled-cursor
+    why: the cursor is not a fade.
+    classes: disabled:cursor-not-allowed
+  - name: a-label-beside-a-disabled-input
+    why: peer-disabled styles the sibling of a disabled input, not a button.
+    classes: peer-disabled:opacity-70
+  - name: a-plain-opacity
+    why: the selected collective's role dims at every state, disabled or not.
+    classes: font-mono opacity-80
+
+# Production files the walk must reach, so a walk that reads nothing cannot pass.
+# Each carried the fade before it moved onto fairtrade's Button.
+walked:
+  - src/components/transcript/TranscriptEditDialog.tsx
+  - src/components/transcript/ContributePicker.tsx
+  - src/components/transcript/TranscriptList.tsx
+  - src/components/group/CollectiveTranscriptLibrary.tsx
+  - src/components/group/CommitTimeline.tsx
