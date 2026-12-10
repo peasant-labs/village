@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { Globe, Lock, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Button } from "@/lib/ft-ui";
 import { useUpdateTranscript } from "@/lib/queries/transcripts";
 import { ApiError } from "@/lib/api";
 import IntegrityDisclosure from "./IntegrityDisclosure";
@@ -147,29 +148,12 @@ function DialogBody({
         </div>
 
         <footer className="flex items-center justify-end gap-2 px-4 py-2.5 border-t border-rule">
-          <button
-            type="button"
-            onClick={onClose}
-            className={cn(
-              "inline-flex items-center gap-1.5 px-2.5 h-8 text-[length:var(--fs-body)] font-medium",
-              "border border-rule bg-surface text-ink",
-              "hover:bg-surface-hover focus-mono transition-colors cursor-pointer",
-            )}
-          >
+          <Button type="button" size="sm" onClick={onClose}>
             cancel
-          </button>
-          <button
-            type="submit"
-            disabled={update.isPending}
-            className={cn(
-              "inline-flex items-center gap-1.5 px-2.5 h-8 text-[length:var(--fs-body)] font-medium",
-              "bg-mark text-mark-fg border border-mark",
-              "hover:opacity-90 focus-mono transition-opacity cursor-pointer",
-              "disabled:opacity-60 disabled:cursor-not-allowed",
-            )}
-          >
+          </Button>
+          <Button type="submit" variant="primary" size="sm" disabled={update.isPending}>
             {update.isPending ? "saving" : "save"}
-          </button>
+          </Button>
         </footer>
       </form>
     </div>,

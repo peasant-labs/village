@@ -8,7 +8,7 @@ import Link from "next/link";
 import { FolderGit2, List, Trash2 } from "lucide-react";
 import type { HelperGroupSummary } from "@peasant-labs/schema";
 import type { GroupTranscript, UserGroupShare, User } from "@/lib/types";
-import { Checkbox, ConfirmInline, Segmented, Select, SessionGroupDisclosure } from "@/lib/ft-ui";
+import { Button, Checkbox, ConfirmInline, Segmented, Select, SessionGroupDisclosure } from "@/lib/ft-ui";
 import { useAuth } from "@/providers/AuthProvider";
 import { useMyGroupShares, useRemoveGroupTranscript } from "@/lib/queries/groups";
 import { useUnshareTranscript } from "@/lib/queries/transcripts";
@@ -53,9 +53,7 @@ function MyContributionRow({ share, groupID, onUnshare, unsharing, helperGroups,
             day: "numeric",
         })}
       </span>
-      <button type="button" onClick={() => onUnshare({ transcriptId: share.id, groupId: groupID })} disabled={unsharing} title="withdraw contribution" className="inline-flex size-7 items-center justify-center border border-rule bg-surface text-ink-3 hover:bg-danger-soft hover:text-danger focus-mono transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0">
-        <Trash2 className="size-3.5"/>
-      </button>
+      <Button type="button" size="sm" icon={Trash2} onClick={() => onUnshare({ transcriptId: share.id, groupId: groupID })} disabled={unsharing} title="withdraw contribution" aria-label="withdraw contribution" className="shrink-0"/>
     </div>);
     // A contribution the server grouped helpers under reads them beneath its own
     // row, exactly like every other collective surface. A contribution with no
