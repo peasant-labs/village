@@ -17,6 +17,7 @@ requiredFileNames:
   - collectives-built-fixtures.mjs
   - demo-contribution-fixtures.mjs
   - demo-contribution-fixtures.test.mjs
+  - disabled-button.mjs
   - home-fixtures.mjs
   - lifecycle-disposable.mjs
   - long-transcript-demo.mjs

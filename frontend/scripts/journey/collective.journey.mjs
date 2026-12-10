@@ -13,6 +13,8 @@ import { writeFileSync } from 'node:fs'
 import { test, expect } from './lib/fixtures.mjs'
 import { setScenario } from './lib/scenario.mjs'
 import { scanAxe, seriousViolations, expectTheme, expectComputedTokens } from './lib/assertions.mjs'
+import { expectFairtradeDisabledButton } from './lib/disabled-button.mjs'
+import { HttpMethod } from '../visual/httpMethod.mjs'
 import { JOURNEY_COLLECTIVES, JOURNEY_PENDING, RETAINED_CONTRIBUTIONS, RETAINED_GROUPED } from './lib/collective-fixtures.mjs'
 
 const OWNER = JOURNEY_COLLECTIVES.owner
@@ -227,9 +229,22 @@ test.describe('collectives', () => {
     await page.evaluate(() => window.scrollTo(0, 0))
     await still(page, testInfo, 'collective-retained-flows')
     await record(page, testInfo, library, 'collective-retained-flows')
-    const request = page.waitForResponse((response) => response.request().method() === 'DELETE' && response.url().endsWith(`/transcripts/${RETAINED_CONTRIBUTIONS[1].id}/share/${OWNER.id}`))
-    await contribution.getByTestId('child-session-disclosure-rows').getByTitle('withdraw contribution').click()
+    // The withdrawal is held open so the control is read while it is pending:
+    // it disables and takes fairtrade's disabled state.
+    let pendingWithdrawal
+    const withdrawal = `**/transcripts/${RETAINED_CONTRIBUTIONS[1].id}/share/${OWNER.id}`
+    await page.route(withdrawal, (route) => {
+      if (route.request().method() !== HttpMethod.Delete) return route.fallback()
+      pendingWithdrawal = route
+    })
+    const withdraw = contribution.getByTestId('child-session-disclosure-rows').getByTitle('withdraw contribution')
+    await withdraw.click()
+    await expect.poll(() => pendingWithdrawal !== undefined).toBe(true)
+    await expectFairtradeDisabledButton(withdraw)
+    const request = page.waitForResponse((response) => response.request().method() === HttpMethod.Delete && response.url().endsWith(`/transcripts/${RETAINED_CONTRIBUTIONS[1].id}/share/${OWNER.id}`))
+    await pendingWithdrawal.fallback()
     expect((await request).ok()).toBe(true)
+    await page.unroute(withdrawal)
     await expect(contribution.getByRole('link', { name: RETAINED_CONTRIBUTIONS[1].title })).toHaveCount(0)
   })
 
@@ -253,7 +268,7 @@ test.describe('collectives', () => {
     await page.getByRole('button', { name: 'leave' }).click()
     const dialog = page.getByRole('dialog')
     await expect(dialog).toContainText(`leave ${MEMBER.name}?`)
-    await expect(dialog.getByRole('button', { name: 'leave collective' })).toBeDisabled()
+    await expectFairtradeDisabledButton(dialog.getByRole('button', { name: 'leave collective' }))
     await dialog.getByRole('button', { name: 'cancel' }).click()
     await expect(dialog).toHaveCount(0)
   })

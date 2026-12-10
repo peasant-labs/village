@@ -3,6 +3,7 @@ import { test, expect } from '@playwright/test'
 import { LegacyCollectiveRoute, loadLegacyCollectiveFixtures } from '../../src/test/collectivesLegacyFixtures.ts'
 import { expectTheme, expectComputedTokens, scanAxe, seriousViolations } from './lib/assertions.mjs'
 import { signedInCookies } from './lib/collectives-built-auth.mjs'
+import { expectFairtradeDisabledButton } from './lib/disabled-button.mjs'
 import { HttpMethod } from '../visual/httpMethod.mjs'
 import { contributionFamily, contributionProject } from './lib/collectives-built-fixtures.mjs'
 import { contributeLabel } from '../../src/components/contribute/contributeLabel.ts'
@@ -83,7 +84,7 @@ test('built collective navigation and every legacy inbound link', async ({ page,
       }
       await expect(locator).toBeVisible()
       if (assertion.text) await expect(locator).toContainText(assertion.text)
-      if (assertion.disabled === true) await expect(locator).toBeDisabled()
+      if (assertion.disabled === true) await expectFairtradeDisabledButton(locator)
       if (assertion.disabled === false) await expect(locator).toBeEnabled()
     }
     if (row.name === LegacyCollectiveRoute.Settings.wire) {
@@ -136,7 +137,7 @@ test('built collective navigation and every legacy inbound link', async ({ page,
   expect(zVillageContributionPageResponse.safeParse(await paged.json()).success).toBe(true)
   const family = project.getByRole('checkbox', { name: contributionFamily.root.transcript.title, exact: false })
   await expect(family).toBeVisible()
-  await expect(main.getByRole('button', { name: contributeLabel(0), exact: true })).toBeDisabled()
+  await expectFairtradeDisabledButton(main.getByRole('button', { name: contributeLabel(0), exact: true }))
   // Selecting the root selects its matched helper with it.
   await family.click()
   await expect(main.getByRole('button', { name: contributeLabel(1 + contributionFamily.helpers.filter((helper) => helper.matched).length), exact: true })).toBeEnabled()
