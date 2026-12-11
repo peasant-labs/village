@@ -1,0 +1,12 @@
+# A transcript's token total, as Explore shows it and as the server orders
+# sort=tokens: token_count when present, else tokens_in plus tokens_out with a
+# missing side counted as zero, and null when all three are absent. The
+# backend's token_order.yaml proves the same arms for the order.
+cases:
+  - { name: split-both, token_count: null, tokens_in: 3000, tokens_out: 1000, total: 4000 }
+  - { name: split-input-only, token_count: null, tokens_in: 2500, tokens_out: null, total: 2500 }
+  - { name: split-output-only, token_count: null, tokens_in: null, tokens_out: 2000, total: 2000 }
+  - { name: explicit-zero, token_count: null, tokens_in: 0, tokens_out: 0, total: 0 }
+  - { name: legacy-token-count, token_count: 3500, tokens_in: null, tokens_out: null, total: 3500 }
+  - { name: legacy-wins-over-split, token_count: 5000, tokens_in: 100, tokens_out: 100, total: 5000 }
+  - { name: all-absent, token_count: null, tokens_in: null, tokens_out: null, total: null }

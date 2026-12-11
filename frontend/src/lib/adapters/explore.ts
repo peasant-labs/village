@@ -25,7 +25,7 @@ import type {
 } from '@/lib/types';
 import type { ExploreOwnerPayload, ExplorePayload } from '@peasant-labs/fairtrade/commons';
 import { isHarness, type Harness } from '@peasant-labs/schema';
-import { resolveAttribution } from '@/lib/format';
+import { resolveAttribution, transcriptTokenTotal } from '@/lib/format';
 import type { PublicOwner } from '@/lib/publicOwner';
 
 /**
@@ -102,7 +102,9 @@ export function adaptExplore(
         sessionStart: item.transcript.session_start,
         sessionEnd: item.transcript.session_end,
         turnCount: item.transcript.displayed_turn_count,
-        tokenCount: item.transcript.token_count,
+        // The total the tokens sort orders by: a publish stores the in/out
+        // split and leaves token_count null.
+        tokenCount: transcriptTokenTotal(item.transcript),
         toolCallCount: item.transcript.tool_call_count,
         durationMs: item.transcript.duration_ms,
         gitBranch: item.transcript.git_branch,

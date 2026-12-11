@@ -1138,6 +1138,12 @@ Newer real-Postgres families worth knowing when touching those paths:
     follows the same filters, and an unsupported value is a 400. A companion
     test opens a hidden agent transcript by direct link and requires 200 — the
     scope is discovery, never access control.
+  - `internal/handler/testdata/discovery_pagination/token_order.yaml` pins
+    `sort=tokens` over real PostgreSQL: rows order by the token total
+    (`token_count`, else `tokens_in` plus `tokens_out`, else last), one row per
+    arm, including a sum past the BIGINT range. `requiredTokenOrderArms` is the
+    deletion guard, and the frontend's `transcript-token-total.yaml` proves the
+    same arms for the total Explore shows.
   - `internal/backfill/testdata/origin_backfill/cases.yaml` runs
     `-backfill-origins` end to end: dry-run writes nothing, apply installs the
     decision, a rerun is a no-op, a read failure leaves the row untouched, and a

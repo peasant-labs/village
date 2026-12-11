@@ -243,16 +243,33 @@ export interface RepoGroup<T> {
 const UNATTRIBUTED_KEY = "__unattributed__";
 
 /**
- * Total tokens for a transcript, preferring the stored `token_count` and
- * falling back to the in/out split — matching the collective data browser.
+ * A transcript's token total: the legacy `token_count` when present, else
+ * `tokens_in` plus `tokens_out` with a missing side counted as zero, and null
+ * when all three are absent. A publish stores the split and leaves
+ * `token_count` null. This restates the order the server applies for
+ * `sort=tokens` (`discoveryTokenTotalSQL` in the backend's transcripts.go);
+ * the two change together.
+ */
+export function transcriptTokenTotal(t: {
+  token_count: number | null;
+  tokens_in: number | null;
+  tokens_out: number | null;
+}): number | null {
+  if (t.token_count != null) return t.token_count;
+  if (t.tokens_in == null && t.tokens_out == null) return null;
+  return (t.tokens_in ?? 0) + (t.tokens_out ?? 0);
+}
+
+/**
+ * Total tokens for a transcript, as {@link transcriptTokenTotal}, with an
+ * absent total read as zero — matching the collective data browser.
  */
 export function transcriptTokens(t: {
   token_count: number | null;
   tokens_in: number | null;
   tokens_out: number | null;
 }): number {
-  if (t.token_count != null) return t.token_count;
-  return (t.tokens_in ?? 0) + (t.tokens_out ?? 0);
+  return transcriptTokenTotal(t) ?? 0;
 }
 
 /**
