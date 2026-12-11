@@ -38,6 +38,7 @@ ORDER BY published_at ASC, id;
 SELECT DISTINCT t.id, t.local_id, t.owner_id,
        t.title, t.model_provider, t.project_name, t.visibility, t.schema_version,
        t.published_at, t.updated_at, t.content_hash, t.license_id,
+       t.annotation_identity_revision,
         (SELECT COUNT(*) FROM annotations a
             WHERE a.target_transcript_id = t.id
                OR (a.owner_id = t.owner_id AND (
@@ -84,6 +85,7 @@ WHERE (t.owner_id = $1 OR gm.user_id = $1)
 SELECT DISTINCT t.id, t.local_id, t.owner_id,
        t.title, t.model_provider, t.project_name, t.visibility, t.schema_version,
        t.published_at, t.updated_at, t.content_hash, t.license_id,
+       t.annotation_identity_revision,
         (SELECT COUNT(*) FROM annotations a
             WHERE a.target_transcript_id = t.id
                OR (a.owner_id = t.owner_id AND (
@@ -210,7 +212,7 @@ RETURNING id, owner_id, local_id, title, description, visibility, model_provider
     input_submission_count, root_session_id, session_purpose, session_relationships,
     publish_metadata_key, publish_metadata_hash, publish_metadata_size,
     conversation_turn_count, displayed_turn_count,
-    content_revision, segmented_identity_hash, segmented_identity_size, content_state;
+    content_revision, segmented_identity_hash, segmented_identity_size, content_state, annotation_identity_revision;
 
 -- name: ListTranscriptDescriptorsForRewrap :many
 SELECT id, owner_id, local_id, blob_key, wrapped_data_key, encryption_algorithm, key_version

@@ -104,7 +104,7 @@ RETURNING id, owner_id, local_id, title, description, visibility, model_provider
     input_submission_count, root_session_id, session_purpose, session_relationships,
     publish_metadata_key, publish_metadata_hash, publish_metadata_size,
     conversation_turn_count, displayed_turn_count,
-    content_revision, segmented_identity_hash, segmented_identity_size, content_state
+    content_revision, segmented_identity_hash, segmented_identity_size, content_state, annotation_identity_revision
 `
 
 type CompareAndSwapTranscriptBlobParams struct {
@@ -232,6 +232,7 @@ func (q *Queries) CompareAndSwapTranscriptBlob(ctx context.Context, arg CompareA
 		&i.SegmentedIdentityHash,
 		&i.SegmentedIdentitySize,
 		&i.ContentState,
+		&i.AnnotationIdentityRevision,
 	)
 	return i, err
 }
@@ -389,6 +390,7 @@ const listPullableTranscripts = `-- name: ListPullableTranscripts :many
 SELECT DISTINCT t.id, t.local_id, t.owner_id,
        t.title, t.model_provider, t.project_name, t.visibility, t.schema_version,
        t.published_at, t.updated_at, t.content_hash, t.license_id,
+       t.annotation_identity_revision,
         (SELECT COUNT(*) FROM annotations a
             WHERE a.target_transcript_id = t.id
                OR (a.owner_id = t.owner_id AND (
@@ -418,19 +420,20 @@ type ListPullableTranscriptsParams struct {
 }
 
 type ListPullableTranscriptsRow struct {
-	ID              pgtype.UUID        `db:"id" json:"id"`
-	LocalID         string             `db:"local_id" json:"local_id"`
-	OwnerID         pgtype.UUID        `db:"owner_id" json:"owner_id"`
-	Title           pgtype.Text        `db:"title" json:"title"`
-	ModelProvider   string             `db:"model_provider" json:"model_provider"`
-	ProjectName     pgtype.Text        `db:"project_name" json:"project_name"`
-	Visibility      string             `db:"visibility" json:"visibility"`
-	SchemaVersion   string             `db:"schema_version" json:"schema_version"`
-	PublishedAt     pgtype.Timestamptz `db:"published_at" json:"published_at"`
-	UpdatedAt       pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
-	ContentHash     pgtype.Text        `db:"content_hash" json:"content_hash"`
-	LicenseID       pgtype.Text        `db:"license_id" json:"license_id"`
-	AnnotationCount int64              `db:"annotation_count" json:"annotation_count"`
+	ID                         pgtype.UUID        `db:"id" json:"id"`
+	LocalID                    string             `db:"local_id" json:"local_id"`
+	OwnerID                    pgtype.UUID        `db:"owner_id" json:"owner_id"`
+	Title                      pgtype.Text        `db:"title" json:"title"`
+	ModelProvider              string             `db:"model_provider" json:"model_provider"`
+	ProjectName                pgtype.Text        `db:"project_name" json:"project_name"`
+	Visibility                 string             `db:"visibility" json:"visibility"`
+	SchemaVersion              string             `db:"schema_version" json:"schema_version"`
+	PublishedAt                pgtype.Timestamptz `db:"published_at" json:"published_at"`
+	UpdatedAt                  pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
+	ContentHash                pgtype.Text        `db:"content_hash" json:"content_hash"`
+	LicenseID                  pgtype.Text        `db:"license_id" json:"license_id"`
+	AnnotationIdentityRevision int64              `db:"annotation_identity_revision" json:"-"`
+	AnnotationCount            int64              `db:"annotation_count" json:"annotation_count"`
 }
 
 // A transcript whose stored content is unavailable is not listed: every pull
@@ -471,6 +474,7 @@ func (q *Queries) ListPullableTranscripts(ctx context.Context, arg ListPullableT
 			&i.UpdatedAt,
 			&i.ContentHash,
 			&i.LicenseID,
+			&i.AnnotationIdentityRevision,
 			&i.AnnotationCount,
 		); err != nil {
 			return nil, err
@@ -534,6 +538,7 @@ const listPullableTranscriptsInCollective = `-- name: ListPullableTranscriptsInC
 SELECT DISTINCT t.id, t.local_id, t.owner_id,
        t.title, t.model_provider, t.project_name, t.visibility, t.schema_version,
        t.published_at, t.updated_at, t.content_hash, t.license_id,
+       t.annotation_identity_revision,
         (SELECT COUNT(*) FROM annotations a
             WHERE a.target_transcript_id = t.id
                OR (a.owner_id = t.owner_id AND (
@@ -564,19 +569,20 @@ type ListPullableTranscriptsInCollectiveParams struct {
 }
 
 type ListPullableTranscriptsInCollectiveRow struct {
-	ID              pgtype.UUID        `db:"id" json:"id"`
-	LocalID         string             `db:"local_id" json:"local_id"`
-	OwnerID         pgtype.UUID        `db:"owner_id" json:"owner_id"`
-	Title           pgtype.Text        `db:"title" json:"title"`
-	ModelProvider   string             `db:"model_provider" json:"model_provider"`
-	ProjectName     pgtype.Text        `db:"project_name" json:"project_name"`
-	Visibility      string             `db:"visibility" json:"visibility"`
-	SchemaVersion   string             `db:"schema_version" json:"schema_version"`
-	PublishedAt     pgtype.Timestamptz `db:"published_at" json:"published_at"`
-	UpdatedAt       pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
-	ContentHash     pgtype.Text        `db:"content_hash" json:"content_hash"`
-	LicenseID       pgtype.Text        `db:"license_id" json:"license_id"`
-	AnnotationCount int64              `db:"annotation_count" json:"annotation_count"`
+	ID                         pgtype.UUID        `db:"id" json:"id"`
+	LocalID                    string             `db:"local_id" json:"local_id"`
+	OwnerID                    pgtype.UUID        `db:"owner_id" json:"owner_id"`
+	Title                      pgtype.Text        `db:"title" json:"title"`
+	ModelProvider              string             `db:"model_provider" json:"model_provider"`
+	ProjectName                pgtype.Text        `db:"project_name" json:"project_name"`
+	Visibility                 string             `db:"visibility" json:"visibility"`
+	SchemaVersion              string             `db:"schema_version" json:"schema_version"`
+	PublishedAt                pgtype.Timestamptz `db:"published_at" json:"published_at"`
+	UpdatedAt                  pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
+	ContentHash                pgtype.Text        `db:"content_hash" json:"content_hash"`
+	LicenseID                  pgtype.Text        `db:"license_id" json:"license_id"`
+	AnnotationIdentityRevision int64              `db:"annotation_identity_revision" json:"-"`
+	AnnotationCount            int64              `db:"annotation_count" json:"annotation_count"`
 }
 
 // Returns the rows the requester may pull FROM ONE OR MORE COLLECTIVES: a
@@ -616,6 +622,7 @@ func (q *Queries) ListPullableTranscriptsInCollective(ctx context.Context, arg L
 			&i.UpdatedAt,
 			&i.ContentHash,
 			&i.LicenseID,
+			&i.AnnotationIdentityRevision,
 			&i.AnnotationCount,
 		); err != nil {
 			return nil, err
