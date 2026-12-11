@@ -9,6 +9,7 @@ import { closed } from "@peasant-labs/fairtrade/closed-value";
  * `scripts/visual/` import it directly under Node.
  */
 export const ContributePageTestId = {
+  Loading: closed("contribute-loading", "the placeholder while the session and the collective are read"),
   MemberPanel: closed("contribute-member-panel", "the contribute workspace a member of the collective sees"),
   NonMemberNotice: closed("contribute-non-member-notice", "the notice a signed-in person who is not a member sees"),
   SelectionTally: closed("contribute-selection-tally", "the line that counts the selection"),

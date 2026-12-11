@@ -10,6 +10,8 @@ import { loginHref } from "@/lib/signIn";
 import { OnCrumb, OnEmpty, OnHead, OnPage } from "@/components/online/Page";
 import type { VillageSessionListItem } from "@peasant-labs/schema";
 import { useGroup } from "@/lib/queries/groups";
+import { isApiErrorStatus } from "@/lib/api";
+import { CollectiveReadError } from "@/components/collective/page/CollectiveStates";
 import { usePendingShares, useBatchReview } from "@/lib/queries/groupReview";
 import { useGroupedPendingShares } from "@/lib/queries/groupedCollectives";
 import { GROUPED_TOP_LEVEL_PAGE_SIZE } from "@/lib/queries/helperGroups";
@@ -46,7 +48,8 @@ export default function GroupReviewPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = use(params);
-  const { data: group, isLoading: groupLoading } = useGroup(id);
+  const collective = useGroup(id);
+  const group = collective.data;
   const { isLoading: sessionLoading, isLoggedIn } = useAuth();
   const isOwner = group?.your_role === "owner";
   const listing = usePendingShares(id, isOwner);
@@ -164,13 +167,28 @@ export default function GroupReviewPage({
   );
   const selectedCount = new Set([...selected, ...queuedHelperIds]).size;
 
-  if (groupLoading || (isOwner && pendingLoading && !retryingListing)) {
+  // Pending covers the wait for the session too: the read is not sent until the
+  // viewer is known, and "not found" must never show before it has answered.
+  if (collective.isPending || (isOwner && pendingLoading && !retryingListing)) {
     return (
-      <OnPage tight>
+      <OnPage tight testId={ReviewPageTestId.Loading.wire}>
         <div className="h-4 w-40 bg-surface-hover animate-shimmer" />
         <div className="h-16 w-72 bg-surface-hover animate-shimmer" />
         <div className="h-64 w-full bg-surface-hover animate-shimmer" />
       </OnPage>
+    );
+  }
+
+  // A 404 is the not-found notice below; other failures say what broke.
+  if (collective.isError && !isApiErrorStatus(collective.error, 404)) {
+    return (
+      <CollectiveReadError
+        crumb={[{ label: "collectives", href: "/collectives" }, { label: "review" }]}
+        title={null}
+        message={collective.error.message}
+        retrying={collective.isFetching}
+        onRetry={() => void collective.refetch()}
+      />
     );
   }
 
@@ -199,7 +217,7 @@ export default function GroupReviewPage({
                 ? "only an owner of this collective can review contributions"
                 : "collective not found"
           }
-          testId="review-non-owner-notice"
+          testId={ReviewPageTestId.NonOwnerNotice.wire}
           actions={
             <>
               {signedOut && (
