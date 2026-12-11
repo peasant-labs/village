@@ -1125,8 +1125,12 @@ Newer real-Postgres families worth knowing when touching those paths:
     further - its payload must be one the classifier resolves to `agent`, or the
     row would also pass for an implementation that stored the publisher's word
     verbatim. The refusal needles are authored in the corpus rather than taken
-    from the production message. The loader's deletion guard is the required-arm
-    name list; it pins no row count, so adding an arm is one edit to the corpus.
+    from the production message, and the loader requires the refusal row to
+    carry the named clause subset in `requiredPublishOriginRefusalNeedles` plus
+    an echo of its own `declared_origin`; extra needles are allowed, and
+    `loader_cases.yaml` proves each guard by mutating a fresh corpus. The
+    loader's deletion guard is the required-arm name list; it pins no row
+    count, so adding an arm is one edit to the corpus.
   - `internal/handler/testdata/session_origin_discovery/cases.yaml` pins the
     discovery scope over real PostgreSQL: the default list hides agent-driven
     sessions for anonymous and owner callers, an explicit `origin` returns

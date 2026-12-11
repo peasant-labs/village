@@ -20,6 +20,10 @@ import (
 	"github.com/peasant-labs/village/backend/internal/sessionorigin"
 )
 
+// sessionOriginPublishCasesPath names the embedded corpus in loader errors; it
+// must match the go:embed directive below.
+const sessionOriginPublishCasesPath = "testdata/session_origin_publish/cases.yaml"
+
 //go:embed testdata/session_origin_publish/cases.yaml
 var sessionOriginPublishCasesYAML []byte
 
@@ -73,7 +77,7 @@ func loadPublishOriginFixtures(t *testing.T) []publishOriginFixture {
 	t.Helper()
 	cases, err := readPublishOriginFixtures(sessionOriginPublishCasesYAML)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("%s: %v", sessionOriginPublishCasesPath, err)
 	}
 	return cases
 }
@@ -81,53 +85,53 @@ func loadPublishOriginFixtures(t *testing.T) []publishOriginFixture {
 func readPublishOriginFixtures(data []byte) ([]publishOriginFixture, error) {
 	cases, err := decodeFixtureRows[publishOriginFixture](data)
 	if err != nil {
-		return nil, fmt.Errorf("testdata/session_origin_publish/cases.yaml: decode fixture during loader validation failed: %w; restore one valid YAML document using only known fields", err)
+		return nil, fmt.Errorf("decode fixture during loader validation failed: %w; restore one valid YAML document using only known fields", err)
 	}
 	arms, names := map[string]bool{}, map[string]bool{}
 	for _, c := range cases {
 		if names[c.Name] {
-			return nil, fmt.Errorf("testdata/session_origin_publish/cases.yaml row %q: loader validation found a duplicate name; fixture rows must have unique names; rename or remove the duplicate", c.Name)
+			return nil, fmt.Errorf("row %q: loader validation found a duplicate name; fixture rows must have unique names; rename or remove the duplicate", c.Name)
 		}
 		names[c.Name], arms[c.Arm] = true, true
 		if c.Undecodable && len(c.Turns) != 0 {
-			return nil, fmt.Errorf("testdata/session_origin_publish/cases.yaml row %q: loader validation found turns on an undecodable upload; these inputs cannot coexist; remove the turns or clear undecodable", c.Name)
+			return nil, fmt.Errorf("row %q: loader validation found turns on an undecodable upload; these inputs cannot coexist; remove the turns or clear undecodable", c.Name)
 		}
 		for _, run := range c.Turns {
 			if run.Count < 1 || !schema.Role(run.Role).IsValid() {
-				return nil, fmt.Errorf("testdata/session_origin_publish/cases.yaml row %q: loader validation found an unusable turn run %+v; handler coverage cannot execute it; use a valid role and positive count", c.Name, run)
+				return nil, fmt.Errorf("row %q: loader validation found an unusable turn run %+v; handler coverage cannot execute it; use a valid role and positive count", c.Name, run)
 			}
 		}
 		if c.refused() {
 			if c.ExpectedStatus != http.StatusBadRequest {
-				return nil, fmt.Errorf("testdata/session_origin_publish/cases.yaml row %q: loader validation found refusal status %d; this path only refuses with 400; restore expected_status: 400", c.Name, c.ExpectedStatus)
+				return nil, fmt.Errorf("row %q: loader validation found refusal status %d; this path only refuses with 400; restore expected_status: 400", c.Name, c.ExpectedStatus)
 			}
 			if c.ExpectedOrigin != "" {
-				return nil, fmt.Errorf("testdata/session_origin_publish/cases.yaml row %q: loader validation found stored origin %q on a refused publish; refusals write nothing; remove expected_origin", c.Name, c.ExpectedOrigin)
+				return nil, fmt.Errorf("row %q: loader validation found stored origin %q on a refused publish; refusals write nothing; remove expected_origin", c.Name, c.ExpectedOrigin)
 			}
 			for _, needle := range requiredPublishOriginRefusalNeedles {
 				if !containsPublishOriginNeedle(c.ExpectedErrorContains, needle) {
-					return nil, fmt.Errorf("testdata/session_origin_publish/cases.yaml row %q: loader validation is missing required refusal needle %q; the refusal message is not fully checked; restore it in expected_error_contains", c.Name, needle)
+					return nil, fmt.Errorf("row %q: loader validation is missing required refusal needle %q; the refusal message is not fully checked; restore it in expected_error_contains", c.Name, needle)
 				}
 			}
 			if !containsPublishOriginNeedle(c.ExpectedErrorContains, c.DeclaredOrigin) {
-				return nil, fmt.Errorf("testdata/session_origin_publish/cases.yaml row %q: loader validation is missing the declared input %q from refusal needles; the rejected value is not checked; add that exact input to expected_error_contains", c.Name, c.DeclaredOrigin)
+				return nil, fmt.Errorf("row %q: loader validation is missing the declared input %q from refusal needles; the rejected value is not checked; add that exact input to expected_error_contains", c.Name, c.DeclaredOrigin)
 			}
 			continue
 		}
 		if len(c.ExpectedErrorContains) != 0 {
-			return nil, fmt.Errorf("testdata/session_origin_publish/cases.yaml row %q: loader validation found error needles on an accepted publish; accepted rows have no refusal body; remove expected_error_contains", c.Name)
+			return nil, fmt.Errorf("row %q: loader validation found error needles on an accepted publish; accepted rows have no refusal body; remove expected_error_contains", c.Name)
 		}
 		if _, err := sessionorigin.Parse(c.ExpectedOrigin); err != nil {
-			return nil, fmt.Errorf("testdata/session_origin_publish/cases.yaml row %q: loader validation found an invalid expected origin: %w; use a supported stored origin", c.Name, err)
+			return nil, fmt.Errorf("row %q: loader validation found an invalid expected origin: %w; use a supported stored origin", c.Name, err)
 		}
 		if c.Undecodable {
 			if c.ClassifiedOrigin != "" {
-				return nil, fmt.Errorf("testdata/session_origin_publish/cases.yaml row %q: loader validation found a classified answer for unreadable bytes; no classifier result exists; remove classified_origin", c.Name)
+				return nil, fmt.Errorf("row %q: loader validation found a classified answer for unreadable bytes; no classifier result exists; remove classified_origin", c.Name)
 			}
 			continue
 		}
 		if _, err := sessionorigin.Parse(c.ClassifiedOrigin); err != nil {
-			return nil, fmt.Errorf("testdata/session_origin_publish/cases.yaml row %q: loader validation requires the server classifier answer: %w; set classified_origin to the supported result", c.Name, err)
+			return nil, fmt.Errorf("row %q: loader validation requires the server classifier answer: %w; set classified_origin to the supported result", c.Name, err)
 		}
 		switch c.DeclaredOrigin {
 		case string(schema.SessionOriginUser), string(schema.SessionOriginAgent):
@@ -135,32 +139,32 @@ func readPublishOriginFixtures(data []byte) ([]publishOriginFixture, error) {
 			// declaration: it then passes for an implementation that ignores the
 			// declaration entirely.
 			if c.ClassifiedOrigin == c.DeclaredOrigin {
-				return nil, fmt.Errorf("testdata/session_origin_publish/cases.yaml row %q: loader validation found declaration %q equal to classification %q, so declaration precedence is unobservable; use turns classified differently", c.Name, c.DeclaredOrigin, c.ClassifiedOrigin)
+				return nil, fmt.Errorf("row %q: loader validation found declaration %q equal to classification %q, so declaration precedence is unobservable; use turns classified differently", c.Name, c.DeclaredOrigin, c.ClassifiedOrigin)
 			}
 			if c.ExpectedOrigin != c.DeclaredOrigin {
-				return nil, fmt.Errorf("testdata/session_origin_publish/cases.yaml row %q: loader validation found expected origin %q for declaration %q; declaration must win; set expected_origin to %q", c.Name, c.ExpectedOrigin, c.DeclaredOrigin, c.DeclaredOrigin)
+				return nil, fmt.Errorf("row %q: loader validation found expected origin %q for declaration %q; declaration must win; set expected_origin to %q", c.Name, c.ExpectedOrigin, c.DeclaredOrigin, c.DeclaredOrigin)
 			}
 		case string(schema.SessionOriginUnknown):
 			// The same trap, one step further: a declared `unknown` on a payload
 			// the classifier also calls `unknown` passes even for the forbidden
 			// implementation that stores the declaration verbatim.
 			if c.ClassifiedOrigin == string(schema.SessionOriginUnknown) {
-				return nil, fmt.Errorf("testdata/session_origin_publish/cases.yaml row %q: loader validation found unknown declared and classified; classifier fallback is unobservable; use turns classified as user or agent", c.Name)
+				return nil, fmt.Errorf("row %q: loader validation found unknown declared and classified; classifier fallback is unobservable; use turns classified as user or agent", c.Name)
 			}
 			if c.ExpectedOrigin != c.ClassifiedOrigin {
-				return nil, fmt.Errorf("testdata/session_origin_publish/cases.yaml row %q: loader validation found expected origin %q after unknown declaration; classification %q must win; restore that classified value", c.Name, c.ExpectedOrigin, c.ClassifiedOrigin)
+				return nil, fmt.Errorf("row %q: loader validation found expected origin %q after unknown declaration; classification %q must win; restore that classified value", c.Name, c.ExpectedOrigin, c.ClassifiedOrigin)
 			}
 		case "":
 			if c.ExpectedOrigin != c.ClassifiedOrigin {
-				return nil, fmt.Errorf("testdata/session_origin_publish/cases.yaml row %q: loader validation found expected origin %q without a declaration; classification %q must be stored; restore that classified value", c.Name, c.ExpectedOrigin, c.ClassifiedOrigin)
+				return nil, fmt.Errorf("row %q: loader validation found expected origin %q without a declaration; classification %q must be stored; restore that classified value", c.Name, c.ExpectedOrigin, c.ClassifiedOrigin)
 			}
 		default:
-			return nil, fmt.Errorf("testdata/session_origin_publish/cases.yaml row %q: loader validation found out-of-menu declaration %q on an accepted publish; only a refused row may carry it; add the refusal expectation or use a menu value", c.Name, c.DeclaredOrigin)
+			return nil, fmt.Errorf("row %q: loader validation found out-of-menu declaration %q on an accepted publish; only a refused row may carry it; add the refusal expectation or use a menu value", c.Name, c.DeclaredOrigin)
 		}
 	}
 	for _, arm := range requiredPublishOriginArms {
 		if !arms[arm] {
-			return nil, fmt.Errorf("testdata/session_origin_publish/cases.yaml: loader validation omits required arm %q; coverage would be lost; restore a row for that arm", arm)
+			return nil, fmt.Errorf("loader validation omits required arm %q; coverage would be lost; restore a row for that arm", arm)
 		}
 	}
 	return cases, nil
