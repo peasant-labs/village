@@ -8,5 +8,5 @@ DROP TRIGGER IF EXISTS trg_transcript_associations_annotation_identity_revision 
 DROP FUNCTION IF EXISTS bump_annotation_identity_revision();
 DROP FUNCTION IF EXISTS bump_annotation_identity_revision_for_author();
 DROP FUNCTION IF EXISTS bump_annotation_identity_revision_for_association();
-DROP FUNCTION IF EXISTS annotation_targets_transcript(UUID, TEXT, TEXT, UUID, TEXT, UUID, UUID, TEXT);
+DROP FUNCTION IF EXISTS annotation_target_transcript_ids(UUID, TEXT, TEXT, UUID, TEXT);
 ALTER TABLE transcripts DROP COLUMN IF EXISTS annotation_identity_revision;

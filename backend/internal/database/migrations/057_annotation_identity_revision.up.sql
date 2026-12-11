@@ -13,8 +13,11 @@
 -- a transcript's owner_id or local_id, and the per-viewer reveal clauses of
 -- ListPublicOwnersForViewer (a collective owner seeing a member's profile)
 -- are not tracked - this counter tracks the global identity (handle,
--- display name, avatar, discoverability) a viewer resolves, so gaining
--- visibility through a collective membership alone does not advance it.
+-- display name, avatar, discoverability) a viewer resolves, so gaining or
+-- losing profile visibility through a collective relationship alone (a
+-- membership or submission that starts or ends, an owner role granted or
+-- removed) does not advance it. A client that trusts the revision keeps
+-- the author view it last read until a tracked event advances the counter.
 --
 -- Targeting is the same three predicates the pull counts use
 -- (CountTranscriptAnnotations and ListAnnotationsByTranscriptID in
@@ -28,12 +31,17 @@
 --         the transcript (transcript_associations.owner_id =
 --         annotations.owner_id AND association_id =
 --         target_association_id AND transcript_id = transcripts.id).
--- annotation_targets_transcript() is the one statement of that rule; the
+-- annotation_target_transcript_ids() is the one statement of that rule; the
 -- trigger functions below call it, so the revision tracks what the counts
--- count. Its parameters carry an arg_ prefix so none of them can be read
--- as a column name inside its own EXISTS subquery (an unqualified
--- transcript_id there would bind to transcript_associations.transcript_id
--- and match every transcript).
+-- count. It returns the targeted transcript ids rather than testing one
+-- transcript at a time, so each arm is an index lookup (transcripts primary
+-- key, transcripts (owner_id, local_id), transcript_associations primary
+-- key) and a bump never scans the transcript table. ROWS 2 states the
+-- realistic fan-out (an annotation targets one transcript, rarely a few) so
+-- the planner joins the bump UPDATE through the transcripts primary key
+-- instead of hashing against a sequential scan. Its parameters carry an
+-- arg_ prefix so none of them can be read as a column name inside its
+-- queries, and every column reference is table-qualified.
 --
 -- Events that advance the counter, once per affected transcript:
 --   * annotations INSERT, DELETE, and UPDATEs that change the author or
@@ -77,33 +85,31 @@ ALTER TABLE transcripts
     ADD CONSTRAINT transcripts_annotation_identity_revision_nonnegative
         CHECK (annotation_identity_revision >= 0);
 
-CREATE OR REPLACE FUNCTION annotation_targets_transcript(
+CREATE OR REPLACE FUNCTION annotation_target_transcript_ids(
     arg_owner_id UUID,
     arg_session_id TEXT,
     arg_entry_session_id TEXT,
     arg_target_transcript_id UUID,
-    arg_target_association_id TEXT,
-    arg_transcript_id UUID,
-    arg_transcript_owner_id UUID,
-    arg_transcript_local_id TEXT)
-RETURNS BOOLEAN
+    arg_target_association_id TEXT)
+RETURNS SETOF UUID
 LANGUAGE sql
 STABLE
+ROWS 2
 SET search_path = pg_catalog, public
 AS $$
-    SELECT arg_target_transcript_id IS NOT NULL
-             AND arg_target_transcript_id = arg_transcript_id
-        OR (arg_owner_id = arg_transcript_owner_id AND (
-                arg_session_id = arg_transcript_local_id
-                OR arg_entry_session_id = arg_transcript_local_id
-            ))
-        OR EXISTS (
-            SELECT 1
-            FROM transcript_associations ta
-            WHERE ta.owner_id = arg_owner_id
-              AND ta.association_id = arg_target_association_id
-              AND ta.transcript_id = arg_transcript_id
-        )
+    SELECT t.id
+    FROM transcripts t
+    WHERE t.id = arg_target_transcript_id
+    UNION
+    SELECT t.id
+    FROM transcripts t
+    WHERE t.owner_id = arg_owner_id
+      AND (t.local_id = arg_session_id OR t.local_id = arg_entry_session_id)
+    UNION
+    SELECT ta.transcript_id
+    FROM transcript_associations ta
+    WHERE ta.owner_id = arg_owner_id
+      AND ta.association_id = arg_target_association_id
 $$;
 
 CREATE OR REPLACE FUNCTION bump_annotation_identity_revision()
@@ -115,18 +121,16 @@ BEGIN
     IF TG_OP = 'INSERT' THEN
         UPDATE transcripts t
         SET annotation_identity_revision = t.annotation_identity_revision + 1
-        WHERE annotation_targets_transcript(
+        WHERE t.id IN (SELECT annotation_target_transcript_ids(
             NEW.owner_id, NEW.session_id, NEW.entry_session_id,
-            NEW.target_transcript_id, NEW.target_association_id,
-            t.id, t.owner_id, t.local_id);
+            NEW.target_transcript_id, NEW.target_association_id));
         RETURN NEW;
     ELSIF TG_OP = 'DELETE' THEN
         UPDATE transcripts t
         SET annotation_identity_revision = t.annotation_identity_revision + 1
-        WHERE annotation_targets_transcript(
+        WHERE t.id IN (SELECT annotation_target_transcript_ids(
             OLD.owner_id, OLD.session_id, OLD.entry_session_id,
-            OLD.target_transcript_id, OLD.target_association_id,
-            t.id, t.owner_id, t.local_id);
+            OLD.target_transcript_id, OLD.target_association_id));
         RETURN OLD;
     ELSE
         IF OLD.owner_id IS NOT DISTINCT FROM NEW.owner_id
@@ -140,14 +144,14 @@ BEGIN
         END IF;
         UPDATE transcripts t
         SET annotation_identity_revision = t.annotation_identity_revision + 1
-        WHERE annotation_targets_transcript(
+        WHERE t.id IN (
+            SELECT annotation_target_transcript_ids(
                 OLD.owner_id, OLD.session_id, OLD.entry_session_id,
-                OLD.target_transcript_id, OLD.target_association_id,
-                t.id, t.owner_id, t.local_id)
-           OR annotation_targets_transcript(
+                OLD.target_transcript_id, OLD.target_association_id)
+            UNION
+            SELECT annotation_target_transcript_ids(
                 NEW.owner_id, NEW.session_id, NEW.entry_session_id,
-                NEW.target_transcript_id, NEW.target_association_id,
-                t.id, t.owner_id, t.local_id);
+                NEW.target_transcript_id, NEW.target_association_id));
         RETURN NEW;
     END IF;
 END
@@ -167,14 +171,13 @@ AS $$
 BEGIN
     UPDATE transcripts t
     SET annotation_identity_revision = t.annotation_identity_revision + 1
-    WHERE EXISTS (
-        SELECT 1
+    WHERE t.id IN (
+        SELECT target.id
         FROM annotations a
-        WHERE a.owner_id = NEW.id
-          AND annotation_targets_transcript(
-              a.owner_id, a.session_id, a.entry_session_id,
-              a.target_transcript_id, a.target_association_id,
-              t.id, t.owner_id, t.local_id));
+        CROSS JOIN LATERAL annotation_target_transcript_ids(
+            a.owner_id, a.session_id, a.entry_session_id,
+            a.target_transcript_id, a.target_association_id) AS target(id)
+        WHERE a.owner_id = NEW.id);
     RETURN NEW;
 END
 $$;

@@ -34,7 +34,7 @@ var requiredMigration057Triggers = []string{
 }
 
 var requiredMigration057Functions = []string{
-	"annotation_targets_transcript",
+	"annotation_target_transcript_ids",
 	"bump_annotation_identity_revision",
 	"bump_annotation_identity_revision_for_author",
 	"bump_annotation_identity_revision_for_association",
@@ -85,7 +85,7 @@ func TestMigration057AnnotationIdentityRevisionStructure(t *testing.T) {
 		t.Fatal(err)
 	}
 	up := string(upBytes)
-	if fixture.Column.Table != "transcripts" {
+	if fixture.Column.Table != transcriptsTable {
 		t.Fatalf("migration 057 fixture column table = %q, want transcripts", fixture.Column.Table)
 	}
 	if !strings.Contains(up, fixture.Column.Definition) {

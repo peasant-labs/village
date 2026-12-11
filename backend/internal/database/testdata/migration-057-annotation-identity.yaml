@@ -16,7 +16,7 @@ triggers:
     events: AFTER INSERT OR DELETE
     function: bump_annotation_identity_revision_for_association
 functions:
-  - annotation_targets_transcript
+  - annotation_target_transcript_ids
   - bump_annotation_identity_revision
   - bump_annotation_identity_revision_for_author
   - bump_annotation_identity_revision_for_association

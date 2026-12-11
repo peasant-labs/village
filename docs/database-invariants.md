@@ -402,7 +402,7 @@ boundary are documented in
   change can make an existing annotation start or stop targeting that
   transcript under the association predicate without the annotation row
   changing; that bump is conservative by design. Targeting is the one
-  predicate `annotation_targets_transcript()` states, mirroring the three
+  predicate `annotation_target_transcript_ids()` states, mirroring the three
   predicates `CountTranscriptAnnotations` and
   `ListAnnotationsByTranscriptID` count by: the exact transcript UUID, the
   owner-scoped local session/entry id, and the owner-scoped association
@@ -412,17 +412,23 @@ boundary are documented in
   with the transaction that caused it. The triggers are row-level: a
   multi-row statement advances an affected transcript once per row, so the
   counter jumps by the row count; the client contract is equality only,
-  never arithmetic. A bulk annotation push therefore rescans the
-  transcript set once per pushed row; accepted at the current scale. Coverage scope is application writers: association
+  never arithmetic. The helper returns the targeted transcript ids, so each
+  targeting arm is an index lookup (the transcripts primary key, the
+  `(owner_id, local_id)` unique key, the association primary key) and a bump
+  never scans the transcript table; a profile change costs one lookup per
+  annotation of that author. Coverage scope is application writers: association
   UPDATE is impossible (the ledger is immutable since migration 028), so
   only INSERT and DELETE exist to track; no application query mutates a
   transcript's `owner_id` or `local_id`; and the per-viewer reveal clauses
   of `ListPublicOwnersForViewer` (a collective owner sees a member's
   profile through a consented membership or submission) are NOT tracked -
   the counter tracks the global identity (handle, display name, avatar,
-  discoverability), so a viewer gaining profile visibility through a
-  collective relationship alone does not advance it. That is a documented
-  scope gap; fan-out triggers per viewer relationship are a possible
+  discoverability), so a viewer gaining or losing profile visibility through
+  a collective relationship alone (a membership or submission that starts or
+  ends, an owner role granted or removed) does not advance it. A client that
+  trusts the revision therefore keeps the author view it last read for that
+  viewer - including a profile the viewer can no longer resolve - until a
+  tracked event advances the counter. That is a documented scope gap; fan-out triggers per viewer relationship are a possible
   follow-up decision and are not implemented. The legacy pull envelope
   does not carry the field. The down migration drops the triggers,
   functions, and column cleanly, but dropping the column while the new
