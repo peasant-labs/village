@@ -125,6 +125,7 @@ const transcripts = [
     conversation_turn_count: null,
     displayed_turn_count: 47,
     token_count: 96200,
+    legacyTokenCount: true,
     tool_call_count: 14,
     duration_ms: 2_280_000,
     git_branch: 'feature/lift',
@@ -306,6 +307,17 @@ function resolvedParent(row) {
 // to the viewer.
 const withheld = (row) => row.owner.kind !== 'profile'
 
+// A publish stores the token split and leaves token_count null, so the mock
+// serves that shape: each row's fixture total becomes tokens_in plus tokens_out.
+// A row marked legacyTokenCount keeps the older token_count-only shape.
+const tokenSplit = (row) => row.legacyTokenCount
+  ? { token_count: row.token_count, tokens_in: null, tokens_out: null }
+  : { token_count: null, tokens_in: Math.round(row.token_count * 0.8), tokens_out: row.token_count - Math.round(row.token_count * 0.8) }
+
+// The server's sort=tokens total (discoveryTokenTotalSQL in the backend's
+// transcripts.go): token_count, else the split sum, else absent.
+const tokenTotal = (t) => t.token_count ?? (t.tokens_in == null && t.tokens_out == null ? null : (t.tokens_in ?? 0) + (t.tokens_out ?? 0))
+
 const toListItem = (row, sessionOrigin) => ({
   transcript: {
     id: row.id,
@@ -321,7 +333,7 @@ const toListItem = (row, sessionOrigin) => ({
     turn_count: row.turn_count,
     conversation_turn_count: null,
     displayed_turn_count: row.displayed_turn_count,
-    token_count: row.token_count,
+    ...tokenSplit(row),
     blob_key: `blob-${row.id}`,
     blob_size_bytes: 0,
     schema_version: '0.1.0',
@@ -341,8 +353,6 @@ const toListItem = (row, sessionOrigin) => ({
     tool_call_count: row.tool_call_count,
     subagent_count: 0,
     duration_ms: row.duration_ms,
-    tokens_in: null,
-    tokens_out: null,
     subagents: null,
     diagnostics_warnings: null,
     diagnostics_partial: null,
@@ -479,7 +489,7 @@ const filterTranscripts = (url) => {
 
   rows = rows.slice().sort((a, b) => {
     if (sort === 'turns') return (b.transcript.displayed_turn_count || 0) - (a.transcript.displayed_turn_count || 0)
-    if (sort === 'tokens') return (b.transcript.token_count || 0) - (a.transcript.token_count || 0)
+    if (sort === 'tokens') return (tokenTotal(b.transcript) ?? -1) - (tokenTotal(a.transcript) ?? -1)
     return String(b.transcript.session_start || b.transcript.session_end || '').localeCompare(String(a.transcript.session_start || a.transcript.session_end || ''))
   })
 

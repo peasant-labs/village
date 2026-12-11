@@ -1,0 +1,85 @@
+# sort=tokens orders by a transcript's token total: token_count when present,
+# else tokens_in plus tokens_out with a missing side counted as zero, and NULL
+# (sorted last) when all three are absent. A publish stores the split and leaves
+# token_count NULL, so a row here carries whichever columns its arm needs.
+# Each row names the arm it proves; requiredTokenOrderArms in the test is the
+# deletion guard. expectedOrder lists every row in the order the listing must
+# return, ties broken by published_at then id as for every discovery sort.
+rows:
+  - arm: sum-beyond-bigint
+    name: sum_beyond_bigint
+    id: "bbbbbbbb-0000-4000-8000-000000000001"
+    visibility: public
+    publishedAtMs: 1700000000000
+    tokensIn: 9223372036854775807
+    tokensOut: 10
+  - arm: legacy-wins-over-split
+    name: legacy_wins_over_split
+    id: "bbbbbbbb-0000-4000-8000-000000000002"
+    visibility: public
+    publishedAtMs: 1700000001000
+    tokenCount: 5000
+    tokensIn: 100
+    tokensOut: 100
+  - arm: split-both
+    name: split_both
+    id: "bbbbbbbb-0000-4000-8000-000000000003"
+    visibility: public
+    publishedAtMs: 1700000002000
+    tokensIn: 3000
+    tokensOut: 1000
+  - arm: legacy-token-count
+    name: legacy_token_count
+    id: "bbbbbbbb-0000-4000-8000-000000000004"
+    visibility: public
+    publishedAtMs: 1700000003000
+    tokenCount: 3500
+  - arm: split-input-only
+    name: split_input_only
+    id: "bbbbbbbb-0000-4000-8000-000000000005"
+    visibility: public
+    publishedAtMs: 1700000004000
+    tokensIn: 2500
+  - arm: split-output-only
+    name: split_output_only
+    id: "bbbbbbbb-0000-4000-8000-000000000006"
+    visibility: public
+    publishedAtMs: 1700000005000
+    tokensOut: 2000
+  - arm: tie-published-at
+    name: tie_older
+    id: "bbbbbbbb-0000-4000-8000-000000000007"
+    visibility: public
+    publishedAtMs: 1700000006000
+    tokensIn: 1000
+    tokensOut: 500
+  - arm: tie-published-at
+    name: tie_newer
+    id: "bbbbbbbb-0000-4000-8000-000000000008"
+    visibility: public
+    publishedAtMs: 1700000007000
+    tokensIn: 500
+    tokensOut: 1000
+  - arm: explicit-zero
+    name: explicit_zero
+    id: "bbbbbbbb-0000-4000-8000-000000000009"
+    visibility: public
+    publishedAtMs: 1700000008000
+    tokensIn: 0
+    tokensOut: 0
+  - arm: all-absent
+    name: all_absent
+    id: "bbbbbbbb-0000-4000-8000-000000000010"
+    visibility: public
+    publishedAtMs: 1700000009000
+expectedOrder:
+  - sum_beyond_bigint
+  - legacy_wins_over_split
+  - split_both
+  - legacy_token_count
+  - split_input_only
+  - split_output_only
+  - tie_newer
+  - tie_older
+  - explicit_zero
+  - all_absent

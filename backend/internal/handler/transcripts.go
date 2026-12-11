@@ -2402,8 +2402,12 @@ func (h *Handler) ListTranscripts(w http.ResponseWriter, r *http.Request) {
 	// struct can't drift apart, so a migration's new column can never again
 	// silently serialize as null on this surface (the license_id regression), and
 	// a scan error is a loud 500 instead of a silently dropped row.
-	selectQuery := "SELECT DISTINCT " + transcriptSelectColumns + " " +
-		baseFrom + where + orderBy + fmt.Sprintf(" LIMIT $%d OFFSET $%d", argIdx, argIdx+1)
+	//
+	// The DISTINCT rows are ordered outside the subquery, under the same alias t:
+	// PostgreSQL lets SELECT DISTINCT order only by expressions in its select
+	// list, and the token total is an expression over selected columns.
+	selectQuery := "SELECT * FROM (SELECT DISTINCT " + transcriptSelectColumns + " " +
+		baseFrom + where + ") AS t" + orderBy + fmt.Sprintf(" LIMIT $%d OFFSET $%d", argIdx, argIdx+1)
 
 	// The counts and the page read describe one database snapshot: they run in a
 	// single read-only REPEATABLE READ transaction, so a publish or delete
@@ -2642,6 +2646,16 @@ func (h *Handler) ListTranscripts(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// discoveryTokenTotalSQL is a transcript's token total, from columns every row
+// already stores: the legacy token_count when present, else tokens_in plus
+// tokens_out, a missing side counting as zero, and NULL when all three are
+// absent so the row sorts last. A publish stores the split and leaves
+// token_count NULL, so ordering by token_count alone left every current row
+// unordered. The frontend's transcriptTokens (frontend/src/lib/format.ts) shows
+// the same total; the two change together. The sum is numeric because two
+// BIGINT columns can add past the BIGINT range.
+const discoveryTokenTotalSQL = "COALESCE(t.token_count::numeric, t.tokens_in::numeric + t.tokens_out::numeric, t.tokens_in::numeric, t.tokens_out::numeric)"
+
 // discoveryOrderClause returns the ORDER BY clause for the GET /api/v1/transcripts
 // discovery listing. Each sort mode keeps its user-selected primary column but
 // ends with two deterministic tie-breakers: published_at DESC then the primary
@@ -2657,12 +2671,14 @@ func (h *Handler) ListTranscripts(w http.ResponseWriter, r *http.Request) {
 // "turns" orders by displayed_turn_count, the number a row shows: the published
 // conversation turn count when measured, else the stored turn_count. The column
 // is generated in the database, so the order and the display cannot disagree.
+//
+// "tokens" orders by discoveryTokenTotalSQL, the transcript's token total.
 func discoveryOrderClause(sort string) string {
 	switch sort {
 	case "turns":
 		return " ORDER BY t.displayed_turn_count DESC NULLS LAST, t.published_at DESC, t.id DESC"
 	case "tokens":
-		return " ORDER BY t.token_count DESC NULLS LAST, t.published_at DESC, t.id DESC"
+		return " ORDER BY " + discoveryTokenTotalSQL + " DESC NULLS LAST, t.published_at DESC, t.id DESC"
 	case "duration":
 		return " ORDER BY t.duration_ms DESC NULLS LAST, t.published_at DESC, t.id DESC"
 	default:

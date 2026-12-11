@@ -47,6 +47,8 @@ type discoveryRow struct {
 	PublishedAtMs int64  `yaml:"publishedAtMs"`
 	TurnCount     *int32 `yaml:"turnCount"`
 	TokenCount    *int32 `yaml:"tokenCount"`
+	TokensIn      *int64 `yaml:"tokensIn"`
+	TokensOut     *int64 `yaml:"tokensOut"`
 	DurationMs    *int64 `yaml:"durationMs"`
 }
 
@@ -84,6 +86,34 @@ var discoveryCasesYAML []byte
 //go:embed testdata/discovery_pagination/snapshot_seed.yaml
 var discoverySnapshotSeedYAML []byte
 
+//go:embed testdata/discovery_pagination/token_order.yaml
+var discoveryTokenOrderYAML []byte
+
+// discoveryTokenOrderFixture is the token-total ordering corpus: rows that each
+// exercise one arm of discoveryTokenTotalSQL, and the order sort=tokens must
+// return them in.
+type discoveryTokenOrderFixture struct {
+	Rows []struct {
+		Arm          string `yaml:"arm"`
+		discoveryRow `yaml:",inline"`
+	} `yaml:"rows"`
+	ExpectedOrder []string `yaml:"expectedOrder"`
+}
+
+// requiredTokenOrderArms is the deletion guard: every arm of the token total
+// must keep a row. A named set, never a count.
+var requiredTokenOrderArms = []string{
+	"split-both",
+	"split-input-only",
+	"split-output-only",
+	"explicit-zero",
+	"legacy-token-count",
+	"legacy-wins-over-split",
+	"all-absent",
+	"tie-published-at",
+	"sum-beyond-bigint",
+}
+
 // discoveryInsertRow inserts one fully-controlled transcript (explicit id,
 // published_at, and optional metrics) attributed to the SYSTEM actor, satisfying
 // the migration-026 fail-closed publish trigger. It is the discovery analogue of
@@ -108,13 +138,13 @@ func discoveryInsertRow(t *testing.T, ctx context.Context, pool *pgxpool.Pool, o
 			id, owner_id, local_id, title, visibility, model_provider, model_name,
 			blob_key, blob_size_bytes, schema_version, content_hash, wrapped_data_key,
 			encryption_algorithm, key_version, published_at, turn_count, token_count, duration_ms,
-			project_hash
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+			project_hash, tokens_in, tokens_out
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
 	`,
 		toPgUUID(id), owner, row.Name, "t-"+row.Name, row.Visibility, "claude-code", "m-"+row.Name,
 		"blob/"+row.Name, int64(len(row.Name)), "0.1.0", hash, []byte("fixture-wrapped-data-key"),
 		"aes-256-gcm-random-nonce-v1", 1, time.UnixMilli(row.PublishedAtMs), row.TurnCount, row.TokenCount, row.DurationMs,
-		fixtureProjectHash(row.Name),
+		fixtureProjectHash(row.Name), row.TokensIn, row.TokensOut,
 	); err != nil {
 		t.Fatalf("discoveryInsertRow %q: insert: %v", row.Name, err)
 	}
@@ -351,5 +381,56 @@ func TestListTranscripts_CountPageSnapshot_RealPostgres(t *testing.T) {
 	}
 	if stored != 4 {
 		t.Fatalf("stored transcripts = %d, want 4; the barrier's competing publish did not commit, so the snapshot test is vacuous", stored)
+	}
+}
+
+// TestListTranscripts_TokenTotalOrder_RealPostgres proves sort=tokens orders by
+// the stored token total (token_count, else tokens_in plus tokens_out) rather
+// than by token_count alone, which a publish leaves NULL. Every arm of the
+// total has a row, and the exact order is stated in the fixture.
+func TestListTranscripts_TokenTotalOrder_RealPostgres(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in -short mode")
+	}
+	ctx := context.Background()
+	pool := govTestPool(t)
+	defer pool.Close()
+
+	owner := pullInsertUser(t, ctx, pool, 980803, "discovery-token-order-owner")
+	defer cleanupOwners(t, ctx, pool, owner)
+
+	fixture, err := decodeFixtureDocument[discoveryTokenOrderFixture](discoveryTokenOrderYAML)
+	if err != nil {
+		t.Fatalf("load the token order fixture: %v", err)
+	}
+	arms, idOf := map[string]bool{}, map[string]string{}
+	for _, row := range fixture.Rows {
+		if row.Name == "" || idOf[row.Name] != "" {
+			t.Fatalf("token order row has an empty or repeated name %q", row.Name)
+		}
+		arms[row.Arm], idOf[row.Name] = true, row.ID
+		discoveryInsertRow(t, ctx, pool, owner, row.discoveryRow)
+	}
+	for _, arm := range requiredTokenOrderArms {
+		if !arms[arm] {
+			t.Fatalf("token order fixture omits required arm %q", arm)
+		}
+	}
+	want := make([]string, 0, len(fixture.ExpectedOrder))
+	for _, name := range fixture.ExpectedOrder {
+		id, ok := idOf[name]
+		if !ok {
+			t.Fatalf("expectedOrder names %q, which is not a row", name)
+		}
+		want = append(want, id)
+	}
+	if len(want) != len(fixture.Rows) {
+		t.Fatalf("expectedOrder lists %d rows of %d; every row must have a stated position", len(want), len(fixture.Rows))
+	}
+
+	h := &Handler{pool: pool, queries: sqlc.New(pool)}
+	got := discoveryList(t, h, "discovery-token-order-owner", "tokens", 1, 25)
+	if !equalIDs(got.IDs, want) {
+		t.Fatalf("sort=tokens order = %v, want %v", got.IDs, want)
 	}
 }

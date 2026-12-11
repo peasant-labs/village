@@ -12,7 +12,7 @@
   wantClause: " ORDER BY t.displayed_turn_count DESC NULLS LAST, t.published_at DESC, t.id DESC"
 - name: tokens_sort
   sort: "tokens"
-  wantClause: " ORDER BY t.token_count DESC NULLS LAST, t.published_at DESC, t.id DESC"
+  wantClause: " ORDER BY COALESCE(t.token_count::numeric, t.tokens_in::numeric + t.tokens_out::numeric, t.tokens_in::numeric, t.tokens_out::numeric) DESC NULLS LAST, t.published_at DESC, t.id DESC"
 - name: duration_sort
   sort: "duration"
   wantClause: " ORDER BY t.duration_ms DESC NULLS LAST, t.published_at DESC, t.id DESC"
