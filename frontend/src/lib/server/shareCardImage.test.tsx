@@ -120,9 +120,15 @@ describe("share image route: fails closed", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.stubEnv("VILLAGE_INTERNAL_API_URL", "http://backend:8080/api/v1");
     vi.stubEnv("VILLAGE_PUBLIC_ORIGIN", "https://village.example");
-    vi.stubGlobal("fetch", vi.fn((_url: string, init?: RequestInit) => new Promise((_, reject) => {
-      init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
-    })));
+    // The API never answers. next/og loads its own WebAssembly through fetch from a
+    // data: URL, so that request goes to the real fetch.
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn((url: RequestInfo | URL, init?: RequestInit) => {
+      if ((url instanceof Request ? url.url : String(url)).startsWith("data:")) return realFetch(url, init);
+      return new Promise((_, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+      });
+    }));
     draw.mode = "ok";
     disk.fontsFail = false;
     if (generic.size === 0) {
