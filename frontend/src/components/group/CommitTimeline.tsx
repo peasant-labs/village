@@ -5,7 +5,7 @@ import { useQueries } from "@tanstack/react-query";
 import { GitCommitHorizontal, Loader2 } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { DataTable, Tag } from "@/lib/ft-ui";
+import { Button, ButtonGroup, DataTable, Tag } from "@/lib/ft-ui";
 import { api, isApiErrorStatus } from "@/lib/api";
 import { isNotConfigured } from "@/lib/queries/repositories";
 import type {
@@ -218,33 +218,20 @@ export default function CommitTimeline({
             </span>
           )}
           {/* Filter: all commits vs only those with ≥1 transcript. */}
-          <div className="inline-flex border border-rule overflow-hidden">
-            <button
-              type="button"
-              onClick={() => setOnlyMatched(false)}
-              aria-pressed={!onlyMatched}
-              className={`px-2.5 py-1 text-[length:var(--fs-label)] font-mono transition-colors cursor-pointer focus-mono ${
-                !onlyMatched
-                  ? "bg-ink text-canvas"
-                  : "text-ink-3 hover:text-ink hover:bg-surface-hover"
-              }`}
-            >
+          <ButtonGroup label="filter commits">
+            <Button type="button" size="sm" pressed={!onlyMatched} onClick={() => setOnlyMatched(false)}>
               All
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              onClick={() => setOnlyMatched(true)}
-              aria-pressed={onlyMatched}
+              size="sm"
+              pressed={onlyMatched}
               disabled={matchedCount === 0}
-              className={`px-2.5 py-1 text-[length:var(--fs-label)] font-mono border-l border-rule transition-colors cursor-pointer focus-mono disabled:opacity-50 disabled:cursor-not-allowed ${
-                onlyMatched
-                  ? "bg-ink text-canvas"
-                  : "text-ink-3 hover:text-ink hover:bg-surface-hover"
-              }`}
+              onClick={() => setOnlyMatched(true)}
             >
               With transcripts
-            </button>
-          </div>
+            </Button>
+          </ButtonGroup>
         </div>
       </div>
 

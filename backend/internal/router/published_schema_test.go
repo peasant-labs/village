@@ -24,7 +24,7 @@ func TestMountedSchemaMatchesPublishedReleaseAsset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fixture.Name != "published-village-api-0.50.0" || fixture.Module != "v0.69.0" {
+	if fixture.Name != "published-village-api-0.51.0" || fixture.Module != "v0.70.0" {
 		t.Fatal("published artifact identity changed; review the actual release before updating this fixture")
 	}
 	rec := httptest.NewRecorder()

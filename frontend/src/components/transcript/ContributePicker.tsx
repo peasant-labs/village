@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { cn } from "@/lib/utils";
+import { Button } from "@/lib/ft-ui";
 import { useGroups } from "@/lib/queries/groups";
 import { useBulkShareTranscripts } from "@/lib/queries/transcripts";
 import ConfirmContributeDialog from "@/components/transcript/ConfirmContributeDialog";
@@ -138,30 +139,17 @@ export default function ContributePicker({
           </div>
 
           <footer className="flex items-center justify-end gap-2 px-4 py-2.5 border-t border-rule">
-            <button
-              type="button"
-              onClick={onClose}
-              className={cn(
-                "inline-flex items-center gap-1.5 px-2.5 h-8 text-[length:var(--fs-body)] font-medium",
-                "border border-rule bg-surface text-ink",
-                "hover:bg-surface-hover focus-mono transition-colors cursor-pointer",
-              )}
-            >
+            <Button type="button" variant="ghost" onClick={onClose}>
               cancel
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant="primary"
               onClick={submit}
               disabled={!selected || share.isPending || !!confirmation}
-              className={cn(
-                "inline-flex items-center gap-1.5 px-2.5 h-8 text-[length:var(--fs-body)] font-medium",
-                "bg-mark text-mark-fg border border-mark",
-                "hover:opacity-90 focus-mono transition-opacity cursor-pointer",
-                "disabled:opacity-60 disabled:cursor-not-allowed",
-              )}
             >
               {share.isPending ? "contributing…" : "contribute"}
-            </button>
+            </Button>
           </footer>
         </div>
       </div>

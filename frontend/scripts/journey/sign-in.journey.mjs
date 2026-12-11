@@ -20,6 +20,7 @@ import { writeFileSync } from 'node:fs'
 import { test, expect } from './lib/fixtures.mjs'
 import { setScenario } from './lib/scenario.mjs'
 import { scanAxe, seriousViolations, expectTheme } from './lib/assertions.mjs'
+import { expectFairtradeDisabledButton } from './lib/disabled-button.mjs'
 
 const MARKETING = 'https://peasantlabs.org/'
 const MARKETING_LOGIN = `${MARKETING}?login`
@@ -417,7 +418,7 @@ test.describe('sign-in', () => {
     await expect(page.getByRole('dialog', { name: 'signing out' })).toBeVisible()
     await expect(dialog.getByRole('status')).toHaveText('waiting for the sign-out request.')
     await expect.poll(() => posts).toBe(1)
-    await expect(dialog.getByRole('button', { name: 'close dialog' })).toBeDisabled()
+    await expectFairtradeDisabledButton(dialog.getByRole('button', { name: 'close dialog' }))
     await page.evaluate(() => window.scrollTo(0, 0))
     const pending = testInfo.outputPath(`header-sign-out-pending-${theme}.png`)
     await page.screenshot({ path: pending, fullPage: false })

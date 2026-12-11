@@ -4,7 +4,7 @@ import { closed } from "@peasant-labs/fairtrade/closed-value";
 import { useState } from "react";
 import Link from "next/link";
 import { Pencil, Trash2 } from "lucide-react";
-import { Avatar, formatCount, ProviderName, Tag, VisibilityEye } from "@/lib/ft-ui";
+import { Avatar, Button, formatCount, ProviderName, Tag, VisibilityEye } from "@/lib/ft-ui";
 import { isHarness } from "@/lib/harness";
 import TranscriptEditDialog from "./TranscriptEditDialog";
 import ChildSessionDisclosure from "./ChildSessionDisclosure";
@@ -463,33 +463,20 @@ function Row({
           {confirmingDelete ? (
             <>
               <span className="font-mono text-[length:var(--fs-label)] text-ink-3">delete?</span>
-              <button
-                type="button"
-                disabled={del.isPending}
-                onClick={handleDelete}
-                className={cn(
-                  "inline-flex items-center gap-1 h-7 px-2 text-[11.5px] font-medium",
-                  "border border-danger/40 bg-danger-soft text-danger",
-                  "hover:bg-danger hover:text-danger-fg focus-mono transition-colors cursor-pointer",
-                  "disabled:opacity-50 disabled:cursor-not-allowed",
-                )}
-              >
+              <Button type="button" variant="danger" size="sm" disabled={del.isPending} onClick={handleDelete}>
                 {del.isPending ? "removing…" : "yes"}
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant="ghost"
+                size="sm"
                 onClick={(e) => {
                   e.preventDefault();
                   setConfirmingDelete(false);
                 }}
-                className={cn(
-                  "inline-flex items-center gap-1 h-7 px-2 text-[11.5px] font-medium",
-                  "border border-rule bg-surface text-ink-2",
-                  "hover:bg-surface-hover focus-mono transition-colors cursor-pointer",
-                )}
               >
                 cancel
-              </button>
+              </Button>
             </>
           ) : (
             <>

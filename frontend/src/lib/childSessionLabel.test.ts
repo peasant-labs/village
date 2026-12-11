@@ -1,7 +1,8 @@
-import { readFileSync, readdirSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { childSessionGroupLabel } from "@/lib/childSessions";
+import { SOURCE_ROOT, productionSourceFiles, sourcePath } from "@/test/productionSource";
 
 /**
  * ONE place decides how this app names the sessions a session started.
@@ -18,8 +19,6 @@ import { childSessionGroupLabel } from "@/lib/childSessions";
  * test would notice. Reading the source is what makes the rule hold for the
  * list nobody has written yet.
  */
-
-const SOURCE_ROOT = resolve(process.cwd(), "src");
 
 /** The one module allowed to write the wording. Named rather than counted, so
  *  a second producer fails by naming itself and moving the helper fails by
@@ -99,36 +98,15 @@ function codeWithoutComments(source: string): string {
   return code;
 }
 
-/** Every production source file. Tests, test support and fixtures are left
- *  out: they restate the wording on purpose, so that a change to what the code
- *  produces fails against an independent statement of it rather than quietly
- *  agreeing with itself. */
-function productionSourceFiles(dir: string, found: string[] = []): string[] {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      if (entry.name === "test" || entry.name === "testdata") continue;
-      productionSourceFiles(full, found);
-      continue;
-    }
-    if (!/\.tsx?$/.test(entry.name)) continue;
-    if (/\.test\.tsx?$/.test(entry.name)) continue;
-    found.push(full);
-  }
-  return found;
-}
-
-function posix(path: string): string {
-  return path.split(sep).join("/");
-}
-
 describe("the sessions one session started are named in exactly one place", () => {
-  const files = productionSourceFiles(SOURCE_ROOT);
+  // Tests, test support and fixtures restate the wording on purpose, so the
+  // walk leaves them out and a second producer fails against them.
+  const files = productionSourceFiles(/\.tsx?$/);
 
   it("reads real production source, so the guard can see a second producer at all", () => {
     // A guard that walked an empty tree would pass forever. This proves the
     // walk reaches the module that DOES produce the wording.
-    expect(files.map((file) => posix(relative(process.cwd(), file)))).toEqual(
+    expect(files.map((file) => sourcePath(file))).toEqual(
       expect.arrayContaining(THE_LABEL_HELPERS),
     );
   });
@@ -156,7 +134,7 @@ describe("the sessions one session started are named in exactly one place", () =
   it("is produced by the one label helper and by nothing else", () => {
     const producers = files
       .filter((file) => WORDING.test(codeWithoutComments(readFileSync(file, "utf8"))))
-      .map((file) => posix(relative(process.cwd(), file)))
+      .map((file) => sourcePath(file))
       .sort();
 
     expect(
