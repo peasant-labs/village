@@ -26,6 +26,28 @@ range, and re-run `pnpm install`.
 
 The dev server starts at `http://localhost:3000`. It expects the Go backend at `http://localhost:8080`.
 
+## Server-only environment
+
+Link previews (the share card shown when a public transcript link is pasted
+into X, Slack or Discord) are read by the Next server, not the browser. Two
+runtime variables, never exposed to client code, configure that path:
+
+- `VILLAGE_INTERNAL_API_URL`: the API base the Next server can reach, including
+  `/api/v1` (for example `http://backend:8080/api/v1` under Docker Compose, or
+  the private-network address in production).
+- `VILLAGE_PUBLIC_ORIGIN`: this site's public origin, for example
+  `https://village.peasantlabs.org`.
+
+If either is unset, preview routes fall back to the generic card and never
+throw. The server reads transcripts anonymously (no token or cookie), so only
+a transcript the API serves to anyone, `visibility` of `public`, ever yields
+preview data.
+
+The transcript page makes the same anonymous read to decide whether a visitor
+without a session may read it: a public transcript opens signed out, and
+anything else is sent to sign in. Without both variables nothing opens signed
+out, so every signed-out visitor is sent to sign in.
+
 ## Build
 
 ```sh
@@ -106,7 +128,8 @@ src/
 │   ├── publish/          # Publishing dashboard (API keys + CLI instructions)
 │   ├── transcripts/[id]/ # Transcript detail view
 │   ├── me/transcripts/   # User's library
-│   ├── groups/           # Collectives
+│   ├── collectives/      # Canonical collective pages
+│   ├── groups/           # Query-preserving redirects retained for the release window
 │   └── users/[username]/ # Public profile
 ├── components/
 │   ├── transcript/       # TranscriptCard, TranscriptViewer

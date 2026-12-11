@@ -3,14 +3,16 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, expect, it, vi } from "vitest";
 import RootPage from "@/app/page";
 import { AuthProvider } from "@/providers/AuthProvider";
-import { makeTranscriptFixture } from "@/test/transcriptRowFixture";
+import { asTranscriptListRow, makeTranscriptFixture } from "@/test/transcriptRowFixture";
+import { showHomeAsFlatList } from "@/test/mountedHomeRoute";
 import {
   loadGroupedHelperMountFixtures,
   memberItem,
   memberPageFor,
   memberUUID,
 } from "@/test/groupedHelperMountFixtures";
-import type { TranscriptListItem, User } from "@/lib/types";
+import type { User } from "@/lib/types";
+import { profileOwner } from "@/test/publicOwnerFixture";
 
 /**
  * Mounted evidence for the signed-in home route's helper-group exits.
@@ -48,7 +50,6 @@ afterEach(() => {
 const ownerTranscript = makeTranscriptFixture({
   id: OWNER_ID,
   local_id: "ses_ownerrow",
-  owner_id: "12345678-1234-4234-8234-123456789099",
   title: "owner session",
   project_hash: "1".repeat(64),
   project_name: "proj",
@@ -73,6 +74,19 @@ function installREST(): Calls {
     vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(String(input));
       if (url.pathname.endsWith("/auth/me")) return json(OWNER_USER);
+      // The home page's own totals and collectives, answered empty: this file
+      // is about the helper groups on its table.
+      if (url.pathname.endsWith("/users/me/stats")) {
+        return json({
+          total_transcripts: 1,
+          total_turns: 0,
+          total_duration_ms: 0,
+          total_tokens: 0,
+          pull_request_count: 0,
+        });
+      }
+      if (url.pathname.endsWith("/collectives")) return json([]);
+      if (url.pathname.endsWith("/users/me/collectives/contributions")) return json({ collectives: [] });
       if (url.pathname.endsWith("/transcripts")) {
         if (url.searchParams.get("view") === "grouped") {
           calls.grouped.push(url.search);
@@ -80,7 +94,8 @@ function installREST(): Calls {
             items: [
               {
                 kind: "transcript",
-                transcript: { session: ownerTranscript },
+                // The grouped reader validates the owner id as a UUID.
+                transcript: { owner: profileOwner({ ...OWNER_USER, id: "12345678-1234-4234-8234-123456789099" }), session: ownerTranscript },
                 helperGroups: [fixtures.groups.owner],
               },
               {
@@ -99,8 +114,15 @@ function installREST(): Calls {
             helperThreadTotal: fixtures.groups.owner.helperThreadCount + 1,
           });
         }
-        const item: TranscriptListItem = { transcript: ownerTranscript, tags: [], owner: OWNER_USER };
-        return json({ transcripts: [item], total: 1, agent_total: 0, page: 1, limit: 24 });
+        const item = asTranscriptListRow({ transcript: ownerTranscript, tags: [], owner: profileOwner(OWNER_USER) });
+        return json({
+          transcripts: [item],
+          total: 1,
+          agent_total: 0,
+          page: Number(url.searchParams.get("page") ?? 1),
+          per_page: Number(url.searchParams.get("per_page") ?? 25),
+          next_items: [],
+        });
       }
       if (url.pathname.includes("/transcript-groups/")) {
         calls.members.push(url.search);
@@ -139,19 +161,20 @@ async function renderHome(): Promise<void> {
 function groupTrigger(groupId: string): HTMLButtonElement {
   const root = document.querySelector<HTMLElement>(`.helper-group[data-group-id="${groupId}"]`);
   if (root == null) throw new Error(`helper group ${groupId} is not mounted on the home route`);
-  const button = root.querySelector<HTMLButtonElement>("button.helper-group-trigger");
+  const button = root.querySelector<HTMLButtonElement>("button.sgd-trigger");
   if (button == null) throw new Error(`helper group ${groupId} has no disclosure control`);
   return button;
 }
 
 it("home attaches the grouped helper group to its owner row and expands it in place", async () => {
+  window.history.replaceState({}, "", showHomeAsFlatList());
   const calls = installREST();
   await renderHome();
 
-  const panel = await screen.findByTestId("home-recent-sessions");
+  const panel = await screen.findByTestId("home-transcripts");
   // The flat owner row is still the row on screen.
   await waitFor(() =>
-    expect(panel.querySelector(`a[href="/transcripts/${OWNER_ID}"]`)).not.toBeNull(),
+    expect(panel.querySelector(`a[href="/transcripts/${OWNER_ID}?in=home"]`)).not.toBeNull(),
   );
   expect(calls.grouped).toHaveLength(1);
 

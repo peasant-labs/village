@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/peasant-labs/schema"
+	schemaRoute "github.com/peasant-labs/schema/route"
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 	"github.com/peasant-labs/village/backend/internal/projectname"
 )
@@ -23,8 +24,8 @@ func (h *Handler) RegisterTranscriptBrowseRoutes(r chi.Router) {
 			panic(err)
 		}
 	}
-	r.With(h.AuthOptional).Get("/transcripts", h.ListTranscripts)
-	r.With(h.AuthOptional).Get("/transcript-groups/{groupId}/members", h.ListHelperMembers)
+	r.With(h.AuthOptional).Get(MountPattern(schemaRoute.VillageListTranscripts), h.ListTranscripts)
+	r.With(h.AuthOptional).Get(MountPattern(schemaRoute.VillageListTranscriptGroupMembers), h.ListHelperMembers)
 }
 
 func (h *Handler) listGroupedTranscripts(w http.ResponseWriter, r *http.Request) {
@@ -66,6 +67,7 @@ func (h *Handler) listGroupedTranscripts(w http.ResponseWriter, r *http.Request)
 // inferred parent availability or a re-count of the transcript's turns.
 func groupedSessionFromTranscript(row sqlc.Transcript, resolved projectname.Resolved) (schema.VillageTranscript, error) {
 	var session schema.VillageTranscript
+	transcriptID := uuidFromPg(row.ID).String()
 	// Reuse the existing public projection and its privacy policy. JSONB
 	// fields must remain JSON rather than the []byte base64 representation.
 	projected := listTranscriptResponse(row, resolved)
@@ -75,10 +77,10 @@ func groupedSessionFromTranscript(row sqlc.Transcript, resolved projectname.Reso
 		Warnings  json.RawMessage `json:"diagnostics_warnings"`
 	}{projected, row.Subagents, row.DiagnosticsWarnings})
 	if err != nil {
-		return session, fmt.Errorf("handler.groupedSessionFromTranscript: stored transcript metadata could not be encoded during grouped projection; no rows returned; retry after repairing the stored metadata through an explicit owner update: %w", err)
+		return session, fmt.Errorf("handler.groupedSessionFromTranscript: stored transcript metadata for transcript %s could not be encoded during grouped projection; no rows returned; retry after the deployed contract and the stored metadata agree: %w", transcriptID, err)
 	}
 	if err := json.Unmarshal(encoded, &session); err != nil {
-		return session, fmt.Errorf("handler.groupedSessionFromTranscript: encoded transcript metadata could not be decoded into the canonical session during grouped projection; no rows returned; retry after repairing the stored metadata through an explicit owner update: %w", err)
+		return session, fmt.Errorf("handler.groupedSessionFromTranscript: encoded transcript metadata for transcript %s could not be decoded into the canonical session during grouped projection; no rows returned; retry after the deployed contract and the stored metadata agree: %w", transcriptID, err)
 	}
 	// Nullable graph/count columns are the validated durable projection, not
 	// inferred parent availability or a re-count of the transcript's turns.
@@ -92,7 +94,7 @@ func groupedSessionFromTranscript(row sqlc.Transcript, resolved projectname.Reso
 	}
 	session.Purpose = schema.SessionPurpose(row.SessionPurpose.String)
 	if err := json.Unmarshal(row.SessionRelationships, &session.Relationships); err != nil {
-		return session, fmt.Errorf("handler.groupedSessionFromTranscript: stored session relationships could not be decoded during grouped projection; no rows returned; retry after repairing the stored metadata through an explicit owner update: %w", err)
+		return session, fmt.Errorf("handler.groupedSessionFromTranscript: stored session relationships for transcript %s could not be decoded during grouped projection; no rows returned; retry after the deployed contract and the stored metadata agree: %w", transcriptID, err)
 	}
 	return session, nil
 }
@@ -109,10 +111,21 @@ func (h *Handler) resolveGroupedTranscripts(ctx context.Context, request Grouped
 		viewer = user.PgID()
 	}
 	tags := append([]string{}, request.Tags...)
+	filters := listFilterRequest{OwnerName: request.Owner, Org: request.Org, ProjectHash: request.ProjectHash}
+	if request.Project != "" {
+		filters.Project = "%" + request.Project + "%"
+	}
+	if request.Repository != "" {
+		filters.Repository = "%" + request.Repository + "%"
+	}
+	filter, err := h.resolveOwnerFilter(ctx, GetUser(ctx), filters)
+	if err != nil {
+		return GroupedScopeResult{}, err
+	}
 	rows, err := sqlc.New(h.pool).ListGroupedTranscriptCandidates(ctx, sqlc.ListGroupedTranscriptCandidatesParams{
 		ViewerID: viewer, SearchText: request.Query, SearchPattern: "%" + request.Query + "%", Provider: request.Provider,
-		OwnerName: request.Owner, ProjectName: request.Project, ProjectPattern: "%" + request.Project + "%", ProjectHash: request.ProjectHash,
-		Repository: request.Repository, RepositoryPattern: "%" + request.Repository + "%", Org: request.Org, Tags: tags, Origin: request.Origin,
+		FilterByOwner: filter.Active, FilterOwnerIds: filter.OwnerIDs, ProjectName: request.Project, ProjectPattern: "%" + request.Project + "%", ProjectHash: request.ProjectHash,
+		Repository: request.Repository, RepositoryPattern: "%" + request.Repository + "%", Tags: tags, Origin: request.Origin,
 	})
 	if err != nil {
 		return GroupedScopeResult{}, fmt.Errorf("handler.resolveGroupedTranscripts: selected SQL read failed; retry after checking migrated database: %w", err)
@@ -122,13 +135,33 @@ func (h *Handler) resolveGroupedTranscripts(ctx context.Context, request Grouped
 		keys = append(keys, projectIdentityKey{OwnerID: row.OwnerID, ProjectHash: row.ProjectHash})
 	}
 	projects := h.resolveProjectIdentities(ctx, keys)
+	ownerIDs := make([]pgtype.UUID, 0, len(rows))
+	for _, row := range rows {
+		ownerIDs = append(ownerIDs, row.OwnerID)
+	}
+	owners, err := h.resolvePublicOwners(ctx, GetUser(ctx), ownerIDs)
+	if err != nil {
+		return GroupedScopeResult{}, fmt.Errorf("handler.resolveGroupedTranscripts: owner profile visibility could not be read; no rows returned; retry the list: %w", err)
+	}
+	parents, err := h.resolveParentTranscriptsOf(ctx, GetUser(ctx), rows)
+	if err != nil {
+		return GroupedScopeResult{}, fmt.Errorf("handler.resolveGroupedTranscripts: parent sessions could not be resolved; no rows returned; retry the list: %w", err)
+	}
 	result := GroupedScopeResult{Rows: []schema.VillageSessionRow{}}
 	for _, row := range rows {
 		session, err := groupedSessionFromTranscript(row, projects[projectIdentityKey{OwnerID: row.OwnerID, ProjectHash: row.ProjectHash}])
 		if err != nil {
-			return GroupedScopeResult{}, err
+			// A row that cannot be projected fails the read instead of disappearing:
+			// a silently shorter list would misstate what the route selected. Name
+			// the transcript and the cause so an operator can find the row, and keep
+			// the shared failure shape the other grouped reads already answer with.
+			return GroupedScopeResult{}, &GroupedScopeError{Status: 500, Message: fmt.Sprintf(
+				"handler.resolveGroupedTranscripts refused the grouped read: stored transcript metadata for transcript %s could not be projected into the canonical response; no transcript list or members were returned and nothing was changed; retry after the deployed contract and the stored metadata agree: %v",
+				uuidFromPg(row.ID).String(), err)}
 		}
-		result.Rows = append(result.Rows, schema.VillageSessionRow{Session: session})
+		session.ParentTranscriptID = parents.of(row.ID)
+		withholdSessionRepository(&session, owners.of(row.OwnerID))
+		result.add(schema.VillageSessionRow{Session: session, Owner: owners.of(row.OwnerID)}, row.OwnerID)
 	}
 	return result, nil
 }

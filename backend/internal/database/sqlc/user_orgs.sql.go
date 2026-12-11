@@ -26,6 +26,32 @@ func (q *Queries) DeleteStaleUserOrgs(ctx context.Context, arg DeleteStaleUserOr
 	return err
 }
 
+const deleteUserOrgsOutsideSnapshot = `-- name: DeleteUserOrgsOutsideSnapshot :exec
+DELETE FROM user_github_orgs
+WHERE user_id = $1 AND NOT (lower(org_login) = ANY($2::text[]))
+`
+
+type DeleteUserOrgsOutsideSnapshotParams struct {
+	UserID  pgtype.UUID `db:"user_id" json:"user_id"`
+	Column2 []string    `db:"column_2" json:"column_2"`
+}
+
+func (q *Queries) DeleteUserOrgsOutsideSnapshot(ctx context.Context, arg DeleteUserOrgsOutsideSnapshotParams) error {
+	_, err := q.db.Exec(ctx, deleteUserOrgsOutsideSnapshot, arg.UserID, arg.Column2)
+	return err
+}
+
+const getGitHubOrgSyncGenerationForUpdate = `-- name: GetGitHubOrgSyncGenerationForUpdate :one
+SELECT github_org_sync_generation FROM users WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) GetGitHubOrgSyncGenerationForUpdate(ctx context.Context, id pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, getGitHubOrgSyncGenerationForUpdate, id)
+	var github_org_sync_generation int64
+	err := row.Scan(&github_org_sync_generation)
+	return github_org_sync_generation, err
+}
+
 const getOrgStats = `-- name: GetOrgStats :one
 SELECT
     ugo.org_login,
@@ -115,6 +141,21 @@ func (q *Queries) HasUserVisibleOrg(ctx context.Context, arg HasUserVisibleOrgPa
 	return has_org, err
 }
 
+const issueGitHubOrgSyncGeneration = `-- name: IssueGitHubOrgSyncGeneration :one
+UPDATE users SET github_org_sync_generation = github_org_sync_generation + 1
+WHERE id = $1 AND github_org_sync_generation < 9223372036854775807
+RETURNING github_org_sync_generation
+`
+
+// Allocate before external I/O. An empty or failed newer fetch still fences
+// older responses. Never wrap an exhausted generation or recreate a user.
+func (q *Queries) IssueGitHubOrgSyncGeneration(ctx context.Context, id pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, issueGitHubOrgSyncGeneration, id)
+	var github_org_sync_generation int64
+	err := row.Scan(&github_org_sync_generation)
+	return github_org_sync_generation, err
+}
+
 const listOrgMembers = `-- name: ListOrgMembers :many
 SELECT
     u.id,
@@ -200,6 +241,35 @@ func (q *Queries) ListUserAllOrgs(ctx context.Context, userID pgtype.UUID) ([]Li
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUserIDsWithVisibleOrg = `-- name: ListUserIDsWithVisibleOrg :many
+SELECT DISTINCT user_id FROM user_github_orgs
+WHERE lower(org_login) = lower($1::text) AND visible = true
+`
+
+// The accounts that show one organization, for the transcript lists' org
+// filter. The handler keeps only the accounts the viewer may see as a profile
+// (ListPublicOwnersForViewer) before filtering, so the filter cannot tie an
+// anonymous owner's transcripts to an organization.
+func (q *Queries) ListUserIDsWithVisibleOrg(ctx context.Context, orgLogin string) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listUserIDsWithVisibleOrg, orgLogin)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []pgtype.UUID{}
+	for rows.Next() {
+		var user_id pgtype.UUID
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

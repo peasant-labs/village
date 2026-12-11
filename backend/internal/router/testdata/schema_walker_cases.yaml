@@ -1,0 +1,117 @@
+- name: nullable array response is derived as a list route
+  why: >
+    JSON Schema 2020-12 allows type to be an array of strings such as
+    ["array", "null"]. A 2xx response with that type must still be derived as
+    a list route.
+  mode: list_routes
+  document: |
+    {
+      "paths": {
+        "/items": {
+          "get": {
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {"type": ["array", "null"]}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  want_routes:
+    - method: GET
+      path: /items
+  want_error: []
+
+- name: nullable closed object request body is derived as closed
+  why: >
+    A request body typed ["object", "null"] with additionalProperties false must
+    be derived as a closed request body rather than failing schema decoding.
+  mode: closed_bodies
+  document: |
+    {
+      "paths": {
+        "/items": {
+          "post": {
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": ["object", "null"],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  want_routes:
+    - method: POST
+      path: /items
+  want_error: []
+
+- name: two-hop ref cycle is reported
+  why: >
+    Resolving one $ref hop at a time with every hop recorded in the seen set
+    ensures a cycle of two or more hops is detected and reported as an error.
+  mode: list_routes
+  document: |
+    {
+      "paths": {
+        "/items": {
+          "get": {
+            "responses": {
+              "200": {
+                "content": {
+                  "application/json": {
+                    "schema": {"$ref": "#/components/schemas/A"}
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "components": {
+        "schemas": {
+          "A": {"$ref": "#/components/schemas/B"},
+          "B": {"$ref": "#/components/schemas/A"}
+        }
+      }
+    }
+  want_routes: []
+  want_error:
+    - "GET /items"
+    - "$ref cycle"
+
+- name: invalid schema type is reported
+  why: >
+    A schema whose type is neither a string nor an array of strings must fail
+    with the operation and reason instead of being skipped silently.
+  mode: closed_bodies
+  document: |
+    {
+      "paths": {
+        "/items": {
+          "post": {
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {"type": 42, "additionalProperties": false}
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  want_routes: []
+  want_error:
+    - "POST /items"
+    - "schema type must be a string or array of strings"

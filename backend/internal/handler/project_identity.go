@@ -10,7 +10,6 @@ package handler
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/peasant-labs/schema"
 
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 	"github.com/peasant-labs/village/backend/internal/projectname"
@@ -113,6 +113,17 @@ type projectIdentityKey struct {
 // answer — the resolver's last-resort synthesis from the hash — so a caller never
 // has to invent a fallback of its own.
 func (h *Handler) resolveProjectIdentities(ctx context.Context, keys []projectIdentityKey) map[projectIdentityKey]projectname.Resolved {
+	return h.resolveProjectIdentitiesFrom(ctx, h.queries, keys)
+}
+
+// projectIdentityReader is the one read the resolver needs, so a caller inside a
+// transaction resolves names from the same snapshot as the rest of its reads.
+type projectIdentityReader interface {
+	ListOwnerProjectIdentities(ctx context.Context, arg sqlc.ListOwnerProjectIdentitiesParams) ([]sqlc.ListOwnerProjectIdentitiesRow, error)
+}
+
+// resolveProjectIdentitiesFrom is resolveProjectIdentities over a chosen reader.
+func (h *Handler) resolveProjectIdentitiesFrom(ctx context.Context, reader projectIdentityReader, keys []projectIdentityKey) map[projectIdentityKey]projectname.Resolved {
 	resolved := map[projectIdentityKey]projectname.Resolved{}
 	if len(keys) == 0 {
 		return resolved
@@ -134,7 +145,7 @@ func (h *Handler) resolveProjectIdentities(ctx context.Context, keys []projectId
 	}
 
 	if len(hashes) > 0 {
-		rows, err := h.queries.ListOwnerProjectIdentities(ctx, sqlc.ListOwnerProjectIdentitiesParams{
+		rows, err := reader.ListOwnerProjectIdentities(ctx, sqlc.ListOwnerProjectIdentitiesParams{
 			OwnerIds:      ownerIDs,
 			ProjectHashes: hashes,
 		})
@@ -217,11 +228,7 @@ func (h *Handler) SetProjectDisplayName(w http.ResponseWriter, r *http.Request) 
 	var body struct {
 		DisplayName string `json:"display_name"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest,
-			"the request body is not the JSON object this route expects: renaming a project needs an object with a "+
-				"display_name string, because the name is the only thing this route changes. Rejected while decoding the "+
-				"body, before anything was stored, so the project is unchanged. Send {\"display_name\": \"...\"}")
+	if !h.decodeContractBody(w, r, opSetProjectDisplayName, &body) {
 		return
 	}
 
@@ -324,22 +331,13 @@ func (h *Handler) writeResolvedProject(ctx context.Context, w http.ResponseWrite
 	writeJSON(w, http.StatusOK, resolvedProjectPayload(projectHash, resolved))
 }
 
-// resolvedProject is the project-identity envelope every project-aware response
-// carries. project_hash stays on it because the hash, not the name, is what a
-// client routes and groups by.
-type resolvedProject struct {
-	ProjectHash string                 `json:"project_hash"`
-	DisplayName string                 `json:"project_display_name"`
-	NameSource  projectname.NameSource `json:"project_name_source"`
-	RemoteLabel string                 `json:"project_remote_label"`
-}
-
-func resolvedProjectPayload(projectHash string, resolved projectname.Resolved) resolvedProject {
-	return resolvedProject{
-		ProjectHash: projectHash,
-		DisplayName: resolved.DisplayName,
-		NameSource:  resolved.Source,
-		RemoteLabel: resolved.RemoteLabel,
+// resolvedProjectPayload keeps the hash, not the name, as the routing key.
+func resolvedProjectPayload(projectHash string, resolved projectname.Resolved) schema.VillageResolvedProject {
+	return schema.VillageResolvedProject{
+		ProjectHash:        schema.ProjectHash(projectHash),
+		ProjectDisplayName: resolved.DisplayName,
+		ProjectNameSource:  schema.VillageProjectNameSource(resolved.Source),
+		ProjectRemoteLabel: resolved.RemoteLabel,
 	}
 }
 
@@ -351,22 +349,8 @@ func projectNotFoundForOwnerMessage(projectHash string) string {
 		projectHash)
 }
 
-// ProjectCollectiveRollupEntry is one collective in a project's roll-up.
-//
-// It carries NO share counters. The roll-up is restricted to APPROVED shares, and
-// the pending and rejected tallies are the owner's alone by user ratification —
-// this page can be loaded by a non-owner, so surfacing them here would be a
-// disclosure change rather than a convenience. TranscriptCount is therefore the
-// count of that collective's APPROVED transcripts from this project, and the only
-// count the shape admits.
-type ProjectCollectiveRollupEntry struct {
-	ID              pgtype.UUID `json:"id"`
-	Name            string      `json:"name"`
-	Description     pgtype.Text `json:"description"`
-	LinkedGithubOrg pgtype.Text `json:"linked_github_org"`
-	TranscriptCount int32       `json:"transcript_count"`
-}
-
+// The roll-up carries no share counters because pending and rejected tallies
+// are private to the owner. Its transcript count includes approved shares only.
 // projectCollectiveRollup answers which collectives hold this project's accepted
 // transcripts, as this viewer may see them.
 //
@@ -376,7 +360,7 @@ type ProjectCollectiveRollupEntry struct {
 // row; it must never add, relax, or second-guess a visibility rule, because a
 // second copy of that predicate is exactly the drift the single query exists to
 // prevent.
-func (h *Handler) projectCollectiveRollup(ctx context.Context, ownerID pgtype.UUID, projectHash string, viewerID pgtype.UUID, viewerIsOwner bool) ([]ProjectCollectiveRollupEntry, error) {
+func (h *Handler) projectCollectiveRollup(ctx context.Context, ownerID pgtype.UUID, projectHash string, viewerID pgtype.UUID, viewerIsOwner bool) ([]schema.VillageProjectCollective, error) {
 	rows, err := h.queries.ListProjectCollectiveRollup(ctx, sqlc.ListProjectCollectiveRollupParams{
 		OwnerID:       ownerID,
 		ProjectHash:   projectHash,
@@ -386,17 +370,26 @@ func (h *Handler) projectCollectiveRollup(ctx context.Context, ownerID pgtype.UU
 	if err != nil {
 		return nil, err
 	}
-	entries := make([]ProjectCollectiveRollupEntry, 0, len(rows))
+	entries := make([]schema.VillageProjectCollective, 0, len(rows))
 	for _, row := range rows {
-		entries = append(entries, ProjectCollectiveRollupEntry{
-			ID:              row.ID,
+		entries = append(entries, schema.VillageProjectCollective{
+			ID:              villageUUID(row.ID),
 			Name:            row.Name,
-			Description:     row.Description,
-			LinkedGithubOrg: row.LinkedGithubOrg,
+			Description:     pgTextToStringPtr(row.Description),
+			LinkedGithubOrg: pgTextToStringPtr(row.LinkedGithubOrg),
 			TranscriptCount: row.TranscriptCount,
 		})
 	}
 	return entries, nil
+}
+
+// userProjectResponse keeps transcriptResponse because the schema transcript
+// has a different JSON field order.
+type userProjectResponse struct {
+	Collectives []schema.VillageProjectCollective `json:"collectives"`
+	Owner       schema.VillagePublicOwner         `json:"owner"`
+	Project     schema.VillageResolvedProject     `json:"project"`
+	Transcripts []transcriptResponse              `json:"transcripts"`
 }
 
 // GetUserProject serves one user's project page: who owns it, what it is called,
@@ -501,16 +494,23 @@ func (h *Handler) GetUserProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	parents, err := h.resolveParentTranscriptsOf(r.Context(), viewer, transcripts)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError,
+			"the project's transcripts could not be listed: their parent sessions could not be resolved. Nothing was "+
+				"disclosed and nothing changed. Retry the request, and if it persists check that the database is reachable")
+		return
+	}
 	responses := make([]transcriptResponse, 0, len(transcripts))
 	for _, t := range transcripts {
-		responses = append(responses, projectPageTranscriptResponse(t, resolved))
+		responses = append(responses, projectPageTranscriptResponse(t, resolved).withParent(parents.of(t.ID)))
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"project":     resolvedProjectPayload(projectHash, resolved),
-		"owner":       target,
-		"transcripts": responses,
-		"collectives": collectives,
+	writeJSON(w, http.StatusOK, userProjectResponse{
+		Project:     resolvedProjectPayload(projectHash, resolved),
+		Owner:       publicProfileOfUser(target),
+		Transcripts: responses,
+		Collectives: collectives,
 	})
 }
 

@@ -7,14 +7,16 @@ import { AuthProvider } from "@/providers/AuthProvider";
 import {
   installHomeRouteREST,
   renderAppRoute,
+  showHomeAsFlatList,
 } from "@/test/mountedHomeRoute";
 import {
   installProjectRouteREST,
   renderProjectRoute,
 } from "@/test/mountedProjectRoute";
-import { makeTranscriptFixture } from "@/test/transcriptRowFixture";
+import { asTranscriptListRow, makeTranscriptFixture } from "@/test/transcriptRowFixture";
 import type { HomeTranscriptCase } from "@/test/homePageFixtures";
-import type { TranscriptListItem, TranscriptListResponse, User } from "@/lib/types";
+import type { TranscriptListItem, TranscriptListResponse } from "@/lib/types";
+import { profileOwner } from "@/test/publicOwnerFixture";
 import {
   loadChildSessionGroupingFixtures,
   type ChildSessionGroupingCase,
@@ -30,7 +32,10 @@ import {
   chippedParentIDs,
   flush,
   linkedIDs,
+  transcriptLinkSelector,
 } from "@/test/childSessionDom";
+import { resolvedParentTranscriptIDs } from "@/test/parentTranscriptFixture";
+import { ChildSessionDisclosureTestId } from "@/components/transcript/childSessionDisclosureTestId";
 
 /**
  * Mounted evidence for a session that another session started.
@@ -43,15 +48,15 @@ import {
  *              There is NO control to reveal what was folded: a browse card
  *              names no parent, so a count hanging off one card would ask a
  *              visitor to guess which card it belonged to.
- *   /          a signed-in visitor's own home. Its recent-sessions list hangs
- *              an expandable chip off the row that started them.
+ *   /          a signed-in visitor's own home. Its table hangs an expandable
+ *              chip inside the title cell of the row that started them.
  *   /users/{username}/projects/{projectHash}   the same chip.
  *   /users/{username}   a person's library, where the chip hangs off the row
  *              inside the project group both sessions belong to.
  *
  * The collective surfaces -- a collective's contributions read as a list and by
- * repository, the review queue of a curated collective, a member's own
- * contributions and the contribute selection tree -- are mounted in
+ * repository, the review queue of a curated collective, and a member's own
+ * contributions -- are mounted in
  * src/mountedChildSessionGroupingCollective.test.tsx, from this same corpus.
  *
  * The permutations live in src/testdata/child-session-grouping.yaml, and each
@@ -93,9 +98,10 @@ afterEach(() => {
  * row are one unit, and the row closes up underneath it.
  *
  * `visibleRows` is passed rather than derived because the surfaces differ: a
- * project page lists every row that kept its place, and home shows the first
- * few groups. Each case states its own answer for the surface it is asserted
- * on, so neither assertion has to re-implement the rule it is checking.
+ * project page lists every row that kept its place in server order, and home
+ * ranks the groups by the newest row in each. Each case states its own answer
+ * for the surface it is asserted on, so neither assertion has to re-implement
+ * the rule it is checking.
  */
 async function assertChips(
   testCase: ChildSessionGroupingCase,
@@ -153,7 +159,7 @@ async function assertChips(
   // changing every list in the app.
   const chipParents = new Set(shownGroups.map((group) => group.parent));
   for (const row of visibleRows.filter((name) => !chipParents.has(name))) {
-    const anchor = listRoot.querySelector<HTMLAnchorElement>(`a[href="/transcripts/${row}"]`);
+    const anchor = listRoot.querySelector<HTMLAnchorElement>(transcriptLinkSelector(row));
     if (anchor == null) throw new Error(`${testCase.name}: ${row} is not on screen`);
     expect(
       anchor.parentElement!.className,
@@ -168,13 +174,17 @@ function agentRow(id: string): ChildSessionRow {
   return { name: id, ownerID: "owner-agent", localID: id, parentSessionID: null };
 }
 
-function wireItem(row: ChildSessionRow, sessionOrigin: "user" | "agent" = "user"): TranscriptListItem {
+function wireItem(
+  row: ChildSessionRow,
+  sessionOrigin: "user" | "agent" = "user",
+  parentTranscriptID: string | null = null,
+): TranscriptListItem {
   return {
     transcript: makeTranscriptFixture({
       id: row.name,
-      owner_id: row.ownerID,
       local_id: row.localID,
       parent_session_id: row.parentSessionID,
+      parent_transcript_id: parentTranscriptID,
       title: `Session ${row.name}`,
       project_name: "commons-grouping",
       // Fixed across every wired row so Fairtrade's own hash-keyed card
@@ -185,36 +195,40 @@ function wireItem(row: ChildSessionRow, sessionOrigin: "user" | "agent" = "user"
       session_origin: sessionOrigin,
     }),
     tags: [],
-    owner: {
-      id: row.ownerID,
-      github_username: row.ownerID,
-      display_name: row.ownerID,
-      avatar_url: null,
-    } as unknown as User,
+    owner: profileOwner({ id: row.ownerID, github_username: row.ownerID, display_name: row.ownerID }),
   };
+}
+
+/** The parent the server resolves for each row, within that row's owner. */
+function parentsOf(testCase: ChildSessionGroupingCase): Map<string, string | null> {
+  return resolvedParentTranscriptIDs(
+    testCase.rows.map((row) => ({ id: row.name, ownerID: row.ownerID, localID: row.localID, parentSessionID: row.parentSessionID })),
+  );
 }
 
 function listResponse(testCase: ChildSessionGroupingCase): TranscriptListResponse {
   return {
-    transcripts: testCase.rows.map((row) => wireItem(row)),
+    transcripts: testCase.rows.map((row) => asTranscriptListRow(wireItem(row, "user", parentsOf(testCase).get(row.name) ?? null))),
     // The server's own count for the active filters. A case whose result set is
     // larger than one response reports more than it carries, which is what the
     // real paged endpoint does.
     total: testCase.serverTotal,
     agent_total: testCase.agentSessions.length,
     page: 1,
-    limit: 24,
+    per_page: 25,
+    next_items: [],
   };
 }
 
 /** The `origin=agent` scope, which the server serves separately. */
 function agentListResponse(testCase: ChildSessionGroupingCase): TranscriptListResponse {
   return {
-    transcripts: testCase.agentSessions.map((id) => wireItem(agentRow(id), "agent")),
+    transcripts: testCase.agentSessions.map((id) => asTranscriptListRow(wireItem(agentRow(id), "agent"))),
     total: testCase.agentSessions.length,
     agent_total: testCase.agentSessions.length,
     page: 1,
-    limit: 24,
+    per_page: 25,
+    next_items: [],
   };
 }
 
@@ -230,7 +244,7 @@ function installExploreREST(testCase: ChildSessionGroupingCase): void {
     const url = String(input);
     if (url.includes("/auth/me")) return jsonResponse({ error: "not signed in" }, 401);
     if (url.includes("/tags/popular")) return jsonResponse([]);
-    if (url.includes("/groups/search")) return jsonResponse({ collectives: [] });
+    if (url.includes("/collectives/search")) return jsonResponse({ collectives: [] });
     if (url.includes("/transcripts")) {
       if (url.includes("origin=agent")) return jsonResponse(agentListResponse(testCase));
       return jsonResponse(listResponse(testCase));
@@ -306,8 +320,8 @@ describe("discovery folds a started session away and offers no control", () => {
         chippedParentIDs(),
         `${testCase.name}: discovery must offer no control for the sessions it folded away`,
       ).toEqual([]);
-      expect(screen.queryByTestId("child-session-disclosure")).toBeNull();
-      expect(screen.queryByTestId("child-session-disclosure-toggle")).toBeNull();
+      expect(screen.queryByTestId(ChildSessionDisclosureTestId.Root.wire)).toBeNull();
+      expect(screen.queryByTestId(ChildSessionDisclosureTestId.Toggle.wire)).toBeNull();
 
       // The agent group is discovery's own collapsed group and is untouched by
       // the fold: it carries the rows no person prompted.
@@ -369,12 +383,32 @@ function homeRows(testCase: ChildSessionGroupingCase): HomeTranscriptCase[] {
 describe("the home page lists a started session inside its parent's chip", () => {
   for (const testCase of casesFor("home")) {
     it(testCase.name, async () => {
+      const flatPath = showHomeAsFlatList();
       installHomeRouteREST({ viewerUsername: "alice-dev", transcripts: homeRows(testCase) });
-      await renderAppRoute("/");
+      await renderAppRoute(flatPath);
       await flush();
 
-      const panel = await screen.findByTestId("home-recent-sessions");
-      await assertChips(testCase, panel, testCase.expectedHomeRows);
+      const table = await screen.findByTestId("home-transcripts");
+      // The home list is a table, so the chip cannot be a row of its own: it
+      // sits in the title cell of the row whose sessions it holds, which is
+      // what makes it read as that row's rather than the next one's.
+      const shownGroups = testCase.expectedGroups.filter((group) =>
+        testCase.expectedHomeRows.includes(group.parent),
+      );
+      for (const group of shownGroups) {
+        const chip = table.querySelector(`[data-parent-transcript-id="${group.parent}"]`);
+        expect(
+          chip?.closest('[data-testid="home-transcript-row"]')?.getAttribute("data-transcript-id"),
+          `${testCase.name}: the chip of ${group.parent}'s sessions sits in its title cell`,
+        ).toBe(group.parent);
+        for (const id of group.children) {
+          expect(
+            linkedIDs(table),
+            `${testCase.name}: ${id} is inside a collapsed chip, so it must not be on screen yet`,
+          ).not.toContain(id);
+        }
+      }
+      await assertDisclosures(testCase, table, testCase.expectedHomeRows, linkedIDs);
     });
   }
 });

@@ -11,20 +11,49 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const addGroupMember = `-- name: AddGroupMember :exec
-INSERT INTO group_members (group_id, user_id, role)
-VALUES ($1, $2, $3)
-ON CONFLICT (group_id, user_id) DO UPDATE SET role = EXCLUDED.role
+const acceptInvitationMembership = `-- name: AcceptInvitationMembership :one
+INSERT INTO group_members (group_id, user_id, role, origin)
+VALUES ($1, $2, 'member', 'invitation')
+ON CONFLICT (group_id, user_id) DO UPDATE
+SET origin = 'invitation',
+    role = CASE WHEN group_members.role = 'pending' THEN 'member' ELSE group_members.role END
+RETURNING role
 `
 
-type AddGroupMemberParams struct {
+type AcceptInvitationMembershipParams struct {
 	GroupID pgtype.UUID `db:"group_id" json:"group_id"`
 	UserID  pgtype.UUID `db:"user_id" json:"user_id"`
-	Role    string      `db:"role" json:"role"`
 }
 
-func (q *Queries) AddGroupMember(ctx context.Context, arg AddGroupMemberParams) error {
-	_, err := q.db.Exec(ctx, addGroupMember, arg.GroupID, arg.UserID, arg.Role)
+// Joins the collective by accepting an invitation, the one membership write an
+// owner's action can lead to, and only through the person's own acceptance.
+// A new row is a member. An existing row can only be a legacy one (the handler
+// answers a consented member before this runs): it becomes an invitation
+// membership and keeps its role, because accepting never changes an existing
+// member's role. A leftover join request is not a membership yet, so it
+// becomes a member.
+func (q *Queries) AcceptInvitationMembership(ctx context.Context, arg AcceptInvitationMembershipParams) (string, error) {
+	row := q.db.QueryRow(ctx, acceptInvitationMembership, arg.GroupID, arg.UserID)
+	var role string
+	err := row.Scan(&role)
+	return role, err
+}
+
+const addGroupCreator = `-- name: AddGroupCreator :exec
+INSERT INTO group_members (group_id, user_id, role, origin)
+VALUES ($1, $2, 'owner', 'creator')
+`
+
+type AddGroupCreatorParams struct {
+	GroupID pgtype.UUID `db:"group_id" json:"group_id"`
+	UserID  pgtype.UUID `db:"user_id" json:"user_id"`
+}
+
+// The creator's owner row, written by create and by nothing else. Every
+// membership states how it came to exist (group_members.origin), and only this
+// statement writes 'creator'.
+func (q *Queries) AddGroupCreator(ctx context.Context, arg AddGroupCreatorParams) error {
+	_, err := q.db.Exec(ctx, addGroupCreator, arg.GroupID, arg.UserID)
 	return err
 }
 
@@ -105,8 +134,36 @@ func (q *Queries) GetGroupByID(ctx context.Context, id pgtype.UUID) (Group, erro
 	return i, err
 }
 
+const getGroupByIDForShare = `-- name: GetGroupByIDForShare :one
+SELECT id, name, description, created_by, created_at, updated_at, acceptance_mode, data_access, linked_github_org, display_members, transcript_deletion_policy, post_prompts_check, prompts_check_mode FROM groups WHERE id = $1 FOR SHARE
+`
+
+// Retain the current policy until a caller's transaction ends. Outside a
+// transaction this remains an ordinary single-statement read. The row lock
+// also serializes cascaded account deletion with final share authorization.
+func (q *Queries) GetGroupByIDForShare(ctx context.Context, id pgtype.UUID) (Group, error) {
+	row := q.db.QueryRow(ctx, getGroupByIDForShare, id)
+	var i Group
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Description,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AcceptanceMode,
+		&i.DataAccess,
+		&i.LinkedGithubOrg,
+		&i.DisplayMembers,
+		&i.TranscriptDeletionPolicy,
+		&i.PostPromptsCheck,
+		&i.PromptsCheckMode,
+	)
+	return i, err
+}
+
 const getGroupMember = `-- name: GetGroupMember :one
-SELECT group_id, user_id, role, joined_at FROM group_members WHERE group_id = $1 AND user_id = $2
+SELECT group_id, user_id, role, joined_at, origin FROM group_members WHERE group_id = $1 AND user_id = $2
 `
 
 type GetGroupMemberParams struct {
@@ -122,8 +179,49 @@ func (q *Queries) GetGroupMember(ctx context.Context, arg GetGroupMemberParams) 
 		&i.UserID,
 		&i.Role,
 		&i.JoinedAt,
+		&i.Origin,
 	)
 	return i, err
+}
+
+const getGroupMemberForShare = `-- name: GetGroupMemberForShare :one
+SELECT group_id, user_id, role, joined_at, origin FROM group_members WHERE group_id = $1 AND user_id = $2 FOR SHARE
+`
+
+type GetGroupMemberForShareParams struct {
+	GroupID pgtype.UUID `db:"group_id" json:"group_id"`
+	UserID  pgtype.UUID `db:"user_id" json:"user_id"`
+}
+
+func (q *Queries) GetGroupMemberForShare(ctx context.Context, arg GetGroupMemberForShareParams) (GroupMember, error) {
+	row := q.db.QueryRow(ctx, getGroupMemberForShare, arg.GroupID, arg.UserID)
+	var i GroupMember
+	err := row.Scan(
+		&i.GroupID,
+		&i.UserID,
+		&i.Role,
+		&i.JoinedAt,
+		&i.Origin,
+	)
+	return i, err
+}
+
+const joinGroupSelf = `-- name: JoinGroupSelf :exec
+INSERT INTO group_members (group_id, user_id, role, origin)
+VALUES ($1, $2, 'contributor', 'self_join')
+`
+
+type JoinGroupSelfParams struct {
+	GroupID pgtype.UUID `db:"group_id" json:"group_id"`
+	UserID  pgtype.UUID `db:"user_id" json:"user_id"`
+}
+
+// A person joining an open or verified collective themselves, as a
+// contributor. The handler refuses an existing member first; a concurrent
+// duplicate is refused by the primary key rather than re-roling anyone.
+func (q *Queries) JoinGroupSelf(ctx context.Context, arg JoinGroupSelfParams) error {
+	_, err := q.db.Exec(ctx, joinGroupSelf, arg.GroupID, arg.UserID)
+	return err
 }
 
 const listAllGroups = `-- name: ListAllGroups :many
@@ -252,7 +350,9 @@ JOIN users u ON gm.user_id = u.id
 LEFT JOIN user_github_orgs ugo ON ugo.user_id = u.id AND ugo.visible = TRUE
 WHERE gm.group_id = $1
   AND gm.role != 'pending'
-  AND (u.is_discoverable = TRUE OR $2::boolean)
+  -- A person who is not discoverable is listed to the collective's owners and
+  -- to themselves; a person always sees their own row.
+  AND (u.is_discoverable = TRUE OR $2::boolean OR u.id = $3::uuid)
 GROUP BY gm.role, gm.joined_at, u.id, u.github_username, u.display_name, u.avatar_url
 ORDER BY gm.role, u.github_username
 `
@@ -260,6 +360,7 @@ ORDER BY gm.role, u.github_username
 type ListGroupMembersParams struct {
 	GroupID       pgtype.UUID `db:"group_id" json:"group_id"`
 	ViewerIsOwner bool        `db:"viewer_is_owner" json:"viewer_is_owner"`
+	ViewerID      pgtype.UUID `db:"viewer_id" json:"viewer_id"`
 }
 
 type ListGroupMembersRow struct {
@@ -273,7 +374,7 @@ type ListGroupMembersRow struct {
 }
 
 func (q *Queries) ListGroupMembers(ctx context.Context, arg ListGroupMembersParams) ([]ListGroupMembersRow, error) {
-	rows, err := q.db.Query(ctx, listGroupMembers, arg.GroupID, arg.ViewerIsOwner)
+	rows, err := q.db.Query(ctx, listGroupMembers, arg.GroupID, arg.ViewerIsOwner, arg.ViewerID)
 	if err != nil {
 		return nil, err
 	}
@@ -588,6 +689,62 @@ func (q *Queries) ListTranscriptCollectivesForViewer(ctx context.Context, arg Li
 	return items, nil
 }
 
+const listTranscriptsCollectivesForViewer = `-- name: ListTranscriptsCollectivesForViewer :many
+SELECT ts.transcript_id, g.id AS group_id
+FROM transcript_shares ts
+JOIN groups g ON g.id = ts.group_id
+JOIN transcripts t ON t.id = ts.transcript_id
+JOIN users u ON u.id = t.owner_id
+WHERE ts.transcript_id = ANY($1::uuid[])
+  AND ts.status = 'approved'
+  AND (u.is_discoverable = TRUE OR t.owner_id = $2::uuid)
+  AND (
+        g.data_access = 'public'
+        OR g.acceptance_mode = 'open'
+        OR EXISTS (
+            SELECT 1 FROM group_members gm2
+            WHERE gm2.group_id = g.id AND gm2.user_id = $2::uuid
+        )
+      )
+`
+
+type ListTranscriptsCollectivesForViewerParams struct {
+	TranscriptIds []pgtype.UUID `db:"transcript_ids" json:"transcript_ids"`
+	ViewerID      pgtype.UUID   `db:"viewer_id" json:"viewer_id"`
+}
+
+type ListTranscriptsCollectivesForViewerRow struct {
+	TranscriptID pgtype.UUID `db:"transcript_id" json:"transcript_id"`
+	GroupID      pgtype.UUID `db:"group_id" json:"group_id"`
+}
+
+// ListTranscriptCollectivesForViewer for a whole list page: the accepted
+// memberships of many transcripts that a viewer who does NOT own them may be
+// told about. The predicate is the single-transcript one with viewer_is_owner
+// read per row (the viewer owns the transcript); the collectives-visibility
+// corpus holds the two equal. The owner of a transcript keeps every accepted
+// association on the list, as on the detail route, so the caller asks only for
+// the transcripts it does not own.
+func (q *Queries) ListTranscriptsCollectivesForViewer(ctx context.Context, arg ListTranscriptsCollectivesForViewerParams) ([]ListTranscriptsCollectivesForViewerRow, error) {
+	rows, err := q.db.Query(ctx, listTranscriptsCollectivesForViewer, arg.TranscriptIds, arg.ViewerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTranscriptsCollectivesForViewerRow{}
+	for rows.Next() {
+		var i ListTranscriptsCollectivesForViewerRow
+		if err := rows.Scan(&i.TranscriptID, &i.GroupID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUserGroups = `-- name: ListUserGroups :many
 SELECT g.id, g.name, g.description, g.created_by, g.created_at, g.updated_at,
        g.acceptance_mode, g.data_access, g.linked_github_org, g.display_members,
@@ -835,6 +992,27 @@ func (q *Queries) SearchCollectives(ctx context.Context, arg SearchCollectivesPa
 		return nil, err
 	}
 	return items, nil
+}
+
+const setGroupLinkedGitHubOrg = `-- name: SetGroupLinkedGitHubOrg :exec
+UPDATE groups
+SET linked_github_org = $2, updated_at = now()
+WHERE id = $1
+`
+
+type SetGroupLinkedGitHubOrgParams struct {
+	ID              pgtype.UUID `db:"id" json:"id"`
+	LinkedGithubOrg pgtype.Text `db:"linked_github_org" json:"linked_github_org"`
+}
+
+// Binds a collective to the GitHub account whose App installation it uses. The
+// install callback is the writer that does not ask the caller to have marked the
+// org visible, because the linked org is a fact of the installation they
+// connected. Written on its own so it cannot disturb the collective's other
+// settings.
+func (q *Queries) SetGroupLinkedGitHubOrg(ctx context.Context, arg SetGroupLinkedGitHubOrgParams) error {
+	_, err := q.db.Exec(ctx, setGroupLinkedGitHubOrg, arg.ID, arg.LinkedGithubOrg)
+	return err
 }
 
 const updateGroup = `-- name: UpdateGroup :one

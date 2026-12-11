@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/peasant-labs/schema"
+	schemaRoute "github.com/peasant-labs/schema/route"
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 )
 
@@ -38,10 +39,17 @@ func (h *Handler) RegisterCollectiveBrowseRoutes(r chi.Router) {
 	if err := h.registerCollectiveGroupedScopes(); err != nil {
 		panic(err)
 	}
-	r.With(h.AuthOptional).Get("/groups/{id}", h.GetGroup)
-	r.With(h.AuthRequired).Get("/groups/{id}/contributable", h.ListContributable)
-	r.With(h.AuthRequired).Get("/groups/{id}/pending", h.ListPendingShares)
-	r.With(h.AuthRequired).Get("/groups/{id}/my-shares", h.ListMyGroupShares)
+	for _, prefix := range []string{"/collectives", "/groups"} {
+		r.With(h.AuthOptional).Get(prefix+"/{id}", h.GetGroup)
+		r.With(h.AuthRequired).Get(prefix+"/{id}/contributable", h.ListContributable)
+		r.With(h.AuthRequired).Get(prefix+"/{id}/pending", h.ListPendingShares)
+		r.With(h.AuthRequired).Get(prefix+"/{id}/my-shares", h.ListMyGroupShares)
+	}
+	// The project picker: one page of the caller's projects with their session
+	// counts, searched across every project. It is mounted beside the three
+	// contribution views it must agree with, from both contract members.
+	r.With(h.AuthRequired).Get(MountPattern(schemaRoute.VillageListContributionProjects), h.ListContributionProjects)
+	r.With(h.AuthRequired).Get(MountPattern(schemaRoute.VillageListContributionProjectsDeprecated), h.ListContributionProjects)
 }
 
 // collectiveGroupedAccess deliberately uses the same role policies as the flat
@@ -110,7 +118,7 @@ func parseCollectiveGroupedRequest(r *http.Request, variant GroupedRouteVariant)
 	query := r.URL.Query()
 	for key, values := range query {
 		switch key {
-		case "view", "page", "limit", "q", "project_hash":
+		case paramView, paramPage, paramLimit, paramQ, paramProjectHash:
 		default:
 			return request, 0, 0, collectiveGroupedFailure(400, "parseCollectiveGroupedRequest", "an unsupported filter was supplied", "use only view, page, limit, q and project_hash on this list")
 		}
@@ -118,19 +126,19 @@ func parseCollectiveGroupedRequest(r *http.Request, variant GroupedRouteVariant)
 			return request, 0, 0, collectiveGroupedFailure(400, "parseCollectiveGroupedRequest", "a query parameter was repeated", "send each filter once")
 		}
 	}
-	request.Query = strings.TrimSpace(query.Get("q"))
-	request.ProjectHash = query.Get("project_hash")
+	request.Query = strings.TrimSpace(query.Get(paramQ))
+	request.ProjectHash = query.Get(paramProjectHash)
 	if request.ProjectHash != "" && !projectHashPattern.MatchString(request.ProjectHash) {
 		return request, 0, 0, collectiveGroupedFailure(400, "parseCollectiveGroupedRequest", "the project hash is invalid", "copy the exact project hash from your project page")
 	}
 	page, limit := 1, 20
-	if raw := query.Get("page"); raw != "" {
+	if raw := query.Get(paramPage); raw != "" {
 		page, err = strconv.Atoi(raw)
 		if err != nil || page < 1 {
 			return request, 0, 0, collectiveGroupedFailure(400, "parseCollectiveGroupedRequest", "page must be a positive integer", "request page 1 and retry")
 		}
 	}
-	if raw := query.Get("limit"); raw != "" {
+	if raw := query.Get(paramLimit); raw != "" {
 		limit, err = strconv.Atoi(raw)
 		if err != nil || limit < 1 || limit > 200 {
 			return request, 0, 0, collectiveGroupedFailure(400, "parseCollectiveGroupedRequest", "limit must be an integer from 1 through 200", "request a supported page size")
@@ -158,7 +166,21 @@ func (h *Handler) listCollectiveGrouped(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	if variant == GroupedRouteContributable {
-		writeJSON(w, http.StatusOK, schema.VillageGroupedContributableResponse{GroupID: schema.VillageUUID(request.Collective), TranscriptList: list})
+		if canonicalCollectiveResource(r) {
+			response := schema.VillageGroupedContributableResponse{GroupID: schema.VillageUUID(request.Collective), TranscriptList: list}
+			if err := response.Validate(); err != nil {
+				writeCollectiveGroupedError(w, collectiveGroupedFailure(500, "listCollectiveGrouped", "the canonical grouped contribution envelope is invalid", "retry after an operator inspects the grouped response"))
+				return
+			}
+			writeJSON(w, http.StatusOK, response)
+		} else {
+			response := schema.VillageDeprecatedGroupedContributableResponse{GroupID: schema.VillageUUID(request.Collective), TranscriptList: list}
+			if err := response.Validate(); err != nil {
+				writeCollectiveGroupedError(w, collectiveGroupedFailure(500, "listCollectiveGrouped", "the deprecated grouped contribution envelope is invalid", "retry after an operator inspects the grouped response"))
+				return
+			}
+			writeJSON(w, http.StatusOK, response)
+		}
 		return
 	}
 	writeJSON(w, http.StatusOK, list)
@@ -215,27 +237,49 @@ func (h *Handler) resolveCollectiveGroupedScope(ctx context.Context, request Gro
 		}
 	}
 	projects := h.resolveProjectIdentities(ctx, keys)
+	ownerIDs := make([]pgtype.UUID, 0, len(rows))
+	for _, row := range rows {
+		ownerIDs = append(ownerIDs, row.Transcript.OwnerID)
+	}
+	owners, err := h.resolvePublicOwners(ctx, GetUser(ctx), ownerIDs)
+	if err != nil {
+		return result, collectiveGroupedFailure(500, "resolveCollectiveGroupedScope", "the owners' profile visibility could not be read", "retry the collective page; a failed read is not an anonymous owner")
+	}
+	stored := make([]sqlc.Transcript, 0, len(rows))
+	for _, row := range rows {
+		stored = append(stored, row.Transcript)
+	}
+	parents, err := h.resolveParentTranscriptsOf(ctx, GetUser(ctx), stored)
+	if err != nil {
+		return result, collectiveGroupedFailure(500, "resolveCollectiveGroupedScope", "the parent sessions could not be resolved", "retry the collective page")
+	}
 	for _, row := range rows {
 		key := projectIdentityKey{OwnerID: row.Transcript.OwnerID, ProjectHash: row.Transcript.ProjectHash}
 		session, err := groupedSessionFromTranscript(row.Transcript, projects[key])
 		if err != nil {
-			return result, collectiveGroupedFailure(500, "resolveCollectiveGroupedScope", "stored transcript metadata could not be projected into the canonical response", "retry after repairing the stored metadata through an explicit owner update")
+			// Fail the page rather than dropping the row: a shorter list would
+			// misstate what the route selected. Name the transcript so the stored
+			// row can be found, and keep the shared refusal shape.
+			return result, collectiveGroupedFailure(500, "resolveCollectiveGroupedScope", fmt.Sprintf("stored transcript metadata for transcript %s could not be projected into the canonical response", uuidFromPg(row.Transcript.ID).String()), "retry after the deployed contract and the stored metadata agree, and report the transcript identifier if the read still fails")
 		}
+		session.ParentTranscriptID = parents.of(row.Transcript.ID)
+		owner := owners.of(row.Transcript.OwnerID)
+		withholdSessionRepository(&session, owner)
 		var projected schema.VillageSessionRow
 		switch request.Variant {
 		case GroupedRouteCollective:
-			projected = collectiveSessionRow(session, row.OwnerUsername, pgTextPointer(row.OwnerAvatarUrl), row.OwnerIsDiscoverable)
+			projected = collectiveSessionRow(session, owner)
 		case GroupedRoutePending:
-			projected = pendingSessionRow(session, row.OwnerUsername, row.OwnerIsDiscoverable, row.SharedAt.Time)
+			projected = pendingSessionRow(session, owner, row.SharedAt.Time)
 		case GroupedRouteMyShares:
-			projected = myShareSessionRow(session, schema.VillageShareStatus(row.ShareStatus), row.SharedAt.Time)
+			projected = myShareSessionRow(session, owner, schema.VillageShareStatus(row.ShareStatus), row.SharedAt.Time)
 		case GroupedRouteContributable:
-			projected = contributableSessionRow(session, row.AlreadyShared)
+			projected = contributableSessionRow(session, owner, row.AlreadyShared)
 		}
 		if err := projected.Validate(); err != nil {
 			return result, err
 		}
-		result.Rows = append(result.Rows, projected)
+		result.add(projected, row.Transcript.OwnerID)
 	}
 	return result, nil
 }

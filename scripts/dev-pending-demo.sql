@@ -21,7 +21,7 @@
 
 -- Edit these two if you want to target a different collective / transcript:
 \set collective_id '315ba58d-45d2-4df9-a0e6-c8b80c25a5ae'
-\set transcript_id 'c0000000-0000-0000-0000-000000000001'
+\set transcript_id 'c0000000-0000-4000-8000-000000000001'
 
 \echo ''
 \echo '>>> If you hit a foreign-key error on the attempt transcript_id,'
@@ -52,8 +52,8 @@ ON CONFLICT DO NOTHING;
 -- 2b. Ensure the transcript's owner is a contributor member of the collective
 --     too — otherwise the Contributors sidebar would show them while the
 --     Members list wouldn't, which is confusing in a seeded demo.
-INSERT INTO group_members (group_id, user_id, role)
-SELECT :'collective_id'::uuid, t.owner_id, 'contributor'
+INSERT INTO group_members (group_id, user_id, role, origin)
+SELECT :'collective_id'::uuid, t.owner_id, 'contributor', 'legacy'
 FROM transcripts t
 WHERE t.id = :'transcript_id'::uuid
 ON CONFLICT DO NOTHING;

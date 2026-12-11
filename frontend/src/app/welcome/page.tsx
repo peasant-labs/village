@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/providers/AuthProvider";
 import { useSetUsername } from "@/lib/queries/auth";
 import { HandleClaim } from "@/lib/ft-ui";
+import { handleTakenMessage } from "@/lib/handle";
+import { LOGIN_PATH } from "@/lib/signIn";
+import { OnPage } from "@/components/online/Page";
 
 // Mirror the backend handle rules: 3–30 chars, lowercase alphanumeric with
 // single internal hyphens, starting/ending alphanumeric.
@@ -37,7 +40,7 @@ export default function WelcomePage() {
   useEffect(() => {
     if (isLoading) return;
     if (!isLoggedIn) {
-      router.replace("/");
+      router.replace(LOGIN_PATH);
     } else if (user?.username_chosen) {
       router.replace("/");
     }
@@ -58,7 +61,7 @@ export default function WelcomePage() {
       if (takenHandle && normal === takenHandle.toLowerCase()) {
         return {
           state: "taken" as const,
-          hint: `@${handle} is already claimed. Try another.`,
+          hint: handleTakenMessage(handle),
         };
       }
       return { state: "available" as const };
@@ -83,13 +86,20 @@ export default function WelcomePage() {
   }
 
   return (
-    <div className="flex min-h-[70vh] items-center justify-center px-6 animate-fade-up">
-      <HandleClaim
-        initialValue={seeded}
-        suggestedFrom={user?.provider_username ?? user?.github_username ?? ""}
-        validate={validate}
-        onSubmit={handleSubmit}
-      />
-    </div>
+    <OnPage>
+      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-[var(--sp-5)]">
+        <HandleClaim
+          initialValue={seeded}
+          suggestedFrom={user?.provider_username ?? user?.github_username ?? ""}
+          validate={validate}
+          onSubmit={handleSubmit}
+        />
+        <p className="on-muted m-0 max-w-[44ch] text-center" data-testid="welcome-handle-note">
+          your handle names your profile on peasant online, at{" "}
+          <span className="font-mono">/users/your-handle</span>. you can change it later in your
+          settings.
+        </p>
+      </div>
+    </OnPage>
   );
 }

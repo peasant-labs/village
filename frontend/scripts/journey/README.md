@@ -50,11 +50,55 @@ selection and no port matrix. Override ports with `JOURNEY_APP_PORT` /
 
 A journey declares the world it needs with `setScenario(request, 'empty')`
 (`lib/scenario.mjs`), which calls the mock's `POST /__mock/scenario`; reset it to
-`'default'` when done.
+`'default'` when done. `'transcript-owner'` serves the owner's collectives on
+`GET /collectives` for the transcript page's `manage access` popup, and every
+scenario change restores the owned transcript's audience.
 
 Chrome is the NixOS-packaged browser: set `CHROME_PATH`, or accept the default
 profile path. No Playwright browser download is required, which is why this works
 on NixOS without `playwright install`.
+
+## Long transcript preview
+
+For a hands-on preview, start the composed mock with `MOCK_DEMO_ATTACHMENTS=1`
+and point the frontend at that mock's `/api/v1` address. Open
+`/transcripts/long-demo` (or `/transcripts/5d625d28-937e-4d9f-bd1a-1a44890d6112`).
+The regular production transcript route renders an 84-turn synthetic export
+implementation with 28 tool calls, edit diffs, touched files, a reproduced cursor
+failure, and saved review labels. The final assistant response includes the export
+flow as a Mermaid fence; choose `view diagram` to render it, or `view source` to
+read the original. Labels added in the preview live in memory;
+changing the mock scenario restores the initial labels. The endpoint is absent
+when the opt-in flag is off. The landing example stays separate.
+
+The narrative lives in `testdata/long-transcript-demo.yaml`. Its fixtures pass
+through the schema parser and the existing transcript/owner fixture makers.
+Fairtrade derives phases, diffs and files from the actual tools rather than
+from a second presentation model.
+
+`longDemoClaudeRecords(cwd)`, exported by `lib/long-transcript-demo.mjs`, produces
+the same narrative as 112 native Claude Code JSONL records for a disposable
+Peasant database. The local producer determines how those records fold into
+rendered turns:
+
+```sh
+mkdir -p /tmp/long-demo-recordings /tmp/activity-export-demo
+node --input-type=module <<'JS' > /tmp/long-demo-recordings/5d625d28-937e-4d9f-bd1a-1a44890d6112.jsonl
+import { longDemoClaudeRecords } from './scripts/journey/lib/long-transcript-demo.mjs'
+for (const row of longDemoClaudeRecords('/tmp/activity-export-demo')) console.log(JSON.stringify(row))
+JS
+```
+
+Ingest only that session with Peasant's `harvest --source-harness claude-code
+--source-path /tmp/long-demo-recordings --session
+5d625d28-937e-4d9f-bd1a-1a44890d6112
+--output /tmp/long-demo-data/peasant/peasant-sync --detect-commits=false`, using explicit disposable
+`--data-dir`, `--config-dir`, `--state-dir`, and a config with `selection.mode: all`.
+The explicit disposable `--output` is mandatory: `--data-dir` relocates the
+database but does not relocate the harvest command's default normalized output.
+Do not point a preview generator or ingestion run at a personal recording tree.
+The displayed command outputs are synthetic fixture content, not evidence that
+this sample project was built or tested.
 
 ## Artifacts
 
@@ -104,8 +148,26 @@ Media is uploaded to GitHub's user-attachments endpoint to get URLs, so a single
 comment carries all images and clips without hitting `gh`'s 50-file cap. GitHub
 renders a video player only when the video link is alone in its paragraph or
 cell; any text sharing the line turns it into a plain link. Clips are converted
-to H.264 mp4 where the bundled ffmpeg is available, and full traces stay in the
-workflow artifact.
+to H.264 mp4 where Playwright's bundled ffmpeg or system `ffmpeg` on `PATH` is
+available, and full traces stay in the workflow artifact.
+
+The journey job runs inside the Playwright container, so `report.json` records
+container paths (`/__w/...`). The `evidence` job runs outside the container on
+`ubuntu-latest`, checks out the default branch into `reviewed/`, downloads the
+`journey-artifacts` upload into `notes/` (`EVIDENCE_DIR: notes`), and runs
+`node reviewed/frontend/scripts/journey/ci-post-evidence.mjs`. `evidence-paths.mjs`
+re-roots container `/.artifacts/` paths (after the last `/.artifacts/` or local
+directory segment) into `EVIDENCE_DIR`, and confines direct, re-rooted, and
+symlinked paths strictly inside `artifactsDir` via `realpathSync`, rejecting any
+recorded path or symlink target outside it without probing outside paths.
+Each journey selects its final attempt (so passing retries report as passed),
+posts its first screenshot and the clip of its own page (`video.webm`) rather
+than the blank page axe opens (`video-1.webm`) — falling back to the first other
+clip that resolves only when `video.webm` is absent — and converts clips with
+Playwright's bundled ffmpeg or system `ffmpeg` on `PATH`. When the report lists
+screenshots or clips and none of them is on disk, the step emits an `::error::`
+annotation and the comment says so. The cases live in `testdata/evidence-paths.yaml`
+and run under `pnpm test`.
 
 **Inline media:** `gh --attach` rejects GitHub App installation tokens ("unsupported authentication type"; gh allows OAuth/PAT/fine-grained-PAT only, and the endpoint needs repo write access). Set the **`JOURNEY_GITHUB_USER_PAT`** org secret to a machine-account fine-grained PAT (Issues: Read and write, Pull requests: Read) and the posting step uses it, so the comment carries inline screenshots and video and is authored by that account. Without it the step falls back to the App token and posts a text comment linking the artifact.
 
@@ -117,7 +179,9 @@ organization with access to this repository. Store the App's client id in the
 App (not the default `GITHUB_TOKEN`) gives a stable bot identity instead of
 `github-actions[bot]`. Pull request workflows from forks do not receive
 repository secrets, so fork PRs would need `pull_request_target` or
-`workflow_run` instead.
+`workflow_run` instead. Because `evidence-paths.mjs` confines direct, re-rooted,
+and symlinked paths inside `artifactsDir` via `realpathSync`, untrusted paths in
+`report.json` cannot read or attach files outside `EVIDENCE_DIR`.
 
 ## Layout
 
@@ -128,9 +192,13 @@ repository secrets, so fork PRs would need `pull_request_target` or
 | `lib/assertions.mjs` | axe, computed-token, and theme assertions (vendored from fairtrade) |
 | `lib/fixtures.mjs` | Authenticated, theme-pinned, deterministic context (app-specific) |
 | `lib/vendor-guard.test.mjs` | Fails when a vendored body drifts from the fairtrade canonical copy |
-| `mock.mjs` | Composed backend: browse in-process, transcript detail proxied, scenario control |
+| `mock.mjs` | Composed backend: browse + project in-process, transcript detail proxied, scenario control |
+| `lib/project-fixtures.mjs` | The project page's orphan-sessions fixtures (app-specific) |
+| `lib/transcript-fixtures.mjs` | A transcript the signed-in viewer owns: its audience, share routes and pull requests (app-specific) |
 | `lib/scenario.mjs` | Sets the composed mock's scenario from a journey |
 | `*.journey.mjs` | One file per fundamental feature |
+| `ci-post-evidence.mjs` | Posts the sticky evidence comment on a pull request |
+| `evidence-paths.mjs` | Confines and resolves recorded media paths (`resolveAttachmentPath`, `collectMedia`), selects final attempts (`walkTests`), locates ffmpeg (`findFfmpeg`), and formats run blocks (`buildRunContent`) |
 
 ## Adding a journey
 
@@ -140,12 +208,16 @@ than class strings, and keep every case in fixtures/data, not inline tables.
 
 ## Status and next steps
 
-Covers Explore and the transcript viewer. The app-agnostic modules in `lib/`
+Covers Explore, the project page's orphan-sessions group, and the transcript
+viewer. The app-agnostic modules in `lib/`
 (`determinism-constants.mjs`, `determinism.mjs`, `assertions.mjs`) are vendored
 byte-faithfully from `fairtrade-design-system/scripts/journey/lib/`;
-`pnpm check:journey-vendoring` (with `FAIRTRADE_CHECKOUT` set) fails when a
-vendored body drifts. `lib/fixtures.mjs` and `lib/scenario.mjs` stay
-app-specific. The composed mock currently serves explore + transcript + auth;
-the home and collective surfaces can be folded in the same way. Served-bytes
+`pnpm check:journey-vendoring` always compares each vendored body against its
+committed SHA-256 pin in `lib/vendor-digests.testdata.yaml`. Setting
+`FAIRTRADE_CHECKOUT` adds a comparison against the live canonical body. Every
+file in `lib/` is classified in that fixture, so new app helpers must be added
+as `app-local` and guard files as `guard`; shared copies remain `vendored`. `lib/fixtures.mjs` and `lib/scenario.mjs` stay
+app-specific. The composed mock currently serves explore + project + transcript
++ auth; the home and collective surfaces can be folded in the same way. Served-bytes
 build provenance, as the production shoots assert, is a later slice, since a dev
 server cannot provide it.

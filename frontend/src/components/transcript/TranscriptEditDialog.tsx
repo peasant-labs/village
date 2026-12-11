@@ -4,8 +4,10 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { Globe, Lock, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Button } from "@/lib/ft-ui";
 import { useUpdateTranscript } from "@/lib/queries/transcripts";
 import { ApiError } from "@/lib/api";
+import IntegrityDisclosure from "./IntegrityDisclosure";
 
 type Visibility = "private" | "public" | "shared";
 
@@ -73,7 +75,7 @@ function DialogBody({
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-canvas/70 backdrop-blur-sm"
       role="dialog"
       aria-modal
-      aria-label="Edit transcript"
+      aria-label="edit transcript"
       onClick={onClose}
     >
       <form
@@ -82,12 +84,12 @@ function DialogBody({
         className="w-[min(520px,100%)] bg-surface-elev border border-rule-strong shadow-2xl flex flex-col"
       >
         <header className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-rule">
-          <h2 className="font-display text-[14px] font-semibold text-ink">Edit transcript</h2>
+          <h2 className="font-display text-[14px] font-semibold text-ink">edit transcript</h2>
           <button
             type="button"
             onClick={onClose}
             className="p-1 text-ink-3 hover:text-ink focus-mono cursor-pointer"
-            aria-label="Close"
+            aria-label="close"
           >
             <X size={14} strokeWidth={1.75} />
           </button>
@@ -95,48 +97,49 @@ function DialogBody({
 
         <div className="flex flex-col gap-3 p-4">
           <div>
-            <label className="block v2-eyebrow mb-1.5">Title</label>
+            <label className="block v2-eyebrow mb-1.5">title</label>
             <input
               ref={firstFieldRef}
               type="text"
               value={title}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => setTitle(e.target.value)}
-              placeholder="Untitled"
+              placeholder="untitled"
               className={cn(
-                "w-full px-2 py-1.5 text-[13px]",
+                "w-full px-2 py-1.5 text-[length:var(--fs-body)]",
                 "bg-canvas border border-rule text-ink focus-mono",
               )}
             />
           </div>
 
           <div>
-            <label className="block v2-eyebrow mb-1.5">Visibility</label>
+            <label className="block v2-eyebrow mb-1.5">visibility</label>
             <div className="flex items-stretch border border-rule">
               <VisibilityButton
                 active={visibility === "private"}
                 onClick={() => setVisibility("private")}
                 icon={<Lock size={12} strokeWidth={1.75} />}
-                label="Private"
-                desc="Only you can view"
+                label="private"
+                desc="only you can view it"
               />
               <VisibilityButton
                 active={visibility === "public"}
                 onClick={() => setVisibility("public")}
                 icon={<Globe size={12} strokeWidth={1.75} />}
-                label="Public"
-                desc="Anyone with the link"
+                label="public"
+                desc="anyone with the link"
               />
             </div>
+            {visibility !== "private" && <IntegrityDisclosure />}
             {initialVisibility === "shared" && visibility === "shared" && (
               <p className="mt-1.5 text-[11.5px] text-ink-3">
-                Shared with one or more collectives. Choose Private or Public to
+                shared with one or more collectives. choose private or public to
                 override.
               </p>
             )}
           </div>
 
           {update.isError && (
-            <p className="text-[12px] text-danger" role="alert">
+            <p className="text-[length:var(--fs-body)] text-danger" role="alert">
               {update.error instanceof ApiError && update.error.status === 422 && update.error.message
                 ? update.error.message
                 : "Could not save changes. Try again."}
@@ -145,29 +148,12 @@ function DialogBody({
         </div>
 
         <footer className="flex items-center justify-end gap-2 px-4 py-2.5 border-t border-rule">
-          <button
-            type="button"
-            onClick={onClose}
-            className={cn(
-              "inline-flex items-center gap-1.5 px-2.5 h-8 text-[13px] font-medium",
-              "border border-rule bg-surface text-ink",
-              "hover:bg-surface-hover focus-mono transition-colors cursor-pointer",
-            )}
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={update.isPending}
-            className={cn(
-              "inline-flex items-center gap-1.5 px-2.5 h-8 text-[13px] font-medium",
-              "bg-mark text-mark-fg border border-mark",
-              "hover:opacity-90 focus-mono transition-opacity cursor-pointer",
-              "disabled:opacity-60 disabled:cursor-not-allowed",
-            )}
-          >
-            {update.isPending ? "Saving…" : "Save"}
-          </button>
+          <Button type="button" variant="ghost" onClick={onClose}>
+            cancel
+          </Button>
+          <Button type="submit" variant="primary" disabled={update.isPending}>
+            {update.isPending ? "saving" : "save"}
+          </Button>
         </footer>
       </form>
     </div>,
@@ -205,7 +191,7 @@ function VisibilityButton({
         {icon}
         {label}
       </span>
-      <span className={cn("text-[11px]", active ? "opacity-80" : "text-ink-3")}>
+      <span className={cn("text-[length:var(--fs-body)]", active ? "opacity-80" : "text-ink-3")}>
         {desc}
       </span>
     </button>

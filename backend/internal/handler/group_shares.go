@@ -3,18 +3,9 @@ package handler
 // Offering a WHOLE project to a collective, and the read that tells the person
 // what they may offer.
 //
-// The single-transcript share path (ShareTranscript) runs its inserts as
-// autocommit statements and skips whatever it cannot do, which is right when the
-// person named one transcript and several collectives: a collective that refuses
-// them changes nothing about the others. A project batch is the opposite
-// promise. The person selected a set and pressed one button, so a refusal must
-// leave NOTHING written and a partial success must never be silently narrowed.
-//
-// That promise shapes the whole file: every check that can refuse runs BEFORE
-// any write, the writes then run in ONE transaction whose failure rolls the
-// whole batch back, and the duplicate-conflict pattern the single path uses
-// (record it and carry on) is deliberately NOT reproduced inside that
-// transaction, where carrying on after an error is not possible at all.
+// Single-transcript and whole-project sharing both validate every requested
+// target under final authority locks and write their selected operation in one
+// transaction. A refusal never silently narrows a person's selection.
 
 import (
 	"context"
@@ -26,6 +17,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -79,37 +71,36 @@ type shareRefusal struct {
 func shareStatusForGroup(ctx context.Context, q Querier, user *AuthUser, group sqlc.Group) (ShareStatus, *shareRefusal) {
 	switch group.AcceptanceMode {
 	case "verified_only":
-		// A collective linked to a specific GitHub organization requires THAT
-		// organization to be visible on the member's profile. One that names no
-		// organization accepts any visible organization at all.
+		// A collective linked to a specific GitHub organization requires
+		// MEMBERSHIP of that organization. One that names no organization accepts
+		// any organization the member has on record. Neither requires the
+		// affiliation to be published: publishing is a separate, opt-in choice
+		// about the person's profile (see org_membership.go).
 		if group.LinkedGithubOrg.Valid && group.LinkedGithubOrg.String != "" {
-			ok, err := q.HasUserVisibleOrg(ctx, sqlc.HasUserVisibleOrgParams{
-				UserID: user.PgID(),
-				Lower:  group.LinkedGithubOrg.String,
-			})
+			ok, err := hasOrgMembership(ctx, q, user.PgID(), group.LinkedGithubOrg.String)
 			// A failed read is a refusal, not an acceptance: this collective
 			// admits verified members only, and an unanswered question about
-			// verification must not be resolved in the submitter's favour.
+			// membership must not be resolved in the submitter's favour.
 			if err != nil || !ok {
 				return "", &shareRefusal{
 					Reason: shareRefusalUnverifiedOrg,
 					Message: fmt.Sprintf("this collective accepts contributions only from members of the %s organization, "+
-						"and that organization is not visible on your profile. Determined before anything was submitted, "+
-						"so nothing was written. Make your %s membership public on GitHub, refresh your organizations on "+
-						"your Village profile, then contribute again.",
+						"and village has no record of your membership of it. Determined before anything was submitted, "+
+						"so nothing was written. If you have joined %s recently, sign in again so village re-reads your "+
+						"organizations, then contribute again.",
 						group.LinkedGithubOrg.String, group.LinkedGithubOrg.String),
 				}
 			}
 			return ShareStatusApproved, nil
 		}
-		visibleOrgs, _ := q.ListUserVisibleOrgs(ctx, user.PgID())
-		if len(visibleOrgs) == 0 {
+		anyOrg, err := hasAnyOrgMembership(ctx, q, user.PgID())
+		if err != nil || !anyOrg {
 			return "", &shareRefusal{
 				Reason: shareRefusalUnverifiedOrg,
-				Message: "this collective accepts contributions only from members whose GitHub organizations are visible, " +
-					"and none of yours are. Determined before anything was submitted, so nothing was written. Make at " +
-					"least one organization membership public on GitHub, refresh your organizations on your Village " +
-					"profile, then contribute again.",
+				Message: "this collective accepts contributions only from members of a GitHub organization, and village " +
+					"has no organization on record for you. Determined before anything was submitted, so nothing was " +
+					"written. If you have joined one recently, sign in again so village re-reads your organizations, " +
+					"then contribute again.",
 			}
 		}
 		return ShareStatusApproved, nil
@@ -164,6 +155,15 @@ const maxListedPrivateTranscripts = 5
 // the live one, while an ordering conflict is cleared by simply asking again.
 // It travels out of the transaction so the handler can name the transcript
 // instead of reporting an anonymous internal failure.
+// batchConsentRefusal is a private transcript found under the row lock that
+// the request did not confirm contributing. It rolls the whole batch back and
+// answers with the same consent message the check before the lock gives.
+type batchConsentRefusal struct {
+	message string
+}
+
+func (e *batchConsentRefusal) Error() string { return e.message }
+
 type batchShareConflict struct {
 	TranscriptID string
 	Kind         shareAttemptConflict
@@ -291,21 +291,12 @@ func (h *Handler) BatchShareProject(w http.ResponseWriter, r *http.Request) {
 		alreadyLive[row.TranscriptID] = struct{}{}
 	}
 
-	alreadyShared := make([]string, 0, len(alreadyLive))
 	remaining := make([]sqlc.ListOwnerProjectShareCandidatesRow, 0, len(selected))
 	for _, candidate := range selected {
 		if _, isLive := alreadyLive[candidate.ID]; isLive {
-			alreadyShared = append(alreadyShared, uuid.UUID(candidate.ID.Bytes).String())
 			continue
 		}
 		remaining = append(remaining, candidate)
-	}
-
-	if len(remaining) == 0 {
-		writeError(w, http.StatusConflict, "Every transcript in this selection is already submitted to "+
-			pluralCollectives(len(alreadyShared))+": a submission awaiting review or already accepted is still live, so a second submission would be a duplicate rather than a new attempt. "+
-			"Nothing was changed. Withdraw the existing submissions first if you want to submit them again, or wait for the collective to decide them; once they are rejected or withdrawn, sharing again opens a new attempt.")
-		return
 	}
 
 	if consentRefusal := consentRefusalForPrivate(remaining, req.VisibilityConfirmed); consentRefusal != "" {
@@ -313,14 +304,15 @@ func (h *Handler) BatchShareProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	localIDs := make([]string, 0, len(remaining))
-	for _, candidate := range remaining {
+	localIDs := make([]string, 0, len(selected))
+	for _, candidate := range selected {
 		localIDs = append(localIDs, candidate.LocalID)
 	}
 
 	var writeErr error
+	result := batchShareResponse{ProjectHash: req.ProjectHash, Shared: []batchShareEntry{}, AlreadyShared: []string{}}
 	if err := h.withPublishLocksMany(ctx, user.PgID(), localIDs, func(conn *pgxpool.Conn) error {
-		writeErr = h.writeBatchShare(ctx, conn, user, pgGroupID, status, remaining)
+		writeErr = h.writeBatchShare(ctx, conn, user, pgGroupID, status, selected, req.VisibilityConfirmed, req.ProjectHash, alreadyLive, &result)
 		return nil
 	}); err != nil {
 		writeError(w, http.StatusInternalServerError, fmt.Sprintf(
@@ -334,66 +326,107 @@ func (h *Handler) BatchShareProject(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, conflict.message())
 			return
 		}
+		var consent *batchConsentRefusal
+		if errors.As(writeErr, &consent) {
+			writeError(w, http.StatusUnprocessableEntity, consent.message)
+			return
+		}
+		var authority *shareOperationRefusal
+		if errors.As(writeErr, &authority) {
+			writeError(w, authority.status, authority.message)
+			return
+		}
 		writeError(w, http.StatusInternalServerError, fmt.Sprintf(
-			"contributing project %s to this collective failed while the submissions were being recorded, so the WHOLE "+
-				"contribution was rolled back and nothing was written. Retry the contribution; if it keeps failing, the "+
-				"collective may have been deleted while the request was in flight.", req.ProjectHash))
+			"the database could not confirm the contribution of project %s. Reload current submissions and visibility "+
+				"before explicitly retrying; an earlier content upload is a separate operation and is not rolled back.", req.ProjectHash))
 		return
 	}
 
-	shared := make([]batchShareEntry, 0, len(remaining))
-	for _, candidate := range remaining {
-		shared = append(shared, batchShareEntry{
-			TranscriptID: uuid.UUID(candidate.ID.Bytes).String(),
-			Status:       status,
-		})
-	}
-	writeJSON(w, http.StatusOK, batchShareResponse{
-		ProjectHash:   req.ProjectHash,
-		Shared:        shared,
-		AlreadyShared: alreadyShared,
-	})
+	// The contribution committed, so its transcripts may have entered the
+	// checked set.
+	h.nudgeIntegrity()
+	h.purgeOwnerContent(user.PgID(), purgeVisibility)
+	writeJSON(w, http.StatusOK, result)
 }
 
 // writeBatchShare performs every write of one batch inside ONE transaction.
 //
-// The single share path answers a duplicate conflict by recording the collective
-// and continuing to the next one. That is safe there ONLY because each insert is
-// its own autocommit statement. Here the statements share a transaction, so an
-// error has already aborted it: continuing would run the remaining statements
-// against a dead transaction and commit nothing while reporting success. The
-// conflict is therefore returned, which rolls the whole batch back, and the
-// person is told to contribute again - the next attempt reads the conflicting
-// transcript as already contributed and submits the rest.
-func (h *Handler) writeBatchShare(ctx context.Context, conn *pgxpool.Conn, user *AuthUser, groupID pgtype.UUID, status ShareStatus, candidates []sqlc.ListOwnerProjectShareCandidatesRow) error {
+// Any statement error rolls back the operation. Continuing after a PostgreSQL
+// error would run the remaining statements against an aborted transaction.
+func (h *Handler) writeBatchShare(ctx context.Context, conn *pgxpool.Conn, user *AuthUser, groupID pgtype.UUID, status ShareStatus, candidates []sqlc.ListOwnerProjectShareCandidatesRow, visibilityConfirmed bool, projectHash string, preflightLive map[pgtype.UUID]struct{}, result *batchShareResponse) error {
 	shared := dbVisibilityShared
-	return h.inTxAsOnConn(ctx, conn, user.PgID(), func(q Querier) error {
+	return h.inCollectiveAuthorityTx(ctx, conn, user.PgID(), []pgtype.UUID{groupID}, func(ctx context.Context, q Querier) error {
+		currentStatus, err := finalShareStatus(ctx, q, user, groupID)
+		if err != nil {
+			return err
+		}
+		if currentStatus != status {
+			return &shareOperationRefusal{http.StatusConflict, "The collective's acceptance policy changed while this contribution waited. Nothing was submitted; reload the policy and explicitly retry without changing your consent."}
+		}
 		for _, candidate := range candidates {
+			current, err := q.GetTranscriptByID(ctx, candidate.ID)
+			if err != nil {
+				return err
+			}
+			if current.OwnerID != user.PgID() || current.ProjectHash != projectHash {
+				return &shareOperationRefusal{http.StatusForbidden, "A selected transcript no longer belongs to your selected project. Nothing was submitted; reload the project and explicitly retry."}
+			}
+			latest, err := q.GetLatestShareAttempt(ctx, sqlc.GetLatestShareAttemptParams{TranscriptID: candidate.ID, GroupID: groupID})
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			isLive := err == nil && shareAttemptIsLive(latest.Status)
+			_, wasLive := preflightLive[candidate.ID]
+			if isLive != wasLive {
+				return &shareOperationRefusal{http.StatusConflict, "The selected transcript " + uuid.UUID(candidate.ID.Bytes).String() + " changed contribution state while this request waited. The whole contribution was rolled back; reload the complete selection and explicitly retry. No withdrawn or rejected contribution was automatically resubmitted."}
+			}
+			if isLive {
+				result.AlreadyShared = append(result.AlreadyShared, uuid.UUID(candidate.ID.Bytes).String())
+				continue
+			}
 			if err := q.ShareTranscriptWithStatus(ctx, sqlc.ShareTranscriptWithStatusParams{
 				TranscriptID: candidate.ID,
 				GroupID:      groupID,
 				Status:       string(status),
 			}); err != nil {
 				if kind := classifyShareAttemptConflict(err); kind != shareAttemptConflictNone {
-					// Returning rolls the WHOLE batch back. The single share
-					// path records a conflict and carries on, which is safe only
-					// because its statements are autocommit; inside this
-					// transaction the error has already aborted it, so
-					// continuing would commit nothing while reporting success.
+					// Returning rolls the whole batch back, including visibility.
 					return &batchShareConflict{TranscriptID: uuid.UUID(candidate.ID.Bytes).String(), Kind: kind}
 				}
 				return fmt.Errorf("open a share attempt for transcript %s: %w", uuid.UUID(candidate.ID.Bytes).String(), err)
 			}
+			result.Shared = append(result.Shared, batchShareEntry{TranscriptID: uuid.UUID(candidate.ID.Bytes).String(), Status: currentStatus})
 			// Contributing a private transcript makes it visible to the
 			// collective, so its visibility moves with the submission and in the
 			// same transaction: the two can never be observed apart, and the
 			// governance trigger records the change against this actor.
-			if candidate.Visibility != dbVisibilityPrivate {
+			//
+			// The flip, and the consent it needs, are decided from the value
+			// under the row lock, not from the candidate read before the publish
+			// lock was taken. That read can be stale in both directions: a
+			// republish makes a transcript private only while it replaces the
+			// content and then restores it, and an owner's edit or unshare can
+			// make one private while this request waits for the lock.
+			locked, err := q.GetTranscriptGovernanceForUpdate(ctx, candidate.ID)
+			if err != nil {
+				return fmt.Errorf("lock transcript %s before recording its visibility: %w", uuid.UUID(candidate.ID.Bytes).String(), err)
+			}
+			if locked.Visibility != dbVisibilityPrivate {
 				continue
+			}
+			if !visibilityConfirmed {
+				// Returning rolls the whole batch back, so the refusal's
+				// "nothing was written" stays true.
+				privateNow := candidate
+				privateNow.Visibility = dbVisibilityPrivate
+				return &batchConsentRefusal{message: consentRefusalForPrivate([]sqlc.ListOwnerProjectShareCandidatesRow{privateNow}, false)}
 			}
 			if _, err := applyMetadataPatch(ctx, q, candidate.ID, metadataPatch{Visibility: &shared}); err != nil {
 				return fmt.Errorf("record the new visibility of transcript %s: %w", uuid.UUID(candidate.ID.Bytes).String(), err)
 			}
+		}
+		if len(result.Shared) == 0 {
+			return &shareOperationRefusal{http.StatusConflict, "Every transcript in this selection is already submitted to " + pluralCollectives(len(result.AlreadyShared)) + ". Nothing was changed. Withdraw the existing submissions or wait for them to be decided before submitting again."}
 		}
 		return nil
 	})
@@ -547,8 +580,7 @@ type contributableResponse struct {
 // ListContributable serves everything the caller may offer to ONE collective.
 // GET /api/v1/groups/{id}/contributable (AuthRequired)
 func (h *Handler) ListContributable(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Query().Get("view") == "grouped" {
-		h.listCollectiveGrouped(w, r, GroupedRouteContributable)
+	if h.dispatchContributableView(w, r) {
 		return
 	}
 	ctx := r.Context()

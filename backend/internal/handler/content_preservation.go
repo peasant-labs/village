@@ -52,22 +52,27 @@ var _ contentRewriteEncoder = canonicalContentRewriteEncoder{}
 type productionObservedModelPreservationEvaluator struct{}
 
 func (productionObservedModelPreservationEvaluator) Evaluate() error {
-	baseErr, _ := EvaluatePreservationProofs()
+	baseErr, _, _ := EvaluatePreservationProofs()
 	return baseErr
 }
 
 type canonicalContentRewriteEncoder struct{}
 
+var errCanonicalRewriteTooLarge = errors.New("canonical transcript rewrite exceeds the transport byte limit")
+
 func (canonicalContentRewriteEncoder) Encode(version schema.PushContractVersion, payload *schema.SessionDetailPayload) ([]byte, error) {
 	if payload == nil {
 		return nil, publicationDetailError(fmt.Errorf("canonical rewrite requires a non-null durable detail"))
 	}
-	if err := schema.ValidateSessionDetailPayload(*payload); err != nil {
+	if err := schema.ValidatePublishedSessionDetailPayload(*payload); err != nil {
 		return nil, publicationDetailError(err)
 	}
 	encoded, err := marshalTranscriptContentEnvelope(version, payload)
 	if err != nil {
 		return nil, fmt.Errorf("canonical transcript rewrite encoding failed because the typed SessionDetailPayload could not be marshaled in handler.canonicalContentRewriteEncoder.Encode during migrate-on-read rewrite; the stored generation remains authoritative and no replacement can be advertised as preserving enriched evidence; repair the typed payload or schema pin, then retry: %w", err)
+	}
+	if len(encoded) > 8<<20 {
+		return nil, fmt.Errorf("%w in handler.canonicalContentRewriteEncoder.Encode after serialization; the original stored generation remains authoritative; serve its validated raw envelope instead of installing an unreadable replacement", errCanonicalRewriteTooLarge)
 	}
 	return encoded, nil
 }
@@ -78,17 +83,58 @@ func (canonicalContentRewriteEncoder) Encode(version schema.PushContractVersion,
 // response wrapper also uses it to keep sparse legacy content readable without
 // installing a canonical generation it cannot validate.
 func marshalTranscriptContentEnvelope(version schema.PushContractVersion, payload *schema.SessionDetailPayload) ([]byte, error) {
-	return json.Marshal(schema.TranscriptContent{
+	return marshalUnescapedContent(schema.TranscriptContent{
 		ContractVersion: version,
 		Kind:            schema.ContentKindSessionDetail,
 		SessionDetail:   payload,
 	})
 }
 
+// JSON is served as application/json, never embedded as HTML. Optional HTML
+// escapes would inflate accepted retained source text into unreadable objects.
+func marshalUnescapedContent(value any) ([]byte, error) {
+	var output bytes.Buffer
+	encoder := json.NewEncoder(&output)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(value); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(output.Bytes(), []byte("\n")), nil
+}
+
+// Some valid wire spellings (notably literal Unicode line separators) still
+// expand in Go's string encoder even with HTML escaping disabled. Read repair is
+// optional: keep the authenticated original bytes rather than installing a blob
+// above the transport cap. Bare detail needs only a raw envelope wrapper.
+func originalContentEnvelope(raw []byte) ([]byte, error) {
+	if sniffShape(raw) == ShapeEnvelope {
+		return raw, nil
+	}
+	if sniffShape(raw) != ShapeBarePayload {
+		return nil, fmt.Errorf("cannot serve expanded legacy content as a canonical envelope; no replacement was written; republish a bounded session detail")
+	}
+	base, err := json.Marshal(schema.TranscriptContent{ContractVersion: currentContractVersion, Kind: schema.ContentKindSessionDetail})
+	if err != nil {
+		return nil, err
+	}
+	// RawMessage also passes through encoding/json's string escaping. Append
+	// the authenticated JSON directly so this fallback preserves its original
+	// spelling, including literal Unicode separators, within the read budget.
+	encoded := make([]byte, 0, len(base)+len(raw)+17)
+	encoded = append(encoded, base[:len(base)-1]...)
+	encoded = append(encoded, `,"sessionDetail":`...)
+	encoded = append(encoded, raw...)
+	encoded = append(encoded, '}')
+	if _, err := schema.DecodeTranscriptContentRaw(encoded); err != nil {
+		return nil, fmt.Errorf("original detail could not fit a valid read envelope; no replacement was written; republish a bounded transcript: %w", err)
+	}
+	return encoded, nil
+}
+
 var productionContentRewriteEncoder contentRewriteEncoder = canonicalContentRewriteEncoder{}
 
 func requireSupportedContentCapabilityWithEvaluator(raw []byte, evaluator observedModelPreservationEvaluator) error {
-	return requireSupportedContentForHarness(raw, "", evaluator, productionProvenancePreservationEvaluator{})
+	return requireSupportedContentForHarness(raw, "", evaluator, productionProvenancePreservationEvaluator{}, productionThinkingLevelPreservationEvaluator{})
 }
 
 // requireSupportedContentForHarness is the production publish gate. It refuses
@@ -97,8 +143,9 @@ func requireSupportedContentCapabilityWithEvaluator(raw []byte, evaluator observ
 // advertisement: a client that cannot see a capability must not be able to lose
 // its evidence silently. The gates are per proof so a provenance-specific
 // failure refuses only the provenance evidence and cannot un-advertise or
-// un-refuse the shared tokens.
-func requireSupportedContentForHarness(raw []byte, knownHarness string, evaluator observedModelPreservationEvaluator, provenance provenancePreservationEvaluator) error {
+// un-refuse the shared tokens; a thinking-level failure likewise refuses only
+// level-bearing content.
+func requireSupportedContentForHarness(raw []byte, knownHarness string, evaluator observedModelPreservationEvaluator, provenance provenancePreservationEvaluator, thinkingLevel thinkingLevelPreservationEvaluator) error {
 	boundary, err := validateContentBoundary(raw, knownHarness, contentPublication)
 	if err != nil {
 		return fmt.Errorf("uploaded transcript content could not be decoded in handler.requireSupportedContentCapability before secret scan or storage because raw JSON validation failed; no transcript bytes or metadata were written; repair the transcript and retry: %w", err)
@@ -116,24 +163,40 @@ func requireSupportedContentForHarness(raw []byte, knownHarness string, evaluato
 	if err := validateObservedModelEvidence(payload); err != nil {
 		return err
 	}
+	if err := validateThinkingLevelEvidence(payload); err != nil {
+		return err
+	}
 	required := schema.RequiredContentCapabilities(*payload)
 	if len(required) == 0 {
 		return nil
 	}
+	if containsContentCapability(required, schema.ContentCapabilityContentPartsV1) {
+		if err := (productionContentPartsEvaluator{}).Evaluate(); err != nil {
+			return fmt.Errorf("content-parts publish refused before storage because the preservation proof failed; deploy a version that advertises %q and retry: %w", schema.ContentCapabilityContentPartsV1, err)
+		}
+	}
 	shared := make([]schema.ContentCapability, 0, len(required))
 	for _, capability := range required {
-		if capability != schema.ContentCapabilitySessionGraphProvenanceV1 {
+		if capability != schema.ContentCapabilitySessionGraphProvenanceV1 && capability != schema.ContentCapabilityThinkingLevelV1 && capability != schema.ContentCapabilityContentPartsV1 {
 			shared = append(shared, capability)
 		}
 	}
 	if len(shared) > 0 {
 		if err := evaluator.Evaluate(); err != nil {
-			return fmt.Errorf("enriched transcript publish refused because the uploaded transcript_file carries observedModel evidence, detailed usage or native metadata while Village's production preservation proof is failing in handler.requireSupportedContentCapability before secret scan or storage; no transcript bytes or metadata were written, and silently stripping the evidence would misattribute model output; deploy a Village build whose GET /api/v1/schema/version advertises %q after the preservation gate passes, then retry: %w", shared, err)
+			return fmt.Errorf("enriched transcript publish refused because the uploaded transcript_file carries observedModel evidence, detailed usage, native metadata or retained unknown evidence while Village's production preservation proof is failing in handler.requireSupportedContentCapability before secret scan or storage; no transcript bytes or metadata were written, and silently stripping the evidence would lose source data or misattribute model output; deploy a Village build whose GET /api/v1/schema/version advertises %q after the preservation gate passes, then retry: %w", shared, err)
 		}
 	}
 	if containsContentCapability(required, schema.ContentCapabilitySessionGraphProvenanceV1) {
 		if err := provenance.Evaluate(); err != nil {
 			return fmt.Errorf("provenance-bearing transcript publish refused because the uploaded transcript_file carries durable session-relationship evidence (relationships, root identity, submission count, purpose, retained history, or per-block provenance) while Village's provenance preservation proof is failing in handler.requireSupportedContentCapability before secret scan or storage; no transcript bytes or metadata were written, and silently stripping the evidence would drop the session's recorded lineage; deploy a Village build whose GET /api/v1/schema/version advertises %q after the provenance preservation gate passes, then retry: %w", schema.ContentCapabilitySessionGraphProvenanceV1, err)
+		}
+	}
+	if containsContentCapability(required, schema.ContentCapabilityThinkingLevelV1) {
+		// The base proof withholds the whole advertisement, so a failing base
+		// proof refuses level-bearing content as well.
+		proofErr := errors.Join(evaluator.Evaluate(), thinkingLevel.Evaluate())
+		if proofErr != nil {
+			return fmt.Errorf("level-bearing transcript publish refused because the uploaded transcript_file carries thinkingLevel, thinkingLevelRaw, or thinkingLevelHistory evidence while Village's thinking-level preservation proof is failing in handler.requireSupportedContentCapability before secret scan or storage; no transcript bytes or metadata were written, and silently stripping the evidence would misreport how hard the assistant was asked to think; deploy a Village build whose GET /api/v1/schema/version advertises %q after the thinking-level preservation gate passes, then retry: %w", schema.ContentCapabilityThinkingLevelV1, proofErr)
 		}
 	}
 	return nil

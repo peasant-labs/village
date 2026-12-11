@@ -22,6 +22,7 @@ import (
 
 	"github.com/peasant-labs/village/backend/internal/database"
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
+	"github.com/peasant-labs/village/backend/internal/digest"
 	"github.com/peasant-labs/village/backend/internal/reponame"
 	"github.com/peasant-labs/village/backend/internal/scanner"
 	"github.com/peasant-labs/village/backend/internal/sessionorigin"
@@ -29,6 +30,7 @@ import (
 
 	"github.com/peasant-labs/redact"
 	"github.com/peasant-labs/schema"
+	schemaRoute "github.com/peasant-labs/schema/route"
 )
 
 const transcriptSelectColumns = `t.id, t.owner_id, t.local_id, t.title, t.description, t.visibility,
@@ -47,7 +49,10 @@ const transcriptSelectColumns = `t.id, t.owner_id, t.local_id, t.title, t.descri
 	t.m7_spec_has_examples, t.m7_spec_has_constraints, t.computed_at, t.compute_version,
 	t.content_hash, t.license_id, t.wrapped_data_key, t.encryption_algorithm, t.key_version,
 	t.accepted_request_operation_fingerprint, t.session_origin,
-	t.input_submission_count, t.root_session_id, t.session_purpose, t.session_relationships`
+	t.input_submission_count, t.root_session_id, t.session_purpose, t.session_relationships,
+	t.publish_metadata_key, t.publish_metadata_hash, t.publish_metadata_size,
+	t.conversation_turn_count, t.displayed_turn_count,
+	t.content_revision, t.segmented_identity_hash, t.segmented_identity_size, t.content_state`
 
 // publishRequest is the v2 nested metadata schema from the local transcript store.
 type publishRequest struct {
@@ -155,11 +160,41 @@ func publishSaveErrorMessage(err error, exposeStagedObjectKey bool) string {
 	return "Failed to save transcript"
 }
 
+// Publish multipart buffers are nested from the outer request to the metadata
+// document, and each layer has a distinct job:
+//
+//   - maxPublishRequestBytes bounds the whole multipart request (metadata plus
+//     transcript file plus multipart overhead) so an oversized body is refused
+//     before it is parsed.
+//   - maxPublishMultipartMemoryBytes is the multipart parser's memory budget.
+//     Non-file form values (the metadata document) must fit in that budget plus
+//     Go's own 10 MiB non-file reserve, so it must be at least the metadata
+//     document cap or the metadata never reaches the scan below; file parts
+//     larger than the budget spill to disk instead of being held in memory.
+//   - maxPublishMetadataBytes is the authoritative publish metadata document
+//     cap the scan enforces on the extracted part.
+const (
+	maxPublishRequestBytes         = 256 << 20
+	maxPublishMultipartMemoryBytes = 128 << 20
+	maxPublishMetadataBytes        = 128 << 20
+	maxPublishMetadataDepth        = 64
+)
+
+// RegisterPublishRoutes mounts the single and batch publish routes behind the
+// session check. The router mounts publishing only through this method, so a
+// test that mounts it drives the same route, middleware and handler a
+// publishing client reaches.
+func (h *Handler) RegisterPublishRoutes(r chi.Router) {
+	r.With(h.AuthRequired).Post(MountPattern(schemaRoute.VillagePublishTranscript), h.PublishTranscript)
+	// Batch publishing is a declared authenticated stub.
+	r.With(h.AuthRequired).Post(MountPattern(schemaRoute.VillagePublishTranscriptBatch), h.PublishBatch)
+}
+
 func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 	user := GetUser(r.Context())
 
-	r.Body = http.MaxBytesReader(w, r.Body, 32<<20)
-	if err := r.ParseMultipartForm(32 << 20); err != nil {
+	r.Body = http.MaxBytesReader(w, r.Body, maxPublishRequestBytes)
+	if err := r.ParseMultipartForm(maxPublishMultipartMemoryBytes); err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid multipart form")
 		return
 	}
@@ -175,7 +210,7 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 	}
 	// Scan the bounded extracted part, never the multipart wrapper, before the
 	// legacy key normalizer or map decoder can collapse duplicate keys.
-	if err := schema.ScanRawJSONDocument([]byte(metadataStr), schema.RawJSONPathPolicy{MaxDocumentBytes: 4 << 20, MaxDocumentDepth: 64}); err != nil {
+	if err := schema.ScanRawJSONDocument([]byte(metadataStr), schema.RawJSONPathPolicy{MaxDocumentBytes: maxPublishMetadataBytes, MaxDocumentDepth: maxPublishMetadataDepth}); err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid metadata JSON in PublishTranscript before normalization; nothing was written; repair the metadata part and retry: "+err.Error())
 		return
 	}
@@ -214,19 +249,27 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req schema.PublishRequest
+	// publishMetadata is the validated authoritative request as Village stores
+	// it beside the content, client included; a legacy publish stores none.
+	var publishMetadata []byte
 	if authoritative {
-		projected, err := json.Marshal(authoritativeReq)
-		if err != nil || json.Unmarshal(projected, &req) != nil {
+		projected, stored, err := projectAuthoritativePublish(authoritativeReq)
+		if err != nil {
 			writeError(w, http.StatusInternalServerError, "Village validated the authoritative metadata but could not map it to persistence; retry after upgrading Village")
 			return
 		}
-		// The authoritative successor field is parentSessionId, while the legacy
-		// compatibility projection intentionally retains parentUuid. Materialize
-		// the authoritative value explicitly instead of conflating the two wires.
-		req.Identity.ParentSessionID = authoritativeReq.Identity.ParentSessionID
-	} else if err := json.Unmarshal(metaBytes, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid legacy metadata JSON")
-		return
+		req, publishMetadata = projected, stored
+	} else {
+		if err := json.Unmarshal(metaBytes, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "Invalid legacy metadata JSON")
+			return
+		}
+		// The byte-frozen legacy contract does not define
+		// stats.conversationTurnCount, so nothing validated a value found here
+		// (a JSON null would read as absent, a negative number as a count). Only
+		// the authoritative decoder enforces the field, so only an authoritative
+		// publish stores it; a legacy publish stores none (SQL NULL, unmeasured).
+		req.Stats.ConversationTurnCount = nil
 	}
 
 	// Session identity is a handler-owned precondition with a field-level error.
@@ -273,7 +316,10 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 
-	content, err := io.ReadAll(io.LimitReader(file, (8<<20)+1))
+	// Read one byte past the general transcript content boundary so an oversized
+	// file is refused by the boundary with its exact byte limit rather than
+	// silently truncated. The same contentWireLimitBytes bounds stored reads.
+	content, err := io.ReadAll(io.LimitReader(file, (contentWireLimitBytes)+1))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Failed to read file")
 		return
@@ -288,7 +334,7 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 	// (409) before the durable graph decode below, which owns raw-shape
 	// disagreements (422). Keeping the boundary first preserves the published
 	// producer classifications it already pins.
-	if err := requireSupportedContentForHarness(content, string(req.Model.Harness), h.preservationProof(), h.provenanceProof()); err != nil {
+	if err := requireSupportedContentForHarness(content, string(req.Model.Harness), h.preservationProof(), h.provenanceProof(), h.thinkingLevelProof()); err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
@@ -312,11 +358,22 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if issues := h.scanTranscriptContent(content); len(issues) > 0 {
+	issues, err := h.scanRetainedUnknown(durableDetail)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	issues = append(issues, h.scanTranscriptContent(content)...)
+	if len(issues) > 0 {
 		writeError(w, http.StatusUnprocessableEntity, scanner.FormatScanErrors(issues))
 		return
 	}
 	servedHash := schema.ComputeTranscriptContentHash(content)
+	candidateIdentity, err := storage.NewContentIdentity(string(servedHash), int64(len(content)))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Transcript publication could not establish the replacement identity before storage; no transcript was changed; retry after checking the publication service")
+		return
+	}
 
 	// Who drove this session: the producer's declaration when it made one, the
 	// one shared classifier over the accepted bytes when it did not. Discovery
@@ -351,17 +408,41 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 	var appliedAssociations []schema.PublishedAssociation
 	var isUpdate bool
 	var candidate storage.BlobDescriptor
+	var candidateMetadata *storage.MetadataObject
 	var candidateID pgtype.UUID
 	var candidateWritten bool
 	var superseded storage.BlobDescriptor
+	var supersededMetadata *storage.MetadataObject
 	var hasSuperseded bool
-	var deleteSuperseded bool
-	// A republish narrows a non-private transcript before replacing its content,
-	// which is a narrowing the publish hook cannot notice: nothing new is
-	// accepted for the attachment and the head has not moved, so the refresh
-	// returns without rebuilding the digest. The attachments that bind this
-	// transcript need the same repost an owner's own visibility change gets.
-	var narrowedForRepublish bool
+	// replayed is an exact fingerprint replay: nothing was written.
+	var replayed bool
+	// A republish narrows a non-private transcript to private before replacing
+	// its content (the private-before-write rule), and puts the visibility it
+	// found back afterwards: in the receipt's own transaction when the
+	// replacement succeeds, and in a compensating transaction when it definitely
+	// failed. Only an ambiguous commit leaves the narrowing in place, because
+	// nothing can tell whether the restore committed with it; private is the
+	// fail-safe answer. The narrowing does not guard the new bytes (nothing can
+	// read them before the receipt pairs them with the row); what this handler
+	// owes is that the audience comes back.
+	//
+	// narrowedFrom is the visibility the narrowing read under the row lock, or ""
+	// when nothing was narrowed. audienceLeftPrivate records that the restore may
+	// not have happened, so the failure response can say what the owner can do.
+	//
+	// The narrowing is a visibility change the publish hook cannot notice:
+	// nothing new is accepted for the attachment and the head has not moved, so
+	// the hook returns without rebuilding the digest. The attachments that bind
+	// this transcript therefore get the same repost an owner's own visibility
+	// change gets, whatever the outcome, because a refresh that ran while the
+	// transcript was briefly private has already withdrawn it from the digest.
+	var narrowedFrom string
+	var narrowedID pgtype.UUID
+	var audienceLeftPrivate bool
+	// republishedID is the transcript a republish may have replaced, set before
+	// its first write so every outcome, including an ambiguous commit, drops
+	// its cached content.
+	var republishedID pgtype.UUID
 	responseWritten := false
 	err = h.withPublishLocks(r.Context(), ownerPgID, string(req.Identity.SessionID), req.Git.Associations, func(conn *pgxpool.Conn) error {
 		lockedQueries := h.queries
@@ -386,9 +467,11 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 		var transcriptID pgtype.UUID
 		operation := "create"
 		var persistence transactionResult
+		var predecessor publishPredecessor
 		if isUpdate {
 			operation = "republish"
 			transcriptID = existingID
+			republishedID = existingID
 		} else {
 			transcriptID = toPgUUID(uuid.New())
 		}
@@ -425,37 +508,62 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 			if currentErr != nil {
 				return fmt.Errorf("republish descriptor load failed before candidate write: %w", currentErr)
 			}
-			superseded, currentErr = descriptorFromTranscript(current)
-			if currentErr != nil {
-				return currentErr
-			}
-			hasSuperseded = true
 			if authoritative && current.AcceptedRequestOperationFingerprint.Valid && current.AcceptedRequestOperationFingerprint.String == fingerprint.String() {
 				appliedAssociations, currentErr = readPublishedAssociations(r.Context(), lockedQueries, transcriptID)
 				if currentErr != nil {
 					return currentErr
 				}
 				transcript = current
+				replayed = true
 				return nil
 			}
-			if current.Visibility != dbVisibilityPrivate {
-				private := dbVisibilityPrivate
-				if currentErr := h.inTxAsOnConn(r.Context(), conn, ownerPgID, func(q Querier) error {
-					_, err := applyMetadataPatch(r.Context(), q, existingID, metadataPatch{Visibility: &private})
-					return err
-				}); currentErr != nil {
-					return fmt.Errorf("narrow transcript before encrypted content replacement: %w", currentErr)
+			predecessor, currentErr = h.classifyPredecessor(r.Context(), lockedQueries, current, candidateIdentity)
+			if currentErr != nil {
+				if writePublishRevisionRefusal(w, currentErr, "") {
+					responseWritten = true
+					return nil
 				}
-				narrowedForRepublish = true
+				return currentErr
+			}
+			if current.Visibility != dbVisibilityPrivate {
+				// The narrowing, the replacement that restores, and the
+				// compensating restore each run detached from the request, on a
+				// deadline of their own. A client that hangs up in the middle of a
+				// statement would otherwise make pgx close the connection that
+				// holds the publish lock, and the audience could not be restored
+				// on it. The object write between them stays on the request.
+				narrowCtx, cancelNarrow := republishDetachedContext(r.Context())
+				defer cancelNarrow()
+				narrowErr := h.inTxAsOnConn(narrowCtx, conn, ownerPgID, func(q Querier) error {
+					var err error
+					narrowedFrom, err = narrowForRepublish(narrowCtx, q, existingID)
+					return err
+				})
+				// A narrowing whose commit could not be confirmed may still have
+				// committed, so it is refreshed on the way out like any other.
+				narrowedID = existingID
+				if narrowErr != nil {
+					audienceLeftPrivate = narrowedFrom != ""
+					return fmt.Errorf("narrow transcript before encrypted content replacement: %w", narrowErr)
+				}
 			}
 		}
-		descriptor, identity, err := h.blobs.Write(r.Context(), uuid.UUID(transcriptID.Bytes), content)
+		descriptor, identity, metadataObject, err := h.blobs.WriteGeneration(r.Context(), uuid.UUID(transcriptID.Bytes), content, publishMetadata)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "Encrypted transcript write failed before database persistence; no transcript metadata was committed; verify key custody and object storage, then retry")
+			// Nothing is referenced, so this failure is definite: the narrowing
+			// is the only thing that committed, and it is undone. A body the
+			// failed metadata upload could not remove is reported by its key.
+			cleanupOperation := cleanupCreateCandidate
+			if isUpdate {
+				cleanupOperation = cleanupRepublishCandidate
+			}
+			emitUncommittedWriteReconciliation(cleanupOperation, transcriptID, err)
+			audienceLeftPrivate = !h.restoreRepublishAudience(r.Context(), conn, ownerPgID, transcriptID, narrowedFrom)
+			writeError(w, http.StatusInternalServerError, "Encrypted transcript write failed before database persistence; no transcript content was committed; verify key custody and object storage, then retry"+republishAudienceNote(narrowedFrom, audienceLeftPrivate))
 			responseWritten = true
 			return nil
 		}
-		candidate, candidateID, candidateWritten = descriptor, transcriptID, true
+		candidate, candidateMetadata, candidateID, candidateWritten = descriptor, metadataObject, transcriptID, true
 		blobKey := string(descriptor.ObjectKey())
 
 		blobSize := int64(len(content))
@@ -547,37 +655,104 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 				KeyVersion:              int32(descriptor.KeyVersion()),
 				SessionOrigin:           params.SessionOrigin,
 				InputSubmissionCount:    params.InputSubmissionCount,
+				ConversationTurnCount:   params.ConversationTurnCount,
 				RootSessionID:           params.RootSessionID,
 				SessionPurpose:          params.SessionPurpose,
 				SessionRelationships:    params.SessionRelationships,
 			}
 			// One txn, actor = the publisher: pin the governance axes from the LOCKED
-			// narrow pre-image (visibility never changes on re-publish; an absent CLI
-			// license preserves the current one), then update. The migration-026
-			// trigger records license_changed iff the license actually moved.
-			persistence = h.inEncryptedTxAsOnConn(r.Context(), conn, ownerPgID, func(q Querier) error {
-				if pinErr := pinRepublishGovernance(r.Context(), q, existingID, &republishParams); pinErr != nil {
+			// pre-image (the visibility the narrowing removed is put back here, so
+			// the receipt and the audience commit together; an absent CLI license
+			// preserves the current one), then update. The migration-026 trigger
+			// records the restore as visibility_changed, or as governance_changed
+			// when the license moved in the same update.
+			// A replacement that carries a restore is detached like the
+			// narrowing, with a deadline that starts now rather than before the
+			// object write. One that restores nothing stays on the request, as a
+			// first publish does.
+			replaceCtx := r.Context()
+			if narrowedFrom != "" {
+				var cancelReplace context.CancelFunc
+				replaceCtx, cancelReplace = republishDetachedContext(r.Context())
+				defer cancelReplace()
+			}
+			persistence = h.inEncryptedTxAsOnConn(replaceCtx, conn, ownerPgID, func(q Querier) error {
+				locked, lockErr := q.GetTranscriptByIDForUpdate(replaceCtx, existingID)
+				if errors.Is(lockErr, pgx.ErrNoRows) {
+					return errGenerationGone
+				}
+				if lockErr != nil {
+					return lockErr
+				}
+				oldIdentity, lockErr := h.lockedPredecessor(r.Context(), predecessor, locked, identity)
+				if lockErr != nil {
+					return lockErr
+				}
+				nextRevision := locked.ContentRevision
+				if !predecessor.baseline {
+					if lockErr := installPredecessor(replaceCtx, q, &locked, oldIdentity); lockErr != nil {
+						return lockErr
+					}
+					storedIdentity, known, lockErr := establishedRevisionIdentity(locked)
+					if lockErr != nil {
+						return lockErr
+					}
+					if !known {
+						return errDivergentRevision
+					}
+					nextRevision, lockErr = nextContentRevision(locked.ContentRevision, storedIdentity, identity)
+					if lockErr != nil {
+						return lockErr
+					}
+				}
+				superseded, lockErr = descriptorFromTranscript(locked)
+				if lockErr != nil {
+					return lockErr
+				}
+				supersededMetadata, lockErr = metadataObjectFromTranscript(locked)
+				if lockErr != nil {
+					return lockErr
+				}
+				hasSuperseded = true
+				republishParams.ContentRevision = nextRevision
+				republishParams.ExpectedID = locked.ID
+				republishParams.ExpectedBlobKey = locked.BlobKey
+				republishParams.ExpectedWrappedDataKey = locked.WrappedDataKey
+				republishParams.ExpectedEncryptionAlgorithm = locked.EncryptionAlgorithm
+				republishParams.ExpectedKeyVersion = locked.KeyVersion
+				republishParams.ExpectedContentRevision = locked.ContentRevision
+				republishParams.ExpectedContentHash = locked.ContentHash
+				republishParams.ExpectedBlobSizeBytes = locked.BlobSizeBytes
+				republishParams.ExpectedSegmentedIdentityHash = locked.SegmentedIdentityHash
+				republishParams.ExpectedSegmentedIdentitySize = locked.SegmentedIdentitySize
+				if pinErr := pinRepublishGovernance(replaceCtx, q, existingID, &republishParams, narrowedFrom); pinErr != nil {
 					return pinErr
 				}
-				newAssociations, associationErr := validatePublishedAssociationBindings(r.Context(), q, ownerPgID, existingID, req.Git.Associations)
+				newAssociations, associationErr := validatePublishedAssociationBindings(replaceCtx, q, ownerPgID, existingID, req.Git.Associations)
 				if associationErr != nil {
 					return associationErr
 				}
 				var txErr error
-				transcript, txErr = q.UpdateTranscriptByOwnerAndLocalID(r.Context(), republishParams)
+				transcript, txErr = q.UpdateTranscriptByOwnerAndLocalID(replaceCtx, republishParams)
+				if errors.Is(txErr, pgx.ErrNoRows) {
+					return errPreImageMoved
+				}
 				if txErr != nil {
 					return txErr
 				}
-				if err := insertPublishedAssociationBindings(r.Context(), q, ownerPgID, transcript.ID, newAssociations); err != nil {
+				if err := insertPublishedAssociationBindings(replaceCtx, q, ownerPgID, transcript.ID, newAssociations); err != nil {
+					return err
+				}
+				if err := setPublishMetadataObject(replaceCtx, q, transcript.ID, candidateMetadata); err != nil {
 					return err
 				}
 				if authoritative {
-					return finalizeAuthoritativePublish(r.Context(), q, transcript.ID, servedHash, fingerprint, req.Git.Commits, &appliedAssociations)
+					return finalizeAuthoritativePublish(replaceCtx, q, transcript.ID, servedHash, fingerprint, req.Git.Commits, &appliedAssociations)
 				}
-				if err := q.SetAcceptedRequestOperationFingerprint(r.Context(), sqlc.SetAcceptedRequestOperationFingerprintParams{ID: transcript.ID, AcceptedRequestOperationFingerprint: pgtype.Text{Valid: false}}); err != nil {
+				if err := q.SetAcceptedRequestOperationFingerprint(replaceCtx, sqlc.SetAcceptedRequestOperationFingerprintParams{ID: transcript.ID, AcceptedRequestOperationFingerprint: pgtype.Text{Valid: false}}); err != nil {
 					return fmt.Errorf("clear authoritative fingerprint during legacy republish: %w", err)
 				}
-				return persistCommits(r.Context(), q, transcript.ID, req.Git.Commits)
+				return persistCommits(replaceCtx, q, transcript.ID, req.Git.Commits)
 			})
 		} else {
 			createParams := sqlc.CreateTranscriptParams{
@@ -649,6 +824,7 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 				KeyVersion:              int32(descriptor.KeyVersion()),
 				SessionOrigin:           params.SessionOrigin,
 				InputSubmissionCount:    params.InputSubmissionCount,
+				ConversationTurnCount:   params.ConversationTurnCount,
 				RootSessionID:           params.RootSessionID,
 				SessionPurpose:          params.SessionPurpose,
 				SessionRelationships:    params.SessionRelationships,
@@ -665,7 +841,15 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 				if txErr != nil {
 					return txErr
 				}
+				// A session whose flagged copy this publisher deleted starts out
+				// flagged. A republish keeps its own history instead.
+				if err := q.InheritIntegrityTombstone(r.Context(), sqlc.InheritIntegrityTombstoneParams{TranscriptID: transcript.ID, OwnerID: ownerPgID, LocalID: createParams.LocalID}); err != nil {
+					return fmt.Errorf("inherit the integrity flag of a deleted copy: %w", err)
+				}
 				if err := insertPublishedAssociationBindings(r.Context(), q, ownerPgID, transcript.ID, newAssociations); err != nil {
+					return err
+				}
+				if err := setPublishMetadataObject(r.Context(), q, transcript.ID, candidateMetadata); err != nil {
 					return err
 				}
 				if authoritative {
@@ -675,47 +859,69 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 		err = persistence.Err
+		switch {
+		case persistence.Err != nil && persistence.Completion == TransactionKnownRollback:
+			// The replacement is known not to have committed, so neither did the
+			// restore it carried: put the audience back on its own.
+			audienceLeftPrivate = !h.restoreRepublishAudience(r.Context(), conn, ownerPgID, transcriptID, narrowedFrom)
+		case persistence.Completion == TransactionCommitAmbiguous:
+			// The restore committed if the replacement did; nobody can tell
+			// which, so the transcript is left as private as it may now be.
+			audienceLeftPrivate = narrowedFrom != ""
+		}
 		decision := cleanupDecision(operation, persistence.Completion, persistence.Err == nil)
 		if decision.DeleteCandidate && candidateWritten {
 			cleanupOperation := cleanupCreateCandidate
 			if isUpdate {
 				cleanupOperation = cleanupRepublishCandidate
 			}
-			if cleanupErr := h.deleteBlobForCleanup(r.Context(), cleanupOperation, candidateID, candidate, persistence.Completion); cleanupErr != nil {
-				err = &stagedObjectCleanupError{key: string(candidate.ObjectKey()), saveErr: persistence.Err, cleanupErr: cleanupErr}
+			if retained, cleanupErr := h.deleteGenerationForCleanup(r.Context(), cleanupOperation, candidateID, candidate, candidateMetadata, persistence.Completion); cleanupErr != nil {
+				err = &stagedObjectCleanupError{key: string(retained), saveErr: persistence.Err, cleanupErr: cleanupErr}
 			}
 			candidateWritten = false
 		} else if decision.Reconcile && candidateWritten {
 			emitBlobReconciliation(operation, candidateID, candidate, persistence.Completion)
+			emitMetadataReconciliation(operation, candidateID, candidateMetadata, persistence.Completion)
+			if hasSuperseded {
+				emitBlobReconciliation(operation, candidateID, superseded, persistence.Completion)
+				emitMetadataReconciliation(operation, candidateID, supersededMetadata, persistence.Completion)
+			}
 			candidateWritten = false
 		}
-		deleteSuperseded = decision.DeleteSuperseded
 		if err != nil {
 			if errors.Is(err, ErrAssociationBinding) {
-				writeError(w, http.StatusUnprocessableEntity, err.Error())
+				writeError(w, http.StatusUnprocessableEntity, err.Error()+republishAudienceNote(narrowedFrom, audienceLeftPrivate))
+				responseWritten = true
+				return nil
+			}
+			if writePublishRevisionRefusal(w, err, republishAudienceNote(narrowedFrom, audienceLeftPrivate)) {
 				responseWritten = true
 				return nil
 			}
 			return fmt.Errorf("save encrypted transcript and publication state atomically: %w", err)
 		}
+		if decision.DeleteSuperseded && hasSuperseded {
+			_, _ = h.deleteGenerationForCleanup(r.Context(), cleanupRepublishSuperseded, transcript.ID, superseded, supersededMetadata, TransactionCommitted)
+		}
 
 		return nil
 	})
-	// A republish narrows the transcript before replacing its content, and that
-	// narrowing is part of what just committed — including on the paths below
-	// that report a failure after the closure returned nil (a blob write that
-	// fails writes its own response, so the work already done is committed).
-	// The attachments that advertise this transcript are therefore refreshed on
-	// the way out, whatever this handler answers, rather than only on the happy
-	// path: a retry finds the transcript already private and would never fire
-	// the owner-change trigger.
+	// The republish may have replaced the stored generation, so nothing cached
+	// for the transcript is trusted, whatever this handler answers.
+	h.purgeTranscriptContent(republishedID, purgePublish)
+	// A republish narrows the transcript before replacing its content. Whether
+	// the visibility it found was put back (the usual case) or the transcript
+	// was left private (an ambiguous commit, or a restore that itself failed),
+	// the attachments that advertise it are refreshed on the way out, whatever
+	// this handler answers: a retry that finds the transcript already private
+	// narrows nothing and would never repost them, and a refresh that ran while
+	// it was briefly private has already dropped it from the digest.
 	//
 	// This runs at return, so a waiting attachment is completed first and the
-	// refresh sees the state completion left behind. (Completion may widen the
-	// transcript back: a pending request is completed by the publish.)
-	if narrowedForRepublish {
+	// refresh sees the state completion left behind.
+	if narrowedFrom != "" {
 		defer func() {
-			if refreshErr := h.refreshAttachmentsForTranscriptVisibility(r.Context(), transcript.ID); refreshErr != nil {
+			if refreshErr := h.refreshAttachmentsForTranscriptVisibility(r.Context(), narrowedID); refreshErr != nil {
 				log.Printf("pull request attachment refresh after a republish narrowing failed: %v", refreshErr)
 			}
 		}()
@@ -723,15 +929,16 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if candidateWritten {
 			emitBlobReconciliation("publish", candidateID, candidate, TransactionCommitAmbiguous)
+			emitMetadataReconciliation("publish", candidateID, candidateMetadata, TransactionCommitAmbiguous)
 		}
-		writeError(w, http.StatusInternalServerError, publishSaveErrorMessage(err, authoritative))
+		writeError(w, http.StatusInternalServerError, publishSaveErrorMessage(err, authoritative)+republishAudienceNote(narrowedFrom, audienceLeftPrivate))
 		return
 	}
 	if responseWritten {
 		return
 	}
-	if hasSuperseded && deleteSuperseded {
-		_ = h.deleteBlobForCleanup(r.Context(), cleanupRepublishSuperseded, transcript.ID, superseded, TransactionCommitted)
+	if !replayed {
+		h.nudgeIntegrity()
 	}
 
 	// The transcript is stored, so it can complete a waiting request or refresh
@@ -743,8 +950,6 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 			log.Printf("pull request attachment completion after publish failed: %v", err)
 		}
 	}
-	_ = narrowedForRepublish
-
 	// Note: Tags are not part of schema.PublishRequest in the new wire format
 	// Tags linking is deferred to a future enhancement
 
@@ -754,7 +959,12 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 	}
 	if !authoritative {
 		tags, _ := h.queries.GetTranscriptTags(r.Context(), transcript.ID)
-		writeJSON(w, status, map[string]any{"transcript": publishTranscriptResponse(transcript), "tags": tags})
+		parents, err := h.resolveParentTranscriptsOf(r.Context(), GetUser(r.Context()), []sqlc.Transcript{transcript})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "The transcript was published, but its parent session could not be resolved for the response; read the transcript again")
+			return
+		}
+		writeJSON(w, status, map[string]any{"transcript": publishTranscriptResponse(transcript).withParent(parents.of(transcript.ID)), "tags": tags})
 		return
 	}
 	transcriptID, err := schema.NewTranscriptID(uuid.UUID(transcript.ID.Bytes).String())
@@ -781,6 +991,63 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, status, response)
+}
+
+// republishDetachedTimeout bounds each republish transaction that runs
+// detached from the request: the narrowing, a replacement that carries a
+// restore, and the compensating restore. Each gets its own deadline, started
+// when that transaction starts. They are detached because a client that hangs
+// up must not be able to take the audience with it.
+const republishDetachedTimeout = 30 * time.Second
+
+// republishDetachedContext is the context one of those transactions runs on.
+func republishDetachedContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), republishDetachedTimeout)
+}
+
+// restoreRepublishAudience puts back the visibility a republish narrowed away,
+// after the replacement failed definitely: nothing was staged, or the
+// replacement transaction is known to have rolled back. It runs in a
+// transaction of its own on the connection that still holds the publish locks,
+// so no other publish, owner edit or share of this transcript can interleave.
+//
+// It reports whether the transcript's audience is back. A restore that fails
+// leaves the transcript private, which is the fail-safe direction: the failure
+// is logged, and the response tells the owner how to put the audience back.
+func (h *Handler) restoreRepublishAudience(ctx context.Context, conn *pgxpool.Conn, owner, id pgtype.UUID, narrowedFrom string) bool {
+	if narrowedFrom == "" {
+		return true
+	}
+	restoreCtx, cancel := republishDetachedContext(ctx)
+	defer cancel()
+	if err := h.inTxAsOnConn(restoreCtx, conn, owner, func(q Querier) error {
+		return restoreNarrowedVisibility(restoreCtx, q, id, narrowedFrom)
+	}); err != nil {
+		slog.Error("republish_audience_restore_failed",
+			"transcript_id", uuidFromPg(id).String(),
+			"narrowed_from", narrowedFrom,
+			"meaning", "a republish that failed made the transcript private and could not restore its visibility, so it stays private",
+			"remediation", "the owner shares it again to its collectives or sets its visibility",
+			"error", err)
+		return false
+	}
+	return true
+}
+
+// republishAudienceNote is appended to a failed republish's answer when the
+// transcript may have been left private, so the owner is told what may have
+// changed and the one action that puts that audience back, rather than finding
+// out from a collective member.
+func republishAudienceNote(narrowedFrom string, leftPrivate bool) string {
+	if narrowedFrom == "" || !leftPrivate {
+		return ""
+	}
+	remedy := "set its visibility to " + narrowedFrom + " to restore who can read it"
+	if narrowedFrom == dbVisibilityShared {
+		remedy = "share it again to the same collectives to give them their access back"
+	}
+	return "; the transcript was made private before its content was replaced and may not have been returned to " +
+		narrowedFrom + " visibility, so it may now be private: " + remedy
 }
 
 func finalizeAuthoritativePublish(ctx context.Context, q Querier, transcriptID pgtype.UUID, contentHash schema.TranscriptContentHash, fingerprint schema.PublishRequestFingerprint, commits []schema.CommitInfo, associations *[]schema.PublishedAssociation) error {
@@ -870,14 +1137,27 @@ func (h *Handler) GetTranscript(w http.ResponseWriter, r *http.Request) {
 
 	transcript, err := h.queries.GetTranscriptByID(r.Context(), toPgUUID(id))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Transcript not found")
+		if errors.Is(err, pgx.ErrNoRows) {
+			visible, lookupErr := h.retractedTranscriptVisible(r.Context(), toPgUUID(id), GetUser(r.Context()))
+			if lookupErr != nil {
+				writeError(w, http.StatusInternalServerError, "Cannot determine transcript availability because the database lookup failed; retry the request.")
+				return
+			}
+			if visible {
+				writeRetractedTranscript(w)
+				return
+			}
+			writeError(w, http.StatusNotFound, "Transcript not found")
+		} else {
+			writeError(w, http.StatusInternalServerError, "Cannot read transcript detail because the database lookup failed. No availability decision was made; retry the lookup.")
+		}
 		return
 	}
 
 	user := GetUser(r.Context())
-	allowed, throttled := h.canReadTranscript(r.Context(), user, transcript)
-	if throttled {
-		writeError(w, http.StatusTooManyRequests, repositoryAccessThrottledMessage)
+	allowed, err := h.transcriptViewAccess(r.Context(), user, transcript)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Cannot determine transcript access because a database grant lookup failed. No availability decision was made; retry the lookup.")
 		return
 	}
 	if !allowed {
@@ -886,13 +1166,69 @@ func (h *Handler) GetTranscript(w http.ResponseWriter, r *http.Request) {
 	}
 
 	tags, _ := h.queries.GetTranscriptTags(r.Context(), transcript.ID)
-	shares, _ := h.queries.ListTranscriptShares(r.Context(), transcript.ID)
-	owner, _ := h.queries.GetUserByID(r.Context(), transcript.OwnerID)
-	ownerOrgs, _ := h.queries.ListUserVisibleOrgs(r.Context(), transcript.OwnerID)
-	attestations, _ := h.queries.ListTranscriptAttestations(r.Context(), transcript.ID)
+	shares, err := h.queries.ListTranscriptShares(r.Context(), transcript.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Cannot read transcript associations because the database lookup failed. No complete detail was returned; retry the transcript lookup.")
+		return
+	}
+	// The owner as this viewer may see them. A failed visibility read refuses the
+	// detail rather than guessing either way. Organization logins can identify a
+	// person, so an anonymous owner lists none.
+	owner, err := h.resolvePublicOwner(r.Context(), user, transcript.OwnerID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Cannot read the transcript owner because the profile visibility lookup failed. No detail was returned; retry the transcript lookup.")
+		return
+	}
+	ownerOrgs := []sqlc.ListUserVisibleOrgsRow{}
+	if owner.IsProfile() {
+		if orgs, err := h.queries.ListUserVisibleOrgs(r.Context(), transcript.OwnerID); err == nil {
+			ownerOrgs = orgs
+		}
+	}
+	attestationRows, _ := h.queries.ListTranscriptAttestations(r.Context(), transcript.ID)
+	attestations, err := h.attestationsForViewer(r.Context(), user, attestationRows)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Cannot read the transcript's attesters because the profile visibility lookup failed. No detail was returned; retry the transcript lookup.")
+		return
+	}
 
 	// Enrich shares with acceptance_mode
-	enrichedShares, _ := h.queries.ListSharesByTranscriptIDs(r.Context(), []pgtype.UUID{transcript.ID})
+	enrichedShares, err := h.queries.ListSharesByTranscriptIDs(r.Context(), []pgtype.UUID{transcript.ID})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Cannot read enriched transcript associations because the database lookup failed. No complete detail was returned; retry the transcript lookup.")
+		return
+	}
+	// The owner retains their pending and historical submissions. Every other
+	// viewer gets exactly the accepted association set disclosed by the dedicated
+	// endpoint, including its contributor opt-in and collective visibility gates.
+	if user == nil || transcript.OwnerID != user.PgID() {
+		visible, err := h.queries.ListTranscriptCollectivesForViewer(r.Context(), sqlc.ListTranscriptCollectivesForViewerParams{
+			TranscriptID:  transcript.ID,
+			UserID:        viewerID(user),
+			ViewerIsOwner: false,
+		})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "Cannot determine the disclosed transcript associations because the database lookup failed. No complete detail was returned; retry the transcript lookup.")
+			return
+		}
+		allowed := make(map[pgtype.UUID]bool, len(visible))
+		for _, row := range visible {
+			allowed[row.ID] = true
+		}
+		disclosedShares := make([]sqlc.ListTranscriptSharesRow, 0, len(visible))
+		for _, row := range shares {
+			if allowed[row.GroupID] {
+				disclosedShares = append(disclosedShares, row)
+			}
+		}
+		disclosedEnriched := make([]sqlc.ListSharesByTranscriptIDsRow, 0, len(visible))
+		for _, row := range enrichedShares {
+			if allowed[row.GroupID] {
+				disclosedEnriched = append(disclosedEnriched, row)
+			}
+		}
+		shares, enrichedShares = disclosedShares, disclosedEnriched
+	}
 
 	identity := projectIdentityKey{OwnerID: transcript.OwnerID, ProjectHash: transcript.ProjectHash}
 	resolved := h.resolveProjectIdentities(r.Context(), []projectIdentityKey{identity})[identity]
@@ -902,8 +1238,13 @@ func (h *Handler) GetTranscript(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	parents, err := h.resolveParentTranscriptsOf(r.Context(), user, []sqlc.Transcript{transcript})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Cannot resolve the transcript's parent session because a database lookup failed. No detail was returned; retry the transcript lookup.")
+		return
+	}
 	response := map[string]any{
-		"transcript":      detailTranscriptResponse(transcript, resolved),
+		"transcript":      detailTranscriptResponse(transcript, resolved).withParent(parents.of(transcript.ID)).withholdRepository(owner),
 		"tags":            tags,
 		"shares":          shares,
 		"enriched_shares": enrichedShares,
@@ -913,6 +1254,16 @@ func (h *Handler) GetTranscript(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(navigation) > 0 {
 		response["relationshipNavigation"] = navigation
+	}
+	// Only a caller transcriptViewAccess admitted reaches here, so integrity
+	// tests no visibility of its own.
+	integrity, err := h.servedIntegrity(r.Context(), transcript)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Cannot read the transcript's integrity status because the database lookup failed. No detail was returned; retry the transcript lookup.")
+		return
+	}
+	if integrity != nil {
+		response["integrity"] = integrity
 	}
 	writeJSON(w, http.StatusOK, response)
 }
@@ -931,19 +1282,17 @@ func (h *Handler) GetTranscriptContent(w http.ResponseWriter, r *http.Request) {
 	}
 
 	user := GetUser(r.Context())
-	allowed, throttled := h.canReadTranscript(r.Context(), user, transcript)
-	if throttled {
-		writeError(w, http.StatusTooManyRequests, repositoryAccessThrottledMessage)
-		return
-	}
-	if !allowed {
+	if !h.canViewTranscript(r.Context(), user, transcript) {
 		writeError(w, http.StatusNotFound, "Transcript not found")
 		return
 	}
 
+	if refuseUnavailableTranscript(w, transcript) {
+		return
+	}
+
 	readResult, err := h.readEncryptedTranscript(r.Context(), transcript, "", func(fresh sqlc.Transcript) bool {
-		allowed, _ := h.canReadTranscript(r.Context(), user, fresh)
-		return allowed
+		return h.canViewTranscript(r.Context(), user, fresh)
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -957,99 +1306,294 @@ func (h *Handler) GetTranscriptContent(w http.ResponseWriter, r *http.Request) {
 	// the migrated payload is its sessionDetail. A shape-compatible stored blob is
 	// already canonical and is served byte-for-byte; a normalized payload is
 	// re-stamped, installed, and served in the envelope.
-	payload, rewrite, err := defaultContentMigrator.Migrate(r.Context(), raw)
+	prepared, err := contentResponseBody(r.Context(), raw)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if err := validateObservedModelValues(payload); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
+	// servedHash names the generation the body comes from: the stored identity
+	// of the generation that was read, or the identity a rewrite installed. A
+	// pending identity names none.
+	var servedHash storage.ContentHash
+	if loaded, err := identityFromTranscript(readResult.Row); err == nil {
+		if _, known := loaded.Known(); known {
+			servedHash = readResult.Identity.Hash()
+		}
 	}
-	response := raw
-	if rewrite {
-		encoded, encodeErr := encodeCanonicalTranscript(payload)
-		if encodeErr == nil {
-			response = encoded
-			if err := h.rewriteCanonicalTranscript(r.Context(), readResult.Row, encoded); err != nil {
-				if len(schema.RequiredContentCapabilities(*payload)) != 0 {
-					writeError(w, http.StatusInternalServerError, err.Error())
-					return
-				}
-				log.Printf("canonical_transcript_rewrite_retryable transcript_id=%s stage=persist error=%v", uuidFromPg(readResult.Row.ID), err)
-			}
-		} else {
-			// Sparse legacy content the strict canonical encoder cannot represent
-			// (for example a missing session harness) is still served, wrapped in
-			// the same durable envelope, so historical sessions stay readable. No
-			// canonical generation is installed here.
-			log.Printf("canonical_transcript_rewrite_retryable transcript_id=%s stage=encode error=%v", uuidFromPg(readResult.Row.ID), encodeErr)
-			response, err = marshalTranscriptContentEnvelope(currentContractVersion, payload)
-			if err != nil {
+	response := prepared.body
+	if prepared.rewrite {
+		installed, err := h.rewriteCanonicalTranscript(r.Context(), readResult.Row, readResult.Identity, response, sniffShape(raw))
+		if err != nil {
+			if prepared.requiresPersistence {
 				writeError(w, http.StatusInternalServerError, err.Error())
 				return
 			}
+			log.Printf("canonical_transcript_rewrite_retryable transcript_id=%s stage=persist error=%v", uuidFromPg(readResult.Row.ID), err)
+		} else if installed != nil {
+			servedHash = installed.Hash()
+			h.nudgeIntegrity()
+		}
+	}
+	if prepared.encodeError != nil {
+		log.Printf("canonical_transcript_rewrite_retryable transcript_id=%s stage=encode error=%v", uuidFromPg(readResult.Row.ID), prepared.encodeError)
+	}
+
+	// The envelope carries no owner, so the repository identity of an owner
+	// who is anonymous to this viewer is left out of it here.
+	owner, err := h.resolvePublicOwner(r.Context(), user, transcript.OwnerID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Cannot read the transcript owner because the profile visibility lookup failed. No content was served; retry the request.")
+		return
+	}
+	if !owner.IsProfile() {
+		response, err = withholdContentRepository(response)
+		if err != nil {
+			writeContentRepositoryUnreadable(w)
+			return
 		}
 	}
 
 	w.Header().Set("Content-Type", "application/json")
+	if servedHash != "" {
+		w.Header().Set(contentHashHeader, string(servedHash))
+	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(response)
 }
 
-func (h *Handler) rewriteCanonicalTranscript(ctx context.Context, row sqlc.Transcript, canonical []byte) error {
+type preparedContentResponse struct {
+	body                []byte
+	rewrite             bool
+	requiresPersistence bool
+	encodeError         error
+}
+
+// contentResponseBody computes the whole-document response without changing storage.
+func contentResponseBody(ctx context.Context, raw []byte) (preparedContentResponse, error) {
+	payload, rewrite, err := defaultContentMigrator.Migrate(ctx, raw)
+	if err != nil {
+		return preparedContentResponse{}, err
+	}
+	if err := validateObservedModelValues(payload); err != nil {
+		return preparedContentResponse{}, err
+	}
+	if err := validateThinkingLevelValues(payload); err != nil {
+		return preparedContentResponse{}, err
+	}
+	result := preparedContentResponse{body: raw}
+	if !rewrite {
+		return result, nil
+	}
+	encoded, err := encodeCanonicalTranscript(payload)
+	if err == nil {
+		result.body, result.rewrite = encoded, true
+		result.requiresPersistence = len(schema.RequiredContentCapabilities(*payload)) != 0
+		return result, nil
+	}
+	if errors.Is(err, errCanonicalRewriteTooLarge) {
+		result.body, err = originalContentEnvelope(raw)
+		return result, err
+	}
+	if payload.RetainedUnknown != nil || payload.Diagnostics != nil {
+		return preparedContentResponse{}, errors.New("Stored retained transcript failed canonical validation during read repair; no content was served or rewritten; republish valid canonical content and retry")
+	}
+	result.encodeError = err
+	result.body, err = marshalTranscriptContentEnvelope(currentContractVersion, payload)
+	return result, err
+}
+
+// errRewriteRaceLost rolls back a rewrite transaction whose compare-and-swap
+// matched no row; it never leaves rewriteCanonicalTranscript.
+var errRewriteRaceLost = errors.New("canonical transcript rewrite lost the compare-and-swap to another writer")
+
+// rewriteCanonicalTranscript installs canonical as the transcript's new
+// generation when the row still holds the generation the caller read. The
+// metadata object, when the row has one, is decrypted under the old data key
+// and written again beside the new body under the fresh one. replacedShape is
+// the shape of the generation being replaced, so the rewrite record says
+// whether it was legacy JSONL. source is the identity authenticated by the
+// read that produced canonical. installed is the new identity, or nil when
+// the pre-image moved and nothing was installed.
+func (h *Handler) rewriteCanonicalTranscript(ctx context.Context, row sqlc.Transcript, source storage.ContentIdentity, canonical []byte, replacedShape EnvelopeShape) (*storage.ContentIdentity, error) {
+	var installed *storage.ContentIdentity
+	_, err := h.withTryPublishLock(ctx, row.OwnerID, row.LocalID, func(conn *pgxpool.Conn) error {
+		var rewriteErr error
+		installed, rewriteErr = h.rewriteCanonicalTranscriptLocked(ctx, conn, row, source, canonical, replacedShape)
+		return rewriteErr
+	})
+	return installed, err
+}
+
+func (h *Handler) rewriteCanonicalTranscriptLocked(ctx context.Context, conn *pgxpool.Conn, row sqlc.Transcript, source storage.ContentIdentity, canonical []byte, replacedShape EnvelopeShape) (*storage.ContentIdentity, error) {
 	oldDescriptor, err := descriptorFromTranscript(row)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if h.blobs == nil {
-		return fmt.Errorf("canonical transcript rewrite failed because encrypted blob storage was not composed in handler.rewriteCanonicalTranscript before migrate-on-read persistence; the old generation remains authoritative and the response was withheld to avoid claiming a durable preservation Village cannot complete; configure key custody and object storage, restart Village, then retry")
+		return nil, fmt.Errorf("canonical transcript rewrite failed because encrypted blob storage was not composed in handler.rewriteCanonicalTranscript before migrate-on-read persistence; the old generation remains authoritative and the response was withheld to avoid claiming a durable preservation Village cannot complete; configure key custody and object storage, restart Village, then retry")
 	}
 	unlock := defaultRewriteLocks.Lock(string(oldDescriptor.ObjectKey()))
 	defer unlock()
-	current, err := h.queries.GetTranscriptByID(ctx, row.ID)
+	queries := h.queries
+	if conn != nil {
+		queries = sqlc.New(conn)
+	}
+	current, err := queries.GetTranscriptByID(ctx, row.ID)
 	if err != nil {
-		return fmt.Errorf("canonical transcript rewrite failed because the current database descriptor could not be reloaded in handler.rewriteCanonicalTranscript after migration and before immutable replacement; the old generation remains authoritative and no response was served; restore PostgreSQL access, then retry: %w", err)
+		return nil, fmt.Errorf("canonical transcript rewrite failed because the current database descriptor could not be reloaded in handler.rewriteCanonicalTranscript after migration and before immutable replacement; the old generation remains authoritative and no response was served; restore PostgreSQL access, then retry: %w", err)
 	}
 	currentDescriptor, err := descriptorFromTranscript(current)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !descriptorsEqual(oldDescriptor, currentDescriptor) {
 		// Another request already installed a canonical immutable generation. The
 		// caller's payload came from the authenticated old generation and the
 		// compare-before-write prevents it from overwriting the winner, so this is
 		// a successful no-op rather than a rewrite failure.
-		return nil
+		return nil, nil
 	}
-	newDescriptor, identity, err := h.blobs.Write(ctx, uuidFromPg(row.ID), canonical)
+	oldMetadata, err := metadataObjectFromTranscript(current)
 	if err != nil {
-		return fmt.Errorf("canonical transcript rewrite failed because encrypted object storage rejected the replacement in handler.rewriteCanonicalTranscript after typed migration; the old generation remains authoritative and no response was served; restore key custody and object storage, then retry: %w", err)
+		return nil, err
+	}
+	var metadata []byte
+	if oldMetadata != nil {
+		metadata, err = h.blobs.ReadMetadata(ctx, uuidFromPg(row.ID), oldDescriptor, *oldMetadata)
+		if err != nil {
+			return nil, fmt.Errorf("canonical transcript rewrite failed because the publish metadata of the current generation could not be read in handler.rewriteCanonicalTranscript before immutable replacement; the old generation remains authoritative and nothing was written; restore key custody and object storage, then retry: %w", err)
+		}
+	}
+	predecessor, err := h.classifyPredecessor(ctx, queries, current, storage.ContentIdentity{})
+	if err != nil {
+		if errors.Is(err, errPreImageDiverged) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if predecessor.baseline {
+		// Optional read repair cannot replace a generation that disappeared
+		// after the reader obtained its bytes.
+		return nil, nil
+	}
+	if !equalContentIdentity(predecessor.identity, source) {
+		// A pending row can still name the same descriptor after an
+		// out-of-band overwrite. The transformed bytes came from source, not
+		// the object we just classified, so neither generation may be replaced.
+		return nil, nil
+	}
+	replacedIdentity, _ := identityFromTranscript(current)
+	newDescriptor, identity, newMetadata, err := h.blobs.WriteGeneration(ctx, uuidFromPg(row.ID), canonical, metadata)
+	if err != nil {
+		emitUncommittedWriteReconciliation(cleanupRewriteCandidate, row.ID, err)
+		return nil, fmt.Errorf("canonical transcript rewrite failed because encrypted object storage rejected the replacement in handler.rewriteCanonicalTranscript after typed migration; the old generation remains authoritative and no response was served; restore key custody and object storage, then retry: %w", err)
 	}
 	systemID, err := uuid.Parse(database.SystemActorID)
 	if err != nil {
-		return fmt.Errorf("canonical transcript rewrite failed because the reserved system actor could not be parsed in handler.rewriteCanonicalTranscript before database installation; the candidate ciphertext may require reconciliation and no response was served; correct database.SystemActorID and retry: %w", err)
+		return nil, fmt.Errorf("canonical transcript rewrite failed because the reserved system actor could not be parsed in handler.rewriteCanonicalTranscript before database installation; the candidate ciphertext may require reconciliation and no response was served; correct database.SystemActorID and retry: %w", err)
 	}
-	result := h.inEncryptedTx(ctx, toPgUUID(systemID), func(q Querier) error {
-		_, err := q.CompareAndSwapTranscriptBlob(ctx, sqlc.CompareAndSwapTranscriptBlobParams{
+	// A compare-and-swap that matches no row means another writer moved the
+	// descriptor after the reload. The transaction rolls back at once, so
+	// nothing else runs in it and the candidate is a known rollback.
+	result := h.inEncryptedTxAsOnConn(ctx, conn, toPgUUID(systemID), func(q Querier) error {
+		locked, err := q.GetTranscriptByIDForUpdate(ctx, row.ID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errRewriteRaceLost
+		}
+		if err != nil {
+			return err
+		}
+		if locked.PublishMetadataKey != current.PublishMetadataKey ||
+			locked.PublishMetadataHash != current.PublishMetadataHash ||
+			locked.PublishMetadataSize != current.PublishMetadataSize {
+			return errRewriteRaceLost
+		}
+		// A migrate-on-read rewrite may only replace the generation the
+		// reader authenticated. Unlike an explicit publish it cannot adopt an
+		// out-of-band object merely because that object matches its output.
+		oldIdentity, err := h.lockedPredecessor(ctx, predecessor, locked, predecessor.identity)
+		if errors.Is(err, errPreImageMoved) || errors.Is(err, errPreImageDiverged) {
+			return errRewriteRaceLost
+		}
+		if err != nil {
+			return err
+		}
+		if err := installPredecessor(ctx, q, &locked, oldIdentity); err != nil {
+			return err
+		}
+		storedIdentity, known, err := establishedRevisionIdentity(locked)
+		if err != nil {
+			return err
+		}
+		if !known {
+			return errDivergentRevision
+		}
+		nextRevision, err := nextContentRevision(locked.ContentRevision, storedIdentity, identity)
+		if err != nil {
+			return err
+		}
+		_, err = q.CompareAndSwapTranscriptBlob(ctx, sqlc.CompareAndSwapTranscriptBlobParams{
 			BlobKey: string(newDescriptor.ObjectKey()), WrappedDataKey: newDescriptor.WrappedDEK(), EncryptionAlgorithm: string(newDescriptor.Algorithm()), KeyVersion: int32(newDescriptor.KeyVersion()),
 			ContentHash: pgtype.Text{String: string(identity.Hash()), Valid: true}, PlaintextSize: pgtype.Int8{Int64: identity.PlaintextSize(), Valid: true}, ID: row.ID,
 			ExpectedBlobKey: string(oldDescriptor.ObjectKey()), ExpectedWrappedDataKey: oldDescriptor.WrappedDEK(), ExpectedEncryptionAlgorithm: string(oldDescriptor.Algorithm()), ExpectedKeyVersion: int32(oldDescriptor.KeyVersion()),
+			ContentRevision: nextRevision, ExpectedContentRevision: locked.ContentRevision,
+			ExpectedContentHash: locked.ContentHash, ExpectedBlobSizeBytes: locked.BlobSizeBytes,
+			ExpectedSegmentedIdentityHash: locked.SegmentedIdentityHash, ExpectedSegmentedIdentitySize: locked.SegmentedIdentitySize,
 		})
-		return err
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errRewriteRaceLost
+		}
+		if err != nil {
+			return err
+		}
+		if oldMetadata != nil {
+			key, hash, size := metadataObjectParams(newMetadata)
+			replaced, err := q.ReplaceTranscriptPublishMetadataObject(ctx, sqlc.ReplaceTranscriptPublishMetadataObjectParams{
+				ID: row.ID, PublishMetadataKey: key, PublishMetadataHash: hash, PublishMetadataSize: size,
+				ExpectedPublishMetadataKey: pgtype.Text{String: string(oldMetadata.Key()), Valid: true},
+			})
+			if err != nil {
+				return fmt.Errorf("replace publish metadata object: %w", err)
+			}
+			if replaced != 1 {
+				return fmt.Errorf("replace publish metadata object: the row no longer holds the metadata object the rewrite read")
+			}
+		}
+		// A pending identity names no replaced hash, so there is nothing to
+		// record; the lineage starts at the first known hash.
+		if replaced, known := replacedIdentity.Known(); known {
+			if err := q.RecordTranscriptContentRewrite(ctx, sqlc.RecordTranscriptContentRewriteParams{
+				TranscriptID: row.ID, ReplacedContentHash: string(replaced.Hash()), InstalledContentHash: string(identity.Hash()), ReplacedWasLegacy: replacedShape == ShapeRawJSONL,
+			}); err != nil {
+				return fmt.Errorf("record content rewrite: %w", err)
+			}
+		}
+		return nil
 	})
-	decision := cleanupDecision("rewrite", result.Completion, result.Err == nil)
+	lost := errors.Is(result.Err, errRewriteRaceLost)
+	if lost {
+		result.Err = nil
+	}
+	installed := result.Err == nil && !lost
+	decision := cleanupDecision("rewrite", result.Completion, installed)
 	if decision.DeleteSuperseded {
-		_ = h.deleteBlobForCleanup(ctx, cleanupRewriteSuperseded, row.ID, oldDescriptor, result.Completion)
+		_, _ = h.deleteGenerationForCleanup(ctx, cleanupRewriteSuperseded, row.ID, oldDescriptor, oldMetadata, result.Completion)
 	} else if decision.DeleteCandidate {
-		_ = h.deleteBlobForCleanup(ctx, cleanupRewriteCandidate, row.ID, newDescriptor, result.Completion)
+		_, _ = h.deleteGenerationForCleanup(ctx, cleanupRewriteCandidate, row.ID, newDescriptor, newMetadata, result.Completion)
 	} else if decision.Reconcile {
 		emitBlobReconciliation("rewrite", row.ID, newDescriptor, result.Completion)
+		emitMetadataReconciliation("rewrite", row.ID, newMetadata, result.Completion)
+		emitBlobReconciliation("rewrite", row.ID, oldDescriptor, result.Completion)
+		emitMetadataReconciliation("rewrite", row.ID, oldMetadata, result.Completion)
 	}
 	if result.Err != nil {
-		return fmt.Errorf("canonical transcript rewrite failed because the encrypted database transaction did not install the migrated descriptor in handler.rewriteCanonicalTranscript after candidate upload; completion=%s determines candidate cleanup and no response was served; inspect transcript_blob_reconciliation_required when completion is ambiguous, restore PostgreSQL, then retry: %w", result.Completion, result.Err)
+		return nil, fmt.Errorf("canonical transcript rewrite failed because the encrypted database transaction did not install the migrated descriptor in handler.rewriteCanonicalTranscript after candidate upload; completion=%s determines candidate cleanup and no response was served; inspect transcript_blob_reconciliation_required when completion is ambiguous, restore PostgreSQL, then retry: %w", result.Completion, result.Err)
 	}
-	return nil
+	if lost {
+		return nil, nil
+	}
+	h.purgeTranscriptContent(row.ID, purgeRewrite)
+	return &identity, nil
 }
 
 func (h *Handler) UpdateTranscript(w http.ResponseWriter, r *http.Request) {
@@ -1183,6 +1727,9 @@ func (h *Handler) UpdateTranscript(w http.ResponseWriter, r *http.Request) {
 	// logged and the next refresh retries, which is the publish hook's
 	// discipline too.
 	if patch.Visibility != nil && updated.Visibility != lockedVisibility {
+		// The change committed; going public enters the checked set.
+		h.nudgeIntegrity()
+		h.purgeTranscriptContent(pgID, purgeVisibility)
 		if refreshErr := h.refreshAttachmentsForTranscriptVisibility(r.Context(), pgID); refreshErr != nil {
 			log.Printf("pull request attachment refresh after a visibility change failed: %v", refreshErr)
 		}
@@ -1231,33 +1778,151 @@ func (h *Handler) DeleteTranscript(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	descriptor, err := descriptorFromTranscript(transcript)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
 	if h.blobs == nil {
 		writeError(w, http.StatusServiceUnavailable, "Encrypted transcript deletion is unavailable because the blob store was not composed in handler.DeleteTranscript before row removal; no database state changed; configure key custody and object storage, then restart and retry")
 		return
 	}
-	result := h.inEncryptedTx(r.Context(), user.PgID(), func(q Querier) error {
-		_, deleteErr := q.DeleteTranscriptReturningDescriptor(r.Context(), pgID)
-		return deleteErr
-	})
-	decision := cleanupDecision("delete", result.Completion, result.Err == nil)
-	if !decision.DeleteTarget {
-		if decision.Reconcile {
-			emitBlobReconciliation("delete", transcript.ID, descriptor, result.Completion)
+	var affected []sqlc.PullRequestAttachment
+	var rowDeleted bool
+	var deleteSucceeded bool
+	err = h.withPublishLocks(r.Context(), user.PgID(), transcript.LocalID, nil, func(conn *pgxpool.Conn) error {
+		queries := h.queries
+		if conn != nil {
+			queries = sqlc.New(conn)
 		}
-		writeError(w, http.StatusInternalServerError, "Failed to delete transcript")
-		return
-	}
-	if err := h.deleteBlobForCleanup(r.Context(), cleanupDeleteTarget, transcript.ID, descriptor, result.Completion); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
+		current, err := queries.GetTranscriptByID(r.Context(), pgID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "Transcript not found")
+			return nil
+		}
+		if err != nil {
+			// A database failure is not proof the transcript is gone. Nothing
+			// was changed, so the owner can retry.
+			slog.Error("transcript deletion could not re-read the row under its lock",
+				"operation", "delete", "stage", "locked_reread", "transcript_id", id,
+				"consequence", "nothing was deleted", "remediation", "retry after PostgreSQL recovers", "error", err)
+			writeError(w, http.StatusInternalServerError, "Failed to delete transcript")
+			return nil
+		}
+		if current.OwnerID != user.PgID() {
+			writeError(w, http.StatusForbidden, "Not the transcript owner")
+			return nil
+		}
 
-	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+		// The locked read supplies reconciliation evidence when the outcome
+		// cannot be proved. A known commit deletes the descriptors returned by
+		// the DELETE, never a stale pre-lock read.
+		readDescriptor, err := descriptorFromTranscript(current)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return nil
+		}
+		readMetadata, err := metadataObjectFromTranscript(current)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return nil
+		}
+		var deleted sqlc.DeleteTranscriptReturningDescriptorRow
+		result := h.inEncryptedTxAsOnConn(r.Context(), conn, user.PgID(), func(q Querier) error {
+			// An account cascade does not take the publish lock. Hold the row
+			// while collecting dependent state and deleting it, or observe that
+			// the account deletion won before making any changes.
+			locked, lockErr := q.GetTranscriptByIDForUpdate(r.Context(), pgID)
+			if errors.Is(lockErr, pgx.ErrNoRows) {
+				return errGenerationGone
+			}
+			if lockErr != nil {
+				return lockErr
+			}
+			if locked.OwnerID != user.PgID() {
+				return errGenerationGone
+			}
+			var err error
+			affected, err = q.ListAttachmentsContainingTranscript(r.Context(), sqlc.ListAttachmentsContainingTranscriptParams{OwnerID: user.PgID(), TranscriptID: id.String()})
+			if err != nil {
+				return err
+			}
+			for _, attachment := range affected {
+				if len(attachment.Digest) == 0 {
+					continue
+				}
+				var stored schema.PromptDigest
+				if err := json.Unmarshal(attachment.Digest, &stored); err != nil {
+					return err
+				}
+				pruned, err := digest.Restrict(stored, func(itemID schema.TranscriptID) bool { return string(itemID) != id.String() })
+				if err != nil {
+					return err
+				}
+				encoded, err := encodeDigest(pruned)
+				if err != nil {
+					return err
+				}
+				if err := q.SetPullRequestAttachmentArtifacts(r.Context(), sqlc.SetPullRequestAttachmentArtifactsParams{ID: attachment.ID, HeadSha: attachment.HeadSha, CommentID: attachment.CommentID, CheckRunID: attachment.CheckRunID, Digest: encoded}); err != nil {
+					return err
+				}
+			}
+			// An open flag outlives the row as a content-free record, so a later
+			// publish of the same session starts out flagged.
+			if err := q.RecordIntegrityTombstone(r.Context(), pgID); err != nil {
+				return err
+			}
+			var deleteErr error
+			deleted, deleteErr = q.DeleteTranscriptReturningDescriptor(r.Context(), pgID)
+			return deleteErr
+		})
+		decision := cleanupDecision("delete", result.Completion, result.Err == nil)
+		if !decision.DeleteTarget {
+			if decision.Reconcile {
+				emitBlobReconciliation("delete", current.ID, readDescriptor, result.Completion)
+				emitMetadataReconciliation("delete", current.ID, readMetadata, result.Completion)
+			}
+			if errors.Is(result.Err, errGenerationGone) {
+				writeError(w, http.StatusNotFound, "Transcript not found")
+				return nil
+			}
+			writeError(w, http.StatusInternalServerError, "Failed to delete transcript")
+			return nil
+		}
+		rowDeleted = true
+		// The row transaction has committed. Keep the advisory lock through
+		// cleanup so another writer cannot recreate an object during deletion.
+		deletedDescriptor, descriptorErr := descriptorFromColumns(deleted.BlobKey, deleted.WrappedDataKey, deleted.EncryptionAlgorithm, deleted.KeyVersion)
+		deletedMetadata, metadataErr := metadataObjectFromColumns(deleted.PublishMetadataKey, deleted.PublishMetadataHash, deleted.PublishMetadataSize)
+		if mapErr := errors.Join(descriptorErr, metadataErr); mapErr != nil {
+			emitBlobReconciliation(string(cleanupDeleteTarget), current.ID, readDescriptor, result.Completion)
+			emitMetadataReconciliation(string(cleanupDeleteTarget), current.ID, readMetadata, result.Completion)
+			writeError(w, http.StatusInternalServerError, mapErr.Error())
+			return nil
+		}
+		if _, err := h.deleteGenerationForCleanup(r.Context(), cleanupDeleteTarget, current.ID, deletedDescriptor, deletedMetadata, result.Completion); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return nil
+		}
+		deleteSucceeded = true
+		return nil
+	})
+	if rowDeleted {
+		h.purgeTranscriptContent(pgID, purgeDelete)
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Failed to serialize transcript deletion; restore PostgreSQL access and retry")
+		return
+	}
+	// Bindings have cascaded away; refresh the captured attachments after the
+	// publish lock is released so the refresh may acquire its own locks. The
+	// row is already gone even if post-commit object cleanup failed.
+	if rowDeleted && h.gh != nil && len(affected) > 0 {
+		ctx, cancel := attachmentWorkContext(r.Context())
+		defer cancel()
+		if err := h.refreshKnownAttachments(ctx, affected); err != nil {
+			log.Printf("pull request attachment refresh after transcript deletion failed: %v", err)
+		}
+	}
+	if !deleteSucceeded {
+		return
+	}
+	writeJSON(w, http.StatusOK, schema.VillageStatusResponse{Status: "deleted"})
 }
 
 func (h *Handler) ShareTranscript(w http.ResponseWriter, r *http.Request) {
@@ -1282,15 +1947,29 @@ func (h *Handler) ShareTranscript(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	var widened bool
 	if err := h.withPublishLocks(r.Context(), user.PgID(), transcript.LocalID, nil, func(conn *pgxpool.Conn) error {
-		h.shareTranscriptLocked(w, r, conn, body.Declared)
+		widened = h.shareTranscriptLocked(w, r, conn, body.Declared)
 		return nil
 	}); err != nil {
 		writeError(w, http.StatusInternalServerError, "Failed to serialize transcript sharing; retry the share operation")
+		return
+	}
+	// Moving a private transcript to shared changes what a pull request that
+	// binds it may advertise, exactly as an owner's own visibility change does.
+	// The repost runs after the publish locks are released, because it may take
+	// them itself, and it never fails the share.
+	if widened {
+		h.purgeTranscriptContent(transcript.ID, purgeVisibility)
+		if refreshErr := h.refreshAttachmentsForTranscriptVisibility(r.Context(), transcript.ID); refreshErr != nil {
+			log.Printf("pull request attachment refresh after a share widened a transcript failed: %v", refreshErr)
+		}
 	}
 }
 
-func (h *Handler) shareTranscriptLocked(w http.ResponseWriter, r *http.Request, conn *pgxpool.Conn, declared []byte) {
+// shareTranscriptLocked writes the share response and reports whether it moved
+// the transcript from private to shared.
+func (h *Handler) shareTranscriptLocked(w http.ResponseWriter, r *http.Request, conn *pgxpool.Conn, declared []byte) bool {
 	user := GetUser(r.Context())
 	q := h.queries
 	if conn != nil {
@@ -1299,18 +1978,18 @@ func (h *Handler) shareTranscriptLocked(w http.ResponseWriter, r *http.Request, 
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid transcript ID")
-		return
+		return false
 	}
 
 	pgID := toPgUUID(id)
 	transcript, err := q.GetTranscriptByID(r.Context(), pgID)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "Transcript not found")
-		return
+		return false
 	}
 	if transcript.OwnerID != user.PgID() {
 		writeError(w, http.StatusForbidden, "Not the transcript owner")
-		return
+		return false
 	}
 
 	var req struct {
@@ -1318,113 +1997,97 @@ func (h *Handler) shareTranscriptLocked(w http.ResponseWriter, r *http.Request, 
 	}
 	if err := json.Unmarshal(declared, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid request body")
-		return
+		return false
 	}
 
-	var alreadyShared []string
+	// Parse and deduplicate the entire requested set before opening the write
+	// transaction. An invalid or refused target never becomes a skipped success.
+	groups := make([]pgtype.UUID, 0, len(req.GroupIDs))
+	seen := map[pgtype.UUID]bool{}
 	for _, gidStr := range req.GroupIDs {
 		gid, err := uuid.Parse(gidStr)
 		if err != nil {
-			continue
+			writeError(w, http.StatusBadRequest, "The share names an invalid collective ID. Nothing was submitted; select valid collectives and explicitly retry.")
+			return false
 		}
 		pgGID := toPgUUID(gid)
-
-		// A live submission - one awaiting review, or one already accepted -
-		// is a duplicate, not a new instance. A rejected, withdrawn or removed
-		// history is not: submitting again after any of those opens the next
-		// attempt, which is the whole point of recording attempts.
-		//
-		// This is the application-level half of the duplicate refusal. The
-		// other half is uq_share_attempt_open in the database, which refuses a
-		// concurrent duplicate this read cannot see; the insert below turns
-		// that refusal into the same actionable answer.
-		latest, err := q.GetLatestShareAttempt(r.Context(), sqlc.GetLatestShareAttemptParams{
-			TranscriptID: pgID,
-			GroupID:      pgGID,
-		})
-		if err == nil && shareAttemptIsLive(latest.Status) {
-			alreadyShared = append(alreadyShared, gidStr)
-			continue
+		if !seen[pgGID] {
+			seen[pgGID] = true
+			groups = append(groups, pgGID)
 		}
-
-		_, err = q.GetGroupMember(r.Context(), sqlc.GetGroupMemberParams{
-			GroupID: pgGID,
-			UserID:  user.PgID(),
-		})
+	}
+	if len(groups) == 0 {
+		writeError(w, http.StatusBadRequest, "No collective was selected. Nothing was submitted and visibility is unchanged; select at least one collective and explicitly retry.")
+		return false
+	}
+	widened := false
+	var shares []sqlc.ListTranscriptSharesRow
+	err = h.inCollectiveAuthorityTx(r.Context(), conn, user.PgID(), groups, func(ctx context.Context, q Querier) error {
+		r = r.WithContext(ctx)
+		current, err := q.GetTranscriptByID(r.Context(), pgID)
 		if err != nil {
-			continue
+			return err
 		}
-
-		// Determine share status based on collective's acceptance mode
-		group, err := q.GetGroupByID(r.Context(), pgGID)
-		if err != nil {
-			continue
+		if current.OwnerID != user.PgID() {
+			return &shareOperationRefusal{http.StatusForbidden, "Not the transcript owner; nothing was submitted. Reload your own transcripts before retrying."}
 		}
-
-		// The acceptance-mode rule lives in shareStatusForGroup so this path and
-		// the whole-project path cannot disagree about what a collective accepts
-		// or about who may offer it anything. This caller answers a refusal by
-		// skipping the collective, exactly as it did when the rule was inline.
-		status, refusal := shareStatusForGroup(r.Context(), q, user, group)
-		if refusal != nil {
-			continue // skip — the collective does not accept a submission from this member
-		}
-
-		if err := q.ShareTranscriptWithStatus(r.Context(), sqlc.ShareTranscriptWithStatusParams{
-			TranscriptID: pgID,
-			GroupID:      pgGID,
-			Status:       string(status),
-		}); err != nil {
-			switch classifyShareAttemptConflict(err) {
-			case shareAttemptConflictOpen:
-				// A live submission is a duplicate, not a new instance, so this
-				// collective joins the already-submitted list and the rest of
-				// the request carries on. Unchanged behaviour.
-				alreadyShared = append(alreadyShared, gidStr)
-				continue
-			case shareAttemptConflictEventNum:
-				// Another writer appended an event to this pair that this
-				// statement could not yet see, so the ordinal it computed was
-				// taken by the time it wrote. That is a CONFLICT the person can
-				// clear by asking again, not a failure, and it is answered here
-				// rather than falling through to an unexplained 500.
-				writeError(w, http.StatusConflict, "Transcript "+id.String()+" was submitted to collective "+gidStr+
-					" by another request at the same moment as this one, so this submission lost the race for its place in "+
-					"that collective's history. Nothing was submitted to that collective. Share it again: the next attempt "+
-					"either records the submission or reports it as already submitted.")
-				return
+		statuses := make(map[pgtype.UUID]ShareStatus, len(groups))
+		live := make(map[pgtype.UUID]bool, len(groups))
+		for _, groupID := range groups {
+			status, err := finalShareStatus(r.Context(), q, user, groupID)
+			if err != nil {
+				return err
 			}
-			writeError(w, http.StatusInternalServerError, "Could not record the submission of this transcript to collective "+gidStr+
-				" while opening a new share attempt. Nothing was submitted to that collective. Retry the share; if it keeps failing, the collective may have been deleted while the request was in flight.")
-			return
+			statuses[groupID] = status
+			latest, err := q.GetLatestShareAttempt(r.Context(), sqlc.GetLatestShareAttemptParams{TranscriptID: pgID, GroupID: groupID})
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			live[groupID] = err == nil && shareAttemptIsLive(latest.Status)
 		}
-	}
-
-	if len(alreadyShared) > 0 && len(alreadyShared) == len(req.GroupIDs) {
-		writeError(w, http.StatusConflict, "This transcript is already submitted to "+
-			pluralCollectives(len(alreadyShared))+": a submission awaiting review or already accepted is still live, so a second submission would be a duplicate rather than a new attempt. "+
-			"Nothing was changed. Withdraw the existing submission first if you want to submit it again, or wait for the collective to decide it; once it is rejected or withdrawn, sharing again opens a new attempt.")
-		return
-	}
-
-	// Sharing a private transcript flips it to 'shared'. The flip runs under
-	// inTxAs against the locked pre-image, so the migration-026 trigger records
-	// visibility_changed atomically (already-shared / concurrent cases are the
-	// trigger's WHEN-clause no-op); only flip FROM private, leaving an explicit
-	// public/shared intact.
-	if transcript.Visibility == dbVisibilityPrivate {
-		shared := dbVisibilityShared
-		if err := h.inTxAsOnConn(r.Context(), conn, user.PgID(), func(q Querier) error {
-			_, txErr := applyMetadataPatch(r.Context(), q, pgID, metadataPatch{Visibility: &shared})
-			return txErr
-		}); err != nil {
-			writeError(w, http.StatusInternalServerError, "Failed to update transcript visibility")
-			return
+		newAttempts := 0
+		for _, groupID := range groups {
+			if live[groupID] {
+				continue
+			}
+			if err := q.ShareTranscriptWithStatus(r.Context(), sqlc.ShareTranscriptWithStatusParams{TranscriptID: pgID, GroupID: groupID, Status: string(statuses[groupID])}); err != nil {
+				if kind := classifyShareAttemptConflict(err); kind != shareAttemptConflictNone {
+					message := " already has a submission awaiting review; withdraw it or wait for its decision before submitting again."
+					if kind == shareAttemptConflictEventNum {
+						message = " lost the race for its place in collective history; explicitly share it again to read the current submission state."
+					}
+					return &shareOperationRefusal{http.StatusConflict, "Transcript " + id.String() + " in collective " + uuid.UUID(groupID.Bytes).String() + message + " Nothing from this share operation was committed."}
+				}
+				return err
+			}
+			newAttempts++
 		}
+		if newAttempts == 0 && current.Visibility != dbVisibilityPrivate {
+			return &shareOperationRefusal{http.StatusConflict, "This transcript is already submitted to " + pluralCollectives(len(groups)) + ". Nothing was changed. Withdraw or wait for the existing submission to be decided before submitting again."}
+		}
+		if current.Visibility == dbVisibilityPrivate {
+			shared := dbVisibilityShared
+			if _, err := applyMetadataPatch(r.Context(), q, pgID, metadataPatch{Visibility: &shared}); err != nil {
+				return err
+			}
+			widened = true
+		}
+		shares, err = q.ListTranscriptShares(r.Context(), pgID)
+		return err
+	})
+	if err != nil {
+		var refusal *shareOperationRefusal
+		if errors.As(err, &refusal) {
+			writeError(w, refusal.status, refusal.message)
+		} else {
+			writeError(w, http.StatusInternalServerError, "The database could not confirm this share operation. Reload current submissions and visibility before explicitly retrying; an earlier content upload is a separate operation and is not rolled back.")
+		}
+		return false
 	}
-
-	shares, _ := q.ListTranscriptShares(r.Context(), pgID)
+	// The share committed, so the transcript may have entered the checked set.
+	h.nudgeIntegrity()
 	writeJSON(w, http.StatusOK, shares)
+	return widened
 }
 
 func (h *Handler) UnshareTranscript(w http.ResponseWriter, r *http.Request) {
@@ -1451,12 +2114,148 @@ func (h *Handler) UnshareTranscript(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.queries.UnshareTranscript(r.Context(), sqlc.UnshareTranscriptParams{
-		TranscriptID: pgID,
-		GroupID:      toPgUUID(groupID),
+	// The withdrawal and the visibility it implies are one transaction, under
+	// the same publish lock every other writer of this transcript's audience
+	// holds, so a concurrent share or republish cannot interleave between them.
+	var narrowed bool
+	err = h.withPublishLocks(r.Context(), user.PgID(), transcript.LocalID, nil, func(conn *pgxpool.Conn) error {
+		return h.inTxAsOnConn(r.Context(), conn, user.PgID(), func(q Querier) error {
+			var txErr error
+			narrowed, txErr = unshareAndNarrow(r.Context(), q, pgID, toPgUUID(groupID))
+			return txErr
+		})
 	})
+	if err != nil {
+		slog.Error("transcript_unshare_failed",
+			"transcript_id", id.String(),
+			"group_id", groupID.String(),
+			"meaning", "the owner's withdrawal and any narrowing it implied were rolled back",
+			"error", err)
+		writeError(w, http.StatusInternalServerError, "Could not withdraw this transcript from collective "+groupID.String()+
+			" because the withdrawal could not be recorded. Retry the unshare: repeating it is safe, because it withdraws only a submission that is still live.")
+		return
+	}
+
+	h.purgeTranscriptContent(pgID, purgeUnshare)
+
+	// A pull request's check says whether anyone besides the author can read
+	// what is attached, so the narrowing is what changes what the pull request
+	// may claim. The repost runs after the publish locks are released, because
+	// it may take them itself, and it never fails the unshare the owner asked
+	// for.
+	if narrowed {
+		if refreshErr := h.refreshAttachmentsForTranscriptVisibility(r.Context(), pgID); refreshErr != nil {
+			log.Printf("pull request attachment refresh after an unshare failed: %v", refreshErr)
+		}
+	}
 
 	writeJSON(w, http.StatusOK, map[string]string{"status": "unshared"})
+}
+
+// unshareAndNarrow withdraws the owner's live submission of a transcript to one
+// collective and, when that leaves no collective holding a live submission,
+// narrows a shared transcript to private: 'shared' with nobody to share with
+// describes an audience that no longer exists, while private says what is true
+// and is exactly what the next share flips from. A public transcript stays
+// public. It runs inside inTxAs, so the narrowing is attributed to the owner by
+// the migration-026 trigger. It reports whether it narrowed.
+//
+// Withdrawing a pair with nothing live withdraws nothing (withdrawLiveShare),
+// so a repeated unshare (a double click, or a retry after a lost answer) is a
+// 200; the narrowing rule still applies to it.
+func unshareAndNarrow(ctx context.Context, q Querier, transcriptID, groupID pgtype.UUID) (bool, error) {
+	if _, err := withdrawLiveShare(ctx, q, transcriptID, groupID); err != nil {
+		return false, err
+	}
+	live, err := q.TranscriptHasLiveShareAttempt(ctx, transcriptID)
+	if err != nil {
+		return false, fmt.Errorf("read the transcript's remaining submissions: %w", err)
+	}
+	if live {
+		return false, nil
+	}
+	pre, err := q.GetTranscriptGovernanceForUpdate(ctx, transcriptID)
+	if err != nil {
+		return false, fmt.Errorf("lock the transcript before narrowing it: %w", err)
+	}
+	if pre.Visibility != dbVisibilityShared {
+		return false, nil
+	}
+	private := dbVisibilityPrivate
+	if _, err := applyMetadataPatch(ctx, q, transcriptID, metadataPatch{Visibility: &private}); err != nil {
+		return false, fmt.Errorf("narrow the transcript once nothing is shared: %w", err)
+	}
+	return true, nil
+}
+
+// transcriptListPage is the parsed offset-page intent of GET /api/v1/transcripts:
+// the one-based page, the closed page-size member, and the row offset they
+// imply. `next_items` and `total` come from the same read, so the page number is
+// the only client-supplied paging state.
+type transcriptListPage struct {
+	page    int
+	perPage schema.PageSize
+	offset  int
+}
+
+// pageSizeMenu renders the closed set from schema.AllPageSizes, so the handler
+// never restates 25, 50, or 100 or drifts when the contract widens.
+func pageSizeMenu() string {
+	members := make([]string, len(schema.AllPageSizes))
+	for i, size := range schema.AllPageSizes {
+		members[i] = size.String()
+	}
+	return strings.Join(members, ", ")
+}
+
+// transcriptListResponse is the wire envelope of GET /api/v1/transcripts. Its
+// six fields are the contract's schema.VillageTranscriptListResponse fields, in
+// the contract's order; the rows keep the handler's existing public projections
+// (transcript, tags, owner, owner_orgs, shares, attestations, pull_requests) and
+// are asserted against the contract's row type by the response-shape test. The
+// envelope is typed rather than a map so a renamed or dropped top-level field
+// cannot compile.
+type transcriptListResponse struct {
+	Transcripts []map[string]any `json:"transcripts"`
+	NextItems   []map[string]any `json:"next_items"`
+	Total       int              `json:"total"`
+	AgentTotal  int              `json:"agent_total"`
+	Page        int              `json:"page"`
+	PerPage     int              `json:"per_page"`
+}
+
+// parseTranscriptListPage reads the page and per_page a list request carries.
+// An omitted page is page one. An omitted per_page is the contract's 25-row
+// default; any other value must be a schema.PageSize member, and an out-of-set
+// value is refused rather than quietly answered at a different size. The
+// refusal happens before either read, so a hand-built URL fails closed.
+func parseTranscriptListPage(q url.Values) (transcriptListPage, error) {
+	page := 1
+	if raw := strings.TrimSpace(q.Get("page")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err == nil && parsed > 0 {
+			page = parsed
+		}
+	}
+	perPage := schema.PageSize25
+	if raw := strings.TrimSpace(q.Get("per_page")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil {
+			return transcriptListPage{}, fmt.Errorf(
+				"per_page %q is not a whole number: GET /api/v1/transcripts accepts only the closed page sizes %s, so no transcript page was returned; omit per_page for the %s-row default or request one of the listed sizes",
+				raw, pageSizeMenu(), schema.PageSize25.String(),
+			)
+		}
+		size, err := schema.NewPageSize(parsed)
+		if err != nil {
+			return transcriptListPage{}, fmt.Errorf(
+				"per_page %d is outside the closed page-size set: GET /api/v1/transcripts accepts only %s, so no transcript page was returned; omit per_page for the %s-row default or request one of the listed sizes",
+				parsed, pageSizeMenu(), schema.PageSize25.String(),
+			)
+		}
+		perPage = size
+	}
+	return transcriptListPage{page: page, perPage: perPage, offset: (page - 1) * int(perPage)}, nil
 }
 
 func (h *Handler) ListTranscripts(w http.ResponseWriter, r *http.Request) {
@@ -1467,15 +2266,12 @@ func (h *Handler) ListTranscripts(w http.ResponseWriter, r *http.Request) {
 	user := GetUser(r.Context())
 	q := r.URL.Query()
 
-	page, _ := strconv.Atoi(q.Get("page"))
-	if page < 1 {
-		page = 1
+	paging, err := parseTranscriptListPage(q)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
 	}
-	limit, _ := strconv.Atoi(q.Get("limit"))
-	if limit < 1 || limit > 100 {
-		limit = 20
-	}
-	offset := (page - 1) * limit
+	page, perPage, offset := paging.page, paging.perPage, paging.offset
 
 	baseFrom := `FROM transcripts t
 		LEFT JOIN transcript_tags tt ON t.id = tt.transcript_id
@@ -1512,11 +2308,24 @@ func (h *Handler) ListTranscripts(w http.ResponseWriter, r *http.Request) {
 		argIdx++
 	}
 
-	if owner := q.Get("owner"); owner != "" {
-		conditions = append(conditions, fmt.Sprintf(
-			`t.owner_id = (SELECT id FROM users WHERE github_username = $%d)`, argIdx,
-		))
-		args = append(args, owner)
+	// The owner, org, project and repo filters match only owners this viewer
+	// may see as a profile, so a filter cannot tie anonymous rows to a person,
+	// an organization, or a repository.
+	filters := listFilterRequest{OwnerName: q.Get("owner"), Org: q.Get("org")}
+	if project := q.Get("project"); project != "" {
+		filters.Project = "%" + project + "%"
+	}
+	if repo := q.Get("repo"); repo != "" {
+		filters.Repository = "%" + repo + "%"
+	}
+	ownerFilter, err := h.resolveOwnerFilter(r.Context(), user, filters)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Failed to list transcripts: the owner or organization filter could not be resolved, so no transcript page was returned; retry the request")
+		return
+	}
+	if ownerFilter.Active {
+		conditions = append(conditions, fmt.Sprintf(`t.owner_id = ANY($%d::uuid[])`, argIdx))
+		args = append(args, ownerFilter.OwnerIDs)
 		argIdx++
 	}
 
@@ -1529,15 +2338,6 @@ func (h *Handler) ListTranscripts(w http.ResponseWriter, r *http.Request) {
 	if repo := q.Get("repo"); repo != "" {
 		conditions = append(conditions, fmt.Sprintf(`t.git_remote ILIKE $%d`, argIdx))
 		args = append(args, "%"+repo+"%")
-		argIdx++
-	}
-
-	if org := q.Get("org"); org != "" {
-		conditions = append(conditions, fmt.Sprintf(
-			`t.owner_id IN (SELECT user_id FROM user_github_orgs WHERE lower(org_login) = lower($%d) AND visible = true)`,
-			argIdx,
-		))
-		args = append(args, org)
 		argIdx++
 	}
 
@@ -1609,7 +2409,12 @@ func (h *Handler) ListTranscripts(w http.ResponseWriter, r *http.Request) {
 	// `agent_total` disagree with the rows on the returned page. selectArgs is
 	// built without aliasing the shared args backing array so the count reads are
 	// unaffected by the appended LIMIT/OFFSET.
-	selectArgs := append(append([]any{}, args...), limit, offset)
+	// The page read carries the requested page plus up to one more page, so
+	// `next_items` can state the following page's group keys without a second
+	// read. The bound is 2*perPage, so a full second page still proves another
+	// page follows it.
+	scanLimit := 2 * int(perPage)
+	selectArgs := append(append([]any{}, args...), scanLimit, offset)
 	snapshot, err := h.listDiscoverySnapshot(r.Context(), discoverySnapshotRequest{
 		countQuery:      countQuery,
 		countArgs:       args,
@@ -1636,44 +2441,112 @@ func (h *Handler) ListTranscripts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	type parsedTranscript struct {
-		t     sqlc.Transcript
-		tags  []sqlc.Tag
-		owner sqlc.User
-	}
-	var parsed []parsedTranscript
-	for _, t := range listed {
-		tags, _ := h.queries.GetTranscriptTags(r.Context(), t.ID)
-		owner, _ := h.queries.GetUserByID(r.Context(), t.OwnerID)
-		parsed = append(parsed, parsedTranscript{t: t, tags: tags, owner: owner})
-	}
-
-	// Batch-fetch signalling data for all transcripts
+	// Every per-row field below is read for the whole page at once, so a page
+	// of fifty rows costs the same number of queries as a page of one.
 	var transcriptIDs []pgtype.UUID
 	ownerIDSet := map[pgtype.UUID]bool{}
 	var ownerIDs []pgtype.UUID
-	for _, p := range parsed {
-		transcriptIDs = append(transcriptIDs, p.t.ID)
-		if !ownerIDSet[p.t.OwnerID] {
-			ownerIDSet[p.t.OwnerID] = true
-			ownerIDs = append(ownerIDs, p.t.OwnerID)
+	for _, t := range listed {
+		transcriptIDs = append(transcriptIDs, t.ID)
+		if !ownerIDSet[t.OwnerID] {
+			ownerIDSet[t.OwnerID] = true
+			ownerIDs = append(ownerIDs, t.OwnerID)
 		}
 	}
 
-	// Batch org badges by owner
-	orgsByOwner := map[pgtype.UUID][]sqlc.ListVisibleOrgsByUserIDsRow{}
-	if len(ownerIDs) > 0 {
-		allOrgs, _ := h.queries.ListVisibleOrgsByUserIDs(r.Context(), ownerIDs)
+	// Batch tags by transcript. A transcript with none serialises as [], as the
+	// per-row read it replaces did. A failed read fails the page: one failure
+	// would otherwise blank the tags and owner of every row on it.
+	tagsByTranscript := map[pgtype.UUID][]sqlc.Tag{}
+	if len(transcriptIDs) > 0 {
+		allTags, err := h.queries.ListTagsByTranscriptIDs(r.Context(), transcriptIDs)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "Failed to list transcripts: the tags of the listed transcripts could not be read, so no transcript page was returned; retry the request")
+			return
+		}
+		for _, tag := range allTags {
+			tagsByTranscript[tag.TranscriptID] = append(tagsByTranscript[tag.TranscriptID], sqlc.Tag{ID: tag.ID, Name: tag.Name})
+		}
+	}
+
+	// Every owner on the page as this viewer may see them, in one read.
+	ownersByID, err := h.resolvePublicOwners(r.Context(), user, ownerIDs)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Failed to list transcripts: the owners of the listed transcripts could not be read, so no transcript page was returned; retry the request")
+		return
+	}
+
+	type parsedTranscript struct {
+		t     sqlc.Transcript
+		tags  []sqlc.Tag
+		owner schema.VillagePublicOwner
+	}
+	var parsed []parsedTranscript
+	for _, t := range listed {
+		tags := tagsByTranscript[t.ID]
+		if tags == nil {
+			tags = []sqlc.Tag{}
+		}
+		parsed = append(parsed, parsedTranscript{t: t, tags: tags, owner: ownersByID.of(t.OwnerID)})
+	}
+
+	// The pull requests each row is attached to, as the caller may read them. A
+	// summary that could not be read is refused rather than served as none.
+	pullRequests, err := h.pullRequestSummaries(r.Context(), user, transcriptIDs)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Failed to list transcripts: the pull requests of the listed transcripts could not be read, so no transcript page was returned; retry the request")
+		return
+	}
+
+	// Batch org badges by owner. Only owners shown as a profile carry them: an
+	// organization login can identify a person, and the row names no account.
+	orgsByOwner := map[pgtype.UUID][]listOwnerOrganization{}
+	shownOwners := make([]pgtype.UUID, 0, len(ownerIDs))
+	for _, id := range ownerIDs {
+		if ownersByID.of(id).IsProfile() {
+			shownOwners = append(shownOwners, id)
+		}
+	}
+	if len(shownOwners) > 0 {
+		allOrgs, _ := h.queries.ListVisibleOrgsByUserIDs(r.Context(), shownOwners)
 		for _, o := range allOrgs {
-			orgsByOwner[o.UserID] = append(orgsByOwner[o.UserID], o)
+			orgsByOwner[o.UserID] = append(orgsByOwner[o.UserID], listOwnerOrganization{OrgLogin: o.OrgLogin, AvatarURL: o.AvatarUrl})
 		}
 	}
 
-	// Batch shares by transcript
+	// Batch shares by transcript. A viewer who does not own a row is told only
+	// the accepted associations the detail route would disclose to them
+	// (ListTranscriptsCollectivesForViewer): collective visibility and the
+	// owner's discoverability both apply. The owner keeps every association.
 	sharesByTranscript := map[pgtype.UUID][]sqlc.ListSharesByTranscriptIDsRow{}
 	if len(transcriptIDs) > 0 {
 		allShares, _ := h.queries.ListSharesByTranscriptIDs(r.Context(), transcriptIDs)
+		ownedByViewer := map[pgtype.UUID]bool{}
+		foreign := []pgtype.UUID{}
+		for _, t := range listed {
+			if user != nil && t.OwnerID == user.PgID() {
+				ownedByViewer[t.ID] = true
+			} else {
+				foreign = append(foreign, t.ID)
+			}
+		}
+		disclosed := map[[2]pgtype.UUID]bool{}
+		if len(foreign) > 0 {
+			visible, err := h.queries.ListTranscriptsCollectivesForViewer(r.Context(), sqlc.ListTranscriptsCollectivesForViewerParams{
+				TranscriptIds: foreign, ViewerID: viewerID(user),
+			})
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "Failed to list transcripts: the disclosed collectives of the listed transcripts could not be read, so no transcript page was returned; retry the request")
+				return
+			}
+			for _, row := range visible {
+				disclosed[[2]pgtype.UUID{row.TranscriptID, row.GroupID}] = true
+			}
+		}
 		for _, s := range allShares {
+			if !ownedByViewer[s.TranscriptID] && !disclosed[[2]pgtype.UUID{s.TranscriptID, s.GroupID}] {
+				continue
+			}
 			sharesByTranscript[s.TranscriptID] = append(sharesByTranscript[s.TranscriptID], s)
 		}
 	}
@@ -1686,36 +2559,84 @@ func (h *Handler) ListTranscripts(w http.ResponseWriter, r *http.Request) {
 	}
 	resolvedProjects := h.resolveProjectIdentities(r.Context(), identityKeys)
 
-	// Batch attestations by transcript
-	attestsByTranscript := map[pgtype.UUID][]sqlc.ListAttestationsByTranscriptIDsRow{}
+	// Batch attestations by transcript. An attestation names an organization
+	// its attester belongs to, so the organization of an attester who is
+	// anonymous to the viewer is withheld (the row names no attester).
+	attestsByTranscript := map[pgtype.UUID][]listAttestation{}
 	if len(transcriptIDs) > 0 {
 		allAttests, _ := h.queries.ListAttestationsByTranscriptIDs(r.Context(), transcriptIDs)
+		attesterIDs := make([]pgtype.UUID, 0, len(allAttests))
 		for _, a := range allAttests {
-			attestsByTranscript[a.TranscriptID] = append(attestsByTranscript[a.TranscriptID], a)
+			attesterIDs = append(attesterIDs, a.AttesterID)
+		}
+		attesters, err := h.resolvePublicOwners(r.Context(), user, attesterIDs)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "Failed to list transcripts: the attesters of the listed transcripts could not be resolved, so no transcript page was returned; retry the request")
+			return
+		}
+		for _, a := range allAttests {
+			orgLogin := a.OrgLogin
+			if !attesters.of(a.AttesterID).IsProfile() {
+				orgLogin = ""
+			}
+			attestsByTranscript[a.TranscriptID] = append(attestsByTranscript[a.TranscriptID], listAttestation{
+				TranscriptID: a.TranscriptID, OrgLogin: orgLogin, AttestationType: a.AttestationType, CreatedAt: a.CreatedAt,
+			})
 		}
 	}
 
-	transcripts := []map[string]any{}
-	for _, p := range parsed {
-		transcripts = append(transcripts, map[string]any{
-			"transcript":   listTranscriptResponse(p.t, resolvedProjects[projectIdentityKey{OwnerID: p.t.OwnerID, ProjectHash: p.t.ProjectHash}]),
-			"tags":         p.tags,
-			"owner":        p.owner,
-			"owner_orgs":   orgsByOwner[p.t.OwnerID],
-			"shares":       sharesByTranscript[p.t.ID],
-			"attestations": attestsByTranscript[p.t.ID],
-		})
+	parents, err := h.resolveParentTranscriptsOf(r.Context(), user, listed)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Failed to list transcripts: the parent sessions of the listed transcripts could not be resolved, so no transcript page was returned; retry the request")
+		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"transcripts": transcripts,
-		"total":       total,
+	// The read carries the requested page and then up to one more page. The
+	// first `perPage` rows are the page; the rest are `next_items`, so a host
+	// can pre-compute the group keys of the following page without a second
+	// request. A full second page is fine: only an empty next_items means the
+	// traversal is done. An out-of-range page reads no rows, so both arrays are
+	// empty and the client clamps from the echoed total.
+	pageRows := len(parsed)
+	if pageRows > int(perPage) {
+		pageRows = int(perPage)
+	}
+	rowJSON := func(p parsedTranscript) map[string]any {
+		return map[string]any{
+			"transcript":    listTranscriptResponse(p.t, resolvedProjects[projectIdentityKey{OwnerID: p.t.OwnerID, ProjectHash: p.t.ProjectHash}]).withParent(parents.of(p.t.ID)).withholdRepository(p.owner),
+			"tags":          p.tags,
+			"owner":         p.owner,
+			"owner_orgs":    listOwnerOrganizations(orgsByOwner[p.t.OwnerID]),
+			"shares":        sharesByTranscript[p.t.ID],
+			"attestations":  attestsByTranscript[p.t.ID],
+			"pull_requests": pullRequests[p.t.ID],
+		}
+	}
+	transcripts := make([]map[string]any, 0, pageRows)
+	for _, p := range parsed[:pageRows] {
+		transcripts = append(transcripts, rowJSON(p))
+	}
+	nextItems := make([]map[string]any, 0, len(parsed)-pageRows)
+	for _, p := range parsed[pageRows:] {
+		nextItems = append(nextItems, rowJSON(p))
+	}
+
+	writeJSON(w, http.StatusOK, transcriptListResponse{
+		Transcripts: transcripts,
+		// The following page's rows, for the table's group-continuation keys.
+		// Empty when the requested page is the last one reachable.
+		NextItems: nextItems,
+		Total:     int(total),
 		// How many agent-driven sessions the SAME filters match, so a client can
 		// render the collapsed "+ N agent sessions" group without guessing or
 		// issuing a second speculative request.
-		"agent_total": snapshot.agentTotal,
-		"page":        page,
-		"limit":       limit,
+		AgentTotal: int(snapshot.agentTotal),
+		Page:       page,
+		// The closed page size the page was read at, echoed so the client can
+		// divide `total` into real page numbers. The server never clamps a page:
+		// it echoes the requested page and returns an empty list when it is out
+		// of range, and the client requests the last page in a second step.
+		PerPage: int(perPage),
 	})
 }
 
@@ -1723,17 +2644,21 @@ func (h *Handler) ListTranscripts(w http.ResponseWriter, r *http.Request) {
 // discovery listing. Each sort mode keeps its user-selected primary column but
 // ends with two deterministic tie-breakers: published_at DESC then the primary
 // key t.id DESC. Because t.id is unique and NOT NULL it is a total order, so rows
-// that tie on the primary sort column (equal published_at, turn_count,
+// that tie on the primary sort column (equal published_at, displayed_turn_count,
 // token_count, or duration_ms) always take the same position across repeated
 // reads and adjacent offset pages — offset pagination can no longer duplicate,
 // omit, or reorder a tied row the way an ambiguous ORDER BY silently did. The
 // primary key tie-break mirrors the pull surface (transcripts_pull.sql), which
 // already orders published_at DESC, id. The NULLS LAST handling on the optional
 // metric columns and the published_at-first primary ordering are unchanged.
+//
+// "turns" orders by displayed_turn_count, the number a row shows: the published
+// conversation turn count when measured, else the stored turn_count. The column
+// is generated in the database, so the order and the display cannot disagree.
 func discoveryOrderClause(sort string) string {
 	switch sort {
 	case "turns":
-		return " ORDER BY t.turn_count DESC NULLS LAST, t.published_at DESC, t.id DESC"
+		return " ORDER BY t.displayed_turn_count DESC NULLS LAST, t.published_at DESC, t.id DESC"
 	case "tokens":
 		return " ORDER BY t.token_count DESC NULLS LAST, t.published_at DESC, t.id DESC"
 	case "duration":
@@ -1828,62 +2753,46 @@ func parseListOriginScope(value string) (sessionorigin.Origin, bool, error) {
 }
 
 func (h *Handler) canViewTranscript(ctx context.Context, user *AuthUser, t sqlc.Transcript) bool {
+	allowed, _ := h.transcriptViewAccess(ctx, user, t)
+	return allowed
+}
+
+// transcriptViewAccess is the single transcript read policy. Association
+// snapshots must distinguish failed grant reads from known nondisclosure; older
+// boolean callers still fail closed through canViewTranscript.
+func (h *Handler) transcriptViewAccess(ctx context.Context, user *AuthUser, t sqlc.Transcript) (bool, error) {
 	if t.Visibility == "public" {
-		return true
+		return true, nil
 	}
 	if user == nil {
-		return false
+		return false, nil
 	}
 	if t.OwnerID == user.PgID() {
-		return true
+		return true, nil
 	}
 	if t.Visibility == "shared" {
-		shares, err := h.queries.ListTranscriptShares(ctx, t.ID)
+		shares, err := h.queries.ListApprovedTranscriptShareGroups(ctx, t.ID)
 		if err != nil {
-			return false
+			return false, err
 		}
-		for _, share := range shares {
-			_, err := h.queries.GetGroupMember(ctx, sqlc.GetGroupMemberParams{
-				GroupID: share.GroupID,
-				UserID:  user.PgID(),
-			})
-			if err == nil {
-				return true
-			}
+		allowed, err := h.canReadTranscriptGroups(ctx, user, shares)
+		if err != nil || allowed {
+			return allowed, err
 		}
 	}
 	// Collective owners can preview transcripts shared with their collective
 	// (including private/pending submissions awaiting approval).
 	owners, err := h.queries.ListGroupOwnersForTranscript(ctx, t.ID)
-	if err == nil {
-		callerPg := user.PgID()
-		for _, ownerID := range owners {
-			if ownerID == callerPg {
-				return true
-			}
+	if err != nil {
+		return false, err
+	}
+	callerPg := user.PgID()
+	for _, ownerID := range owners {
+		if ownerID == callerPg {
+			return true, nil
 		}
 	}
-	return false
-}
-
-// canReadTranscript is canViewTranscript plus the one grant Village cannot make
-// on its own: a reader GitHub admits to the private repository the prompts are
-// attached to. Reads use this. Writes do not, so repository access opens the
-// prompts and never lets a non-member label somebody else's transcript.
-func (h *Handler) canReadTranscript(ctx context.Context, user *AuthUser, t sqlc.Transcript) (allowed bool, throttled bool) {
-	if h.canViewTranscript(ctx, user, t) {
-		return true, false
-	}
-	// A viewer who has spent their burst is told so for ANY refused read, before
-	// anything looks at the transcript. Were the answer a repository's refusal for
-	// one transcript and a throttle for another, a throttled caller could tell
-	// which transcripts the repository path covers — the existence the 404s are
-	// there to hide. Asked this way it depends only on their own budget, and
-	// nothing is spent answering it.
-	if user != nil && h.repoAccessLimiter.overBudget(user.PgID(), time.Now()) {
-		return false, true
-	}
-	return h.canReadThroughAttachedRepository(ctx, user, t)
+	return false, nil
 }
 
 // persistCommits replaces a transcript's stored git commits with the payload's
@@ -2001,4 +2910,28 @@ func linkTagsWithQuerier(ctx context.Context, q Querier, transcriptID pgtype.UUI
 		}
 	}
 	return nil
+}
+
+// listOwnerOrganization is one visible organization badge on a list row. It
+// names no account: the row's owner field already shows its owner as the
+// viewer may see them.
+type listOwnerOrganization struct {
+	OrgLogin  string      `json:"org_login"`
+	AvatarURL pgtype.Text `json:"avatar_url"`
+}
+
+func listOwnerOrganizations(orgs []listOwnerOrganization) []listOwnerOrganization {
+	if orgs == nil {
+		return []listOwnerOrganization{}
+	}
+	return orgs
+}
+
+// listAttestation is one attestation on a list row. It names no attester; its
+// organization is blank when the attester is anonymous to the viewer.
+type listAttestation struct {
+	TranscriptID    pgtype.UUID        `json:"transcript_id"`
+	OrgLogin        string             `json:"org_login"`
+	AttestationType string             `json:"attestation_type"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 }

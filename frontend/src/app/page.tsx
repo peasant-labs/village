@@ -1,36 +1,34 @@
 "use client";
 
 import { useAuth } from "@/providers/AuthProvider";
-import ExplorePage from "./explore/ExplorePage";
 import HomePage from "./HomePage";
+import { OnPage } from "@/components/online/Page";
 
 /**
- * The root route decides WHOSE page `/` is.
+ * The root route: the signed-in person's own home, their transcripts and who
+ * can read each one.
  *
- * A signed-in visitor lands on their own home: their recent sessions and the
- * projects those sessions belong to. A signed-out visitor still lands on the
- * public discovery list, exactly as before — that page now also has its own
- * durable address at `/explore`, which a signed-in visitor uses to browse the
- * commons.
+ * Nobody without a session is served it. The proxy sends a visitor with no
+ * session cookie to the marketing site's log-in popup before the page is
+ * served, and the app's frame does the same for a cookie that turned out to be
+ * stale once `GET /auth/me` answered.
  *
- * Neither branch renders until the session is known. Rendering discovery while
- * `GET /auth/me` is still in flight would show a signed-in person the wrong
- * page and then swap it out under them.
+ * Nothing renders until the session is known, so a signed-in person is never
+ * shown a flash of anything else.
  */
 export default function RootPage() {
   const { isLoading, isLoggedIn } = useAuth();
 
   if (isLoading) {
     return (
-      <div
-        className="max-w-[1600px] mx-auto px-6 pt-6 pb-12 flex flex-col gap-6"
-        data-testid="root-route-pending"
-      >
-        <div className="h-8 w-64 animate-shimmer" />
+      <OnPage testId="root-route-pending">
+        <div className="h-10 w-72 animate-shimmer" />
         <div className="h-48 animate-shimmer" />
-      </div>
+      </OnPage>
     );
   }
 
-  return isLoggedIn ? <HomePage /> : <ExplorePage />;
+  if (!isLoggedIn) return null;
+
+  return <HomePage />;
 }

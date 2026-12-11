@@ -1,8 +1,12 @@
 "use client";
 
-// Re-wired after the user chose to restore this feature rather than retire it.
-// Mounted in SessionDetailV2 (see that file), alongside the
-// package's other host-owned actions. DS-polished on restoration: lowercase chrome
+// HIDDEN: not mounted anywhere. The transcript page stopped rendering it when the
+// village front door was narrowed to collectives; the component, its queries and
+// the attestation routes are kept, not deleted, as a deprecation candidate.
+// Re-mounting it is one line in SessionDetailV2's headerActions.
+//
+// History: re-wired after the user chose to restore this feature rather than retire
+// it. DS-polished on restoration: lowercase chrome
 // throughout (attestation-type option labels are system copy, not user content -- same
 // convention RoleRoster's role labels and Manage.jsx's Select options already follow),
 // composed from the DS Button + Select (via @/lib/ft-ui, never the package directly).
@@ -113,7 +117,7 @@ export default function AttestButton({ transcriptId }: { transcriptId: string })
             {/* mono, lowercase eyebrow -- matches the DS's own eyebrow convention
                 (fairtrade src/ui/SignIn.jsx .si-eyebrow: font-mono, lowercase, ink-3),
                 not village's local .v2-eyebrow (uppercase, off-DS for this composition). */}
-            <span className="font-mono text-[11px] tracking-wide text-ink-3">new attestation</span>
+            <span className="font-mono text-[length:var(--fs-label)] tracking-wide text-ink-3">new attestation</span>
           </div>
 
           <div className="px-5 py-4 flex flex-col gap-4">
@@ -159,7 +163,7 @@ export default function AttestButton({ transcriptId }: { transcriptId: string })
             </div>
 
             {createAttestation.isError && (
-              <p className="text-[13px] text-danger px-3 py-2 border border-danger/30 bg-danger-soft">
+              <p className="text-[length:var(--fs-body)] text-danger px-3 py-2 border border-danger/30 bg-danger-soft">
                 {createAttestation.error.message}
               </p>
             )}

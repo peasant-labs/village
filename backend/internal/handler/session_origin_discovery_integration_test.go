@@ -8,7 +8,6 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"sort"
@@ -16,7 +15,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
-	"gopkg.in/yaml.v3"
 
 	"github.com/peasant-labs/schema"
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
@@ -56,15 +54,9 @@ const (
 
 func loadOriginDiscoveryFixture(t *testing.T) originDiscoveryFixture {
 	t.Helper()
-	decoder := yaml.NewDecoder(bytes.NewReader(sessionOriginDiscoveryCasesYAML))
-	decoder.KnownFields(true)
-	var fixture originDiscoveryFixture
-	if err := decoder.Decode(&fixture); err != nil {
+	fixture, err := decodeFixtureDocument[originDiscoveryFixture](sessionOriginDiscoveryCasesYAML)
+	if err != nil {
 		t.Fatalf("decode session-origin discovery fixture: %v", err)
-	}
-	var trailing any
-	if err := decoder.Decode(&trailing); err != io.EOF {
-		t.Fatalf("session-origin discovery fixture must contain exactly one YAML document; got %v", trailing)
 	}
 	if len(fixture.Transcripts) != wantOriginDiscoveryTranscripts || len(fixture.Requests) != wantOriginDiscoveryRequests {
 		t.Fatalf("fixture holds %d transcripts and %d requests, want %d and %d", len(fixture.Transcripts), len(fixture.Requests), wantOriginDiscoveryTranscripts, wantOriginDiscoveryRequests)
@@ -144,7 +136,7 @@ func TestListTranscripts_SessionOriginScope_RealPostgres(t *testing.T) {
 
 	for _, request := range fixture.Requests {
 		t.Run(request.Name, func(t *testing.T) {
-			url := fmt.Sprintf("/api/v1/transcripts?limit=100&owner=%s", ownerLogin[request.OwnerFilter])
+			url := fmt.Sprintf("/api/v1/transcripts?per_page=100&owner=%s", ownerLogin[request.OwnerFilter])
 			if request.Origin != "" {
 				url += "&origin=" + request.Origin
 			}
@@ -255,7 +247,7 @@ func TestGetTranscript_AgentSessionStillResolves_RealPostgres(t *testing.T) {
 	stored := govStoreWithOrigin(t, ctx, h, owner, "origin-deeplink-agent", sessionorigin.Agent, dbVisibilityPublic)
 	id := uuid.UUID(stored.ID.Bytes).String()
 
-	list := httptest.NewRequest(http.MethodGet, "/api/v1/transcripts?limit=100&owner=origin-deeplink-owner", nil)
+	list := httptest.NewRequest(http.MethodGet, "/api/v1/transcripts?per_page=100&owner=origin-deeplink-owner", nil)
 	listRecorder := httptest.NewRecorder()
 	h.ListTranscripts(listRecorder, list)
 	if listRecorder.Code != http.StatusOK {

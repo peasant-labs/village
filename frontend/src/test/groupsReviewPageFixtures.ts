@@ -3,6 +3,8 @@ import { resolve } from "node:path";
 import { parse } from "yaml";
 import { assertExactKeys } from "@/test/fixtureAssertions";
 import type { PendingShare } from "@/lib/review/types";
+import { anonymousOwner, profileOwner } from "@/test/publicOwnerFixture";
+import { resolvedParentTranscriptIDs } from "@/test/parentTranscriptFixture";
 
 /** Terse per-row shorthand as written in the YAML: only the fields a case
  *  cares about are set. {@link toPendingShare} fills the rest with a
@@ -17,7 +19,8 @@ export interface PendingShareSpec {
   branch?: string | null;
   owner_id?: string;
   owner_username: string;
-  owner_is_discoverable?: boolean;
+  /** The server names this publisher to the viewer as anonymous. */
+  anonymous?: boolean;
   model_provider?: string;
 }
 
@@ -31,11 +34,29 @@ const ROW_SPEC_KEYS = [
   "branch",
   "owner_id",
   "owner_username",
-  "owner_is_discoverable",
+  "anonymous",
   "model_provider",
 ];
 
-export function toPendingShare(spec: PendingShareSpec): PendingShare {
+/** The publisher's account as the server knows it, whatever the viewer sees. */
+function publisherID(spec: PendingShareSpec): string {
+  return spec.owner_id ?? `user-${spec.owner_username}`;
+}
+
+/**
+ * One queue row. `queue` is the whole response the row is served in (as
+ * `Array.map` passes it): the server resolves the row's parent within the same
+ * publisher, over that response.
+ */
+export function toPendingShare(spec: PendingShareSpec, _index?: number, queue: readonly PendingShareSpec[] = [spec]): PendingShare {
+  const parents = resolvedParentTranscriptIDs(
+    queue.map((row) => ({
+      id: row.transcript_id,
+      ownerID: publisherID(row),
+      localID: row.local_id,
+      parentSessionID: row.parent_session_id ?? null,
+    })),
+  );
   return {
     transcript_id: spec.transcript_id,
     title: spec.title ?? spec.transcript_id,
@@ -43,14 +64,15 @@ export function toPendingShare(spec: PendingShareSpec): PendingShare {
     // A queue can hold several publishers' rows, so the owner defaults to one
     // derived from the username rather than a single shared constant: two rows
     // by different publishers must never fold into each other.
-    owner_id: spec.owner_id ?? `user-${spec.owner_username}`,
+    owner: spec.anonymous
+      ? anonymousOwner
+      : profileOwner({ id: publisherID(spec), github_username: spec.owner_username }),
     local_id: spec.local_id,
     parent_session_id: spec.parent_session_id ?? null,
+    parent_transcript_id: parents.get(spec.transcript_id) ?? null,
     project_hash: spec.project_hash,
     project_name: spec.project_name ?? null,
     branch: spec.branch ?? "main",
-    owner_username: spec.owner_username,
-    owner_is_discoverable: spec.owner_is_discoverable ?? true,
     shared_at: "2026-08-20T10:00:00Z",
   };
 }
@@ -60,13 +82,16 @@ export interface ReviewPageCase {
   why: string;
   /** The signed-in viewer's handle. */
   viewer: string;
-  /** `your_role` the `/groups/{id}` payload reports. */
+  /** `your_role` the `/collectives/{id}` payload reports. */
   role: "member" | "owner";
   pending: PendingShareSpec[];
   /** The queue as a REFETCH answers it, when a case needs the list to change
    *  under the reviewer. Omitted means the queue answers the same rows every
    *  time. */
   pendingAfterRefetch?: string[];
+  /** Failed HTTP reads, in order, before a successful queue response. */
+  readFailures?: number[];
+  decisionFailures?: number[];
   /** The transcript ids the reviewer ticks before acting. */
   select: string[];
   /** What the batch endpoint answers. */
@@ -82,6 +107,8 @@ const CASE_KEYS = [
   "role",
   "pending",
   "pendingAfterRefetch",
+  "readFailures",
+  "decisionFailures",
   "select",
   "decided",
   "alreadyDecided",
@@ -99,7 +126,7 @@ const CASE_KEYS = [
  * failed load.
  */
 const requiredCaseNames = [
-  "owner_reads_the_queue_grouped_by_project",
+  "owner_reads_sessions_with_inline_project_context",
   "child_session_folds_under_its_parent",
   "two_publishers_sharing_a_session_id_do_not_fold",
   "hidden_child_selection_is_never_invisible",
@@ -110,6 +137,11 @@ const requiredCaseNames = [
   "already_decided_row_is_marked_stale",
   "non_owner_sees_the_owner_only_notice",
   "empty_queue_says_nothing_is_waiting",
+  "failed_queue_read_can_retry_to_real_rows",
+  "refused_queue_read_is_not_empty_success",
+  "quick_approve_decides_only_the_clicked_session",
+  "quick_reject_decides_only_the_clicked_session",
+  "quick_failure_keeps_selection_and_can_retry",
 ] as const;
 
 export function loadGroupsReviewPageFixtures(): ReviewPageCase[] {
@@ -130,11 +162,10 @@ export function loadGroupsReviewPageFixtures(): ReviewPageCase[] {
   }
 
   for (const testCase of cases) {
-    // pendingAfterRefetch is optional: only a case that needs the queue to
-    // change under the reviewer carries it. Its presence must still be EXACT,
-    // so the wanted key set is computed per case rather than allowed blindly.
+    // Optional response changes and read failures are present only in cases
+    // exercising them. Keep the exact-key check for the chosen response shape.
     const wantedKeys = CASE_KEYS.filter(
-      (key) => key !== "pendingAfterRefetch" || "pendingAfterRefetch" in testCase,
+      (key) => !["pendingAfterRefetch", "readFailures", "decisionFailures"].includes(key) || key in testCase,
     );
     assertExactKeys(testCase as unknown as object, wantedKeys, `case ${testCase.name}`);
     if (testCase.why.trim() === "") {

@@ -11,25 +11,31 @@ UPDATE transcripts SET content_hash = $2 WHERE id = $1;
 -- name: ListTranscriptsMissingContentHash :many
 -- Returns the complete immutable descriptor and nullable prior plaintext size
 -- needed by a descriptor-conditional identity backfill.
-SELECT id, blob_key, wrapped_data_key, encryption_algorithm, key_version, blob_size_bytes
+SELECT id, owner_id, local_id, blob_key, wrapped_data_key, encryption_algorithm,
+       key_version, blob_size_bytes, content_hash, content_revision,
+       segmented_identity_hash, segmented_identity_size
 FROM transcripts
 WHERE content_hash IS NULL
 ORDER BY published_at ASC, id;
 
 -- name: ListPullableTranscripts :many
+-- A transcript whose stored content is unavailable is not listed: every pull
+-- read of it answers 404, so listing it would offer a row that cannot be
+-- fetched. The count and the collective queries below apply the same filter.
 -- Returns the full rows the requester may pull, encoding the
 -- canPullTranscript policy's two surviving clauses (owner OR group-shared with an
 -- APPROVED share to a group the requester is a member of). Public visibility and
 -- collective-owner preview are DELIBERATELY excluded (pull policy is narrower than
 -- canViewTranscript). This projects every column pullTranscriptInfo needs —
--- including content_hash, the owner's github_username (users join), and a
--- per-row annotation count (correlated subquery keyed on transcript UUID, matching
--- CountTranscriptAnnotations) — in ONE query per page, so the list handler does
--- not issue separate per-row transcript, content-hash, annotation-count, or owner
--- lookups. Together with the count query, listing takes two database round trips
--- instead of scaling with page size. Offset pagination (MVP). Newest-first by
+-- including content_hash and a per-row annotation count (correlated subquery
+-- keyed on transcript UUID, matching CountTranscriptAnnotations) — in ONE query
+-- per page, so the list handler does not issue separate per-row transcript,
+-- content-hash, or annotation-count lookups. The owner is owner_id only; the
+-- handler resolves every owner on the page in one ListPublicOwnersForViewer
+-- read. Together with the count query and that read, listing takes three
+-- database round trips instead of scaling with page size. Offset pagination (MVP). Newest-first by
 -- published_at for stable listing.
-SELECT DISTINCT t.id, t.local_id, t.owner_id, u.github_username AS owner_username,
+SELECT DISTINCT t.id, t.local_id, t.owner_id,
        t.title, t.model_provider, t.project_name, t.visibility, t.schema_version,
        t.published_at, t.updated_at, t.content_hash, t.license_id,
         (SELECT COUNT(*) FROM annotations a
@@ -45,11 +51,11 @@ SELECT DISTINCT t.id, t.local_id, t.owner_id, u.github_username AS owner_usernam
                     AND ta.transcript_id = t.id
               )) AS annotation_count
 FROM transcripts t
-JOIN users u ON u.id = t.owner_id
 LEFT JOIN transcript_shares ts
     ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
 LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
-WHERE t.owner_id = $1 OR gm.user_id = $1
+WHERE (t.owner_id = $1 OR gm.user_id = $1)
+  AND t.content_state <> 'unavailable'
 ORDER BY t.published_at DESC, t.id
 LIMIT $2 OFFSET $3;
 
@@ -61,7 +67,54 @@ FROM transcripts t
 LEFT JOIN transcript_shares ts
     ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
 LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
-WHERE t.owner_id = $1 OR gm.user_id = $1;
+WHERE (t.owner_id = $1 OR gm.user_id = $1)
+  AND t.content_state <> 'unavailable';
+
+-- name: ListPullableTranscriptsInCollective :many
+-- Returns the rows the requester may pull FROM ONE OR MORE COLLECTIVES: a
+-- transcript with an approved share into any listed collective where the
+-- requester is a member. Narrower than ListPullableTranscripts: the owner clause
+-- is deliberately absent, so a transcript the requester owns but never shared
+-- with a listed collective is NOT returned. Public visibility and
+-- collective-owner preview stay excluded, matching the pull policy. The
+-- group_members inner join enforces membership, so a collective the requester is
+-- not in contributes no rows and no error (no membership or existence oracle).
+-- Projects the same columns as ListPullableTranscripts, including the per-row
+-- annotation count, newest-first, offset pagination.
+SELECT DISTINCT t.id, t.local_id, t.owner_id,
+       t.title, t.model_provider, t.project_name, t.visibility, t.schema_version,
+       t.published_at, t.updated_at, t.content_hash, t.license_id,
+        (SELECT COUNT(*) FROM annotations a
+            WHERE a.target_transcript_id = t.id
+               OR (a.owner_id = t.owner_id AND (
+                   a.session_id = t.local_id
+                   OR a.entry_session_id = t.local_id
+                 ))
+               OR EXISTS (
+                   SELECT 1 FROM transcript_associations ta
+                   WHERE ta.owner_id = a.owner_id
+                     AND ta.association_id = a.target_association_id
+                     AND ta.transcript_id = t.id
+               )) AS annotation_count
+FROM transcripts t
+JOIN transcript_shares ts
+    ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
+JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = @user_id
+WHERE ts.group_id = ANY(@collectives::uuid[])
+  AND t.content_state <> 'unavailable'
+ORDER BY t.published_at DESC, t.id
+LIMIT @page_limit OFFSET @page_offset;
+
+-- name: CountPullableTranscriptsInCollective :one
+-- Returns PullListResponse.Total for the collectives filter, mirroring
+-- ListPullableTranscriptsInCollective's predicate exactly.
+SELECT COUNT(DISTINCT t.id)
+FROM transcripts t
+JOIN transcript_shares ts
+    ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
+JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = @user_id
+WHERE ts.group_id = ANY(@collectives::uuid[])
+  AND t.content_state <> 'unavailable';
 
 -- name: CountTranscriptAnnotations :one
 -- Counts annotations for a single transcript's PullTranscriptInfo
@@ -104,14 +157,19 @@ WHERE (t.owner_id = @user_id OR gm.user_id = @user_id) AND t.id = ANY(@transcrip
 -- name: CompareAndSwapContentIdentity :execrows
 UPDATE transcripts
 SET content_hash = @content_hash,
-    blob_size_bytes = @plaintext_size
+    blob_size_bytes = @plaintext_size,
+    segmented_identity_hash = NULL,
+    segmented_identity_size = NULL
 WHERE id = @id
   AND blob_key = @expected_blob_key
   AND wrapped_data_key = @expected_wrapped_data_key
   AND encryption_algorithm = @expected_encryption_algorithm
   AND key_version = @expected_key_version
-  AND content_hash IS NULL
-  AND blob_size_bytes IS NOT DISTINCT FROM @expected_prior_blob_size_bytes;
+  AND content_hash IS NOT DISTINCT FROM sqlc.narg(expected_prior_content_hash)::text
+  AND blob_size_bytes IS NOT DISTINCT FROM sqlc.narg(expected_prior_blob_size_bytes)::bigint
+  AND segmented_identity_hash IS NOT DISTINCT FROM sqlc.narg(expected_segmented_identity_hash)::text
+  AND segmented_identity_size IS NOT DISTINCT FROM sqlc.narg(expected_segmented_identity_size)::bigint
+  AND content_revision = @expected_content_revision;
 
 -- name: CompareAndSwapTranscriptBlob :one
 UPDATE transcripts
@@ -121,12 +179,20 @@ SET blob_key = @blob_key,
     key_version = @key_version,
     content_hash = @content_hash,
     blob_size_bytes = @plaintext_size,
+    content_revision = @content_revision,
+    segmented_identity_hash = NULL,
+    segmented_identity_size = NULL,
     updated_at = now()
 WHERE id = @id
   AND blob_key = @expected_blob_key
   AND wrapped_data_key = @expected_wrapped_data_key
   AND encryption_algorithm = @expected_encryption_algorithm
   AND key_version = @expected_key_version
+  AND content_revision = @expected_content_revision
+  AND content_hash IS NOT DISTINCT FROM sqlc.narg(expected_content_hash)::text
+  AND blob_size_bytes IS NOT DISTINCT FROM sqlc.narg(expected_blob_size_bytes)::bigint
+  AND segmented_identity_hash IS NOT DISTINCT FROM sqlc.narg(expected_segmented_identity_hash)::text
+  AND segmented_identity_size IS NOT DISTINCT FROM sqlc.narg(expected_segmented_identity_size)::bigint
 RETURNING id, owner_id, local_id, title, description, visibility, model_provider,
     model_name, harness_version, session_start, session_end, turn_count, token_count,
     blob_key, blob_size_bytes, schema_version, published_at, updated_at, parent_session_id,
@@ -141,10 +207,13 @@ RETURNING id, owner_id, local_id, title, description, visibility, model_provider
     m6_lines_survived, m6_lines_total, m7_spec_word_count, m7_spec_has_examples,
     m7_spec_has_constraints, computed_at, compute_version, content_hash, license_id,
     wrapped_data_key, encryption_algorithm, key_version, accepted_request_operation_fingerprint, session_origin,
-    input_submission_count, root_session_id, session_purpose, session_relationships;
+    input_submission_count, root_session_id, session_purpose, session_relationships,
+    publish_metadata_key, publish_metadata_hash, publish_metadata_size,
+    conversation_turn_count, displayed_turn_count,
+    content_revision, segmented_identity_hash, segmented_identity_size, content_state;
 
 -- name: ListTranscriptDescriptorsForRewrap :many
-SELECT id, blob_key, wrapped_data_key, encryption_algorithm, key_version
+SELECT id, owner_id, local_id, blob_key, wrapped_data_key, encryption_algorithm, key_version
 FROM transcripts
 WHERE key_version < @active_key_version
   AND (key_version > @after_key_version
@@ -166,4 +235,6 @@ WHERE id = @id
 -- name: DeleteTranscriptReturningDescriptor :one
 DELETE FROM transcripts
 WHERE id = @id
-RETURNING blob_key, wrapped_data_key, encryption_algorithm, key_version;
+RETURNING blob_key, wrapped_data_key, encryption_algorithm, key_version,
+    publish_metadata_key, publish_metadata_hash, publish_metadata_size,
+    conversation_turn_count, displayed_turn_count;

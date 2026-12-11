@@ -1,0 +1,24 @@
+# Routes the served Village API contract declares before Village has a handler
+# for them. Each is mounted as a stub that answers 501, so the contract and the
+# server agree on the route while the handler is written.
+#
+# `route` is the mounted pattern and must be declared by the served contract.
+# `path` is one concrete request for it. `anonymous` and `signed_in` are the
+# statuses the production router answers without and with a session: they pin
+# the route's auth policy, so a stub cannot change from optional to required
+# auth unnoticed. Landing a real handler deletes its row.
+#
+# The test runs the router with no database. A session is accepted only after
+# its account is read from the database, so with none the session cannot be
+# confirmed: on an optional-auth stub `signed_in` equals `anonymous` (the
+# caller is served anonymously and reaches the stub), and on an auth-required
+# stub `signed_in` is 503 (the session is refused as unconfirmed before the
+# stub runs). A signed-in caller with a live account is proved against
+# PostgreSQL by the session identity probe test.
+routes:
+  - name: batch publish
+    method: POST
+    route: /api/v1/transcripts/publish/batch
+    path: /api/v1/transcripts/publish/batch
+    anonymous: 401
+    signed_in: 503

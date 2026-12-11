@@ -64,7 +64,7 @@ const getGroupTranscriptStats = `-- name: GetGroupTranscriptStats :one
 SELECT
   COUNT(*)::int AS total_transcripts,
   COUNT(DISTINCT t.owner_id)::int AS contributor_count,
-  COALESCE(SUM(t.turn_count), 0)::bigint AS total_turns,
+  COALESCE(SUM(t.displayed_turn_count), 0)::bigint AS total_turns,
   COALESCE(SUM(t.duration_ms), 0)::bigint AS total_duration_ms,
   COALESCE(SUM(COALESCE(t.tokens_in, 0) + COALESCE(t.tokens_out, 0)), 0)::bigint AS total_tokens
 FROM transcripts t
@@ -80,6 +80,9 @@ type GetGroupTranscriptStatsRow struct {
 	TotalTokens      int64 `db:"total_tokens" json:"total_tokens"`
 }
 
+// Turns are the displayed count (the conversation count when measured, else
+// the stored turn_count), as GetOwnerTranscriptTotals sums them. The column is
+// never negative, so a negative stored turn_count counts as zero.
 func (q *Queries) GetGroupTranscriptStats(ctx context.Context, groupID pgtype.UUID) (GetGroupTranscriptStatsRow, error) {
 	row := q.db.QueryRow(ctx, getGroupTranscriptStats, groupID)
 	var i GetGroupTranscriptStatsRow
@@ -132,7 +135,9 @@ FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
 JOIN users u ON t.owner_id = u.id
 WHERE ts.group_id = $1 AND ts.status = 'approved'
-  AND (u.is_discoverable = TRUE OR $2::boolean)
+  -- Listed to the collective's owners and to the person themselves when not
+  -- discoverable; a person always sees their own row.
+  AND (u.is_discoverable = TRUE OR $2::boolean OR u.id = $3::uuid)
 GROUP BY u.id, u.github_username, u.avatar_url
 ORDER BY transcript_count DESC
 `
@@ -140,6 +145,7 @@ ORDER BY transcript_count DESC
 type ListGroupContributorsParams struct {
 	GroupID       pgtype.UUID `db:"group_id" json:"group_id"`
 	ViewerIsOwner bool        `db:"viewer_is_owner" json:"viewer_is_owner"`
+	ViewerID      pgtype.UUID `db:"viewer_id" json:"viewer_id"`
 }
 
 type ListGroupContributorsRow struct {
@@ -150,7 +156,7 @@ type ListGroupContributorsRow struct {
 }
 
 func (q *Queries) ListGroupContributors(ctx context.Context, arg ListGroupContributorsParams) ([]ListGroupContributorsRow, error) {
-	rows, err := q.db.Query(ctx, listGroupContributors, arg.GroupID, arg.ViewerIsOwner)
+	rows, err := q.db.Query(ctx, listGroupContributors, arg.GroupID, arg.ViewerIsOwner, arg.ViewerID)
 	if err != nil {
 		return nil, err
 	}
@@ -258,12 +264,11 @@ SELECT t.id, t.owner_id, t.local_id, t.title, t.description, t.visibility,
        t.compute_version, t.content_hash, t.license_id, t.wrapped_data_key,
        t.encryption_algorithm, t.key_version, t.session_origin,
        t.input_submission_count, t.root_session_id, t.session_purpose, t.session_relationships,
-       u.github_username   AS owner_username,
-       u.avatar_url        AS owner_avatar_url,
-       u.is_discoverable   AS owner_is_discoverable
+    t.publish_metadata_key, t.publish_metadata_hash, t.publish_metadata_size,
+    t.conversation_turn_count, t.displayed_turn_count,
+    t.content_revision, t.segmented_identity_hash, t.segmented_identity_size, t.content_state
 FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
-JOIN users u ON t.owner_id = u.id
 WHERE ts.group_id = $1 AND ts.status = 'approved'
 ORDER BY t.published_at DESC
 LIMIT $2 OFFSET $3
@@ -349,9 +354,15 @@ type ListGroupTranscriptsRow struct {
 	RootSessionID           pgtype.Text        `db:"root_session_id" json:"root_session_id"`
 	SessionPurpose          pgtype.Text        `db:"session_purpose" json:"session_purpose"`
 	SessionRelationships    []byte             `db:"session_relationships" json:"session_relationships"`
-	OwnerUsername           string             `db:"owner_username" json:"owner_username"`
-	OwnerAvatarUrl          pgtype.Text        `db:"owner_avatar_url" json:"owner_avatar_url"`
-	OwnerIsDiscoverable     bool               `db:"owner_is_discoverable" json:"owner_is_discoverable"`
+	PublishMetadataKey      pgtype.Text        `db:"publish_metadata_key" json:"publish_metadata_key"`
+	PublishMetadataHash     pgtype.Text        `db:"publish_metadata_hash" json:"publish_metadata_hash"`
+	PublishMetadataSize     pgtype.Int8        `db:"publish_metadata_size" json:"publish_metadata_size"`
+	ConversationTurnCount   pgtype.Int8        `db:"conversation_turn_count" json:"conversation_turn_count"`
+	DisplayedTurnCount      pgtype.Int8        `db:"displayed_turn_count" json:"displayed_turn_count"`
+	ContentRevision         int64              `db:"content_revision" json:"-"`
+	SegmentedIdentityHash   pgtype.Text        `db:"segmented_identity_hash" json:"-"`
+	SegmentedIdentitySize   pgtype.Int8        `db:"segmented_identity_size" json:"-"`
+	ContentState            string             `db:"content_state" json:"-"`
 }
 
 // The pull-share query ListApprovedTranscriptShareGroups lives in the sibling
@@ -441,9 +452,15 @@ func (q *Queries) ListGroupTranscripts(ctx context.Context, arg ListGroupTranscr
 			&i.RootSessionID,
 			&i.SessionPurpose,
 			&i.SessionRelationships,
-			&i.OwnerUsername,
-			&i.OwnerAvatarUrl,
-			&i.OwnerIsDiscoverable,
+			&i.PublishMetadataKey,
+			&i.PublishMetadataHash,
+			&i.PublishMetadataSize,
+			&i.ConversationTurnCount,
+			&i.DisplayedTurnCount,
+			&i.ContentRevision,
+			&i.SegmentedIdentityHash,
+			&i.SegmentedIdentitySize,
+			&i.ContentState,
 		); err != nil {
 			return nil, err
 		}
@@ -585,29 +602,24 @@ const listPendingGroupShares = `-- name: ListPendingGroupShares :many
 SELECT ts.transcript_id, t.title, t.model_provider,
        t.owner_id, t.local_id, t.parent_session_id,
        t.project_hash, t.project_name, t.git_branch as branch,
-       u.github_username as owner_username,
-       u.is_discoverable as owner_is_discoverable,
        ts.shared_at
 FROM transcript_shares ts
 JOIN transcripts t ON ts.transcript_id = t.id
-JOIN users u ON t.owner_id = u.id
 WHERE ts.group_id = $1 AND ts.status = 'pending'
 ORDER BY ts.shared_at
 `
 
 type ListPendingGroupSharesRow struct {
-	TranscriptID        pgtype.UUID        `db:"transcript_id" json:"transcript_id"`
-	Title               pgtype.Text        `db:"title" json:"title"`
-	ModelProvider       string             `db:"model_provider" json:"model_provider"`
-	OwnerID             pgtype.UUID        `db:"owner_id" json:"owner_id"`
-	LocalID             string             `db:"local_id" json:"local_id"`
-	ParentSessionID     pgtype.Text        `db:"parent_session_id" json:"parent_session_id"`
-	ProjectHash         string             `db:"project_hash" json:"project_hash"`
-	ProjectName         pgtype.Text        `db:"project_name" json:"project_name"`
-	Branch              pgtype.Text        `db:"branch" json:"branch"`
-	OwnerUsername       string             `db:"owner_username" json:"owner_username"`
-	OwnerIsDiscoverable bool               `db:"owner_is_discoverable" json:"owner_is_discoverable"`
-	SharedAt            pgtype.Timestamptz `db:"shared_at" json:"shared_at"`
+	TranscriptID    pgtype.UUID        `db:"transcript_id" json:"transcript_id"`
+	Title           pgtype.Text        `db:"title" json:"title"`
+	ModelProvider   string             `db:"model_provider" json:"model_provider"`
+	OwnerID         pgtype.UUID        `db:"owner_id" json:"owner_id"`
+	LocalID         string             `db:"local_id" json:"local_id"`
+	ParentSessionID pgtype.Text        `db:"parent_session_id" json:"parent_session_id"`
+	ProjectHash     string             `db:"project_hash" json:"project_hash"`
+	ProjectName     pgtype.Text        `db:"project_name" json:"project_name"`
+	Branch          pgtype.Text        `db:"branch" json:"branch"`
+	SharedAt        pgtype.Timestamptz `db:"shared_at" json:"shared_at"`
 }
 
 // The review queue's rows. Alongside each submission's identity, the row
@@ -615,6 +627,8 @@ type ListPendingGroupSharesRow struct {
 // queue grouped the same way a contributor reads the contribute tree:
 // project > branch > session. project_name is the publisher's own label for
 // the project and may be absent, so a reader falls back to project_hash.
+// The submitter is owner_id only: the handler shows them as the reviewer may
+// see them (ListPublicOwnersForViewer), never from columns read here.
 func (q *Queries) ListPendingGroupShares(ctx context.Context, groupID pgtype.UUID) ([]ListPendingGroupSharesRow, error) {
 	rows, err := q.db.Query(ctx, listPendingGroupShares, groupID)
 	if err != nil {
@@ -634,8 +648,6 @@ func (q *Queries) ListPendingGroupShares(ctx context.Context, groupID pgtype.UUI
 			&i.ProjectHash,
 			&i.ProjectName,
 			&i.Branch,
-			&i.OwnerUsername,
-			&i.OwnerIsDiscoverable,
 			&i.SharedAt,
 		); err != nil {
 			return nil, err
@@ -736,6 +748,39 @@ func (q *Queries) ListSharesByTranscriptIDs(ctx context.Context, dollar_1 []pgty
 	return items, nil
 }
 
+const listSubmittedCollectiveOwnersForTranscript = `-- name: ListSubmittedCollectiveOwnersForTranscript :many
+SELECT DISTINCT gm.user_id
+FROM transcript_shares ts
+JOIN group_members gm ON gm.group_id = ts.group_id
+WHERE ts.transcript_id = $1
+  AND ts.status IN ('pending', 'approved')
+  AND gm.role = 'owner'
+`
+
+// Returns the owner user_ids of every collective the transcript is submitted
+// to and not decided against: a share row whose status is pending or approved.
+// Unlike ListGroupOwnersForTranscript, a rejected share does not count. It
+// decides who may read the transcript's stored publish metadata.
+func (q *Queries) ListSubmittedCollectiveOwnersForTranscript(ctx context.Context, transcriptID pgtype.UUID) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listSubmittedCollectiveOwnersForTranscript, transcriptID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []pgtype.UUID{}
+	for rows.Next() {
+		var user_id pgtype.UUID
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTranscriptShares = `-- name: ListTranscriptShares :many
 SELECT ts.group_id, g.name as group_name, ts.shared_at
 FROM transcript_shares ts
@@ -771,7 +816,8 @@ func (q *Queries) ListTranscriptShares(ctx context.Context, transcriptID pgtype.
 
 const listUserSharesInGroup = `-- name: ListUserSharesInGroup :many
 SELECT t.id, t.title, t.model_provider, t.model_name, t.visibility,
-       t.published_at, t.turn_count, t.tokens_in, t.tokens_out,
+       t.published_at, t.turn_count, t.conversation_turn_count, t.displayed_turn_count,
+       t.tokens_in, t.tokens_out,
        t.owner_id, t.local_id, t.parent_session_id,
        ts.status, ts.shared_at
 FROM transcript_shares ts
@@ -786,20 +832,22 @@ type ListUserSharesInGroupParams struct {
 }
 
 type ListUserSharesInGroupRow struct {
-	ID              pgtype.UUID        `db:"id" json:"id"`
-	Title           pgtype.Text        `db:"title" json:"title"`
-	ModelProvider   string             `db:"model_provider" json:"model_provider"`
-	ModelName       pgtype.Text        `db:"model_name" json:"model_name"`
-	Visibility      string             `db:"visibility" json:"visibility"`
-	PublishedAt     pgtype.Timestamptz `db:"published_at" json:"published_at"`
-	TurnCount       pgtype.Int4        `db:"turn_count" json:"turn_count"`
-	TokensIn        pgtype.Int8        `db:"tokens_in" json:"tokens_in"`
-	TokensOut       pgtype.Int8        `db:"tokens_out" json:"tokens_out"`
-	OwnerID         pgtype.UUID        `db:"owner_id" json:"owner_id"`
-	LocalID         string             `db:"local_id" json:"local_id"`
-	ParentSessionID pgtype.Text        `db:"parent_session_id" json:"parent_session_id"`
-	Status          string             `db:"status" json:"status"`
-	SharedAt        pgtype.Timestamptz `db:"shared_at" json:"shared_at"`
+	ID                    pgtype.UUID        `db:"id" json:"id"`
+	Title                 pgtype.Text        `db:"title" json:"title"`
+	ModelProvider         string             `db:"model_provider" json:"model_provider"`
+	ModelName             pgtype.Text        `db:"model_name" json:"model_name"`
+	Visibility            string             `db:"visibility" json:"visibility"`
+	PublishedAt           pgtype.Timestamptz `db:"published_at" json:"published_at"`
+	TurnCount             pgtype.Int4        `db:"turn_count" json:"turn_count"`
+	ConversationTurnCount pgtype.Int8        `db:"conversation_turn_count" json:"conversation_turn_count"`
+	DisplayedTurnCount    pgtype.Int8        `db:"displayed_turn_count" json:"displayed_turn_count"`
+	TokensIn              pgtype.Int8        `db:"tokens_in" json:"tokens_in"`
+	TokensOut             pgtype.Int8        `db:"tokens_out" json:"tokens_out"`
+	OwnerID               pgtype.UUID        `db:"owner_id" json:"owner_id"`
+	LocalID               string             `db:"local_id" json:"local_id"`
+	ParentSessionID       pgtype.Text        `db:"parent_session_id" json:"parent_session_id"`
+	Status                string             `db:"status" json:"status"`
+	SharedAt              pgtype.Timestamptz `db:"shared_at" json:"shared_at"`
 }
 
 // Returns the caller's own transcripts shared with a given collective
@@ -822,6 +870,8 @@ func (q *Queries) ListUserSharesInGroup(ctx context.Context, arg ListUserSharesI
 			&i.Visibility,
 			&i.PublishedAt,
 			&i.TurnCount,
+			&i.ConversationTurnCount,
+			&i.DisplayedTurnCount,
 			&i.TokensIn,
 			&i.TokensOut,
 			&i.OwnerID,
@@ -948,6 +998,35 @@ type ShareTranscriptWithStatusParams struct {
 func (q *Queries) ShareTranscriptWithStatus(ctx context.Context, arg ShareTranscriptWithStatusParams) error {
 	_, err := q.db.Exec(ctx, shareTranscriptWithStatus, arg.TranscriptID, arg.GroupID, arg.Status)
 	return err
+}
+
+const transcriptHasLiveShareAttempt = `-- name: TranscriptHasLiveShareAttempt :one
+SELECT EXISTS (
+    SELECT 1
+    FROM (
+        SELECT DISTINCT ON (a.group_id) a.status
+        FROM transcript_share_attempts a
+        WHERE a.transcript_id = $1
+        ORDER BY a.group_id, a.event_num DESC
+    ) latest
+    WHERE latest.status IN ('pending', 'approved')
+) AS live
+`
+
+// Whether ANY collective still holds a live submission of one transcript: the
+// latest event of at least one (transcript, collective) pair is pending or
+// approved. An owner's unshare reads it, inside its own transaction, to decide
+// whether the transcript still has an audience that 'shared' describes.
+//
+// Live has the same meaning as in ListLiveShareAttemptsForGroup, and for the
+// same reason this reads the attempt LEDGER and never the derived row: a
+// pending submission is live even though it grants nothing yet, because it
+// grants access the moment it is accepted.
+func (q *Queries) TranscriptHasLiveShareAttempt(ctx context.Context, transcriptID pgtype.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, transcriptHasLiveShareAttempt, transcriptID)
+	var live bool
+	err := row.Scan(&live)
+	return live, err
 }
 
 const unshareTranscript = `-- name: UnshareTranscript :exec

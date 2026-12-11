@@ -13,6 +13,9 @@ import type {
   User,
   UserProjectPageResponse,
 } from "@/lib/types";
+import type { ProjectHash } from "@peasant-labs/schema";
+import { profileOwner } from "@/test/publicOwnerFixture";
+import { withResolvedParents } from "@/test/parentTranscriptFixture";
 
 /**
  * Mount support for the REAL project-page route
@@ -47,6 +50,7 @@ export interface ProjectTranscriptRow {
   localID?: string;
   /** The harness id of the session that started this one, or null. */
   parentSessionID?: string | null;
+  sessionOrigin?: "user" | "agent" | "unknown";
 }
 
 export interface ProjectRouteFixture {
@@ -59,6 +63,8 @@ export interface ProjectRouteFixture {
   /** `""` when the project has no known git remote. */
   remoteLabel: string;
   transcripts: ProjectTranscriptRow[];
+  /** Successive project GET answers. The final answer repeats on later refetches. */
+  transcriptResponses?: ProjectTranscriptRow[][];
   collectives: ProjectCollectiveRollupEntry[];
   /** When set, the project route answers this status instead of a payload. */
   errorStatus?: number;
@@ -73,7 +79,9 @@ export interface ProjectRouteFixture {
 
 function makeUser(username: string): User {
   return {
-    id: `user-${username}`,
+    // Handles are case-insensitive, so one account answers to every casing and
+    // carries one id: ownership is decided by that id.
+    id: `user-${username.toLowerCase()}`,
     github_id: 1,
     github_username: username,
     display_name: username,
@@ -95,9 +103,9 @@ function makeTranscript(
   // comes from the shared fixture builder.
   return makeTranscriptFixture({
     id: row.id ?? `transcript-${index}`,
-    owner_id: `user-${fixture.ownerUsername}`,
     local_id: row.localID ?? `local-${index}`,
     parent_session_id: row.parentSessionID ?? null,
+    session_origin: row.sessionOrigin ?? "user",
     title: row.title,
     project_hash: fixture.projectHash,
     project_name: fixture.displayName,
@@ -120,23 +128,29 @@ const json = (body: unknown, status = 200) =>
  */
 export function installProjectRouteREST(fixture: ProjectRouteFixture): RecordedRequest[] {
   const requests: RecordedRequest[] = [];
-  const owner = makeUser(fixture.ownerUsername);
+  const owner = profileOwner(makeUser(fixture.ownerUsername));
   let displayName = fixture.displayName;
   let nameSource = fixture.nameSource;
+  let projectRead = 0;
 
-  const projectPayload = (): UserProjectPageResponse => ({
+  const projectPayload = (): UserProjectPageResponse => {
+    const responses = fixture.transcriptResponses;
+    const transcripts = responses?.[Math.min(projectRead++, responses.length - 1)] ?? fixture.transcripts;
+    return ({
     project: {
-      project_hash: fixture.projectHash,
+      project_hash: fixture.projectHash as ProjectHash,
       project_display_name: displayName,
       project_name_source: nameSource,
       project_remote_label: fixture.remoteLabel,
     },
     owner,
-    transcripts: fixture.transcripts.map((row, i) =>
-      makeTranscript(row, i, { ...fixture, displayName, nameSource }),
+    // The server resolves each row's parent within this one owner.
+    transcripts: withResolvedParents(
+      transcripts.map((row, i) => makeTranscript(row, i, { ...fixture, displayName, nameSource })),
     ),
     collectives: fixture.collectives,
-  });
+    });
+  };
 
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -247,10 +261,12 @@ export function installProfileRouteREST(
         })),
         total: projects.length,
         agent_total: 0,
+        per_page: 25,
+        next_items: [],
         page: 1,
-        limit: 20,
       });
     }
+    if (/\/orgs$/.test(url)) return json([]);
     if (/\/users\/[^/?]+$/.test(url)) {
       if (profileStatus != null && profileStatus >= 400) {
         return json({ error: "not found" }, profileStatus);
@@ -262,10 +278,7 @@ export function installProfileRouteREST(
   vi.stubGlobal("fetch", fetchMock);
 }
 
-function Providers({ children }: { children: ReactNode }) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+function Providers({ children, client }: { children: ReactNode; client: QueryClient }) {
   return (
     <QueryClientProvider client={client}>
       <AuthProvider>
@@ -276,21 +289,28 @@ function Providers({ children }: { children: ReactNode }) {
 }
 
 /** Renders the real project-page route for one `(username, projectHash)`. */
-export async function renderProjectRoute(username: string, projectHash: string): Promise<void> {
+export async function renderProjectRoute(username: string, projectHash: string): Promise<QueryClient> {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
   await act(async () => {
     render(
-      <Providers>
+      <Providers client={client}>
         <UserProjectPage params={Promise.resolve({ username, projectHash })} />
       </Providers>,
     );
   });
+  return client;
 }
 
 /** Renders the real profile route whose project headings link into the page. */
 export async function renderProfileRoute(username: string): Promise<void> {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
   await act(async () => {
     render(
-      <Providers>
+      <Providers client={client}>
         <UserProfilePage params={Promise.resolve({ username })} />
       </Providers>,
     );

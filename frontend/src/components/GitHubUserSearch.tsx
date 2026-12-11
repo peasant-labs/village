@@ -17,6 +17,7 @@
  */
 
 import { useState, useEffect, useRef, useId } from "react";
+import Image from "next/image";
 import { Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -37,7 +38,7 @@ export default function GitHubUserSearch({
   value,
   onChange,
   onSelect,
-  placeholder = "GitHub username",
+  placeholder = "github username",
   className = "",
 }: GitHubUserSearchProps) {
   const [results, setResults] = useState<GitHubUser[]>([]);
@@ -186,6 +187,7 @@ export default function GitHubUserSearch({
           type="text"
           name="github-username"
           role="combobox"
+          aria-label="github username"
           aria-expanded={showMenu}
           aria-controls={menuId}
           aria-autocomplete="list"
@@ -216,7 +218,7 @@ export default function GitHubUserSearch({
               setOpen(false);
               inputRef.current?.focus();
             }}
-            aria-label="Clear search"
+            aria-label="clear search"
             className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex size-5 items-center justify-center text-ink-4 transition-colors hover:text-ink cursor-pointer focus-mono"
           >
             <X className="size-3.5" />
@@ -226,12 +228,12 @@ export default function GitHubUserSearch({
       {showMenu && (
         <div className="menu-pop menu-float right-0">
           <p className="menu-cap">
-            GitHub users — must have a platform account to invite
+            github users — must have a platform account to invite
           </p>
           <ul
             id={menuId}
             role="menu"
-            aria-label="GitHub user results"
+            aria-label="github user results"
             className="menu-list"
           >
             {results.map((user, i) => (
@@ -246,12 +248,15 @@ export default function GitHubUserSearch({
                 onKeyDown={(e) => handleItemKeyDown(e, i)}
                 className="menu-item cursor-pointer"
               >
-                <img
+                <Image
                   src={user.avatar_url}
                   alt=""
+                  width={24}
+                  height={24}
+                  unoptimized
                   className="size-6 border border-rule object-cover shrink-0"
                 />
-                <span className="menu-text font-mono text-[13px]">{user.login}</span>
+                <span className="menu-text font-mono normal-case text-[length:var(--fs-label)]">{user.login}</span>
               </li>
             ))}
           </ul>

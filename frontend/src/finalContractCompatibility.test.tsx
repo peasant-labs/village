@@ -7,13 +7,14 @@ import { SessionDetailV2 } from "@/components/session-detail/v2/SessionDetailV2"
 import { adaptExplore } from "@/lib/adapters/explore";
 import type { Transcript, TranscriptListResponse, User } from "@/lib/types";
 import { loadFinalContractCompatibilityFixtures } from "@/test/finalContractCompatibilityFixtures";
+import { profileOwner } from "@/test/publicOwnerFixture";
+import { asTranscriptListRow } from "@/test/transcriptRowFixture";
 
 const fixtures = loadFinalContractCompatibilityFixtures();
 
 function transcriptList(modelProvider: string, transcriptID: string): TranscriptListResponse {
   const transcript: Transcript = {
     id: transcriptID,
-    owner_id: "owner-1",
     local_id: "session-1",
     title: "contract fixture",
     description: null,
@@ -24,12 +25,15 @@ function transcriptList(modelProvider: string, transcriptID: string): Transcript
     session_start: null,
     session_end: null,
     turn_count: 0,
+    conversation_turn_count: null,
+    displayed_turn_count: 0,
     token_count: 0,
     blob_size_bytes: 0,
     schema_version: "0.1.0",
     published_at: "2026-08-03T00:00:00Z",
     updated_at: "2026-08-03T00:00:00Z",
     parent_session_id: null,
+    parent_transcript_id: null,
     ingested_at: null,
     source_format: null,
     project_name: "fixture-project",
@@ -93,7 +97,7 @@ function transcriptList(modelProvider: string, transcriptID: string): Transcript
     username_chosen: true,
     provider_username: "fixture-owner",
   };
-  return { transcripts: [{ transcript, tags: [], owner }], total: 1, agent_total: 0, page: 1, limit: 20 };
+  return { transcripts: [asTranscriptListRow({ transcript, tags: [], owner: profileOwner(owner) })], total: 1, agent_total: 0, page: 1, per_page: 25, next_items: [] };
 }
 
 function sessionDetail(turnsState: "omitted" | "null" | "nullable-fields", stopReasons?: ["max_turn_requests", "refusal"]): SessionDetailPayload {

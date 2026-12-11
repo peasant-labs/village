@@ -6,6 +6,12 @@ RETURNING *;
 -- name: GetGroupByID :one
 SELECT * FROM groups WHERE id = $1;
 
+-- name: GetGroupByIDForShare :one
+-- Retain the current policy until a caller's transaction ends. Outside a
+-- transaction this remains an ordinary single-statement read. The row lock
+-- also serializes cascaded account deletion with final share authorization.
+SELECT * FROM groups WHERE id = $1 FOR SHARE;
+
 -- name: UpdateGroup :one
 -- The prompts-check settings are writable here because the served contract
 -- declares them on the group update; a field the caller omitted is resolved to
@@ -23,6 +29,16 @@ UPDATE groups SET
     updated_at = now()
 WHERE id = $1
 RETURNING *;
+
+-- name: SetGroupLinkedGitHubOrg :exec
+-- Binds a collective to the GitHub account whose App installation it uses. The
+-- install callback is the writer that does not ask the caller to have marked the
+-- org visible, because the linked org is a fact of the installation they
+-- connected. Written on its own so it cannot disturb the collective's other
+-- settings.
+UPDATE groups
+SET linked_github_org = $2, updated_at = now()
+WHERE id = $1;
 
 -- name: DeleteGroup :exec
 DELETE FROM groups WHERE id = $1;
@@ -76,16 +92,43 @@ WHERE g.data_access = 'public'
    OR gm.user_id IS NOT NULL
 ORDER BY g.name;
 
--- name: AddGroupMember :exec
-INSERT INTO group_members (group_id, user_id, role)
-VALUES ($1, $2, $3)
-ON CONFLICT (group_id, user_id) DO UPDATE SET role = EXCLUDED.role;
+-- name: AddGroupCreator :exec
+-- The creator's owner row, written by create and by nothing else. Every
+-- membership states how it came to exist (group_members.origin), and only this
+-- statement writes 'creator'.
+INSERT INTO group_members (group_id, user_id, role, origin)
+VALUES ($1, $2, 'owner', 'creator');
+
+-- name: JoinGroupSelf :exec
+-- A person joining an open or verified collective themselves, as a
+-- contributor. The handler refuses an existing member first; a concurrent
+-- duplicate is refused by the primary key rather than re-roling anyone.
+INSERT INTO group_members (group_id, user_id, role, origin)
+VALUES ($1, $2, 'contributor', 'self_join');
+
+-- name: AcceptInvitationMembership :one
+-- Joins the collective by accepting an invitation, the one membership write an
+-- owner's action can lead to, and only through the person's own acceptance.
+-- A new row is a member. An existing row can only be a legacy one (the handler
+-- answers a consented member before this runs): it becomes an invitation
+-- membership and keeps its role, because accepting never changes an existing
+-- member's role. A leftover join request is not a membership yet, so it
+-- becomes a member.
+INSERT INTO group_members (group_id, user_id, role, origin)
+VALUES ($1, $2, 'member', 'invitation')
+ON CONFLICT (group_id, user_id) DO UPDATE
+SET origin = 'invitation',
+    role = CASE WHEN group_members.role = 'pending' THEN 'member' ELSE group_members.role END
+RETURNING role;
 
 -- name: RemoveGroupMember :exec
 DELETE FROM group_members WHERE group_id = $1 AND user_id = $2;
 
 -- name: GetGroupMember :one
 SELECT * FROM group_members WHERE group_id = $1 AND user_id = $2;
+
+-- name: GetGroupMemberForShare :one
+SELECT * FROM group_members WHERE group_id = $1 AND user_id = $2 FOR SHARE;
 
 -- name: ListGroupMembers :many
 SELECT gm.role, gm.joined_at, u.id, u.github_username, u.display_name, u.avatar_url,
@@ -95,7 +138,9 @@ JOIN users u ON gm.user_id = u.id
 LEFT JOIN user_github_orgs ugo ON ugo.user_id = u.id AND ugo.visible = TRUE
 WHERE gm.group_id = $1
   AND gm.role != 'pending'
-  AND (u.is_discoverable = TRUE OR @viewer_is_owner::boolean)
+  -- A person who is not discoverable is listed to the collective's owners and
+  -- to themselves; a person always sees their own row.
+  AND (u.is_discoverable = TRUE OR @viewer_is_owner::boolean OR u.id = sqlc.narg(viewer_id)::uuid)
 GROUP BY gm.role, gm.joined_at, u.id, u.github_username, u.display_name, u.avatar_url
 ORDER BY gm.role, u.github_username;
 
@@ -285,3 +330,28 @@ WHERE ts.transcript_id = $1
         )
       )
 ORDER BY g.name, g.id;
+
+-- name: ListTranscriptsCollectivesForViewer :many
+-- ListTranscriptCollectivesForViewer for a whole list page: the accepted
+-- memberships of many transcripts that a viewer who does NOT own them may be
+-- told about. The predicate is the single-transcript one with viewer_is_owner
+-- read per row (the viewer owns the transcript); the collectives-visibility
+-- corpus holds the two equal. The owner of a transcript keeps every accepted
+-- association on the list, as on the detail route, so the caller asks only for
+-- the transcripts it does not own.
+SELECT ts.transcript_id, g.id AS group_id
+FROM transcript_shares ts
+JOIN groups g ON g.id = ts.group_id
+JOIN transcripts t ON t.id = ts.transcript_id
+JOIN users u ON u.id = t.owner_id
+WHERE ts.transcript_id = ANY(@transcript_ids::uuid[])
+  AND ts.status = 'approved'
+  AND (u.is_discoverable = TRUE OR t.owner_id = sqlc.narg(viewer_id)::uuid)
+  AND (
+        g.data_access = 'public'
+        OR g.acceptance_mode = 'open'
+        OR EXISTS (
+            SELECT 1 FROM group_members gm2
+            WHERE gm2.group_id = g.id AND gm2.user_id = sqlc.narg(viewer_id)::uuid
+        )
+      );

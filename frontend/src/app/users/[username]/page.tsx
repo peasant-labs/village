@@ -1,6 +1,7 @@
 "use client";
 
 import { use, useState } from "react";
+import Image from "next/image";
 import { useTranscripts } from "@/lib/queries/transcripts";
 import { useGroupedTranscriptsPaged } from "@/lib/queries/helperGroups";
 import {
@@ -9,37 +10,43 @@ import {
   helperGroupsByTranscript,
 } from "@/components/transcript/ScopedHelperGroups";
 import ScopedGroupedContinuation from "@/components/transcript/ScopedGroupedContinuation";
-import { useDeleteAccount, usePublicProfile, useUpdateMySettings } from "@/lib/queries/auth";
+import { usePublicProfile } from "@/lib/queries/auth";
+import { usePublicOrgs } from "@/lib/queries/orgs";
 import { useAuth } from "@/providers/AuthProvider";
 import TranscriptList from "@/components/transcript/TranscriptList";
 import AgentSessionGroup from "@/components/transcript/AgentSessionGroup";
 import {
-  Button,
   DataState,
-  RailSection,
-  RailShell,
-  StatGrid,
   TeachingEmptyState,
 } from "@/lib/ft-ui";
-import PublishImportDialog from "@/app/publish/PublishImportDialog";
+import DocsLink from "@/components/online/DocsLink";
+import { DOCS_PUBLISH_URL } from "@/lib/appLinks";
 import ProfileCollectives from "@/components/collective/ProfileCollectives";
 import MalformedProjectNotice from "@/components/MalformedProjectNotice";
 import { groupByProject } from "@/lib/format";
 import { childSessionsByParentID, groupChildSessions } from "@/lib/childSessions";
-import { cn } from "@/lib/utils";
 import {
-  AlertTriangle,
-  ChevronRight,
   EyeOff,
-  FileText,
   FolderOpen,
   Library,
-  Plus,
-  Trash2,
-  Upload,
 } from "lucide-react";
 import Link from "next/link";
-import { EXPLORE_SECTION } from "@/lib/nav/sections";
+import { OnCrumb, OnEmpty, OnPage } from "@/components/online/Page";
+import RequestFailureState from "@/components/RequestFailureState";
+import { isApiErrorStatus } from "@/lib/api";
+import { HOME_SECTION } from "@/lib/nav/sections";
+
+/**
+ * The trail above a profile. A signed-in reader starts it at their own home;
+ * a signed-out visitor has no home here, so the profile stands on its own.
+ * Nothing on this page leads to the discovery list, which is hidden.
+ */
+function ProfileCrumb({ username, signedIn }: { username: string; signedIn: boolean }) {
+  if (!signedIn) return null;
+  return (
+    <OnCrumb items={[{ label: HOME_SECTION.label, href: HOME_SECTION.href }, { label: `@${username}` }]} />
+  );
+}
 
 export default function UserProfilePage({
   params,
@@ -47,9 +54,17 @@ export default function UserProfilePage({
   params: Promise<{ username: string }>;
 }) {
   const { username } = use(params);
-  const { user } = useAuth();
-  const { data: profile, isError: isProfileError } = usePublicProfile(username);
-  const { data, isLoading } = useTranscripts({ owner: username });
+  const { user, isLoggedIn } = useAuth();
+  const profileRead = usePublicProfile(username);
+  const { data: profile, isError: isProfileError } = profileRead;
+  const [retryingProfile, setRetryingProfile] = useState(false);
+  const [retryingLibrary, setRetryingLibrary] = useState(false);
+  // The organizations this person has linked. The server sends only the
+  // visible ones, and answers the same way for an owner and a visitor.
+  const { data: linkedOrgs } = usePublicOrgs(username);
+  const publicOrgs = linkedOrgs ?? [];
+  const libraryRead = useTranscripts({ owner: username });
+  const { data, isLoading } = libraryRead;
   // The server's own helper-group fold for this person's library. Independent
   // of the flat list above: the rows, the ordinary child chip and the project
   // bucketing are unchanged, and a grouped read that fails contributes nothing.
@@ -59,9 +74,6 @@ export default function UserProfilePage({
   const groupedItems = grouped.items;
   const helperGroups = helperGroupsByTranscript(groupedItems);
   const refreshGrouped = grouped.refreshOrigin;
-  const deleteAccountMutation = useDeleteAccount();
-  const updateSettingsMutation = useUpdateMySettings();
-  const [importOpen, setImportOpen] = useState(false);
 
   const isOwnProfile =
     !!user && user.github_username.toLowerCase() === username.toLowerCase();
@@ -78,40 +90,44 @@ export default function UserProfilePage({
   const displayName = effectiveProfile?.display_name ?? username;
   const avatarUrl = effectiveProfile?.avatar_url ?? undefined;
 
-  function deleteAccount() {
-    if (
-      confirm(
-        "Permanently delete your account? This also removes your published transcripts and the collectives you own. This cannot be undone."
-      )
-    ) {
-      deleteAccountMutation.mutate();
-    }
+  if (!isOwnProfile && ((isProfileError && !isApiErrorStatus(profileRead.error, 404)) || retryingProfile)) {
+    return (
+      <OnPage tight={isLoggedIn}>
+        <ProfileCrumb username={username} signedIn={isLoggedIn} />
+        <RequestFailureState
+          headingLevel={1}
+          title="this profile could not load"
+          message="the profile could not be read. retry to load it before continuing."
+          retryLabel="retry profile"
+          retryDisabled={profileRead.isFetching || retryingProfile}
+          onRetry={() => {
+            setRetryingProfile(true);
+            void profileRead.refetch().finally(() => setRetryingProfile(false));
+          }}
+        />
+      </OnPage>
+    );
   }
 
   if (isProfileError && !isOwnProfile) {
     return (
-      <div className="max-w-[1600px] mx-auto px-6 pt-6 pb-12 flex flex-col gap-6 animate-fade-up">
-        <nav className="flex items-center gap-1.5 text-xs">
-          <Link
-            href={EXPLORE_SECTION.href}
-            className="text-ink-3 hover:text-ink transition-colors focus-mono cursor-pointer"
-          >
-            Commons
-          </Link>
-          <ChevronRight size={12} strokeWidth={2} className="text-ink-4" />
-          <span className="text-ink font-medium">@{username}</span>
-        </nav>
-        <div className="border border-rule bg-surface px-5 py-12 flex flex-col items-center gap-3 text-center">
-          <EyeOff size={28} className="text-ink-4" />
-          <p className="text-sm font-medium text-ink">User not found</p>
-          <Link
-            href={EXPLORE_SECTION.href}
-            className="text-[13px] text-ink-3 hover:text-ink transition-colors focus-mono cursor-pointer"
-          >
-            Back to Commons
-          </Link>
-        </div>
-      </div>
+      <OnPage tight={isLoggedIn}>
+        <ProfileCrumb username={username} signedIn={isLoggedIn} />
+        <OnEmpty
+          headingLevel={1}
+          icon={<EyeOff aria-hidden="true" />}
+          title="user not found"
+          body="there is no profile here that you can open."
+          testId="profile-not-found"
+          actions={
+            isLoggedIn ? (
+              <Link href={HOME_SECTION.href} className="btn btn-secondary">
+                back to home
+              </Link>
+            ) : undefined
+          }
+        />
+      </OnPage>
     );
   }
 
@@ -124,25 +140,19 @@ export default function UserProfilePage({
       <TeachingEmptyState
         icon={FolderOpen}
         title="your library is empty"
-        body="publish a redacted transcript to share your work with the commons."
+        body="the sessions you publish from peasant show up here."
         privacy={null}
         style={{ border: "none", background: "transparent" }}
       />
       <div className="px-6 pb-6">
-        <Link
-          href="/publish"
-          className="inline-flex items-center gap-1.5 text-[13px] font-medium text-ink hover:text-ink-2 transition-colors focus-mono cursor-pointer"
-        >
-          <Plus size={14} />
-          Publish your first transcript
-        </Link>
+        <DocsLink href={DOCS_PUBLISH_URL}>how to publish</DocsLink>
       </div>
     </div>
   ) : (
     <TeachingEmptyState
       icon={FolderOpen}
       title="nothing published yet"
-      body="this contributor has no public transcripts in the commons."
+      body={`@${username} has published nothing here that you can open.`}
       privacy={null}
       style={{ border: "none", background: "transparent" }}
     />
@@ -151,27 +161,24 @@ export default function UserProfilePage({
   // ── Library panel (main canvas) ──────────────────────────────────────────────
   // Header always visible. Loading: existing shimmer (keeps the card structure
   // consistent). Loaded: DataState discriminates empty vs content.
-  const libraryPanel = (
+  const libraryPanel = (!data && (libraryRead.isError || retryingLibrary)) ? (
+    <RequestFailureState
+      title="this library could not load"
+      message="the published library could not be read. retry to load its transcripts."
+      retryLabel="retry published library"
+      retryDisabled={libraryRead.isFetching || retryingLibrary}
+      onRetry={() => {
+        setRetryingLibrary(true);
+        void libraryRead.refetch().finally(() => setRetryingLibrary(false));
+      }}
+    />
+  ) : (
     <div className="border border-rule bg-surface">
       <div className="flex items-center justify-between px-5 py-3 border-b border-rule">
-        <span className="inline-flex items-center gap-2 text-sm font-medium text-ink">
-          <Library size={14} className="text-ink-3" />
-          Published library
+        <span className="inline-flex items-center gap-2 font-mono text-[length:var(--fs-sm)] font-semibold text-[color:var(--ink-strong)]">
+          <Library size={16} className="text-ink-3" aria-hidden="true" />
+          published library
         </span>
-        {isOwnProfile && (
-          <button
-            type="button"
-            onClick={() => setImportOpen(true)}
-            className={cn(
-              "inline-flex items-center gap-1.5 border border-rule bg-surface px-2.5 h-8",
-              "text-[13px] font-medium text-ink",
-              "hover:bg-surface-hover focus-mono transition-colors cursor-pointer",
-            )}
-          >
-            <Upload className="size-3.5" />
-            Import
-          </button>
-        )}
       </div>
 
       {isLoading ? (
@@ -237,16 +244,18 @@ export default function UserProfilePage({
                       {group.project}
                     </h2>
                   </Link>
-                  <span className="font-mono text-xs text-ink-3 tabular-nums shrink-0">
+                  <span className="font-mono text-[length:var(--fs-label)] text-ink-3 tabular-nums shrink-0">
                     {group.items.length} session
                     {group.items.length !== 1 ? "s" : ""}
                   </span>
                   <div className="flex-1" />
                 </div>
+                {/* Every row is this person's, so no row names them again. */}
                 <TranscriptList
                   items={grouping.rootItems}
                   childSessions={childSessions}
                   showOwnerActions={isOwnProfile}
+                  hideOwner
                   bare
                   helperGroupSlot={(item) => (
                     <ScopedOwnerHelperGroups
@@ -289,121 +298,86 @@ export default function UserProfilePage({
     </div>
   );
 
-  // ── Rail — own profile only ──────────────────────────────────────────────────
-  // Privacy toggle + account ops in two RailSections. Null for viewers: no rail
-  // content means no RailShell (avoids a blank 320 px column beside the library).
-  const profileRail =
-    isOwnProfile && user ? (
-      <>
-        <RailSection title="privacy" icon={EyeOff} meta={undefined}>
-          <div className="flex flex-col gap-4">
-            <div>
-              <p className="text-sm font-medium text-ink">Discoverable profile</p>
-              <p className="text-[13px] text-ink-3 mt-1 leading-relaxed">
-                When off, you do not appear in collective member or contributor
-                lists, and your shared transcripts are attributed to{" "}
-                <span className="font-mono">anon</span> instead of your handle.
-              </p>
-            </div>
-            <label
-              className={cn(
-                "inline-flex items-center gap-2 cursor-pointer select-none",
-                updateSettingsMutation.isPending && "opacity-50 cursor-wait",
-              )}
-            >
-              <span className="font-mono text-xs text-ink-3 tabular-nums">
-                {user.is_discoverable ? "ON" : "OFF"}
-              </span>
-              <input
-                type="checkbox"
-                checked={user.is_discoverable}
-                disabled={updateSettingsMutation.isPending}
-                onChange={(e) =>
-                  updateSettingsMutation.mutate({
-                    is_discoverable: e.target.checked,
-                  })
-                }
-                className="h-4 w-4 border border-rule bg-surface focus-mono cursor-pointer disabled:cursor-wait"
-              />
-            </label>
-          </div>
-        </RailSection>
-
-        <RailSection title="account" icon={AlertTriangle} meta={undefined}>
-          <div className="flex flex-col gap-3">
-            <p className="text-[13px] text-ink-3 leading-relaxed">
-              Permanently delete your account. This also removes your published
-              transcripts and the collectives you own. This cannot be undone.
-            </p>
-            <Button
-              variant="danger"
-              size="sm"
-              icon={Trash2}
-              disabled={deleteAccountMutation.isPending}
-              onClick={deleteAccount}
-            >
-              {deleteAccountMutation.isPending ? "Deleting…" : "Delete account"}
-            </Button>
-          </div>
-        </RailSection>
-      </>
-    ) : null;
-
   return (
-    <div className="max-w-[1600px] mx-auto px-6 pt-6 pb-12 flex flex-col gap-6 animate-fade-up">
-      {/* Breadcrumb */}
-      <nav className="flex items-center gap-1.5 text-xs">
-        <Link
-          href={EXPLORE_SECTION.href}
-          className="text-ink-3 hover:text-ink transition-colors focus-mono cursor-pointer"
-        >
-          Commons
-        </Link>
-        <ChevronRight size={12} strokeWidth={2} className="text-ink-4" />
-        <span className="text-ink font-medium">@{username}</span>
-      </nav>
+    <OnPage tight={isLoggedIn} testId="profile-page">
+      <ProfileCrumb username={username} signedIn={isLoggedIn} />
 
-      {/* Profile hero — square avatar, display name, @handle */}
-      <section className="flex items-start gap-4">
-        {avatarUrl ? (
-          <img
-            src={avatarUrl}
-            alt=""
-            className="h-16 w-16 shrink-0 border border-rule object-cover"
-          />
-        ) : (
-          <div className="h-16 w-16 shrink-0 border border-rule bg-surface flex items-center justify-center font-[family-name:var(--font-display)] text-2xl font-semibold text-ink-3">
-            {username[0].toUpperCase()}
+      {/* Profile hero: square avatar, display name, @handle */}
+      <header className="on-head">
+        <div className="on-title-row">
+          {avatarUrl ? (
+            // unoptimized: a provider-supplied avatar host (see the images note
+            // in next.config.ts).
+            <Image
+              src={avatarUrl}
+              alt=""
+              width={64}
+              height={64}
+              unoptimized
+              className="h-16 w-16 shrink-0 border border-rule object-cover"
+            />
+          ) : (
+            <div
+              aria-hidden="true"
+              className="h-16 w-16 shrink-0 border border-rule bg-surface flex items-center justify-center font-[family-name:var(--font-display)] text-2xl font-semibold text-ink-3"
+            >
+              {username[0].toUpperCase()}
+            </div>
+          )}
+          <div className="min-w-0 flex flex-col gap-1.5">
+            {/* A person's display name is USER CONTENT. `normal-case` overrides the
+                design system's h1/h2/h3 lowercasing, which is a chrome rule. */}
+            <h1 className="on-title normal-case">{displayName}</h1>
+            <p className="on-chrome m-0">@{username}</p>
           </div>
-        )}
-        <div className="min-w-0 flex flex-col gap-1.5">
-          {/* A person's display name is USER CONTENT. `normal-case` overrides the
-              design system's h1/h2/h3 lowercasing, which is a chrome rule. */}
-          <h1 className="font-[family-name:var(--font-display)] text-2xl font-semibold tracking-tight text-ink truncate normal-case">
-            {displayName}
-          </h1>
-          <p className="font-mono text-sm text-ink-3">@{username}</p>
         </div>
-      </section>
+        {isOwnProfile && <div className="on-actions"><Link href="/settings" className="btn btn-secondary">settings</Link></div>}
+      </header>
 
-      {/* KPI tiles — StatGrid (transcripts + projects), shown once data lands */}
+      {/*
+       * Linked GitHub organizations. Only the organizations a person has linked
+       * appear here; the server never sends an unlinked one. The whole section
+       * is omitted when there is nothing to show, so an unlinked profile gains
+       * no empty box where a different profile lists its organizations.
+       */}
+      {publicOrgs.length > 0 && (
+        <section className="flex flex-col gap-2" data-testid="profile-orgs">
+          <h2 className="on-label">organizations</h2>
+          <ul className="flex flex-wrap items-center gap-2">
+            {publicOrgs.map((org) => (
+              <li
+                key={org.org_login}
+                data-testid="profile-org"
+                className="inline-flex items-center gap-2 border border-rule bg-surface px-2.5 h-8"
+              >
+                {org.avatar_url ? (
+                  // unoptimized: a provider-supplied avatar host (see the
+                  // images note in next.config.ts).
+                  <Image
+                    src={org.avatar_url}
+                    alt=""
+                    width={24}
+                    height={24}
+                    unoptimized
+                    data-testid="profile-org-avatar"
+                    className="size-6 border border-rule object-cover shrink-0"
+                  />
+                ) : null}
+                {/* An organization login is USER CONTENT, never lowercased. */}
+                <span className="font-mono text-[length:var(--fs-label)] text-ink normal-case">
+                  {org.org_login}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {data && !isLoading && (
-        <StatGrid
-          tiles={[
-            {
-              key: "transcripts",
-              label: "transcripts",
-              value: data.total.toLocaleString(),
-              icon: FileText,
-            },
-            {
-              key: "projects",
-              label: "projects",
-              value: groups.length.toLocaleString(),
-              icon: FolderOpen,
-            },
-          ]}
-        />
+        <dl className="on-stats on-profile-stats" aria-label="published library in numbers">
+          <div className="on-stat"><dt>transcripts</dt><dd>{(data.total + agentTotal).toLocaleString()}</dd></div>
+          <div className="on-stat"><dt>projects in the main library</dt><dd>{groups.length.toLocaleString()}</dd></div>
+        </dl>
       )}
 
       {/* Contributed collectives — own profile only. The section itself owns
@@ -411,32 +385,7 @@ export default function UserProfilePage({
        * place it can be got wrong rather than two. */}
       <ProfileCollectives isOwnProfile={isOwnProfile} />
 
-      {/*
-       * Library + profile settings.
-       *
-       * Own profile  → RailShell: library as scrolling canvas, privacy toggle +
-       *   account ops in a 320 px sticky rail. On mobile the rail collapses into a
-       *   fixed bottom-sheet toggled by "profile settings".
-       *
-       * Viewer profile → library standalone, no rail column.
-       */}
-      {profileRail ? (
-        <RailShell
-          toolbar={undefined}
-          sheetMeta={undefined}
-          sheetTitle="profile settings"
-          rail={profileRail}
-        >
-          {libraryPanel}
-        </RailShell>
-      ) : (
-        libraryPanel
-      )}
-
-      <PublishImportDialog
-        open={importOpen}
-        onClose={() => setImportOpen(false)}
-      />
-    </div>
+      {libraryPanel}
+    </OnPage>
   );
 }

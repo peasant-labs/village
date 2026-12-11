@@ -153,7 +153,7 @@
   want_status: 400
   want_override_written: false
   want_message_contains:
-    - not the JSON object this route expects
+    - Invalid request body
 
 - name: clear_a_name_the_owner_had_chosen
   why: >

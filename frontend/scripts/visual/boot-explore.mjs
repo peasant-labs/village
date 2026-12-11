@@ -18,7 +18,7 @@ const puppeteer = (await import(process.env.PUPPETEER_CORE || 'puppeteer-core'))
 
 const CHROME = process.env.CHROME_PATH
 const ORIGIN = (process.env.VILLAGE_REAL_ORIGIN || 'http://localhost:3000').replace(/\/$/, '')
-const URL = process.env.VILLAGE_REAL_URL || `${ORIGIN}/`
+const URL = process.env.VILLAGE_REAL_URL || `${ORIGIN}/explore`
 const theme = process.argv[2] || 'dark'
 
 if (!CHROME) {
@@ -119,7 +119,7 @@ if (!collective) {
   process.exit(2)
 }
 await collective.click()
-await page.waitForFunction(() => window.location.pathname === '/groups/ai-research-team')
+await page.waitForFunction(() => window.location.pathname === '/collectives/ai-research-team')
 await page.goto(URL, { waitUntil: 'networkidle0' })
 
 await pause(700)

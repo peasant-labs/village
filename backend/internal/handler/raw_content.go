@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/peasant-labs/schema"
 )
@@ -14,6 +15,20 @@ const (
 	contentPublication contentBoundaryMode = iota
 	contentStoredRead
 )
+
+// contentWireLimitBytes is the general transcript content wire budget, matching
+// the schema's 128 MiB detail and transcript raw documents. It bounds both a
+// publication upload and a stored read, so content accepted on publish is also
+// servable on read.
+const contentWireLimitBytes = 128 << 20
+
+// retainedUnknownEnvelopeBytes is the retained-unknown family's own envelope
+// cap. Retained evidence keeps this smaller bound (its payload inspection uses
+// the same per-document bound) while the general transcript boundary is
+// contentWireLimitBytes.
+const retainedUnknownEnvelopeBytes = 8 << 20
+
+const contentWireDepth = 64
 
 type contentBoundary struct {
 	shape     EnvelopeShape
@@ -29,8 +44,8 @@ func validateContentBoundary(raw []byte, knownHarness string, mode contentBounda
 	trimmed := bytes.TrimSpace(raw)
 	knownPi := knownHarness == string(schema.HarnessPi)
 	policy := schema.RawJSONPathPolicy{
-		MaxDocumentBytes:       8 << 20,
-		MaxDocumentDepth:       64,
+		MaxDocumentBytes:       contentWireLimitBytes,
+		MaxDocumentDepth:       contentWireDepth,
 		OpaqueMetadataPointers: []string{"/nativeMetadata/*/data", "/sessionDetail/nativeMetadata/*/data"},
 	}
 	if len(raw) > policy.MaxDocumentBytes {
@@ -61,12 +76,20 @@ func validateContentBoundary(raw []byte, knownHarness string, mode contentBounda
 		result.shape = ShapeRawJSONL
 	}
 	var root map[string]json.RawMessage
+	envelopeAlias := false
 	if result.shape != ShapeRawJSONL {
 		if err := json.Unmarshal(raw, &root); err != nil {
 			return result, err
 		}
-		if _, present := root["sessionDetail"]; present {
-			result.shape = ShapeEnvelope
+		for key := range root {
+			if strings.EqualFold(key, "sessionDetail") {
+				result.shape = ShapeEnvelope
+				envelopeAlias = envelopeAlias || key != "sessionDetail"
+			}
+			if key != "contractVersion" && strings.EqualFold(key, "contractVersion") {
+				result.shape = ShapeEnvelope
+				envelopeAlias = true
+			}
 		}
 	}
 	detailRaw := json.RawMessage(raw)
@@ -75,7 +98,7 @@ func validateContentBoundary(raw []byte, knownHarness string, mode contentBounda
 	}
 	var detail map[string]json.RawMessage
 	_ = json.Unmarshal(detailRaw, &detail)
-	strict := publicEvidencePresence(detail)
+	strict := envelopeAlias || publicEvidencePresence(detail)
 	piIdentity := publicPiIdentity(detail)
 	strict = strict || knownPi || piIdentity || publicCanonicalHarness(detail)
 	if strict {
@@ -103,6 +126,23 @@ func validateContentBoundary(raw []byte, knownHarness string, mode contentBounda
 		// New evidence never receives the historical non-assistant allowance.
 		if err := validateObservedModelEvidence(&payload); err != nil {
 			return result, err
+		}
+		// Stored thinking-level values must still be canonical and bounded
+		// before migrate-on-read serves or rewrites them; publication validates
+		// the full producer rule in requireSupportedContentForHarness.
+		if mode == contentStoredRead {
+			if err := validateThinkingLevelValues(&payload); err != nil {
+				return result, err
+			}
+		}
+		// Retained-unknown evidence keeps its own smaller envelope cap while the
+		// general transcript boundary is contentWireLimitBytes. The cap is
+		// enforced here, after the shape is known, so only retained content is
+		// bounded by it; the refusal is the same scanner message the general
+		// boundary produced before the lift.
+		if len(raw) > retainedUnknownEnvelopeBytes &&
+			containsContentCapability(schema.RequiredContentCapabilities(payload), schema.ContentCapabilityRetainedUnknownV1) {
+			return result, schema.ScanRawJSONDocument(raw, schema.RawJSONPathPolicy{MaxDocumentBytes: retainedUnknownEnvelopeBytes, MaxDocumentDepth: contentWireDepth})
 		}
 		result.canonical = &payload
 		return result, nil
@@ -174,9 +214,19 @@ func publicCanonicalHarness(detail map[string]json.RawMessage) bool {
 // values; deriving this from typed capabilities would erase those markers.
 func publicEvidencePresence(detail map[string]json.RawMessage) (strict bool) {
 	_, strict = detail["nativeMetadata"]
+	for key := range detail {
+		if strings.EqualFold(key, "retainedUnknown") || strings.EqualFold(key, "diagnostics") || strings.EqualFold(key, "nativeMetadata") || thinkingLevelMember(key) {
+			strict = true
+		}
+	}
 	var turns []map[string]json.RawMessage
 	_ = json.Unmarshal(detail["turns"], &turns)
 	for _, turn := range turns {
+		for key := range turn {
+			if thinkingLevelMember(key) {
+				strict = true
+			}
+		}
 		if _, ok := turn["usage"]; ok {
 			strict = true
 		}
@@ -197,6 +247,14 @@ func publicEvidencePresence(detail map[string]json.RawMessage) (strict bool) {
 		}
 	}
 	return strict
+}
+
+// thinkingLevelMember reports a session or turn thinking-level member under any
+// casing, so level-bearing content always takes the strict public decode and
+// cannot be projected through a legacy path that would drop it. The in-session
+// history is included: a non-empty history is presence-bearing evidence too.
+func thinkingLevelMember(key string) bool {
+	return strings.EqualFold(key, "thinkingLevel") || strings.EqualFold(key, "thinkingLevelRaw") || strings.EqualFold(key, "thinkingLevelHistory")
 }
 
 func embeddedPublicRoot(value any, allowRoot bool) bool {
@@ -227,6 +285,22 @@ func embeddedPublicRoot(value any, allowRoot bool) bool {
 // A reserved-looking application key is not sufficient to identify a public
 // transcript. Container shape and envelope discriminators establish that role.
 func publicRootShape(node map[string]any) bool {
+	for key, value := range node {
+		if strings.EqualFold(key, "retainedUnknown") || strings.EqualFold(key, "diagnostics") {
+			return true
+		}
+		if strings.EqualFold(key, "sessionDetail") {
+			if key != "sessionDetail" {
+				return true
+			}
+			if detail, ok := value.(map[string]any); ok && publicRootShape(detail) {
+				return true
+			}
+		}
+		if strings.EqualFold(key, "kind") && value == string(schema.ContentKindSessionDetail) {
+			return true
+		}
+	}
 	if value, present := node["turns"]; present {
 		if value == nil {
 			return true

@@ -4,13 +4,15 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 import { AuthProvider } from "@/providers/AuthProvider";
 import UserProfilePage from "@/app/users/[username]/page";
-import { makeTranscriptFixture } from "@/test/transcriptRowFixture";
+import { asTranscriptListRow, makeTranscriptFixture } from "@/test/transcriptRowFixture";
 import type {
   CollectiveSubmissionPair,
   ContributedCollective,
   ShareEvent,
   User,
 } from "@/lib/types";
+import { profileOwner } from "@/test/publicOwnerFixture";
+import { withResolvedParents } from "@/test/parentTranscriptFixture";
 
 /**
  * Support for tests that mount the REAL profile route
@@ -65,6 +67,17 @@ export interface MountedProfileFixture {
     localID: string;
     parentSessionID: string | null;
   }>;
+  /**
+   * `GET /users/{username}/orgs` — the organizations the viewed profile has
+   * linked. Only visible organizations can appear, because the server sends
+   * only those; there is deliberately no "hidden org" to model here.
+   */
+  publicOrgs?: Array<{ org_login: string; avatar_url: string | null }>;
+  /**
+   * When set, `GET /users/{username}` answers this status instead of the
+   * profile, which is how the route's own not-found state is reached.
+   */
+  profileStatus?: number;
 }
 
 function userFixture(username: string): User {
@@ -164,30 +177,40 @@ export function installProfileRESTFixture(fixture: MountedProfileFixture): strin
           localID: id,
           parentSessionID: null,
         }));
-      const rows = specs.map(({ id, projectHash, localID, parentSessionID }) => ({
+      const listed = specs.map(({ id, projectHash, localID, parentSessionID }) => ({
         transcript: makeTranscriptFixture({
           id,
           local_id: localID,
           parent_session_id: parentSessionID,
-          owner_id: `user-${fixture.profileUsername}`,
           title: id,
           project_hash: projectHash,
           project_name: "village",
           project_display_name: "village",
         }),
         tags: [],
-        owner: userFixture(fixture.profileUsername),
+        owner: profileOwner(userFixture(fixture.profileUsername)),
       }));
+      // The server resolves each row's parent within this one owner.
+      const resolved = withResolvedParents(listed.map((item) => item.transcript));
+      const rows = listed.map((item, index) =>
+        asTranscriptListRow({ ...item, transcript: resolved[index] }),
+      );
       return json({
         transcripts: rows,
         total: rows.length,
         agent_total: 0,
+        per_page: 25,
+        next_items: [],
         page: 1,
-        limit: 24,
       });
     }
     if (path.startsWith("/users/")) {
-      return json(userFixture(fixture.profileUsername));
+      // The profile's linked organizations answer as their own list; they are
+      // not a user, so the catch-all below would hand back the wrong shape.
+      if (/\/orgs$/.test(path)) return json(fixture.publicOrgs ?? []);
+      if (fixture.profileStatus != null) return json({ error: "not found" }, fixture.profileStatus);
+      // The public profile only, as the server sends it to any viewer.
+      return json(profileOwner(userFixture(fixture.profileUsername)));
     }
     throw new Error(`mounted profile route fixture received an unexpected request to ${url}`);
   });

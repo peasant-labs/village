@@ -61,12 +61,11 @@ SELECT t.id, t.owner_id, t.local_id, t.title, t.description, t.visibility,
        t.compute_version, t.content_hash, t.license_id, t.wrapped_data_key,
        t.encryption_algorithm, t.key_version, t.session_origin,
        t.input_submission_count, t.root_session_id, t.session_purpose, t.session_relationships,
-       u.github_username   AS owner_username,
-       u.avatar_url        AS owner_avatar_url,
-       u.is_discoverable   AS owner_is_discoverable
+    t.publish_metadata_key, t.publish_metadata_hash, t.publish_metadata_size,
+    t.conversation_turn_count, t.displayed_turn_count,
+    t.content_revision, t.segmented_identity_hash, t.segmented_identity_size, t.content_state
 FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
-JOIN users u ON t.owner_id = u.id
 WHERE ts.group_id = $1 AND ts.status = 'approved'
 ORDER BY t.published_at DESC
 LIMIT $2 OFFSET $3;
@@ -116,15 +115,14 @@ WHERE ts.transcript_id = ANY($1::uuid[]) AND ts.status = 'approved';
 -- queue grouped the same way a contributor reads the contribute tree:
 -- project > branch > session. project_name is the publisher's own label for
 -- the project and may be absent, so a reader falls back to project_hash.
+-- The submitter is owner_id only: the handler shows them as the reviewer may
+-- see them (ListPublicOwnersForViewer), never from columns read here.
 SELECT ts.transcript_id, t.title, t.model_provider,
        t.owner_id, t.local_id, t.parent_session_id,
        t.project_hash, t.project_name, t.git_branch as branch,
-       u.github_username as owner_username,
-       u.is_discoverable as owner_is_discoverable,
        ts.shared_at
 FROM transcript_shares ts
 JOIN transcripts t ON ts.transcript_id = t.id
-JOIN users u ON t.owner_id = u.id
 WHERE ts.group_id = $1 AND ts.status = 'pending'
 ORDER BY ts.shared_at;
 
@@ -217,10 +215,13 @@ FROM (
 ORDER BY latest.recorded_at DESC, latest.transcript_id;
 
 -- name: GetGroupTranscriptStats :one
+-- Turns are the displayed count (the conversation count when measured, else
+-- the stored turn_count), as GetOwnerTranscriptTotals sums them. The column is
+-- never negative, so a negative stored turn_count counts as zero.
 SELECT
   COUNT(*)::int AS total_transcripts,
   COUNT(DISTINCT t.owner_id)::int AS contributor_count,
-  COALESCE(SUM(t.turn_count), 0)::bigint AS total_turns,
+  COALESCE(SUM(t.displayed_turn_count), 0)::bigint AS total_turns,
   COALESCE(SUM(t.duration_ms), 0)::bigint AS total_duration_ms,
   COALESCE(SUM(COALESCE(t.tokens_in, 0) + COALESCE(t.tokens_out, 0)), 0)::bigint AS total_tokens
 FROM transcripts t
@@ -241,7 +242,9 @@ FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
 JOIN users u ON t.owner_id = u.id
 WHERE ts.group_id = $1 AND ts.status = 'approved'
-  AND (u.is_discoverable = TRUE OR @viewer_is_owner::boolean)
+  -- Listed to the collective's owners and to the person themselves when not
+  -- discoverable; a person always sees their own row.
+  AND (u.is_discoverable = TRUE OR @viewer_is_owner::boolean OR u.id = sqlc.narg(viewer_id)::uuid)
 GROUP BY u.id, u.github_username, u.avatar_url
 ORDER BY transcript_count DESC;
 
@@ -250,7 +253,8 @@ ORDER BY transcript_count DESC;
 -- (both approved and pending). Used to power the "Your contributions" card
 -- on the collective page.
 SELECT t.id, t.title, t.model_provider, t.model_name, t.visibility,
-       t.published_at, t.turn_count, t.tokens_in, t.tokens_out,
+       t.published_at, t.turn_count, t.conversation_turn_count, t.displayed_turn_count,
+       t.tokens_in, t.tokens_out,
        t.owner_id, t.local_id, t.parent_session_id,
        ts.status, ts.shared_at
 FROM transcript_shares ts
@@ -300,6 +304,18 @@ FROM transcript_shares ts
 JOIN group_members gm ON gm.group_id = ts.group_id
 WHERE ts.transcript_id = $1 AND gm.role = 'owner';
 
+-- name: ListSubmittedCollectiveOwnersForTranscript :many
+-- Returns the owner user_ids of every collective the transcript is submitted
+-- to and not decided against: a share row whose status is pending or approved.
+-- Unlike ListGroupOwnersForTranscript, a rejected share does not count. It
+-- decides who may read the transcript's stored publish metadata.
+SELECT DISTINCT gm.user_id
+FROM transcript_shares ts
+JOIN group_members gm ON gm.group_id = ts.group_id
+WHERE ts.transcript_id = $1
+  AND ts.status IN ('pending', 'approved')
+  AND gm.role = 'owner';
+
 -- name: ListLiveShareAttemptsForGroup :many
 -- Which of the named transcripts are ALREADY live in one collective. Live means
 -- the latest event of the (transcript, collective) pair is pending or approved,
@@ -321,3 +337,24 @@ FROM (
     ORDER BY a.transcript_id, a.event_num DESC
 ) latest
 WHERE latest.status IN ('pending', 'approved');
+
+-- name: TranscriptHasLiveShareAttempt :one
+-- Whether ANY collective still holds a live submission of one transcript: the
+-- latest event of at least one (transcript, collective) pair is pending or
+-- approved. An owner's unshare reads it, inside its own transaction, to decide
+-- whether the transcript still has an audience that 'shared' describes.
+--
+-- Live has the same meaning as in ListLiveShareAttemptsForGroup, and for the
+-- same reason this reads the attempt LEDGER and never the derived row: a
+-- pending submission is live even though it grants nothing yet, because it
+-- grants access the moment it is accepted.
+SELECT EXISTS (
+    SELECT 1
+    FROM (
+        SELECT DISTINCT ON (a.group_id) a.status
+        FROM transcript_share_attempts a
+        WHERE a.transcript_id = $1
+        ORDER BY a.group_id, a.event_num DESC
+    ) latest
+    WHERE latest.status IN ('pending', 'approved')
+) AS live;

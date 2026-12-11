@@ -13,6 +13,8 @@ import {
   type PaginationData,
   type PaginationExpect,
 } from "@/test/sessionListPaginationFixtures";
+import { profileOwner } from "@/test/publicOwnerFixture";
+import { asTranscriptListRow } from "@/test/transcriptRowFixture";
 
 /**
  * Mounted `/` session-pagination evidence.
@@ -32,8 +34,8 @@ import {
  * against the corrected Explore they pass.
  */
 
-const PAGE_SIZE = 24;
-const TOTAL_ITEMS = 72; // 3 pages at 24/page, so the numbered pager is present.
+const PAGE_SIZE = 25;
+const TOTAL_ITEMS = 72; // 3 pages at 25/page, so the numbered pager is present.
 
 const fixtures = loadSessionListPaginationFixtures();
 
@@ -48,7 +50,6 @@ function wireItem(id: string): TranscriptListItem {
   return {
     transcript: {
       id,
-      owner_id: "owner-1",
       local_id: id,
       title: `Session ${id}`,
       description: null,
@@ -59,6 +60,8 @@ function wireItem(id: string): TranscriptListItem {
       session_start: "2026-08-14T09:00:00Z",
       session_end: "2026-08-14T09:05:00Z",
       turn_count: 4,
+      conversation_turn_count: null,
+      displayed_turn_count: 4,
       token_count: 100,
       tool_call_count: 1,
       duration_ms: 300000,
@@ -69,12 +72,12 @@ function wireItem(id: string): TranscriptListItem {
       license_id: null,
     } as unknown as TranscriptListItem["transcript"],
     tags: [],
-    owner: { github_username: "octocat", display_name: "Octo Cat", avatar_url: null } as unknown as TranscriptListItem["owner"],
+    owner: profileOwner({ id: "owner-1", github_username: "octocat", display_name: "Octo Cat" }),
   };
 }
 
 function buildResponse(data: PaginationData): TranscriptListResponse {
-  return { transcripts: data.ids.map(wireItem), total: TOTAL_ITEMS, agent_total: 0, page: data.page, limit: PAGE_SIZE };
+  return { transcripts: data.ids.map((id) => asTranscriptListRow(wireItem(id))), total: TOTAL_ITEMS, agent_total: 0, page: data.page, per_page: PAGE_SIZE, next_items: [] };
 }
 
 function makeRouter(): AppRouterInstance {
@@ -99,7 +102,7 @@ class Schedule {
   fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input);
     if (url.includes("/tags/popular")) return Promise.resolve(jsonResponse([]));
-    if (url.includes("/groups/search")) return Promise.resolve(jsonResponse({ collectives: [] }));
+    if (url.includes("/collectives/search")) return Promise.resolve(jsonResponse({ collectives: [] }));
     if (url.includes("/transcripts")) {
       // The grouped helper read is a separate, opt-in view of the same route;
       // it never participates in the flat pagination schedule.

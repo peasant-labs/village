@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parse } from "yaml";
+import { Harness } from "@peasant-labs/schema";
 import { assertExactKeys } from "@/test/fixtureAssertions";
 
 export type HarnessFixture = { name: string; value: string };
@@ -40,7 +41,15 @@ const requiredHarnessNames = [
   "codex",
   "opencode",
   "antigravity",
+  Harness.AntigravityCLI,
+  Harness.AntigravityIDE,
   "pi",
+  "grok-build",
+  "devin-desktop",
+  "cline",
+  "kiro",
+  "kiro-cli",
+  "kiro-crew",
 ] as const;
 const requiredSessionNames = ["omitted-turns", "null-turns", "nullable-turn-fields"] as const;
 const requiredObservedModelSessionNames = [

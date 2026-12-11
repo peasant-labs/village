@@ -29,12 +29,28 @@
 - {name: ListGroupContributors, file: shares.sql, kind: read}
 - {name: ListUserSharesInGroup, file: shares.sql, kind: read}
 - {name: ListGroupOwnersForTranscript, file: shares.sql, kind: read}
+- {name: ListSubmittedCollectiveOwnersForTranscript, file: shares.sql, kind: read}
 
 - {name: ListApprovedTranscriptShareGroups, file: shares_pull.sql, kind: read}
 
+- {name: ListAttachedPullRequestCandidatesByGroup, file: pull_request_attachments.sql, kind: read}
+- {name: ListCollectiveSharedRemotes, file: collective_repositories.sql, kind: read}
+
 - {name: ListPullableTranscripts, file: transcripts_pull.sql, kind: read}
 - {name: CountPullableTranscripts, file: transcripts_pull.sql, kind: read}
+- {name: ListPullableTranscriptsInCollective, file: transcripts_pull.sql, kind: read}
+- {name: CountPullableTranscriptsInCollective, file: transcripts_pull.sql, kind: read}
 - {name: ListPullableTranscriptsByIDs, file: transcripts_pull.sql, kind: read}
 
 - {name: ListProjectTranscriptsForViewer, file: transcripts.sql, kind: read}
 - {name: ListGroupedTranscriptCandidates, file: grouped_transcripts.sql, kind: read}
+
+- {name: ListAttachmentsForCollectiveGrants, file: pull_request_attachments.sql, kind: read}
+
+- {name: ListPublicOwnersForViewer, file: users.sql, kind: read}
+- {name: ListTranscriptsCollectivesForViewer, file: groups.sql, kind: read}
+- {name: ListReadableTranscriptIDs, file: transcripts.sql, kind: read}
+- {name: ListOwnersMatchingRepositoryFilter, file: transcripts.sql, kind: read}
+
+- {name: ListIntegrityCandidates, file: integrity.sql, kind: read}
+- {name: IsInIntegrityCheckedSet, file: integrity.sql, kind: read}

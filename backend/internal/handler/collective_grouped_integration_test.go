@@ -8,7 +8,6 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -25,8 +24,8 @@ import (
 	"github.com/peasant-labs/village/backend/internal/auth"
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 	"github.com/peasant-labs/village/backend/internal/projectname"
+	"github.com/peasant-labs/village/backend/internal/promptattach"
 	"github.com/peasant-labs/village/backend/internal/sessionorigin"
-	"gopkg.in/yaml.v3"
 )
 
 //go:embed testdata/collective_helper_group_listing.yaml
@@ -67,15 +66,9 @@ type collectiveHelperFixtures struct {
 
 func loadCollectiveHelperFixtures(t *testing.T) collectiveHelperFixtures {
 	t.Helper()
-	var f collectiveHelperFixtures
-	d := yaml.NewDecoder(bytes.NewReader(collectiveHelperListingYAML))
-	d.KnownFields(true)
-	if err := d.Decode(&f); err != nil {
-		t.Fatal(err)
-	}
-	var extra any
-	if err := d.Decode(&extra); err != io.EOF {
-		t.Fatalf("expected one fixture document: %v", err)
+	f, err := decodeFixtureDocument[collectiveHelperFixtures](collectiveHelperListingYAML)
+	if err != nil {
+		t.Fatalf("decode the collective helper listing fixture: %v", err)
 	}
 	names := map[string]bool{}
 	rows := map[string]bool{}
@@ -169,7 +162,7 @@ func TestCollectiveGroupedRegisteredRoutesRealSQL(t *testing.T) {
 			if err := pool.QueryRow(ctx, `INSERT INTO groups(name, created_by, acceptance_mode, data_access) VALUES($1,$2,'curated','members_only') RETURNING id`, c.Name, owner).Scan(&groupID); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := pool.Exec(ctx, `INSERT INTO group_members(group_id,user_id,role) VALUES($1,$2,'owner')`, groupID, owner); err != nil {
+			if _, err := pool.Exec(ctx, `INSERT INTO group_members(group_id,user_id,role, origin) VALUES ($1, $2, 'owner', 'legacy')`, groupID, owner); err != nil {
 				t.Fatal(err)
 			}
 			var otherGroupID pgtype.UUID
@@ -218,6 +211,31 @@ func TestCollectiveGroupedRegisteredRoutesRealSQL(t *testing.T) {
 					if err := h.queries.ShareTranscriptWithStatus(ctx, sqlc.ShareTranscriptWithStatusParams{TranscriptID: stored.ID, GroupID: shareGroupID, Status: status}); err != nil {
 						t.Fatal(err)
 					}
+				}
+			}
+			// On the collective route, the helper G2 is bound to one attached pull
+			// request in a public repository the collective links, so the member
+			// expansion must carry its pull request summary like the top-level
+			// page does.
+			helperPull := ""
+			if c.Route == "collective" && !c.Legacy {
+				repoName := fmt.Sprintf("helper-%d", index)
+				helperPull = "acme/" + repoName + "#1"
+				if _, err := pool.Exec(ctx, `INSERT INTO collective_repositories (group_id, owner, name, installation_id, is_private, linked_by) VALUES ($1, 'acme', $2, 4242, false, $3)`, groupID, repoName, owner); err != nil {
+					t.Fatal(err)
+				}
+				attachment, err := h.queries.CreatePullRequestAttachment(ctx, sqlc.CreatePullRequestAttachmentParams{
+					GroupID: groupID, RepoOwner: "acme", RepoName: repoName, GithubRepoID: int64(982100000 + index), Number: 1,
+					HeadSha: "headsha", BaseRemote: "acme/" + repoName, HeadRemote: "acme/" + repoName, AuthorID: owner,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := h.queries.AttachPullRequestTranscript(ctx, sqlc.AttachPullRequestTranscriptParams{AttachmentID: attachment.ID, TranscriptID: ids["G2"], Position: 0, PreviousVisibility: dbVisibilityShared}); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := promptattach.Transition(ctx, h.queries, attachment.ID, promptattach.Attached); err != nil {
+					t.Fatal(err)
 				}
 			}
 			routes := chi.NewRouter()
@@ -309,7 +327,7 @@ func TestCollectiveGroupedRegisteredRoutesRealSQL(t *testing.T) {
 					t.Fatal("collective metadata/access lost")
 				}
 			case "contributable":
-				var response schema.VillageGroupedContributableResponse
+				var response schema.VillageDeprecatedGroupedContributableResponse
 				if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
 					t.Fatal(err)
 				}
@@ -370,12 +388,37 @@ func TestCollectiveGroupedRegisteredRoutesRealSQL(t *testing.T) {
 					if (row.Collective != nil) != (c.Route == "collective") || (row.Pending != nil) != (c.Route == "pending") || (row.MyShare != nil) != (c.Route == "my-shares") || (row.Contributable != nil) != (c.Route == "contributable") {
 						t.Fatal("member changed route variant")
 					}
+					if row.Collective != nil && helperPull != "" {
+						summary := row.Collective.PullRequests
+						recent := []string{}
+						for _, ref := range summary.Recent {
+							recent = append(recent, fmt.Sprintf("%s/%s#%d", ref.Owner, ref.Name, ref.Number))
+						}
+						want := []string{}
+						if names[string(member.Session.ID)] == "G2" {
+							want = []string{helperPull}
+						}
+						if int(summary.Count) != len(want) || !reflect.DeepEqual(recent, want) {
+							t.Fatalf("member %s carries pull request summary %d %v, want %v", names[string(member.Session.ID)], summary.Count, recent, want)
+						}
+					}
 				}
 				if !reflect.DeepEqual(got, expected) || response.Total != len(expected) {
 					t.Fatalf("member IDs=%v want=%v total=%d", got, expected, response.Total)
 				}
 			}
 			assertMembers(get(memberPath, token), c.Members)
+			if helperPull != "" && c.Mutation == "" {
+				// A failed summary read fails the member page rather than serving
+				// every member as having no pull requests.
+				queries := h.queries
+				h.queries = failingReadQuerier{Querier: queries, fails: "ListPullRequestCandidatesByTranscripts"}
+				failed := get(memberPath, token)
+				h.queries = queries
+				if failed.Code != http.StatusInternalServerError || !strings.Contains(decodeError(t, failed.Body.Bytes()), "no list or members returned") {
+					t.Fatalf("members with a failed summary read = %d %s, want 500", failed.Code, failed.Body)
+				}
+			}
 			switch c.Mutation {
 			case "":
 				return

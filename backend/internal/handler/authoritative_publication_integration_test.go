@@ -136,12 +136,15 @@ func TestAuthoritativePublicationMountedIntegration(t *testing.T) {
 	if got := guardedBlobs.keys(); !slices.Equal(got, durableKeys) {
 		t.Fatalf("transaction failure retained staged object: keys=%v want durable set %v", got, durableKeys)
 	}
+	// The replacement is known to have rolled back, so the narrowing it made
+	// before staging the object is compensated: the widened transcript is
+	// public again, even though it was durably private while S3 was written.
 	var visibility string
 	if err := pool.QueryRow(ctx, `SELECT visibility FROM transcripts WHERE id=$1`, tid).Scan(&visibility); err != nil {
 		t.Fatal(err)
 	}
-	if visibility != dbVisibilityPrivate {
-		t.Fatalf("visibility after failed replacement=%q want private", visibility)
+	if visibility != dbVisibilityPublic {
+		t.Fatalf("visibility after failed replacement=%q want public restored", visibility)
 	}
 	if !guardedBlobs.observedPrivate.Load() {
 		t.Fatal("S3 replacement began before the widened transcript was durably private")
@@ -265,6 +268,11 @@ type stagingProbeBlobStore struct {
 }
 
 func (s *stagingProbeBlobStore) Write(ctx context.Context, id uuid.UUID, contents []byte) (storage.BlobDescriptor, storage.ContentIdentity, error) {
+	descriptor, identity, _, err := s.WriteGeneration(ctx, id, contents, nil)
+	return descriptor, identity, err
+}
+
+func (s *stagingProbeBlobStore) WriteGeneration(ctx context.Context, id uuid.UUID, contents, metadata []byte) (storage.BlobDescriptor, storage.ContentIdentity, *storage.MetadataObject, error) {
 	if s.observeNext.CompareAndSwap(true, false) {
 		var visibility string
 		if s.observePool.QueryRow(ctx, `SELECT visibility FROM transcripts WHERE id=$1`, s.observeTranscript).Scan(&visibility) == nil && visibility == dbVisibilityPrivate {
@@ -275,7 +283,7 @@ func (s *stagingProbeBlobStore) Write(ctx context.Context, id uuid.UUID, content
 			s.observedNarrowingAudit.Store(true)
 		}
 	}
-	descriptor, identity, err := s.TranscriptBlobStore.Write(ctx, id, contents)
+	descriptor, identity, metadataObject, err := s.TranscriptBlobStore.WriteGeneration(ctx, id, contents, metadata)
 	if err == nil {
 		s.mu.Lock()
 		key := string(descriptor.ObjectKey())
@@ -284,7 +292,7 @@ func (s *stagingProbeBlobStore) Write(ctx context.Context, id uuid.UUID, content
 		s.lastWritten = key
 		s.mu.Unlock()
 	}
-	return descriptor, identity, err
+	return descriptor, identity, metadataObject, err
 }
 
 func (s *stagingProbeBlobStore) keys() []string {
@@ -356,7 +364,7 @@ func authoritativeTestBlobStore(t *testing.T) storage.TranscriptBlobStore {
 		if os.Getenv("CI") != "" {
 			t.Fatal("CI must configure TEST_S3_ENDPOINT")
 		}
-		t.Skip("set TEST_S3_ENDPOINT for mounted MinIO evidence")
+		t.Skip("set TEST_S3_ENDPOINT for mounted RustFS evidence")
 	}
 	cfg := &config.Config{S3Endpoint: endpoint, S3AccessKey: os.Getenv("TEST_S3_ACCESS_KEY"), S3SecretKey: os.Getenv("TEST_S3_SECRET_KEY"), S3Bucket: os.Getenv("TEST_S3_BUCKET"), S3UsePathStyle: true}
 	objects, err := storage.NewS3ObjectStore(cfg)
@@ -523,6 +531,21 @@ func removeBlobReplacementFailureTrigger(t *testing.T, ctx context.Context, pool
 
 func assertMutationHandlersWaitForSessionLock(t *testing.T, ctx context.Context, pool *pgxpool.Pool, h *Handler, user *AuthUser, tid pgtype.UUID, localID string) {
 	t.Helper()
+	// Probe an authorized share, not an empty target set whose validation may
+	// correctly refuse before a lock is needed. The target is test-owned and
+	// removed before returning, so this lock proof leaves no contribution behind.
+	group, err := h.queries.CreateGroup(ctx, sqlc.CreateGroupParams{Name: "publish-lock-" + uuid.NewString(), CreatedBy: user.PgID(), AcceptanceMode: "open", DataAccess: "members_only"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := h.queries.DeleteGroup(context.Background(), group.ID); err != nil {
+			t.Error(err)
+		}
+	}()
+	if err := h.queries.AddGroupCreator(ctx, sqlc.AddGroupCreatorParams{GroupID: group.ID, UserID: user.PgID()}); err != nil {
+		t.Fatal(err)
+	}
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -555,7 +578,7 @@ func assertMutationHandlersWaitForSessionLock(t *testing.T, ctx context.Context,
 		t.Fatal(err)
 	}
 	done = make(chan int, 1)
-	go func() { done <- mountedShareProbe(h, user, tid) }()
+	go func() { done <- mountedShareProbe(h, user, tid, group.ID) }()
 	select {
 	case <-done:
 		t.Fatal("share escaped the session advisory lock")
@@ -588,12 +611,13 @@ func mountedOwnerPatchBody(h *Handler, user *AuthUser, tid pgtype.UUID, body str
 	h.UpdateTranscript(w, r)
 	return w
 }
-func mountedShareProbe(h *Handler, user *AuthUser, tid pgtype.UUID) int {
+func mountedShareProbe(h *Handler, user *AuthUser, tid, groupID pgtype.UUID) int {
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("id", uuid.UUID(tid.Bytes).String())
 	ctx := context.WithValue(context.Background(), UserContextKey, user)
 	ctx = context.WithValue(ctx, chi.RouteCtxKey, rctx)
-	r := httptest.NewRequest(http.MethodPost, "/api/v1/transcripts/"+uuid.UUID(tid.Bytes).String()+"/share", bytes.NewBufferString(`{"group_ids":[]}`)).WithContext(ctx)
+	body, _ := json.Marshal(map[string][]string{"group_ids": {uuid.UUID(groupID.Bytes).String()}})
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/transcripts/"+uuid.UUID(tid.Bytes).String()+"/share", bytes.NewReader(body)).WithContext(ctx)
 	w := httptest.NewRecorder()
 	h.ShareTranscript(w, r)
 	return w.Code

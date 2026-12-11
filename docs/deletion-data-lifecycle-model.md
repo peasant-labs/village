@@ -71,6 +71,18 @@ transcript or account can be hard-deleted and its audit events **persist** - a
 self-contained, append-only, immutable legal record, without (yet) requiring the
 broader soft-delete model.
 
+The separate operator content-repair ledger cascades with its transcript and is
+deliberately outside this deletion-surviving governance audit; retention beyond
+deletion would require a separate policy decision and migration.
+
+Migration 053 also retains a link-tombstone audience for a deleted `shared`
+transcript: only its UUID and the UUIDs of collectives with approved shares.
+The deletion trigger writes it in the same transaction, including account
+cascades, and the rows leave when the collective is deleted. No owner, content,
+or separate timestamp is stored; the governance event carries the retraction
+time. Deletions before 053 have no recorded audience. This changes neither
+hard deletion nor collective share withdrawal.
+
 Two caveats this introduces:
 - **GDPR lawful basis.** Retaining `changed_by` (and any future actor snapshot) in
   a legally-mandated audit relies on the legal-obligation carve-out that overrides
@@ -191,6 +203,14 @@ Account-erasure requests therefore do **not** scrub audit rows. The retained
 to a person (see the actor-after-erasure caveat in §2). Update this section if
 counsel adopts a different basis or a retention limit.
 
+**Link-tombstone retention class.** The audience table contains neither content
+nor a person id but may be linked to a person through the governance audit's
+`changed_by`. Its proposed basis is the legitimate interest in resolving
+published links; it does **not** inherit the audit's legal-obligation basis.
+Rows are retained until their collective is deleted, subject to counsel's
+review of the basis and any appropriate time limit. Any time limit would use
+the audit event's `effective_at`, not a second clock on the audience row.
+
 **System actor.** `00000000-0000-0000-0000-000000000000`
 (`database.SystemActorID`) is the reserved attribution for sanctioned non-user
 mutations - seeds (`scripts/seed.sql`), backfills, operator runbooks. It
@@ -204,3 +224,37 @@ actor UUIDs so a zero value can never silently impersonate the system.
 |---|---|---|
 | `app.actor_id` | WHO performs this transaction's transcript mutations (required - the audit triggers are fail-closed) | `inTxAs` / `inTxAsSystem`; `scripts/seed.sql` (session-scoped: autocommit psql makes `SET LOCAL` a no-op); sanctioned ops via `SET LOCAL` |
 | `app.audit_maintenance` | Deliberate, statement-log-visible escape that permits UPDATE/DELETE on the append-only audit table within one transaction | test teardown (`purgeAuditRows`); operator runbooks, with a recorded reason |
+
+## 8. Contact data and invitations on account deletion (migration 047)
+
+- **The notification address is erased with the account.**
+  `user_notification_emails` cascades from `users`, and Village keeps the
+  address nowhere else: not in an invitation, a log, or an email record.
+  Removing the address (`DELETE /users/me/email`) clears it and its
+  verification state in place; only the person's `email_invitations` choice
+  remains. The email provider holds its own delivery logs under its own
+  retention.
+- **Invitations survive their people as inert rows, then expire.** Deleting
+  the invitee sets `collective_invitations.invitee_id` to NULL; the row keeps
+  only the handle the owner typed and expires within 30 days, so the owner's
+  list does not reveal the deletion. Deleting the inviting owner sets
+  `invited_by` to NULL. Deleting the collective deletes its invitations.
+- **Daily limit counts go with the account.** `user_daily_quotas` cascades
+  from `users`, and counts older than a day are deleted by the next count.
+- **No history of a person's answers is kept.** Accepting and revoking delete
+  the invitation; a decline is kept only until the invitation expires.
+
+## 9. Integrity flags on deletion (migration 049)
+
+- **Results, inherited flags and check attempts go with the transcript.** All
+  three cascade from `transcripts`, so deleting a transcript, or the account
+  that owns it, removes them.
+- **Deleting a flagged transcript leaves a content-free record.**
+  `integrity_flag_tombstones` keeps the owner id, the publisher's own session
+  id and two dates. `flagged_at` is the flag's date, kept in the record the
+  design describes (the fact and date of the flag); `recorded_at` is the time
+  Village wrote the record. It holds no content, hash, turns, rule or
+  version. It exists so that publishing the same session again cannot shed
+  the flag by deleting first: the later publish inherits it.
+- **Account deletion removes the record.** The tombstone cascades from
+  `users`, so nothing about the flag outlives the account.

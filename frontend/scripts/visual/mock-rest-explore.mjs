@@ -2,7 +2,7 @@
 
    The Explore page fetches three browse endpoints on first load:
      - GET /api/v1/transcripts?...
-     - GET /api/v1/groups/search?q=...
+     - GET /api/v1/collectives/search?q=...
      - GET /api/v1/tags/popular?limit=...
 
    This mock serves a representative dataset for those requests so the visual
@@ -18,16 +18,20 @@ import { pathToFileURL } from 'node:url'
 
 const PORT = Number(process.env.MOCK_REST_PORT || 8789)
 
+// Each owner as the server names them to this viewer: a public profile, or
+// anonymous for someone who keeps their profile hidden.
+const profile = (username, display_name) => ({ kind: 'profile', id: `owner-${username}`, username, display_name, avatar_url: null })
 const owners = {
-  'alice-dev': { github_username: 'alice-dev', display_name: 'Alice Developer', avatar_url: null },
-  'bob-ai': { github_username: 'bob-ai', display_name: 'Bob AI', avatar_url: null },
-  'charlie-ml': { github_username: 'charlie-ml', display_name: 'Charlie ML', avatar_url: null },
-  'dana-ops': { github_username: 'dana-ops', display_name: 'Dana Ops', avatar_url: null },
+  'alice-dev': profile('alice-dev', 'Alice Developer'),
+  'bob-ai': profile('bob-ai', 'Bob AI'),
+  'charlie-ml': profile('charlie-ml', 'Charlie ML'),
+  'dana-ops': profile('dana-ops', 'Dana Ops'),
 }
+const ANONYMOUS = { kind: 'anonymous' }
 
 // The Explore capture is now taken signed-in (explore-shoot.mjs sets the same peasant_token
-// cookie manage-shoot.mjs uses) so the nav shows its full explore/collectives/publish/profile
-// set, matching the demo's unconditional full nav and matching manage's own capture state —
+// cookie manage-shoot.mjs uses) so the nav shows the signed-in home | collectives set,
+// matching manage's own capture state —
 // the "cex-explore navbar wrong: missing collectives/publish/profile" finding was this mock server
 // never serving /auth/me at all (every route fell through to 404, so useAuth() always resolved
 // signed-out regardless of the cookie).
@@ -58,6 +62,8 @@ const transcripts = [
     session_start: '2026-06-15T00:00:00Z',
     session_end: '2026-06-15T01:20:00Z',
     turn_count: 128,
+    conversation_turn_count: null,
+    displayed_turn_count: 128,
     token_count: 412300,
     tool_call_count: 37,
     duration_ms: 4_800_000,
@@ -76,6 +82,8 @@ const transcripts = [
     session_start: '2026-06-14T00:00:00Z',
     session_end: '2026-06-14T00:45:00Z',
     turn_count: 64,
+    conversation_turn_count: null,
+    displayed_turn_count: 64,
     token_count: 138400,
     tool_call_count: 19,
     duration_ms: 2_700_000,
@@ -94,6 +102,8 @@ const transcripts = [
     session_start: '2026-06-13T00:00:00Z',
     session_end: '2026-06-13T01:36:00Z',
     turn_count: 91,
+    conversation_turn_count: null,
+    displayed_turn_count: 91,
     token_count: 221700,
     tool_call_count: 28,
     duration_ms: 5_760_000,
@@ -112,6 +122,8 @@ const transcripts = [
     session_start: '2026-06-12T00:00:00Z',
     session_end: '2026-06-12T00:38:00Z',
     turn_count: 47,
+    conversation_turn_count: null,
+    displayed_turn_count: 47,
     token_count: 96200,
     tool_call_count: 14,
     duration_ms: 2_280_000,
@@ -130,6 +142,8 @@ const transcripts = [
     session_start: '2026-06-11T00:00:00Z',
     session_end: '2026-06-11T03:31:00Z',
     turn_count: 203,
+    conversation_turn_count: null,
+    displayed_turn_count: 203,
     token_count: 688900,
     tool_call_count: 64,
     duration_ms: 12_660_000,
@@ -148,13 +162,15 @@ const transcripts = [
     session_start: '2026-06-10T00:00:00Z',
     session_end: '2026-06-10T00:12:00Z',
     turn_count: 18,
+    conversation_turn_count: null,
+    displayed_turn_count: 18,
     token_count: 21400,
     tool_call_count: 5,
     duration_ms: 720_000,
     git_branch: 'scratch',
     project_name: 'scratch',
     tags: ['iterative-refinement'],
-    owner: { github_username: 'anon', display_name: null, avatar_url: null },
+    owner: ANONYMOUS,
   },
 ]
 
@@ -176,6 +192,8 @@ const childTranscripts = [
     session_start: '2026-06-15T00:30:00Z',
     session_end: '2026-06-15T00:52:00Z',
     turn_count: 22,
+    conversation_turn_count: null,
+    displayed_turn_count: 22,
     token_count: 61200,
     tool_call_count: 8,
     duration_ms: 1_320_000,
@@ -195,6 +213,8 @@ const childTranscripts = [
     session_start: '2026-06-15T00:58:00Z',
     session_end: '2026-06-15T01:11:00Z',
     turn_count: 15,
+    conversation_turn_count: null,
+    displayed_turn_count: 15,
     token_count: 38700,
     tool_call_count: 6,
     duration_ms: 780_000,
@@ -214,6 +234,8 @@ const childTranscripts = [
     session_start: '2026-06-14T22:00:00Z',
     session_end: '2026-06-14T22:19:00Z',
     turn_count: 12,
+    conversation_turn_count: null,
+    displayed_turn_count: 12,
     token_count: 25100,
     tool_call_count: 4,
     duration_ms: 1_140_000,
@@ -270,13 +292,26 @@ const send = (res, code, body) => {
   res.end(body == null ? '' : JSON.stringify(body))
 }
 
+/* The server resolves a row's parent within the same owner: the row of that
+   owner published from the named session, or null when it serves none. */
+function resolvedParent(row) {
+  if (row.parent_session_id == null) return null
+  const parent = [...transcripts, ...childTranscripts].find(
+    (other) => other.id === row.parent_session_id && other.owner === row.owner,
+  )
+  return parent?.id ?? null
+}
+
+// The server withholds every repository field of an owner who is anonymous
+// to the viewer.
+const withheld = (row) => row.owner.kind !== 'profile'
+
 const toListItem = (row, sessionOrigin) => ({
   transcript: {
     id: row.id,
-    owner_id: `owner-${row.owner.github_username || 'anon'}`,
     local_id: row.id,
     title: row.title,
-    description: `${row.project_name} browse fixture`,
+    description: withheld(row) ? 'browse fixture' : `${row.project_name} browse fixture`,
     visibility: row.visibility,
     model_provider: row.model_provider,
     model_name: row.model_name,
@@ -284,6 +319,8 @@ const toListItem = (row, sessionOrigin) => ({
     session_start: row.session_start,
     session_end: row.session_end,
     turn_count: row.turn_count,
+    conversation_turn_count: null,
+    displayed_turn_count: row.displayed_turn_count,
     token_count: row.token_count,
     blob_key: `blob-${row.id}`,
     blob_size_bytes: 0,
@@ -291,15 +328,16 @@ const toListItem = (row, sessionOrigin) => ({
     published_at: row.session_start,
     updated_at: row.session_end,
     parent_session_id: row.parent_session_id ?? null,
+    parent_transcript_id: resolvedParent(row),
     ingested_at: row.session_end,
     source_file_path: null,
     source_format: 'json',
-    git_branch: row.git_branch,
+    git_branch: withheld(row) ? null : row.git_branch,
     git_remote: null,
     git_worktree: null,
     project_hash: null,
     project_path: null,
-    project_name: row.project_name,
+    project_name: withheld(row) ? null : row.project_name,
     tool_call_count: row.tool_call_count,
     subagent_count: 0,
     duration_ms: row.duration_ms,
@@ -328,6 +366,8 @@ const agentTranscripts = [
     session_start: '2026-08-18T09:00:00Z',
     session_end: '2026-08-18T09:41:00Z',
     turn_count: 64,
+    conversation_turn_count: null,
+    displayed_turn_count: 64,
     token_count: 188400,
     tool_call_count: 22,
     duration_ms: 2_460_000,
@@ -346,6 +386,8 @@ const agentTranscripts = [
     session_start: '2026-08-17T14:10:00Z',
     session_end: '2026-08-17T14:52:00Z',
     turn_count: 51,
+    conversation_turn_count: null,
+    displayed_turn_count: 51,
     token_count: 142900,
     tool_call_count: 18,
     duration_ms: 2_520_000,
@@ -364,6 +406,8 @@ const agentTranscripts = [
     session_start: '2026-08-16T11:05:00Z',
     session_end: '2026-08-16T11:29:00Z',
     turn_count: 33,
+    conversation_turn_count: null,
+    displayed_turn_count: 33,
     token_count: 96200,
     tool_call_count: 11,
     duration_ms: 1_440_000,
@@ -382,6 +426,8 @@ const agentTranscripts = [
     session_start: '2026-08-15T16:40:00Z',
     session_end: '2026-08-15T16:58:00Z',
     turn_count: 27,
+    conversation_turn_count: null,
+    displayed_turn_count: 27,
     token_count: 71300,
     tool_call_count: 9,
     duration_ms: 1_080_000,
@@ -404,7 +450,7 @@ const filterTranscripts = (url) => {
     .filter(Boolean)
   const sort = url.searchParams.get('sort') || 'recent'
   const page = Math.max(1, Number(url.searchParams.get('page') || '1'))
-  const limit = Math.max(1, Number(url.searchParams.get('limit') || '24'))
+  const perPage = Math.max(1, Number(url.searchParams.get('per_page') || '25'))
   // Discovery scope, matching the server: absent, the list carries everything
   // EXCEPT agent-driven sessions; origin=agent carries only them.
   const origin = url.searchParams.get('origin') || ''
@@ -417,7 +463,7 @@ const filterTranscripts = (url) => {
         row.transcript.title,
         row.transcript.model_name,
         row.transcript.project_name,
-        row.owner.github_username,
+        row.owner.username,
         ...row.tags.map((tag) => tag.name),
       ]
         .filter(Boolean)
@@ -432,14 +478,14 @@ const filterTranscripts = (url) => {
   const agentTotal = agentListItems.filter(matches).length
 
   rows = rows.slice().sort((a, b) => {
-    if (sort === 'turns') return (b.transcript.turn_count || 0) - (a.transcript.turn_count || 0)
+    if (sort === 'turns') return (b.transcript.displayed_turn_count || 0) - (a.transcript.displayed_turn_count || 0)
     if (sort === 'tokens') return (b.transcript.token_count || 0) - (a.transcript.token_count || 0)
     return String(b.transcript.session_start || b.transcript.session_end || '').localeCompare(String(a.transcript.session_start || a.transcript.session_end || ''))
   })
 
-  const start = (page - 1) * limit
-  const items = rows.slice(start, start + limit)
-  return { transcripts: items, total: rows.length, agent_total: agentTotal, page, limit }
+  const start = (page - 1) * perPage
+  const items = rows.slice(start, start + perPage)
+  return { transcripts: items, total: rows.length, agent_total: agentTotal, page, per_page: perPage, next_items: rows.slice(start + perPage, start + 2 * perPage) }
 }
 
 const filterCollectives = (url) => {
@@ -481,9 +527,9 @@ export function handleExploreRequest(req, res) {
   }
 
   if (req.method === 'GET' && path === '/transcripts') { send(res, 200, filterTranscripts(url)); return true }
-  if (req.method === 'GET' && path === '/groups/search') { send(res, 200, filterCollectives(url)); return true }
+  if (req.method === 'GET' && path === '/collectives/search') { send(res, 200, filterCollectives(url)); return true }
   if (req.method === 'GET' && path === '/tags/popular') { send(res, 200, filterPopularTags(url)); return true }
-  if (req.method === 'GET' && path === '/groups') { send(res, 200, []); return true }
+  if (req.method === 'GET' && path === '/collectives') { send(res, 200, []); return true }
   if (req.method === 'GET' && path === '/auth/me') { send(res, 200, user); return true }
   if (req.method === 'GET' && path === '/auth/orgs') { send(res, 200, []); return true }
 

@@ -1,5 +1,7 @@
-import { fireEvent, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { parse } from "yaml";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import {
   installProfileRouteREST,
   installProjectRouteREST,
@@ -9,7 +11,6 @@ import {
   type ProjectRouteFixture,
 } from "@/test/mountedProjectRoute";
 import { loadProjectPageFixtures } from "@/test/projectPageFixtures";
-import { EXPLORE_SECTION } from "@/lib/nav/sections";
 
 // Mounts the REAL production routes: the project page
 // (`/users/{username}/projects/{projectHash}`) and the profile page whose
@@ -290,46 +291,119 @@ describe("mounted profile page: project cards link into the project page", () =>
   }
 });
 
-describe("mounted routes: every commons link leads to the commons", () => {
-  // The root of the app serves the signed-in person their own home page, so a
-  // link labelled for the commons can no longer point at "/": for the very
-  // people who see these pages most, that address is their home, not
-  // discovery. The label and the destination only agree if both come from the
-  // one exported constant. The not-found states carry most of these links, so
-  // they are exercised too.
-  for (const c of fixtures.commonsCrumbCases) {
+describe("mounted routes: the way back never leads to the hidden discovery list", () => {
+  // The discovery list is hidden, so a breadcrumb or a not-found state that
+  // still pointed at it would send a person somewhere the product no longer
+  // offers. A signed-in reader's trail starts at their own home; a signed-out
+  // visitor's starts at the person. The not-found states carry most of these
+  // links, so they are exercised too.
+  for (const c of fixtures.wayBackCases) {
     it(c.name, async () => {
       const missing = c.state === "missing";
       if (c.route === "profile") {
         installProfileRouteREST(
           "alice-dev",
-          // A viewer looking at somebody else's profile: the route shows its
-          // own not-found state only to someone who does not own it.
-          missing ? "someone-else" : "alice-dev",
+          c.viewer,
           [{ projectHash: HASH, projectDisplayName: "village" }],
           missing ? 404 : undefined,
         );
         await renderProfileRoute("alice-dev");
+        await waitFor(() =>
+          expect(
+            document.querySelector(missing ? '[data-testid="profile-not-found"]' : '[data-testid="profile-page"]'),
+          ).not.toBeNull(),
+        );
       } else {
         installProjectRouteREST(
-          baseFixture(missing ? { errorStatus: 404, errorMessage: "no such project" } : {}),
+          baseFixture({
+            viewer: c.viewer,
+            ...(missing ? { errorStatus: 404, errorMessage: "no such project" } : {}),
+          }),
         );
         await renderProjectRoute("alice-dev", HASH);
-      }
-
-      const links = await waitFor(() => {
-        const found = [...document.querySelectorAll("a")].filter((a) =>
-          /^(commons|back to commons)$/i.test((a.textContent ?? "").trim()),
+        await waitFor(() =>
+          expect(
+            document.querySelector(
+              missing ? '[data-testid="project-page-not-found"]' : '[data-testid="project-display-name"]',
+            ),
+          ).not.toBeNull(),
         );
-        expect(found.map((a) => (a.textContent ?? "").trim())).toEqual(c.expectedLabels);
-        return found;
-      });
-
-      for (const link of links) {
-        expect(link.getAttribute("href")).toBe(EXPLORE_SECTION.href);
-        // Not the bare root: that is somebody's home page now.
-        expect(link.getAttribute("href")).not.toBe("/");
       }
+
+      expect(document.querySelectorAll("h1")).toHaveLength(1);
+
+      const links = (root: Element | null) =>
+        [...(root?.querySelectorAll("a") ?? [])].map((a) => ({
+          label: (a.textContent ?? "").trim(),
+          href: a.getAttribute("href"),
+        }));
+
+      // The session read decides whether the trail starts at home, so the
+      // answer is awaited rather than read mid-load.
+      await waitFor(() =>
+        expect(links(document.querySelector('nav[aria-label="breadcrumb"]'))).toEqual(c.expectedCrumbs),
+      );
+      const notFound = document.querySelector(
+        c.route === "profile" ? '[data-testid="profile-not-found"]' : '[data-testid="project-page-not-found"]',
+      );
+      expect(links(notFound)).toEqual(c.expectedActions);
+
+      for (const a of document.querySelectorAll("a")) {
+        expect(a.getAttribute("href") ?? "").not.toMatch(/^\/explore/);
+        expect((a.textContent ?? "").trim().toLowerCase()).not.toContain("commons");
+      }
+    });
+  }
+});
+
+const readErrors = parse(readFileSync("src/testdata/profile-project-read-errors.yaml", "utf8")) as Array<{
+  name: string; target: "profile" | "library" | "project"; status: number; title: string; retryLabel: string;
+}>;
+
+describe("mounted profile and project failed reads", () => {
+  it("retains the failed, refused and library read cases", () => {
+    expect(readErrors.map((fixture) => fixture.name)).toEqual(expect.arrayContaining([
+      "failed-profile-read-retries-before-showing-profile",
+      "refused-profile-read-is-not-not-found",
+      "failed-library-read-is-not-an-empty-library",
+      "failed-project-read-retries-in-place",
+    ]));
+  });
+  for (const row of readErrors) {
+    it(row.name, async () => {
+      const fixture = baseFixture({ viewer: "bob-reads" });
+      if (row.target === "project") installProjectRouteREST(fixture);
+      else installProfileRouteREST("alice-dev", "bob-reads", [{ projectHash: HASH, projectDisplayName: "village" }]);
+      const upstream = globalThis.fetch;
+      let reads = 0;
+      let releaseRetry: (() => void) | undefined;
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input));
+        const matches = row.target === "project" ? url.pathname.endsWith(`/projects/${HASH}`)
+          : row.target === "profile" ? url.pathname.endsWith("/users/alice-dev")
+          : url.pathname.endsWith("/transcripts") && url.searchParams.get("owner") === "alice-dev" && url.searchParams.get("view") !== "grouped";
+        if (matches) {
+          reads += 1;
+          if (reads === 1) return new Response(JSON.stringify({ error: "read unavailable" }), { status: row.status });
+          await new Promise<void>((resolve) => { releaseRetry = resolve; });
+        }
+        return upstream(input, init);
+      }));
+      if (row.target === "project") await renderProjectRoute(fixture.ownerUsername, fixture.projectHash);
+      else await renderProfileRoute("alice-dev");
+      expect(await screen.findByRole("alert")).toHaveTextContent(row.title);
+      expect(screen.queryByText("user not found")).not.toBeInTheDocument();
+      expect(screen.queryByText("your library is empty")).not.toBeInTheDocument();
+      if (row.target !== "library") expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(row.title);
+      const retry = screen.getByRole("button", { name: row.retryLabel });
+      retry.focus();fireEvent.click(retry);
+      await waitFor(() => expect(releaseRetry).toBeDefined());
+      expect(retry).toHaveFocus();expect(retry).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(retry);expect(reads).toBe(2);releaseRetry!();
+      if (row.target === "project") await screen.findByTestId("project-display-name");
+      else await screen.findByText("session 0", { exact: true });
+      expect(reads).toBe(2);
+      expect(screen.queryByRole("button", { name: row.retryLabel })).not.toBeInTheDocument();
     });
   }
 });

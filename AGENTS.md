@@ -36,7 +36,7 @@ go test -tags=integration -race ./...
 ```
 
 Run `make backend-encrypted-test` from the repository root for the disposable,
-real PostgreSQL and MinIO aggregate. It rejects skipped integration tests.
+real PostgreSQL and RustFS aggregate. It rejects skipped integration tests.
 
 ## Test rules
 
@@ -55,6 +55,25 @@ real PostgreSQL and MinIO aggregate. It rejects skipped integration tests.
   `backend/` with `sqlc generate`.
 
 See `TESTING.md` for fixtures, database setup, teardown, and worked examples.
+
+## Static guard
+
+`make check-unstring` runs `unstring`, at the version pinned in the `Makefile`,
+over the frontend and backend. It
+needs Go 1.26+ and ast-grep 0.51.2 on `PATH`; the dev shell provides both.
+A cold cache downloads the pinned module through the Go module proxy.
+`.unstring-baseline.yaml` is generated and can only shrink; run
+`make unstring-update` to lower it. A deliberate exception uses
+`// unstring-allow: <rule-id> — <reason>` with at least three words, and the two
+closed-set rules accept no marker. CI runs the guard in the `frontend` job.
+
+The catalog's closed sets come from the schema module each root pins, so a
+schema pin change moves the counts; run `make unstring-update` in the same
+commit and say why in the commit message.
+
+The config lists `backend/internal/router/*.go`. The tool accepts globs there.
+The control asserts every production file in that package matches a mount entry,
+so a file that mounts a group-relative route and matches no entry fails the test.
 
 ## Database and migration safety
 
@@ -82,10 +101,32 @@ behavior. Update that document in the same commit whenever an invariant changes.
 The public `github.com/peasant-labs/schema` module is the source of truth for
 wire types, the Village OpenAPI document, publish validation, and the license ID
 menu. Village serves and validates the module's same embedded bytes.
+The backend pins the module in `backend/go.mod`; the mounted-byte release-asset
+test guards that pin's Village API version. The frontend pins
+`@peasant-labs/schema` and `@peasant-labs/fairtrade` in `frontend/package.json`.
+The backend pin may lag the npm pin: a re-pin that only changes TypeScript types
+leaves the Go routes and the Village API version unchanged, so the backend moves
+on the next tag that changes something it serves or validates.
 
 Contract changes land and receive a module tag before Village updates its
 `go.mod` pin. Do not fork or vendor a local contract copy, and do not add an
 undocumented handler-only validation rule.
+
+Anything genuinely shared is owned by the contract. If two repos must agree on
+a concept, it belongs in the schema, never in a per-consumer derivation: update
+the contract (its own pull request and tag before a consumer re-pins it) instead
+of computing, restating, or forking it locally. Two definitions of one shared
+rule are drift, and drift is the failure mode this workspace treats as the
+defect. A shared rule is not made cheap by duplicating it.
+
+A contract or migration change is deliberate, not casual. A shipped migration
+is immutable and effectively irreversible in production, so a wrong column,
+index, or CHECK is a forward-only fix. Such a change carries the contract gates,
+the migration and invariant tests, and zero-diff codegen; expect the slower
+review, say so up front, and batch pending changes into one release instead of
+cutting one per change. Cost is a reason to be deliberate and to batch, never a
+reason to drift or to let a consumer re-derive a shared rule. The only exception
+is a scenario the user explicitly asks for.
 
 Before extending the contract or adding a migration, take the first path that
 fits: whether the answer is already derivable from data both sides hold, whether
@@ -96,11 +137,10 @@ Say in the pull request which paths were tried and why the earlier ones did not
 fit, so a reviewer can see the expensive path was chosen deliberately.
 
 Two tests keep the served document honest. The route drift gate
-(`backend/internal/router/contract_drift_test.go`) fails when a mounted
-`/api/v1` route is neither declared by the served document nor listed, with a
-reason, in `backend/internal/router/testdata/undocumented_routes.yaml`; a row
-there may only be removed once the contract declares the route or the route
-is unmounted, so the list only shrinks. The collectives, share, repository,
+(`backend/internal/router/contract_drift_test.go`) fails in both directions
+against the served contract with no manifest: every mounted route must be
+declared by the served document, and every declared route must be mounted (with
+`unstring` `typed.goMountLiteral` enabled with zero exceptions). The collectives, share, repository,
 review, and user-settings mutations read their bodies through
 `readContractBody` / `decodeContractBody`
 (`backend/internal/handler/contract_body.go`), which validate against the
@@ -111,7 +151,7 @@ bodies are capped at 1 MiB (413 above it) and a contract violation answers
 400 with the field and the reason; only the publish and annotation paths
 answer 422. Routes the contract declares before their handlers exist are
 mounted as 501 stubs and pinned, with their auth expectations, in
-`backend/internal/router/testdata/attachment_stub_routes.yaml`; landing a
+`backend/internal/router/testdata/declared_stub_routes.yaml`; landing a
 real handler deletes its row.
 
 When adding a license:

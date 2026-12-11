@@ -53,6 +53,9 @@ func (s *maintenanceBlobStore) Read(context.Context, uuid.UUID, storage.BlobDesc
 	}
 	return []byte("fixture"), s.readIdentity, s.readErr
 }
+func (*maintenanceBlobStore) ReadBounded(context.Context, uuid.UUID, storage.BlobDescriptor, storage.LoadedContentIdentity, int64) ([]byte, storage.ContentIdentity, error) {
+	return nil, storage.ContentIdentity{}, errors.New("bounded read is outside maintenance test")
+}
 func (s *maintenanceBlobStore) Rewrap(_ context.Context, _ uuid.UUID, d storage.BlobDescriptor) (storage.BlobDescriptor, error) {
 	if s.beforeRewrap != nil {
 		s.beforeRewrap()
@@ -63,6 +66,27 @@ func (s *maintenanceBlobStore) Rewrap(_ context.Context, _ uuid.UUID, d storage.
 	return storage.NewBlobDescriptor(d.ObjectKey(), []byte("rewrapped-key"), d.Algorithm(), 2)
 }
 func (*maintenanceBlobStore) Delete(context.Context, storage.BlobDescriptor) error { return nil }
+
+// errFakeStoresNoMetadata is what a test blob store returns from ReadMetadata.
+// It is deliberately not a typed absence, so a fake can never be
+// mistaken for a row whose metadata object is missing.
+var errFakeStoresNoMetadata = errors.New("test blob store stores no publish metadata")
+
+// This fake stores no publish metadata object: a nil metadata delegates to
+// Write, and any metadata is refused rather than silently dropped.
+func (s *maintenanceBlobStore) WriteGeneration(ctx context.Context, id uuid.UUID, body []byte, metadata []byte) (storage.BlobDescriptor, storage.ContentIdentity, *storage.MetadataObject, error) {
+	if metadata != nil {
+		return storage.BlobDescriptor{}, storage.ContentIdentity{}, nil, errors.New("test blob store does not store publish metadata")
+	}
+	d, identity, err := s.Write(ctx, id, body)
+	return d, identity, nil, err
+}
+func (*maintenanceBlobStore) ReadMetadata(context.Context, uuid.UUID, storage.BlobDescriptor, storage.MetadataObject) ([]byte, error) {
+	return nil, errFakeStoresNoMetadata
+}
+func (*maintenanceBlobStore) DeleteMetadata(context.Context, storage.MetadataObject) error {
+	return nil
+}
 
 func TestMaintenanceFixturesRealPostgres(t *testing.T) {
 	url := os.Getenv("TEST_DATABASE_URL")

@@ -2,7 +2,9 @@
 
    The home route at `/` fetches:
      - GET /api/v1/auth/me                     (who is looking; decides `/` serves home, not explore)
-     - GET /api/v1/transcripts?owner=...       (the caller's own sessions, grouped into projects)
+     - GET /api/v1/transcripts?owner=...       (the caller's own transcripts, a page at a time)
+     - GET /api/v1/users/me/stats, /collectives and /users/me/collectives/contributions
+                                               (the summary line and the rail)
 
    It also serves the project page the home list links to:
      - GET /api/v1/users/{username}/projects/{projectHash}
@@ -21,11 +23,12 @@
      MOCK_REST_PORT=8791 MOCK_HELPER_GROUPS=1 node scripts/visual/mock-rest-home.mjs
      MOCK_REST_PORT=8791 MOCK_HELPER_GROUPS=1 MOCK_MEMBER_STATUS=403 node scripts/visual/mock-rest-home.mjs
      MOCK_REST_PORT=8791 MOCK_GROUPED_SURFACES=1 node scripts/visual/mock-rest-home.mjs
+     MOCK_REST_PORT=8791 MOCK_TURN_COUNTS=1 node scripts/visual/mock-rest-home.mjs
 */
 import { createServer } from 'node:http'
 
 const PORT = Number(process.env.MOCK_REST_PORT || 8791)
-// When set, `/auth/me` refuses, so the root route serves discovery instead of
+// When set, `/auth/me` refuses, so the root route serves the sign-in page instead of
 // home. That is the signed-out arm of the same capture, and it cannot be taken
 // against a mock that answers `/auth/me` for everyone.
 const SIGNED_OUT = process.env.MOCK_SIGNED_OUT === '1'
@@ -55,6 +58,13 @@ const HELPER_GROUPS = process.env.MOCK_HELPER_GROUPS === '1'
 // default: those surfaces' own captures keep the single grouped page.
 const GROUPED_SURFACES = process.env.MOCK_GROUPED_SURFACES === '1'
 
+// Serve rows whose three turn counts differ, so a capture can show which one
+// the table prints: two measured rows (the stored count is larger than the
+// conversation count), one unmeasured row (no count at all), and the rest as
+// rows published before the conversation count existed. Off by default: every
+// other capture keeps one uniform count.
+const TURN_COUNTS = process.env.MOCK_TURN_COUNTS === '1'
+
 // When set, the registered member endpoint refuses with this status instead of
 // serving members, so a capture can show the host's own member-load failure
 // state rather than a successful list. 409 is the replay-expired arm; any other
@@ -79,6 +89,14 @@ const baseUser = {
 // The served identity. Every other route still answers, so a capture of the
 // blank-handle surface is evidence about THAT surface and not a broken app.
 const user = BLANK_HANDLE ? { ...baseUser, github_username: '' } : baseUser
+/** The viewer as the server names them on their own rows: their profile. */
+const userProfile = () => ({
+  kind: 'profile',
+  id: GROUPED_IDS ? DEMO_OWNER_UUID : user.id,
+  username: user.github_username || 'alice-dev',
+  display_name: user.display_name,
+  avatar_url: user.avatar_url,
+})
 
 const HASH_VILLAGE = '1'.repeat(64)
 const HASH_PEASANT = '2'.repeat(64)
@@ -109,6 +127,19 @@ const startedSessions = [
 const unmatchedChild = [
   ['a8', 'Bisect the flaky publish test', HASH_PEASANT, 'peasant', '2026-08-26T20:00:00Z', 'opencode', 'never-published-here'],
 ]
+
+/* What the server serves for a row's turn counts. `displayed` is the server's
+   own choice between the other two and is stated here as a served value, never
+   derived by this mock or by the app: `conversation` when the publication
+   measured it, else `stored`. */
+const PUBLISHED_BEFORE_THE_MEASURE = { stored: 24, conversation: null, displayed: 24 }
+const TURN_COUNTS_BY_ROW = {
+  a2: { stored: 212, conversation: 38, displayed: 38 },
+  a3: { stored: null, conversation: null, displayed: null },
+  a4: { stored: 4812, conversation: 1312, displayed: 1312 },
+}
+const turnCountsFor = (id) =>
+  (TURN_COUNTS ? TURN_COUNTS_BY_ROW[id] : undefined) ?? PUBLISHED_BEFORE_THE_MEASURE
 
 const servedSessions = CHILD_SESSIONS
   ? [...sessions, ...startedSessions, ...unmatchedChild]
@@ -174,7 +205,7 @@ const groupedScopedPage = (page) => ({
   items: page === 1
     ? Array.from({ length: GROUPED_FIRST_PAGE }, (_, index) => ({
         kind: 'transcript',
-        transcript: { session: groupedOrdinaryOwner(index).transcript },
+        transcript: { owner: userProfile(), session: groupedOrdinaryOwner(index).transcript },
       }))
     : [contextContainer(LATER_GROUP)],
   page,
@@ -199,7 +230,7 @@ const groupedPayload = () => ({
   items: [
     {
       kind: 'transcript',
-      transcript: { session: toListItem(sessions[0]).transcript },
+      transcript: { owner: userProfile(), session: toListItem(sessions[0]).transcript },
       helperGroups: [HELPER_GROUP],
     },
     {
@@ -218,7 +249,6 @@ const groupedPayload = () => ({
 const toListItem = ([id, title, hash, project, publishedAt, provider, parentSessionID = null]) => ({
   transcript: {
     id: GROUPED_IDS ? uuidFor(id) : id,
-    owner_id: GROUPED_IDS ? DEMO_OWNER_UUID : user.id,
     local_id: GROUPED_IDS ? `ses_${id.replace(/[^a-zA-Z0-9]/g, '')}` : id,
     title,
     description: null,
@@ -228,13 +258,20 @@ const toListItem = ([id, title, hash, project, publishedAt, provider, parentSess
     harness_version: '2026.08',
     session_start: publishedAt,
     session_end: publishedAt,
-    turn_count: 24,
+    turn_count: turnCountsFor(id).stored,
+    conversation_turn_count: turnCountsFor(id).conversation,
+    displayed_turn_count: turnCountsFor(id).displayed,
     token_count: 120000,
     blob_size_bytes: 0,
     schema_version: '0.13.0',
     published_at: publishedAt,
     updated_at: publishedAt,
     parent_session_id: parentSessionID,
+    // The server resolves the parent within this one owner: the served row
+    // published from that session, or null when none is served.
+    parent_transcript_id: parentSessionID != null && servedSessions.some(([rowID]) => rowID === parentSessionID)
+      ? (GROUPED_IDS ? uuidFor(parentSessionID) : parentSessionID)
+      : null,
     ingested_at: publishedAt,
     source_format: 'json',
     git_branch: 'develop',
@@ -287,7 +324,7 @@ const toListItem = ([id, title, hash, project, publishedAt, provider, parentSess
     license_id: null,
   },
   tags: [],
-  owner: user,
+  owner: userProfile(),
 })
 
 // A saved helper thread owned by the demo owner. Built from the same full
@@ -298,6 +335,8 @@ const helperMemberSession = () => ({
   session_start: '2026-08-27T14:30:00Z',
   session_end: '2026-08-27T14:35:00Z',
   turn_count: 5,
+  conversation_turn_count: null,
+  displayed_turn_count: 5,
   input_submission_count: 1,
   purpose: 'helper_review',
 })
@@ -325,9 +364,21 @@ const server = createServer((req, res) => {
     return send(res, 200, user)
   }
   if (path === '/auth/orgs') return send(res, 200, [])
-  if (path === '/groups') return send(res, 200, [])
+  if (path === '/collectives') return send(res, 200, [])
+  // The home page's summary line and rail. The totals describe the rows this
+  // mock serves; nothing is waiting for a collective's approval.
+  if (path === '/users/me/stats') {
+    return send(res, 200, {
+      total_transcripts: servedSessions.length,
+      total_turns: 0,
+      total_duration_ms: 0,
+      total_tokens: 0,
+      pull_request_count: 0,
+    })
+  }
+  if (path === '/users/me/collectives/contributions') return send(res, 200, { collectives: [] })
   if (path.startsWith('/tags/popular')) return send(res, 200, [])
-  if (path === '/groups/search') return send(res, 200, { collectives: [] })
+  if (path === '/collectives/search') return send(res, 200, { collectives: [] })
 
   if (path === '/transcripts') {
     // The home page asks for its own rows. An unscoped request is discovery's,
@@ -370,7 +421,8 @@ const server = createServer((req, res) => {
       total: rows.length,
       agent_total: 0,
       page: Number(url.searchParams.get('page') || '1'),
-      limit: Number(url.searchParams.get('limit') || '24'),
+      per_page: Number(url.searchParams.get('per_page') || '25'),
+      next_items: [],
     })
   }
   const membersMatch = path.match(/^\/transcript-groups\/([^/]+)\/members$/)
@@ -389,13 +441,13 @@ const server = createServer((req, res) => {
       })
     }
     return send(res, 200, {
-      members: [{ kind: 'transcript', transcript: { session: helperMemberSession() } }],
+      members: [{ kind: 'transcript', transcript: { owner: userProfile(), session: helperMemberSession() } }],
       page: Number(url.searchParams.get('page') || '1'),
       limit: Number(url.searchParams.get('limit') || '20'),
       total: 1,
     })
   }
-  if (/^\/users\/[^/]+$/.test(path)) return send(res, 200, user)
+  if (/^\/users\/[^/]+$/.test(path)) return send(res, 200, userProfile())
 
   // The project page the home list links to. It serves the same rows, narrowed
   // to one project hash, so a started session is under the session that started
@@ -412,7 +464,7 @@ const server = createServer((req, res) => {
         project_name_source: 'consented',
         project_remote_label: `github.com:peasant-labs/${rows[0][3]}`,
       },
-      owner: user,
+      owner: userProfile(),
       transcripts: rows.map((row) => toListItem(row).transcript),
       collectives: [],
     })

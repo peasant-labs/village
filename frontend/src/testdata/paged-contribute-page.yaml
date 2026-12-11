@@ -1,0 +1,293 @@
+# The mounted /collectives/{id}/contribute route over the paged reads.
+#
+# Each case describes one member's library as the server would serve it:
+#
+#   projects:  the project list for an empty search, in the server's order.
+#              { project, matching, selectable }.
+#   searches:  the project list for a search text, by that text.
+#   families:  the families each project's paged read returns, by project.
+#              A family is { root, helpers? }; a session is { id, project,
+#              branch?, visibility?, title?, already_shared? }. A helper may
+#              be filed under another project than its root.
+#   snapshot:  what "select all" reads for a project: a list of session ids,
+#              or { status, code } for a refusal.
+#   picker_failures: statuses the project list answers with, in order, before
+#              it succeeds.
+#   submit_answers: what the selection write answers, request by request. Past
+#              the end of the list, every sent session is contributed as
+#              approved. An answer is one of:
+#                hold                             never answers; only the run's
+#                                                 stop ends it
+#                { shared: { t1: pending }, already: [t2] }
+#                                                 a 200 naming those sessions
+#                { status, code?, details? }      a refusal; a detail is
+#                                                 { code, id? }
+#
+# Ids are "t<n>" and projects "p<X>" tokens. Sessions default to the branch
+# "main", the visibility "public", and the title "session <n>". "expect"
+# carries what that case's test asserts; each test names the fields it reads.
+
+cases:
+  - name: sections-state-their-counts-before-any-session-loads
+    projects:
+      - { project: pA, matching: 3, selectable: 2 }
+      - { project: pB, matching: 1, selectable: 1 }
+    expect:
+      tally: 0 selected, 3 selectable transcripts, 1 already contributed
+      counts:
+        pA: 3 transcripts, 1 already contributed
+        pB: 1 transcript
+      select_all:
+        pA: select all 2
+        pB: select all 1
+
+  - name: opening-a-section-reads-only-that-project
+    projects:
+      - { project: pA, matching: 3, selectable: 2 }
+      - { project: pB, matching: 1, selectable: 1 }
+    families:
+      pA:
+        - { root: { id: t1, project: pA, branch: main } }
+        - { root: { id: t2, project: pA, branch: feature } }
+        - { root: { id: t3, project: pA, branch: main, already_shared: true } }
+      pB:
+        - { root: { id: t4, project: pB } }
+    expect:
+      open: pA
+      branches: [feature, main]
+      loaded: loaded 3 of 3 transcripts
+      locked: t3
+
+  - name: select-all-takes-the-snapshot-and-submits-it
+    projects:
+      - { project: pA, matching: 3, selectable: 2 }
+    families:
+      pA:
+        - { root: { id: t1, project: pA } }
+        - { root: { id: t2, project: pA } }
+        - { root: { id: t3, project: pA, already_shared: true } }
+    snapshot:
+      pA: [t1, t2]
+    expect:
+      tally_after_select_all: 2 selected, 2 selectable transcripts, 1 already contributed
+      counts_after_select_all: 3 transcripts, 1 already contributed, 2 selected
+      tally_after_deselect_all: 0 selected, 2 selectable transcripts, 1 already contributed
+      requests_by_project:
+        pA: [t1, t2]
+
+  - name: a-snapshot-over-the-size-limit-asks-to-narrow
+    projects:
+      - { project: pA, matching: 9000, selectable: 9000 }
+    snapshot:
+      pA: { status: 413, code: snapshot_too_large }
+    expect:
+      notice: "could not select every transcript in this project: this project has too many matching transcripts to read at once. narrow the search and try again."
+      tally: 0 selected, 9000 selectable transcripts
+
+  - name: a-busy-snapshot-asks-to-retry
+    projects:
+      - { project: pA, matching: 2, selectable: 2 }
+    snapshot:
+      pA: { status: 503, code: snapshot_busy }
+    expect:
+      notice: "could not select every transcript in this project: the server is busy. try again in a moment."
+      tally: 0 selected, 2 selectable transcripts
+
+  - name: a-private-selection-opens-the-consent-dialog
+    projects:
+      - { project: pA, matching: 2, selectable: 2 }
+    families:
+      pA:
+        - { root: { id: t1, project: pA, visibility: private } }
+        - { root: { id: t2, project: pA } }
+    expect:
+      tick: t1
+      dialog: contribute 1 private transcript
+      request:
+        project: pA
+        ids: [t1]
+        private_approvals: [t1]
+
+  - name: a-mixed-selection-names-what-keeps-its-visibility
+    projects:
+      - { project: pA, matching: 3, selectable: 3 }
+    families:
+      pA:
+        - { root: { id: t1, project: pA, visibility: private } }
+        - { root: { id: t2, project: pA } }
+        - { root: { id: t3, project: pA, visibility: shared } }
+    expect:
+      ticks: [t1, t2, t3]
+      dialog: contribute 1 private transcript
+      unchanged: you are also contributing 1 public transcript and 1 shared transcript. their visibility does not change.
+
+  - name: a-helper-in-another-project-is-submitted-under-its-own-project
+    projects:
+      - { project: pA, matching: 2, selectable: 2 }
+    families:
+      pA:
+        - root: { id: t1, project: pA }
+          helpers:
+            - { id: t2, project: pB }
+    expect:
+      root: t1
+      helper: t2
+      disclosure_label: 1 child session
+      tally_after_tick: 2 selected, 2 selectable transcripts
+      requests_by_project:
+        pA: [t1]
+        pB: [t2]
+
+  - name: a-single-helper-can-be-contributed-alone
+    projects:
+      - { project: pA, matching: 3, selectable: 3 }
+    families:
+      pA:
+        - root: { id: t1, project: pA }
+          helpers:
+            - { id: t2, project: pA }
+            - { id: t3, project: pA }
+    expect:
+      root: t1
+      helper: t2
+      tally_after_tick: 1 selected, 3 selectable transcripts
+      requests_by_project:
+        pA: [t2]
+
+  - name: a-selection-outside-the-search-stays-and-is-named
+    projects:
+      - { project: pA, matching: 2, selectable: 2 }
+      - { project: pB, matching: 1, selectable: 1 }
+    searches:
+      beta:
+        - { project: pB, matching: 1, selectable: 1 }
+    snapshot:
+      pA: [t1, t2]
+    families:
+      pA:
+        - { root: { id: t1, project: pA } }
+        - { root: { id: t2, project: pA } }
+      pB:
+        - { root: { id: t3, project: pB } }
+    expect:
+      search: beta
+      notice: 2 selected transcripts are in projects this search does not list. they stay selected.
+      tally_while_searching: 2 selected, 1 selectable transcript
+      tally_after_deselect: 0 selected, 1 selectable transcript
+
+  - name: a-search-without-matches-says-so
+    projects:
+      - { project: pA, matching: 1, selectable: 1 }
+    searches:
+      nothing: []
+    expect:
+      search: nothing
+      empty: no transcripts you can contribute match this search.
+
+  - name: the-project-list-failing-offers-a-retry
+    projects:
+      - { project: pA, matching: 1, selectable: 1 }
+    picker_failures: [500, 502]
+    expect:
+      projects: [pA]
+
+  - name: nothing-to-contribute-says-so
+    projects: []
+    expect:
+      title: no transcripts to contribute
+
+  - name: the-receipt-counts-every-bucket-and-a-retry-sends-the-failures
+    projects:
+      - { project: pA, matching: 3, selectable: 3 }
+    families:
+      pA:
+        - root: { id: t1, project: pA }
+        - root: { id: t2, project: pA }
+        - root: { id: t3, project: pA }
+    snapshot:
+      pA: [t1, t2, t3]
+    submit_answers:
+      - { shared: { t1: pending }, already: [t2] }
+    expect:
+      outcome: contribution finished
+      receipt: 1 contributed, 1 already contributed, 1 not contributed
+      contributed_named: session 1, awaiting approval
+      failed_named: "session 3: the server did not confirm it; retry"
+      retry: retry 1 failed
+      tally_after_run: 1 selected, 3 selectable transcripts
+      retry_request:
+        project: pA
+        ids: [t3]
+      receipt_after_retry: 1 contributed
+
+  - name: stopping-a-run-leaves-the-rest-unattempted
+    projects:
+      - { project: pA, matching: 1, selectable: 1 }
+      - { project: pB, matching: 1, selectable: 1 }
+    snapshot:
+      pA: [t1]
+      pB: [t2]
+    families:
+      pA:
+        - root: { id: t1, project: pA }
+      pB:
+        - root: { id: t2, project: pB }
+    submit_answers:
+      - hold
+    expect:
+      outcome: contribution stopped
+      # pA's request was in flight when the run stopped, so it may have been
+      # written: it is unconfirmed (not contributed, retry), not unattempted.
+      receipt: 1 not contributed, 1 not attempted
+      stopped: you stopped the run. 2 transcripts stay selected.
+      tally_after_stop: 2 selected, 2 selectable transcripts
+
+  - name: a-session-that-turned-private-is-asked-about-again
+    projects:
+      - { project: pA, matching: 2, selectable: 2 }
+    families:
+      pA:
+        - root: { id: t1, project: pA }
+        - root: { id: t2, project: pA }
+    snapshot:
+      pA: [t1, t2]
+    submit_answers:
+      - { status: 409, details: [{ code: private_unapproved, id: t1 }] }
+    expect:
+      dialog: contribute 1 private transcript
+      approve:
+        resent:
+          project: pA
+          ids: [t1, t2]
+          private_approvals: [t1]
+        receipt: 2 contributed
+      decline:
+        resent:
+          project: pA
+          ids: [t2]
+          private_approvals: []
+        receipt: 1 contributed, 1 not contributed
+        failed_named: "session 1: private, and you kept it private"
+        tally_after_run: 0 selected, 2 selectable transcripts
+
+  # A stored row can be outside the contract while the deployment is fine. The
+  # page leaves out only that row and says how many it left out.
+  - name: rows-outside-the-contract-are-left-out-and-named
+    projects:
+      - { project: pA, matching: 3, selectable: 3 }
+      - { project: pB, matching: 1, selectable: 1, malformed: true }
+    families:
+      pA:
+        - { root: { id: t1, project: pA } }
+        - { root: { id: t2, project: pA, malformed: true } }
+        - { root: { id: t3, project: pA } }
+    snapshot:
+      pA: [t1, t2, t3]
+    expect:
+      picker_notice: 1 project could not be shown because its stored record is not in the expected format.
+      sections: [project project a]
+      rows_notice: 1 transcript in this project could not be shown because its stored record is not in the expected format.
+      shown: [t1, t3]
+      hidden: [t2]
+      tally_after_select_all: 2 selected, 4 selectable transcripts
+      snapshot_notice: 1 transcript could not be selected because its stored record is not in the expected format.

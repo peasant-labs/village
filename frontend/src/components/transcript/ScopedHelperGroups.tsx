@@ -1,5 +1,7 @@
 "use client";
 
+import { SessionListItemKind } from "@peasant-labs/schema";
+
 import { useCallback, useState, type ReactNode } from "react";
 import { RefreshCw } from "lucide-react";
 import {
@@ -7,11 +9,9 @@ import {
   HelperGroupListItem,
   HelperThreadRow,
 } from "@peasant-labs/fairtrade/ui";
-import type {
-  HelperGroupSummary,
-  VillageSessionListItem,
-} from "@peasant-labs/schema";
+import type { HelperGroupSummary, VillageSessionListItem } from "@peasant-labs/schema";
 import { useHelperGroupMembers } from "@/lib/queries/helperGroups";
+import { listedTranscriptTitle } from "@/lib/untitledTranscript";
 
 /**
  * The Village host for Fairtrade's canonical helper-group primitives.
@@ -137,7 +137,7 @@ export function helperGroupsByTranscript(
 export function contextContainers(
   items: readonly VillageSessionListItem[],
 ): VillageSessionListItem[] {
-  return items.filter((item) => item.kind === "context_container" && item.context != null);
+  return items.filter((item) => item.kind === SessionListItemKind.ContextContainer && item.context != null);
 }
 
 /**
@@ -215,10 +215,10 @@ export function ScopedHelperGroup({
       return (
         <HelperThreadRow
           id={session.id}
-          title={session.title ?? "untitled transcript"}
+          title={listedTranscriptTitle(session.title)}
           provider={session.model_provider}
           inputSubmissionCount={session.input_submission_count ?? undefined}
-          turnCount={session.turn_count ?? undefined}
+          turnCount={session.displayed_turn_count ?? undefined}
           href={`/transcripts/${encodeURIComponent(session.id)}`}
           selected={selection == null ? undefined : selected}
           selectionDisabled={selection?.isDisabled?.(member) ?? false}
@@ -256,7 +256,7 @@ export function ScopedHelperGroup({
         >
           previous
         </button>
-        <span className="font-mono text-xs text-ink-3 tabular-nums">
+        <span className="font-mono text-[length:var(--fs-label)] text-ink-3 tabular-nums">
           page {page} of {totalPages}
         </span>
         <button
@@ -466,10 +466,10 @@ export function ScopedHelperGroupedRow({
       owner={
         <HelperThreadRow
           id={session.id}
-          title={session.title ?? "untitled transcript"}
+          title={listedTranscriptTitle(session.title)}
           provider={session.model_provider}
           inputSubmissionCount={session.input_submission_count ?? undefined}
-          turnCount={session.turn_count ?? undefined}
+          turnCount={session.displayed_turn_count ?? undefined}
           href={`/transcripts/${encodeURIComponent(session.id)}`}
           selected={ownerSelection?.selectedIds.has(session.id)}
           selectionDisabled={ownerSelection?.isDisabled?.(item) ?? false}
@@ -516,7 +516,7 @@ export function ScopedGroupedHelperRows({
   // group summary, so it is kept in the list either way; an ordinary row with no
   // saved helpers has nothing to disclose and is skipped.
   const disclosed = items.filter(
-    (item) => item.kind === "context_container" || (item.helperGroups ?? []).length > 0,
+    (item) => item.kind === SessionListItemKind.ContextContainer || (item.helperGroups ?? []).length > 0,
   );
   if (disclosed.length === 0) return null;
   return (
@@ -553,7 +553,7 @@ export function unownedGroupedItems(
   representedOwnerIds: ReadonlySet<string>,
 ): VillageSessionListItem[] {
   return items.filter((item) => {
-    if (item.kind === "context_container") return true;
+    if (item.kind === SessionListItemKind.ContextContainer) return true;
     const id = itemSession(item)?.id;
     return id != null && !representedOwnerIds.has(id) && (item.helperGroups ?? []).length > 0;
   });

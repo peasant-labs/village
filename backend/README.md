@@ -29,11 +29,13 @@ make backend-dev
 make backend-dev-seed  # optional sample data
 ```
 
-This starts PostgreSQL, MinIO, bucket initialization, and the Air-reloading API,
+This starts PostgreSQL, RustFS, bucket initialization, and the Air-reloading API,
 generating and reusing local-only keys so encrypted rows survive restarts. It
 needs Docker Compose and common Git/curl/OpenSSL shell tooling, not Nix. Use
 `make backend-dev-down` to preserve data or `make backend-dev-reset CONFIRM=1`
-to remove only this worktree's namespace, volumes, and generated keys.
+to remove only this worktree's namespace, volumes, and generated keys. An
+existing local stack upgraded from MinIO needs a data transition first; see the
+root README section on upgrading an existing local stack.
 
 Run the separate disposable integration proof with:
 
@@ -41,7 +43,7 @@ Run the separate disposable integration proof with:
 make backend-encrypted-test
 ```
 
-The proof uses Nix, a unique-per-invocation disposable Compose namespace, and real PostgreSQL/MinIO,
+The proof uses Nix, a unique-per-invocation disposable Compose namespace, and real PostgreSQL/RustFS,
 initializes the bucket, applies every registered migration, rejects integration skips, and
 cleans up only resources it created after proving the namespace had no running
 or stopped containers, volumes, or networks. Caller overrides are also checked
@@ -55,7 +57,7 @@ To run the full backend and frontend together:
 make dev
 ```
 
-To run only the backend (requires Postgres and MinIO running):
+To run only the backend (requires Postgres and RustFS running):
 
 ```sh
 go run ./cmd/server
@@ -73,7 +75,9 @@ Key environment variables:
 | --- | --- |
 | `DATABASE_URL` | Postgres connection string |
 | `POOL_MAX_CONNS` | Max DB connection-pool size (optional). Default `max(10, 2×NumCPU)`. PostgreSQL advisory locks belong to a physical session, so a locked publish keeps one connection across its source probe, preflight, S3 upload, and short persistence transactions; no database transaction spans S3. A pool of one safely serializes publishes, while larger pools absorb concurrent transcript/annotation publishes from a client running `--concurrency N`. Precedence: `POOL_MAX_CONNS` > a `pool_max_conns` set directly in `DATABASE_URL` > the built-in default. |
-| `S3_ENDPOINT` | MinIO/S3 endpoint |
+| `CONTRIBUTION_SNAPSHOT_TIMEOUT` | Longest one contribution snapshot read may run (optional Go duration). Default `15s`; over it the read returns `503` `snapshot_timeout`. |
+| `CONTRIBUTION_SNAPSHOT_MAX_CONCURRENT` | How many contribution snapshots run at once across viewers (optional positive integer). Default `max(1, min(4, POOL_MAX_CONNS/4))`; when none frees up within 2 seconds the read returns `503` `snapshot_busy`. |
+| `S3_ENDPOINT` | RustFS/S3 endpoint |
 | `S3_BUCKET` | Bucket for transcript files |
 | `S3_ACCESS_KEY` | S3 access key |
 | `S3_SECRET_KEY` | S3 secret key |
@@ -84,6 +88,10 @@ Key environment variables:
 | `GITHUB_APP_ID` | GitHub App ID for collective repo linking and pull request prompts (optional; feature disabled when empty) |
 | `GITHUB_APP_PRIVATE_KEY` | GitHub App PEM private key (optional; needs Contents + Metadata read, Pull requests + Checks read/write) |
 | `GITHUB_APP_WEBHOOK_SECRET` | Verifies inbound GitHub App webhook deliveries by HMAC (optional; webhook route returns 501 when empty) |
+| `EMAIL_PROVIDER_API_KEY` | Resend API key for notification-address verification and invitation emails (optional; email is off unless all three `EMAIL_*` variables are set) |
+| `EMAIL_FROM` | Sender of Village's emails, for example `village <village@your-domain>` (optional) |
+| `EMAIL_LINK_SIGNING_KEY` | Signs the one-click unsubscribe link, 32+ characters (optional) |
+| `SCRY_URL` / `SCRY_SHARED_SECRET` | Integrity-check service and its shared secret (optional; the check is off unless both are set; see [`docs/environment.md`](../docs/environment.md)) |
 | `JWT_SECRET` | Secret for signing JWTs |
 | `PORT` | Server port (default 8080) |
 | `FRONTEND_URL` | Frontend origin for CORS |

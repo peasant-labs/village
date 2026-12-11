@@ -19,13 +19,15 @@ INSERT INTO transcripts (
     m7_spec_word_count, m7_spec_has_examples, m7_spec_has_constraints,
     computed_at, compute_version, license_id,
     content_hash, wrapped_data_key, encryption_algorithm, key_version,
-    session_origin, input_submission_count, root_session_id, session_purpose, session_relationships
+    session_origin, input_submission_count, root_session_id, session_purpose, session_relationships,
+    conversation_turn_count
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
     $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31,
     $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44, $45, $46,
     $47, $48, $49, $50, $51, $52, $53, $54, $55, $56, $57, $58, $59, $60, $61,
-    $62, $63, $64, $65, $66, $67, $68, $69, $70, COALESCE(sqlc.narg(session_relationships)::jsonb, '[]'::jsonb)
+    $62, $63, $64, $65, $66, $67, $68, $69, $70, COALESCE(sqlc.narg(session_relationships)::jsonb, '[]'::jsonb),
+    sqlc.narg(conversation_turn_count)
 ) RETURNING id, owner_id, local_id, title, description, visibility, model_provider,
     model_name, harness_version, session_start, session_end, turn_count, token_count,
     blob_key, blob_size_bytes, schema_version, published_at, updated_at, parent_session_id,
@@ -40,7 +42,10 @@ INSERT INTO transcripts (
     m6_lines_survived, m6_lines_total, m7_spec_word_count, m7_spec_has_examples,
     m7_spec_has_constraints, computed_at, compute_version, content_hash, license_id,
     wrapped_data_key, encryption_algorithm, key_version, accepted_request_operation_fingerprint, session_origin,
-    input_submission_count, root_session_id, session_purpose, session_relationships;
+    input_submission_count, root_session_id, session_purpose, session_relationships,
+    publish_metadata_key, publish_metadata_hash, publish_metadata_size,
+    conversation_turn_count, displayed_turn_count,
+    content_revision, segmented_identity_hash, segmented_identity_size, content_state;
 
 -- name: UpdateTranscriptByOwnerAndLocalID :one
 UPDATE transcripts SET
@@ -116,8 +121,24 @@ UPDATE transcripts SET
     root_session_id = COALESCE($68, root_session_id),
     session_purpose = COALESCE($69, session_purpose),
     session_relationships = COALESCE(sqlc.narg(session_relationships)::jsonb, session_relationships),
+    -- Not coalesced, unlike the graph columns above: this counts the content
+    -- this statement replaces, so a republish that does not carry it clears the
+    -- stored value instead of keeping a count of content that is gone.
+    conversation_turn_count = sqlc.narg(conversation_turn_count),
+    content_revision = @content_revision,
+    segmented_identity_hash = NULL,
+    segmented_identity_size = NULL,
     updated_at = now()
-WHERE owner_id = $1 AND local_id = $2
+WHERE owner_id = $1 AND local_id = $2 AND id = @expected_id
+    AND blob_key = @expected_blob_key
+    AND wrapped_data_key = @expected_wrapped_data_key
+    AND encryption_algorithm = @expected_encryption_algorithm
+    AND key_version = @expected_key_version
+    AND content_revision = @expected_content_revision
+    AND content_hash IS NOT DISTINCT FROM sqlc.narg(expected_content_hash)::text
+    AND blob_size_bytes IS NOT DISTINCT FROM sqlc.narg(expected_blob_size_bytes)::bigint
+    AND segmented_identity_hash IS NOT DISTINCT FROM sqlc.narg(expected_segmented_identity_hash)::text
+    AND segmented_identity_size IS NOT DISTINCT FROM sqlc.narg(expected_segmented_identity_size)::bigint
 RETURNING id, owner_id, local_id, title, description, visibility, model_provider,
     model_name, harness_version, session_start, session_end, turn_count, token_count,
     blob_key, blob_size_bytes, schema_version, published_at, updated_at, parent_session_id,
@@ -132,7 +153,10 @@ RETURNING id, owner_id, local_id, title, description, visibility, model_provider
     m6_lines_survived, m6_lines_total, m7_spec_word_count, m7_spec_has_examples,
     m7_spec_has_constraints, computed_at, compute_version, content_hash, license_id,
     wrapped_data_key, encryption_algorithm, key_version, accepted_request_operation_fingerprint, session_origin,
-    input_submission_count, root_session_id, session_purpose, session_relationships;
+    input_submission_count, root_session_id, session_purpose, session_relationships,
+    publish_metadata_key, publish_metadata_hash, publish_metadata_size,
+    conversation_turn_count, displayed_turn_count,
+    content_revision, segmented_identity_hash, segmented_identity_size, content_state;
 
 -- name: GetTranscriptIDByOwnerAndLocalID :one
 -- Publish-path existence probe (create vs re-publish). ID-only ON PURPOSE: the
@@ -159,8 +183,16 @@ SELECT id, owner_id, local_id, title, description, visibility, model_provider,
     m6_lines_survived, m6_lines_total, m7_spec_word_count, m7_spec_has_examples,
     m7_spec_has_constraints, computed_at, compute_version, content_hash, license_id,
     wrapped_data_key, encryption_algorithm, key_version, accepted_request_operation_fingerprint, session_origin,
-    input_submission_count, root_session_id, session_purpose, session_relationships
+    input_submission_count, root_session_id, session_purpose, session_relationships,
+    publish_metadata_key, publish_metadata_hash, publish_metadata_size,
+    conversation_turn_count, displayed_turn_count,
+    content_revision, segmented_identity_hash, segmented_identity_size, content_state
 FROM transcripts WHERE id = $1;
+
+-- name: GetTranscriptByIDForUpdate :one
+-- The content descriptor, identity, metadata object and governance axes are
+-- read under the same row lock immediately before an immutable replacement.
+SELECT * FROM transcripts WHERE id = $1 FOR UPDATE;
 
 -- name: SetAcceptedRequestOperationFingerprint :exec
 UPDATE transcripts
@@ -199,7 +231,10 @@ RETURNING id, owner_id, local_id, title, description, visibility, model_provider
     m6_lines_survived, m6_lines_total, m7_spec_word_count, m7_spec_has_examples,
     m7_spec_has_constraints, computed_at, compute_version, content_hash, license_id,
     wrapped_data_key, encryption_algorithm, key_version, accepted_request_operation_fingerprint, session_origin,
-    input_submission_count, root_session_id, session_purpose, session_relationships;
+    input_submission_count, root_session_id, session_purpose, session_relationships,
+    publish_metadata_key, publish_metadata_hash, publish_metadata_size,
+    conversation_turn_count, displayed_turn_count,
+    content_revision, segmented_identity_hash, segmented_identity_size, content_state;
 
 -- name: DeleteTranscript :exec
 DELETE FROM transcripts WHERE id = $1;
@@ -291,7 +326,10 @@ SELECT t.id, t.owner_id, t.local_id, t.title, t.description, t.visibility, t.mod
     t.m7_spec_has_constraints, t.computed_at, t.compute_version, t.content_hash, t.license_id,
     t.wrapped_data_key, t.encryption_algorithm, t.key_version,
     t.accepted_request_operation_fingerprint, t.session_origin,
-    t.input_submission_count, t.root_session_id, t.session_purpose, t.session_relationships
+    t.input_submission_count, t.root_session_id, t.session_purpose, t.session_relationships,
+    t.publish_metadata_key, t.publish_metadata_hash, t.publish_metadata_size,
+    t.conversation_turn_count, t.displayed_turn_count,
+    t.content_revision, t.segmented_identity_hash, t.segmented_identity_size, t.content_state
 FROM transcripts t
 WHERE t.owner_id = @owner_id
   AND t.project_hash = @project_hash
@@ -374,3 +412,91 @@ WHERE t.owner_id = @owner_id
   AND t.git_remote IS NOT NULL
   AND t.git_remote <> ''
 ORDER BY t.session_start ASC NULLS LAST, t.id ASC;
+
+-- name: GetOwnerTranscriptTotals :one
+-- The totals GET /users/me/stats reports over every transcript one person
+-- published: every visibility and every origin, because they are that person's
+-- own. Tokens are input plus output, as the collective's totals count them.
+-- A negative stored value (the publish contract sets no minimum on these
+-- metrics) counts as zero, so one malformed transcript cannot make a total
+-- negative and the whole response unservable.
+SELECT COUNT(*)::int AS total_transcripts,
+       COALESCE(SUM(displayed_turn_count), 0)::bigint AS total_turns,
+       COALESCE(SUM(GREATEST(duration_ms, 0)), 0)::bigint AS total_duration_ms,
+       COALESCE(SUM(GREATEST(COALESCE(tokens_in, 0), 0) + GREATEST(COALESCE(tokens_out, 0), 0)), 0)::bigint AS total_tokens
+FROM transcripts
+WHERE owner_id = $1;
+
+-- name: ListTranscriptsByOwnerLocalIDs :many
+-- The transcripts published from named sessions, each within its own owner:
+-- a session id is unique only per owner (UNIQUE (owner_id, local_id)). Read
+-- lists use it to resolve a child session's parent transcript at read time,
+-- and keep a parent only when the viewer may read it. Both columns are
+-- matched as sets, so the caller keeps only the exact (owner, session) pairs it
+-- asked for; the (owner_id, local_id) unique index serves the lookup.
+SELECT t.id, t.owner_id, t.local_id, t.visibility
+FROM transcripts t
+WHERE t.owner_id = ANY(@owner_ids::uuid[])
+  AND t.local_id = ANY(@local_ids::text[]);
+
+-- name: ListOwnersMatchingRepositoryFilter :many
+-- The owners with at least one transcript matching the transcript lists'
+-- repository filters (project name, repository, project hash), counting only
+-- transcripts the viewer may read (the read policy of
+-- ListReadableTranscriptIDs). The handler keeps only the owners the viewer may
+-- see as a profile before filtering, so a repository filter never matches a
+-- transcript whose repository is withheld from this viewer. An empty filter
+-- matches every value.
+SELECT DISTINCT t.owner_id
+FROM transcripts t
+WHERE (@project_pattern::text = '' OR t.project_name ILIKE @project_pattern::text)
+  AND (@repository_pattern::text = '' OR t.git_remote ILIKE @repository_pattern::text)
+  AND (@project_hash::text = '' OR t.project_hash = @project_hash::text)
+  AND (
+        t.visibility = 'public'
+        OR t.owner_id = sqlc.narg(viewer_id)::uuid
+        OR (t.visibility = 'shared' AND EXISTS (
+            SELECT 1 FROM transcript_shares ts
+            JOIN group_members gm ON gm.group_id = ts.group_id
+            WHERE ts.transcript_id = t.id AND ts.status = 'approved'
+              AND gm.user_id = sqlc.narg(viewer_id)::uuid
+              AND gm.role IN ('owner', 'member', 'contributor')
+        ))
+        OR EXISTS (
+            SELECT 1 FROM transcript_shares ts
+            JOIN group_members gm ON gm.group_id = ts.group_id
+            WHERE ts.transcript_id = t.id
+              AND gm.user_id = sqlc.narg(viewer_id)::uuid
+              AND gm.role = 'owner'
+        )
+      );
+
+-- name: ListReadableTranscriptIDs :many
+-- Which of the named transcripts a viewer may read, for a whole page at once.
+-- It is the transcript read policy (handler.transcriptViewAccess) in one
+-- statement: public; or the viewer owns it; or it is collective-shared with an
+-- approved share to a collective where the viewer holds an accepted role
+-- (owner, member, contributor); or the viewer owns a collective holding any
+-- share of it (the review preview). A test holds the two equal per viewer and
+-- transcript. A NULL viewer reads public transcripts only.
+SELECT t.id
+FROM transcripts t
+WHERE t.id = ANY(@transcript_ids::uuid[])
+  AND (
+        t.visibility = 'public'
+        OR t.owner_id = sqlc.narg(viewer_id)::uuid
+        OR (t.visibility = 'shared' AND EXISTS (
+            SELECT 1 FROM transcript_shares ts
+            JOIN group_members gm ON gm.group_id = ts.group_id
+            WHERE ts.transcript_id = t.id AND ts.status = 'approved'
+              AND gm.user_id = sqlc.narg(viewer_id)::uuid
+              AND gm.role IN ('owner', 'member', 'contributor')
+        ))
+        OR EXISTS (
+            SELECT 1 FROM transcript_shares ts
+            JOIN group_members gm ON gm.group_id = ts.group_id
+            WHERE ts.transcript_id = t.id
+              AND gm.user_id = sqlc.narg(viewer_id)::uuid
+              AND gm.role = 'owner'
+        )
+      );

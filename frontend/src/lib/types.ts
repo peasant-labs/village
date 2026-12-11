@@ -1,3 +1,5 @@
+import type { PublicOwner, PublicProfile } from "@/lib/publicOwner";
+import type { License, SessionOutcome, SourceFormat, VillageResolvedProject, VillageTranscript, VillageTranscriptListResponse } from "@peasant-labs/schema";
 
 /**
  * One project's resolved identity, as the server answers it.
@@ -11,12 +13,8 @@
  * arrives as `""`, never `null` — a project with no git remote is a normal
  * state, and the subtitle is simply omitted for it.
  */
-export interface ResolvedProject {
-  project_hash: string;
-  project_display_name: string;
-  project_name_source: NameSource;
-  project_remote_label: string;
-}
+/** @deprecated Import VillageResolvedProject from "@peasant-labs/schema". Alias kept for one release. */
+export type ResolvedProject = AsPlainString<VillageResolvedProject, "project_hash">;
 
 /**
  * One collective in a project page's roll-up.
@@ -45,35 +43,42 @@ export interface ProjectCollectiveRollupEntry {
  */
 export interface UserProjectPageResponse {
   project: ResolvedProject;
-  owner: User;
+  /** The project's owner, named by the URL, so always a public profile. */
+  owner: PublicProfile;
   transcripts: Transcript[];
   collectives: ProjectCollectiveRollupEntry[];
 }
 import type { SessionOrigin } from "@/lib/sessionOrigin";
 import type {
+  DiagnosticEntry,
   SessionRelationshipNavigation,
-  VillageGroup,
-  VillageGroupViewerRole,
+  VillageCollective,
+  VillageCollectiveViewerRole,
   VillageCollectiveSearchResponse,
   VillageCollectiveSearchResult,
   VillageCollectiveSubmission,
   VillageContributedCollective,
-  VillageGroupContributor,
-  VillageGroupMember,
-  VillageGroupModelBreakdown,
-  VillageGroupTranscript,
-  VillageGroupTranscriptStats,
+  VillageCollectiveContributor,
+  VillageCollectiveMember,
+  VillageCollectiveModelBreakdown,
+  VillageCollectiveTranscript,
+  VillageCollectiveTranscriptStats,
   VillageLinkedRepositoriesResponse,
   VillageLinkedRepository,
+  VillageProjectNameSource,
+  VillagePullRequestsSummary,
   VillageRepositoryCommit,
   VillageRepositoryCommitsResponse,
   VillageShareEvent,
   VillageShareEventActor,
   VillageShareStatus,
   VillageTranscriptCollective,
-  VillageUserGroup,
-  VillageUserGroupShare,
-  VillageVisibleGroup,
+  VillageTranscriptCommit,
+  VillageTranscriptCommitsResponse,
+  VillageTranscriptIntegrity,
+  VillageUserCollective,
+  VillageUserCollectiveShare,
+  VillageVisibleCollective,
 } from "@peasant-labs/schema";
 
 export interface User {
@@ -90,19 +95,23 @@ export interface User {
   // provider_username is the raw handle from the OAuth provider (suggestion).
   username_chosen: boolean;
   provider_username: string | null;
+  /** The sign-in provider the account belongs to (`github`, ...). Optional
+   *  because older fixtures and responses omit it. */
+  provider?: string;
 }
 
 /**
  * The tier a project's resolved display name came from (village backend
- * `internal/projectname.NameSource`). These routes are deliberately outside
- * the OpenAPI spec, so there is no generated TypeScript type — this is the
- * frontend's own closed, hand-declared union. Widening the server-side enum
- * without adding a member here must fail the BUILD, not silently render an
- * unstyled fallback: see {@link assertNameSourceExhaustive} for the
- * compile-time proof, and `describeNameSource` in `@/lib/format` for the one
- * live exhaustive consumer.
+ * `internal/projectname.NameSource`), re-exported from `@peasant-labs/schema`.
+ * Widening the contract enum without adding a member in `describeNameSource`
+ * must fail the BUILD, not silently render an unstyled fallback: see
+ * {@link assertNameSourceExhaustive} for the compile-time proof, and
+ * `describeNameSource` in `@/lib/format` for the one live exhaustive
+ * consumer.
+ *
+ * @deprecated Import `VillageProjectNameSource` from `"@peasant-labs/schema"`. Alias kept for one release.
  */
-export type NameSource = "override" | "consented" | "remote" | "path" | "privacy";
+export type NameSource = VillageProjectNameSource;
 
 /**
  * Compile-time exhaustiveness proof for {@link NameSource}. A `switch` over
@@ -116,9 +125,20 @@ export function assertNameSourceExhaustive(source: never): never {
   throw new Error(`unhandled NameSource: ${String(source)}`);
 }
 
-export interface Transcript {
+/**
+ * The two turn counts the server measures and derives, typed by the wire
+ * contract so a change to either moves with the schema package.
+ *
+ * `conversation_turn_count` is the user and assistant text or image turns, as
+ * the publication measured them; null when the publication did not carry the
+ * count. `displayed_turn_count` is the one count every surface prints. The
+ * server derives it from the stored and conversation counts; null means
+ * unmeasured, zero means measured none. Never recomputed here.
+ */
+type TranscriptTurnCounts = Pick<VillageTranscript, "conversation_turn_count" | "displayed_turn_count">;
+
+export interface Transcript extends TranscriptTurnCounts {
   id: string;
-  owner_id: string;
   local_id: string;
   title: string | null;
   description: string | null;
@@ -128,6 +148,8 @@ export interface Transcript {
   harness_version: string | null;
   session_start: string | null;
   session_end: string | null;
+  /** Every folded turn the publication recorded, system and tool rows included.
+   *  Stored and served; no surface prints it. */
   turn_count: number | null;
   token_count: number | null;
   blob_size_bytes: number | null;
@@ -135,10 +157,20 @@ export interface Transcript {
   published_at: string;
   updated_at: string;
   parent_session_id: string | null;
+  /** The transcript the server resolved `parent_session_id` to within the same
+   *  owner, or null when it resolved none. */
+  parent_transcript_id: string | null;
   ingested_at: string | null;
-  source_format: string | null;
+  source_format: SourceFormat | null;
   git_branch: string | null;
   git_remote: string | null;
+  /*
+   * The repository fields below (and `git_branch`, `git_remote`) are WITHHELD
+   * -- null -- when the owner is anonymous to this viewer: a repository can
+   * name its owner, and a project hash links one person's transcripts. A
+   * surface renders no project at all for such a row, never a placeholder
+   * built from an empty value.
+   */
   /**
    * A project's identity, not its name. Required at the database trust
    * boundary: `transcripts.project_hash` carries a `NOT NULL` constraint
@@ -154,38 +186,38 @@ export interface Transcript {
    * comment. A frontend value that is empty despite the type is therefore a
    * genuine contract violation, not a state to silently paper over —
    * `groupByProject` in `@/lib/format` treats it as such rather than
-   * crashing the page.
+   * crashing the page. Null only when withheld for an anonymous owner.
    */
-  project_hash: string;
+  project_hash: string | null;
   project_name: string | null;
   /**
    * The one resolved project display name every surface must render
    * (village project-identity resolver, `override > consented > remote >
    * privacy`). Never empty — the resolver always synthesises a privacy-safe
    * fallback when no other tier applies. Prefer this over `project_name`,
-   * which stays a raw, unresolved wire column.
+   * which stays a raw, unresolved wire column. Null only when withheld.
    */
-  project_display_name: string;
+  project_display_name: string | null;
   /** Which resolution tier produced {@link project_display_name}. */
-  project_name_source: NameSource;
+  project_name_source: NameSource | null;
   /**
    * `host:owner/repo` when a git remote is known, else `""`. A Go `string` on
    * the wire (`project_identity.go`'s `resolvedProject.RemoteLabel` and
    * `transcript_response.go`'s `transcriptResponse.ProjectRemoteLabel`), so
    * an unknown remote arrives as the empty string, never `null` — the two are
-   * different absences and only the empty string is one this field can carry.
+   * different absences. Null means withheld for an anonymous owner.
    */
-  project_remote_label: string;
+  project_remote_label: string | null;
   tool_call_count: number | null;
   subagent_count: number | null;
   duration_ms: number | null;
   tokens_in: number | null;
   tokens_out: number | null;
-  subagents: unknown[] | null;
-  diagnostics_warnings: string[] | null;
+  subagents: Record<string, unknown>[] | null;
+  diagnostics_warnings: DiagnosticEntry[] | null;
   diagnostics_partial: boolean | null;
   title_generated: string | null;
-  outcome: string | null;
+  outcome: SessionOutcome | null;
   files_touched: number | null;
   lines_changed: number | null;
   retry_loops: number | null;
@@ -212,7 +244,7 @@ export interface Transcript {
   computed_at: string | null;
   compute_version: number | null;
   content_hash: string | null;
-  license_id: string | null;
+  license_id: License | null;
   /**
    * Who drove the session. Discovery metadata only: an `agent` row is
    * collapsed into a labelled group instead of occupying a root-level list,
@@ -239,7 +271,7 @@ export interface TagWithCount extends Tag {
  * carry such fields; adopting the brand and the parsers in the contribute and
  * review flows is separate work.
  */
-export type AsPlainString<T, K extends keyof T> = Omit<T, K> & { [P in K]: string };
+export type AsPlainString<T, K extends keyof T> = Omit<T, K> & { [P in K]: string | Extract<T[P], null | undefined> };
 export type AsJSONNumber<T, K extends keyof T> = Omit<T, K> & { [P in K]: number };
 
 /**
@@ -251,43 +283,43 @@ export type AsJSONNumber<T, K extends keyof T> = Omit<T, K> & { [P in K]: number
  * row's counts made optional and the role is the viewer role. The two
  * pull-request check settings are optional until the server stores them.
  *
- * @deprecated Import VillageGroup, VillageUserGroup, or VillageGroupDetailRecord from "@peasant-labs/schema". Alias kept for one release.
+ * @deprecated Import VillageCollective, VillageUserCollective, or VillageCollectiveDetailRecord from "@peasant-labs/schema". Alias kept for one release.
  */
-export type Group = Omit<VillageGroup, "post_prompts_check" | "prompts_check_mode"> &
-  Partial<Pick<VillageGroup, "post_prompts_check" | "prompts_check_mode">> &
-  Partial<Pick<VillageUserGroup, "member_count" | "transcript_count">> & {
-    role: VillageGroupViewerRole;
+export type Group = Omit<VillageCollective, "post_prompts_check" | "prompts_check_mode"> &
+  Partial<Pick<VillageCollective, "post_prompts_check" | "prompts_check_mode">> &
+  Partial<Pick<VillageUserCollective, "member_count" | "transcript_count">> & {
+    role: VillageCollectiveViewerRole;
     member_since: string | null;
   };
 
 /**
- * A collective the caller may SEE, as served by `GET /groups/visible`.
+ * A collective the caller may SEE, as served by `GET /collectives/visible`.
  *
  * It is a different question from {@link Group}, which is the set the caller
  * BELONGS to. A collective admitted by the public or open rule alone carries a
  * NULL role and a NULL member_since, and a consumer must read those as "you are
  * not a member of this one" rather than as a value that failed to load.
  */
-/** @deprecated Import VillageVisibleGroup from "@peasant-labs/schema". Alias kept for one release. */
-export type VisibleGroup = VillageVisibleGroup;
+/** @deprecated Import VillageVisibleCollective from "@peasant-labs/schema". Alias kept for one release. */
+export type VisibleGroup = VillageVisibleCollective;
 
-/** @deprecated Import VillageUserGroupShare from "@peasant-labs/schema". Alias kept for one release. */
-export type UserGroupShare = VillageUserGroupShare;
+/** @deprecated Import VillageUserCollectiveShare from "@peasant-labs/schema". Alias kept for one release. */
+export type UserGroupShare = VillageUserCollectiveShare;
 
-/** @deprecated Import VillageGroupTranscriptStats from "@peasant-labs/schema". Alias kept for one release. */
-export type GroupTranscriptStats = AsJSONNumber<VillageGroupTranscriptStats, "total_duration_ms" | "total_tokens" | "total_turns">;
+/** @deprecated Import VillageCollectiveTranscriptStats from "@peasant-labs/schema". Alias kept for one release. */
+export type GroupTranscriptStats = AsJSONNumber<VillageCollectiveTranscriptStats, "total_duration_ms" | "total_tokens" | "total_turns">;
 
-/** @deprecated Import VillageGroupModelBreakdown from "@peasant-labs/schema". Alias kept for one release. */
-export type GroupModelBreakdown = VillageGroupModelBreakdown;
+/** @deprecated Import VillageCollectiveModelBreakdown from "@peasant-labs/schema". Alias kept for one release. */
+export type GroupModelBreakdown = VillageCollectiveModelBreakdown;
 
-/** @deprecated Import VillageGroupContributor from "@peasant-labs/schema". Alias kept for one release. */
-export type GroupContributor = VillageGroupContributor;
+/** @deprecated Import VillageCollectiveContributor from "@peasant-labs/schema". Alias kept for one release. */
+export type GroupContributor = VillageCollectiveContributor;
 
-/** @deprecated Import VillageGroupMember from "@peasant-labs/schema". Alias kept for one release. */
-export type GroupMember = VillageGroupMember;
+/** @deprecated Import VillageCollectiveMember from "@peasant-labs/schema". Alias kept for one release. */
+export type GroupMember = VillageCollectiveMember;
 
-/** @deprecated Import VillageGroupTranscript from "@peasant-labs/schema". Alias kept for one release. */
-export type GroupTranscript = AsPlainString<VillageGroupTranscript, "project_hash">;
+/** @deprecated Import VillageCollectiveTranscript from "@peasant-labs/schema". Alias kept for one release. */
+export type GroupTranscript = AsPlainString<VillageCollectiveTranscript, "project_hash">;
 
 interface TranscriptShare {
   group_id: string;
@@ -300,7 +332,7 @@ interface EnrichedTranscriptShare {
   group_id: string;
   group_name: string;
   acceptance_mode: "open" | "verified_only" | "curated";
-  status: string;
+  status: VillageShareStatus;
   shared_at: string;
 }
 
@@ -310,6 +342,17 @@ export interface UserOrg {
   avatar_url: string | null;
   visible: boolean;
   fetched_at: string;
+}
+
+/**
+ * One organization as a PUBLIC profile reports it: only the fields a visitor
+ * may see. There is no `visible` because the server sends only visible rows,
+ * and no `fetched_at` because when village last asked GitHub is the owner's
+ * business.
+ */
+export interface UserPublicOrg {
+  org_login: string;
+  avatar_url: string | null;
 }
 
 /** @deprecated Import VillageCollectiveSearchResult from "@peasant-labs/schema". Alias kept for one release. */
@@ -346,20 +389,11 @@ export type RepositoryCommitsResponse = VillageRepositoryCommitsResponse;
  * Note the camelCase wire shape — distinct from the snake_case
  * {@link RepositoryCommit} returned by the repository commits endpoint.
  */
-export interface TranscriptCommit {
-  sha: string;
-  message: string | null;
-  authorName: string | null;
-  authorEmail: string | null;
-  authoredAt: string | null;
-  committedAt: string | null;
-  /** Ordinal position of the commit within the session (0-based). */
-  order: number;
-}
+/** @deprecated Import VillageTranscriptCommit from "@peasant-labs/schema". Alias kept for one release. */
+export type TranscriptCommit = VillageTranscriptCommit;
 
-export interface TranscriptCommitsResponse {
-  commits: TranscriptCommit[];
-}
+/** @deprecated Import VillageTranscriptCommitsResponse from "@peasant-labs/schema". Alias kept for one release. */
+export type TranscriptCommitsResponse = VillageTranscriptCommitsResponse;
 
 export interface Attestation {
   id: string;
@@ -368,8 +402,8 @@ export interface Attestation {
   attestation_type: "used_in_training" | "referenced" | "evaluated" | "deployed";
   note: string | null;
   created_at: string;
-  attester_username: string;
-  attester_avatar: string | null;
+  /** Who attested, as the server resolved them for this viewer. */
+  attester: PublicOwner;
 }
 
 interface AttestationSummary {
@@ -380,61 +414,48 @@ interface AttestationSummary {
 }
 
 /**
- * What a list needs to know about the person a row belongs to.
- *
- * Narrower than the account record on purpose. Three endpoints answer with a
- * transcript and its author, and they do not agree on how much of that author
- * they send: the transcripts list sends a whole account, a collective's browse
- * page sends a handle, an avatar and a discoverability flag. Naming only the
- * four facts a ROW draws is what lets both be listed by this one component
- * without either inventing an account it was never sent.
- */
-export interface TranscriptRowOwner {
-  id: string;
-  github_username: string;
-  avatar_url: string | null;
-  /** Absent is not the same as false: a response that does not carry the flag
-   *  has not said this person opted out, and {@link resolveAttribution} treats
-   *  only an explicit `false` as an opt-out. */
-  is_discoverable?: boolean;
-}
-
-/**
  * One row of a transcript list: a transcript, whose it is, and where it is
  * shared. Every list in this app is a list of these.
  */
 export interface TranscriptRow {
   transcript: Transcript;
-  owner: TranscriptRowOwner;
-  shares?: { group_name: string }[];
+  /** The owner as the server resolved them for this viewer. */
+  owner: PublicOwner;
+  /** The contract allows a null shares array; a reader treats null as none. */
+  shares?: { group_name: string }[] | null;
 }
 
 export interface TranscriptListItem {
   transcript: Transcript;
   tags: Tag[];
-  owner: User;
-  shares?: EnrichedTranscriptShare[];
-  attestations?: AttestationSummary[];
+  owner: PublicOwner;
+  /** The contract allows null for either collection; a reader treats null as
+   *  none. */
+  shares?: EnrichedTranscriptShare[] | null;
+  attestations?: AttestationSummary[] | null;
+  /** The pull requests this row is attached to that the caller may read: how
+   *  many, and up to three of the newest. Absent on a row from a server that
+   *  predates the summary, which a reader treats as none. */
+  pull_requests?: VillagePullRequestsSummary;
 }
 
-export interface TranscriptListResponse {
-  transcripts: TranscriptListItem[];
-  total: number;
-  /**
-   * How many agent-driven sessions the SAME filters match. The listed rows
-   * never include them, so this is what the collapsed group counts.
-   */
-  agent_total: number;
-  page: number;
-  limit: number;
-}
+/**
+ * One page of the transcript list, derived from the contract rather than
+ * mirrored here: this type IS `schema.VillageTranscriptListResponse`, so a
+ * renamed or dropped field fails the frontend build instead of drifting from
+ * the served document. The explicit page values are held to the request by the
+ * query guard, and the view keeps `TranscriptListItem` for the row shape the
+ * app renders (the contract's row is a superset of it).
+ */
+export type TranscriptListResponse = VillageTranscriptListResponse;
 
 export interface TranscriptDetailResponse {
   transcript: Transcript;
   tags: Tag[];
   shares: TranscriptShare[];
   enriched_shares: EnrichedTranscriptShare[];
-  owner: User;
+  /** The owner as the server resolved them for this viewer. */
+  owner: PublicOwner;
   attestations?: Attestation[];
   /**
    * The viewer's authorized current-target navigation for the child's stored
@@ -444,6 +465,9 @@ export interface TranscriptDetailResponse {
    * `adaptTranscript` cooks it into the view.
    */
   relationshipNavigation?: SessionRelationshipNavigation[];
+  /** Present only when the server flagged this transcript and the viewer may
+   *  see the flag. */
+  integrity?: VillageTranscriptIntegrity;
 }
 
 /**
@@ -459,8 +483,8 @@ export interface TranscriptDetailResponse {
  *    one transcript withdrawn and resubmitted twice is two withdrawals.
  * Any surface rendering these numbers side by side has to say which unit each
  * one measures, or they read as comparable when they are not. See
- * {@link CONTRIBUTION_COUNTER_EXPLANATION} in `@/lib/shareEvents` for the one
- * place that wording is declared.
+ * {@link CONTRIBUTION_COUNTER_LABELS} in `@/lib/shareEvents`, where each label
+ * names its unit.
  *
  * `withdrawn_attempt_count` groups the two withdrawal outcomes (`retracted`,
  * the owner's own act; `revoked`, the collective's) into ONE counter. That
@@ -486,10 +510,9 @@ export type TranscriptCollective = VillageTranscriptCollective;
 
 /**
  * The outcome recorded on one share event (village backend
- * `transcript_share_attempts.status`). These profile routes are deliberately
- * outside the OpenAPI spec, so there is no generated TypeScript type — this is
- * the frontend's own closed, hand-declared union, and
- * {@link assertShareEventStatusExhaustive} is its compile-time proof.
+ * `transcript_share_attempts.status`), now typed by the schema package as
+ * {@link VillageShareStatus}; {@link assertShareEventStatusExhaustive}
+ * provides a compile-time exhaustiveness check for callers.
  *
  * `retracted` (the owner withdrew) and `revoked` (the collective removed) are
  * distinct terminal states, distinct from each other AND from `rejected`.
@@ -548,7 +571,7 @@ export type ShareEvent = VillageShareEvent;
  *
  * This is EVERY pair the owner has ever had with the collective, including a
  * pair whose every event ended in a withdrawal and so has no row left in the
- * legacy current-state list (`GET /groups/{id}/my-shares`). A fully-withdrawn
+ * legacy current-state list (`GET /collectives/{id}/my-shares`). A fully-withdrawn
  * pair still appears here, carrying its latest ({@link status},
  * {@link event_num}, {@link recorded_at}) — the same fields the events
  * endpoint's last row would show for it. This is deliberately NOT the

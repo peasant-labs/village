@@ -4,15 +4,17 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
+	"encoding/base64"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
-	"gopkg.in/yaml.v3"
+	"github.com/peasant-labs/schema"
 
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 	"github.com/peasant-labs/village/backend/internal/projectname"
@@ -31,6 +33,12 @@ type transcriptResponseContract struct {
 	SourceRow             map[string]any                `yaml:"source_row"`
 	ResolvedProjectFields map[string]string             `yaml:"resolved_project_fields"`
 	ConditionalValidators []conditionalValidatorFixture `yaml:"conditional_validators"`
+	// ReadTimeFields are resolved per viewer at read time by the route, not
+	// projected from the row; a bare composition serves them null.
+	ReadTimeFields []string `yaml:"read_time_fields"`
+	// JSONColumnFields are stored JSON documents; the response serves the
+	// decoded document, not the base64 form of its bytes.
+	JSONColumnFields []string `yaml:"json_column_fields"`
 }
 
 type mountedPathFixture struct {
@@ -102,18 +110,12 @@ type conditionalValidatorFixture struct {
 
 func loadTranscriptResponseContract(t *testing.T) transcriptResponseContract {
 	t.Helper()
-	var fixture transcriptResponseContract
-	decoder := yaml.NewDecoder(bytes.NewReader(transcriptResponseContractYAML))
-	decoder.KnownFields(true)
-	if err := decoder.Decode(&fixture); err != nil {
+	fixture, err := decodeFixtureDocument[transcriptResponseContract](transcriptResponseContractYAML)
+	if err != nil {
 		t.Fatalf("decode transcript response contract fixture: %v", err)
 	}
-	var trailing any
-	if err := decoder.Decode(&trailing); err != io.EOF {
-		t.Fatalf("transcript response contract must contain exactly one YAML document; got %v", err)
-	}
-	if len(fixture.AllowedFields) != 62 || len(fixture.DeniedFields) != 4 || len(fixture.FutureInternalFields) != 3 || len(fixture.MountedPaths) != 5 || len(fixture.OwnerFields) != 3 || len(fixture.ConditionalValidators) != 4 {
-		t.Fatalf("transcript response contract counts = allowed %d, denied %d, paths %d, owner %d, validators %d; want 62/4/5/3/4", len(fixture.AllowedFields), len(fixture.DeniedFields), len(fixture.MountedPaths), len(fixture.OwnerFields), len(fixture.ConditionalValidators))
+	if len(fixture.AllowedFields) != 63 || len(fixture.DeniedFields) != 5 || len(fixture.FutureInternalFields) != 3 || len(fixture.MountedPaths) != 5 || len(fixture.OwnerFields) != 2 || len(fixture.ConditionalValidators) != 4 || len(fixture.JSONColumnFields) != 2 {
+		t.Fatalf("transcript response contract counts = allowed %d, denied %d, paths %d, owner %d, validators %d; want 63/5/5/2/4", len(fixture.AllowedFields), len(fixture.DeniedFields), len(fixture.MountedPaths), len(fixture.OwnerFields), len(fixture.ConditionalValidators))
 	}
 	return fixture
 }
@@ -161,7 +163,15 @@ func TestTranscriptResponseContractExact(t *testing.T) {
 				if err := json.Unmarshal(groupJSON, &groupRow); err != nil {
 					t.Fatalf("decode public-group fixture into production query row: %v", err)
 				}
-				responseValue = groupTranscriptFromRow(groupRow)
+				ownerJSON, err := json.Marshal(fixture.OwnerValues["owner"])
+				if err != nil {
+					t.Fatalf("marshal public-group owner fixture: %v", err)
+				}
+				var owner schema.VillagePublicOwner
+				if err := json.Unmarshal(ownerJSON, &owner); err != nil {
+					t.Fatalf("decode public-group owner fixture: %v", err)
+				}
+				responseValue = groupTranscriptFromRow(groupRow, owner)
 			default:
 				t.Fatalf("unknown mounted response fixture path %q; add its production composition explicitly", mountedPath.Name)
 			}
@@ -180,7 +190,7 @@ func assertMountedResponseValues(t *testing.T, fixture transcriptResponseContrac
 	if err := json.Unmarshal(payload, &response); err != nil {
 		t.Fatalf("decode %s production response composition: %v", mountedPath.Name, err)
 	}
-	wantCount := len(want) + len(requiredResolvedProjectFields)
+	wantCount := len(want) + len(requiredResolvedProjectFields) + len(fixture.ReadTimeFields)
 	if mountedPath.Shape == "flat_group" {
 		wantCount += len(fixture.OwnerFields)
 	}
@@ -196,6 +206,13 @@ func assertMountedResponseValues(t *testing.T, fixture transcriptResponseContrac
 		wantJSON, err := json.Marshal(fixture.SourceRow[field])
 		if err != nil {
 			t.Fatalf("marshal source value for %s: %v", field, err)
+		}
+		if slices.Contains(fixture.JSONColumnFields, field) {
+			encoded, _ := fixture.SourceRow[field].(string)
+			wantJSON, err = base64.StdEncoding.DecodeString(encoded)
+			if err != nil || !json.Valid(wantJSON) {
+				t.Fatalf("source value for JSON column %s must be base64 of a JSON document: %v", field, err)
+			}
 		}
 		if !bytes.Equal(got, wantJSON) {
 			t.Errorf("%s field %q = %s; want source-distinguishing value %s", mountedPath.Name, field, got, wantJSON)
@@ -245,12 +262,24 @@ func assertMountedResponseValues(t *testing.T, fixture transcriptResponseContrac
 		if err != nil {
 			t.Fatalf("marshal owner source value for %s: %v", field, err)
 		}
-		if !bytes.Equal(got, wantJSON) {
+		var gotValue, wantValue any
+		if err := json.Unmarshal(got, &gotValue); err != nil {
+			t.Fatalf("decode %s owner field %q: %v", mountedPath.Name, field, err)
+		}
+		if err := json.Unmarshal(wantJSON, &wantValue); err != nil {
+			t.Fatalf("decode owner fixture value for %s: %v", field, err)
+		}
+		if !reflect.DeepEqual(gotValue, wantValue) {
 			t.Errorf("%s owner field %q = %s; want %s", mountedPath.Name, field, got, wantJSON)
 		}
 	}
+	for _, field := range fixture.ReadTimeFields {
+		if got, ok := response[field]; !ok || string(got) != "null" {
+			t.Errorf("%s read-time field %q = %s, want present and null in a bare composition", mountedPath.Name, field, got)
+		}
+	}
 	for field := range response {
-		if !want[field] && !containsString(fixture.OwnerFields, field) && !containsString(requiredResolvedProjectFields, field) {
+		if !want[field] && !containsString(fixture.OwnerFields, field) && !containsString(requiredResolvedProjectFields, field) && !containsString(fixture.ReadTimeFields, field) {
 			t.Errorf("%s response exposed unexpected field %q", mountedPath.Name, field)
 		}
 	}

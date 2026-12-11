@@ -69,7 +69,10 @@ function buildSessionDetail(c: TitleHeroAndBreadcrumbCase): SessionDetailPayload
   };
 }
 
-async function renderCase(c: TitleHeroAndBreadcrumbCase): Promise<{ transcriptID: string }> {
+async function renderCase(
+  c: TitleHeroAndBreadcrumbCase,
+  options: { signedIn?: boolean } = {},
+): Promise<{ transcriptID: string }> {
   const transcriptID = `transcript-${c.name}`;
   const detail = buildSessionDetail(c);
   const metadata: MountedRouteTranscriptMetadata = {
@@ -84,8 +87,14 @@ async function renderCase(c: TitleHeroAndBreadcrumbCase): Promise<{ transcriptID
     owner: { id: "fixture-owner" },
     enriched_shares: [],
   };
-  installRESTFixture(transcriptID, metadata, detail, "title-hero-and-breadcrumb");
-  await renderProductionRoute(transcriptID);
+  installRESTFixture(
+    transcriptID,
+    metadata,
+    detail,
+    "title-hero-and-breadcrumb",
+    options.signedIn ? { id: "fixture-reader", github_username: "fixture-reader", orgs: [] } : undefined,
+  );
+  await renderProductionRoute(transcriptID, "", { signedIn: options.signedIn });
   await waitFor(() => expect(document.querySelector(".txn-title")).not.toBeNull());
   return { transcriptID };
 }
@@ -100,6 +109,9 @@ describe("mounted production transcript route: stored title hero", () => {
       await renderCase(c);
       const hero = document.querySelector(".txn-title");
       expect(hero?.textContent).toBe(c.expectedHeroTitle);
+      // The transcript is the whole page, so its title is the page's one h1.
+      expect(hero?.tagName).toBe("H1");
+      expect(document.querySelectorAll("h1")).toHaveLength(1);
     });
   }
 });
@@ -109,7 +121,9 @@ describe("mounted production transcript route: routable breadcrumb", () => {
     // Independent of the title assertion above — reverting only the
     // hardcoded /projects hrefs must fail only this test.
     it(c.name, async () => {
-      const { transcriptID } = await renderCase(c);
+      // Signed in, so the trail's crumbs are links (signed out they are plain
+      // text: `transcript-context.yaml`'s signed-out cases).
+      await renderCase(c, { signedIn: true });
 
       // Every href must resolve to a real village route, and specifically
       // none may start with the removed, always-404ing /projects prefix
@@ -122,31 +136,15 @@ describe("mounted production transcript route: routable breadcrumb", () => {
         expect(href?.startsWith("/projects")).toBe(false);
       }
 
-      // Two links now: the explore crumb, and the project crumb, which the app
-      // requires to navigate to /users/{username}/projects/{projectHash}.
+      // These fixtures open the transcript with no context, in no
+      // collective: the trail is home, project, then the current title.
+      const crumbs = [...nav!.querySelectorAll(".link, .cur")].map((crumb) => crumb.textContent);
+      expect(crumbs).toEqual(["home", c.expectedProjectCrumbLabel, c.expectedHeroTitle]);
+      // The project remains a real exit to its page.
       const crumbAnchors = [...nav!.querySelectorAll("a")];
-      expect(crumbAnchors).toHaveLength(2);
-      // Discovery has its own address. `/` is the signed-in person's home, so
-      // the crumb that says "explore" must lead to the explore route itself.
-      expect(crumbAnchors[0]?.getAttribute("href")).toBe("/explore");
-      expect(crumbAnchors[0]?.textContent).toBe("explore");
-
-      expect(crumbAnchors[1]?.getAttribute("href")).toBe(expectedProjectHref);
+      expect(crumbAnchors.map((a) => a.getAttribute("href"))).toEqual(["/", expectedProjectHref]);
       expect(crumbAnchors[1]?.textContent).toBe(c.expectedProjectCrumbLabel);
 
-      // No crumb renders as a dead, unlinked label any more: the middle
-      // crumb is now always an anchor (asserted above), never a `span.link`.
-      const deadProjectCrumbs = [...nav!.querySelectorAll("span.link")];
-      expect(deadProjectCrumbs).toHaveLength(0);
-
-      // Last crumb reads the RAW stored title (trimmed, truncated) — not
-      // the hero's overlaid "Untitled transcript" placeholder — falling
-      // back to the short VILLAGE transcript id only when the stored title
-      // is empty.
-      const lastCrumbs = [...nav!.querySelectorAll("span.cur")];
-      expect(lastCrumbs).toHaveLength(1);
-      const expectedLast = c.expectedCrumbUsesShortId ? transcriptID.slice(0, 8) : c.expectedCrumbLastLabel;
-      expect(lastCrumbs[0]?.textContent).toBe(expectedLast);
     });
   }
 });

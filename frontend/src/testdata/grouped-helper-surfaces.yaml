@@ -7,7 +7,7 @@
 #     reaches its grouped exit.
 #
 # The routes under test are the REAL production routes (the discovery page, the
-# profile route and the project route) with the REAL grouped query hooks; only
+# home route, profile route and project route) with the REAL grouped query hooks; only
 # HTTP is controlled. Everything a case asserts — the page size, the grouped
 # total, the later group and its member — is declared here.
 

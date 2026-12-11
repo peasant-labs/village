@@ -1,16 +1,16 @@
 /* Screenshot the signed-in home surface on the REAL root route (`/`).
 
    Build provenance is asserted BEFORE any PNG is written: the served page must
-   carry the home surface, the two section headings in order, and project rows
-   whose links are keyed on the 64-character project hash. All of that exists
-   only in this change, so a stale server, or one serving another worktree,
-   fails with a nonzero exit instead of producing a misleading capture.
+   carry the home surface, the transcripts table, and project links in its rows
+   keyed on the 64-character project hash. A stale server, or one serving
+   another worktree, fails with a nonzero exit instead of producing a
+   misleading capture.
 
    Computed styles are read from the live DOM as well, because a scaled PNG
-   cannot tell two close token values apart: the run reports the session-count
-   text's computed font-family, font-variant-numeric (tabular figures are
-   load-bearing beside a name of any length) and border-radius (the design
-   system is square everywhere).
+   cannot tell two close token values apart: the run reports the count line's
+   computed font-family, font-variant-numeric (tabular figures are load-bearing
+   for a count that changes as rows load) and border-radius (the design system
+   is square everywhere).
 
    The `failure` mode captures the OTHER answer the page owes: the owner-scoped
    list request failed, so the page must show the failure surface and a retry,
@@ -19,7 +19,8 @@
    renders "nothing published yet" on a failed request cannot produce a PNG.
 
    env:
-     HOME_SHOOT_MODE surface arm: `home` (default), `failure`, or `no-handle`
+     HOME_SHOOT_MODE surface arm: `home` (default), `failure`, `no-handle`,
+                     `helpers`, or `turns` (with MOCK_TURN_COUNTS=1 on the mock)
      VILLAGE_URL     app URL (default http://localhost:3000/)
      CHROME_PATH     Chrome/Chromium binary (required)
      PUPPETEER_CORE  explicit module path to puppeteer-core (optional)
@@ -28,13 +29,24 @@
 import { mkdirSync, statSync } from 'node:fs'
 import { SurfaceGate } from './surface-gate.mjs'
 import { applyDeterminism } from './determinism.mjs'
+// The page's own test ids and Library view names. Both modules import nothing
+// from the app, so Node loads the TypeScript source directly (it strips the
+// types) and this script cannot drift from what the page renders and stores.
+import { HomeTestId } from '../../src/app/homeTestId.ts'
+import {
+  ALL_VILLAGE_COLUMNS,
+  ColumnId,
+  GROUP_BY_URL_PARAM,
+  GroupBy,
+  HOME_VIEW_STORAGE_KEY,
+} from '../../src/lib/homeViewSets.ts'
 const puppeteer = (await import(process.env.PUPPETEER_CORE || 'puppeteer-core')).default
 
 const CHROME = process.env.CHROME_PATH
 const URL = process.env.VILLAGE_URL || 'http://localhost:3000/'
 const theme = process.argv[2] || 'dark'
 const MODE = process.env.HOME_SHOOT_MODE || 'home'
-const MODES = ['home', 'failure', 'no-handle', 'helpers']
+const MODES = ['home', 'failure', 'no-handle', 'helpers', 'turns']
 if (!MODES.includes(MODE)) {
   console.error(`ERROR [home-shoot.mjs] HOME_SHOOT_MODE=${MODE} is not one of ${MODES.join(', ')}.`)
   process.exit(1)
@@ -52,7 +64,7 @@ if (!CHROME) {
 const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', defaultViewport: { ...BASE_VP } })
 const page = await browser.newPage()
 // The root route serves home only to a signed-in visitor; without the cookie
-// the capture would be the discovery list, which is a different surface.
+// the capture would be the sign-in page, which is a different surface.
 await page.setCookie({ name: 'peasant_token', value: 'demo-token', domain: 'localhost', path: '/' })
 await applyDeterminism(page)
 const errs = []
@@ -166,7 +178,7 @@ if (MODE === 'no-handle') {
       alertExcludesControl: alert != null && alert.querySelector('button') == null,
       shimmer: document.querySelectorAll('.animate-shimmer').length,
       emptyState: document.querySelector('[data-testid="home-empty-state"]') != null,
-      rows: document.querySelectorAll('[data-testid="home-project-row"]').length,
+      rows: document.querySelectorAll('[data-testid="home-transcript-row"]').length,
     }
   })
   // The point of the surface: it TERMINATES. A shimmer still on screen would
@@ -241,8 +253,8 @@ if (MODE === 'failure') {
       alertExcludesControl: alert != null && alert.querySelector('button') == null,
       retry,
       emptyState: document.querySelector('[data-testid="home-empty-state"]') != null,
-      rows: document.querySelectorAll('[data-testid="home-project-row"]').length,
-      recentList: document.querySelector('[data-testid="home-recent-sessions"]') != null,
+      rows: document.querySelectorAll('[data-testid="home-transcript-row"]').length,
+      recentList: document.querySelector('[data-testid="home-transcripts"]') != null,
     }
   })
   // The whole point of the surface: a failed request is NOT an empty library,
@@ -253,7 +265,7 @@ if (MODE === 'failure') {
     shape.emptyState ||
     shape.rows !== 0 ||
     shape.recentList ||
-    !shape.alertText.includes('Failed to load your sessions') ||
+    !shape.alertText.includes('your transcripts could not be loaded') ||
     !shape.alertText.includes('not an empty library') ||
     !shape.alertExcludesControl ||
     shape.retry.length === 0
@@ -346,7 +358,7 @@ if (MODE === 'helpers') {
     const root = document.querySelector(sel)
     return {
       label: (root?.querySelector('[data-testid="helper-group-label"]')?.textContent ?? '').trim(),
-      ownerLink: document.querySelector('[data-testid="home-recent-sessions"] a[href^="/transcripts/"]')?.getAttribute('href') ?? null,
+      ownerLink: document.querySelector('[data-testid="home-transcripts"] a[href^="/transcripts/"]')?.getAttribute('href') ?? null,
       contextStatus: document.body.textContent.includes('owner is unavailable'),
       memberLinks: root?.querySelectorAll('a.helper-thread-open').length ?? 0,
     }
@@ -406,20 +418,126 @@ if (MODE === 'helpers') {
 
   await page.evaluate(() => window.scrollTo(0, 0))
   await pause(150)
-  const panelEl = await page.$('[data-testid="home-recent-sessions"]')
+  const panelEl = await page.$('[data-testid="home-transcripts"]')
   const panelBox = await panelEl.boundingBox()
   if (!panelBox || panelBox.width < 4 || panelBox.height < 4) {
-    await fail(`ERROR [home-shoot.mjs] the recent-sessions panel resolved to a blank box at ${URL}.`, 1)
+    await fail(`ERROR [home-shoot.mjs] the transcripts table resolved to a blank box at ${URL}.`, 1)
   }
   const file = `${out}/village-home-helpers.png`
   await panelEl.screenshot({ path: file, captureBeyondViewport: true })
   const r = await gate.assert('village-home-helpers', file, {
-    sel: '[data-testid="home-recent-sessions"]',
+    sel: '[data-testid="home-transcripts"]',
     where: 'home-shoot.mjs',
   })
   console.log('shot', 'village-home-helpers'.padEnd(30), `${Math.round(panelBox.width)}x${Math.round(panelBox.height)}`.padEnd(11), `nonbg=${(r.nonbgRatio * 100).toFixed(1)}% colors=${r.distinctColors} ${(statSync(file).size / 1024).toFixed(1)}KB`)
   console.log('helpers provenance:', JSON.stringify({ before, opened }))
   console.log('computed helper-group count style:', JSON.stringify(groupStyle))
+  console.log('console errors:', errs.length ? errs.slice(0, 6) : 'none')
+  await browser.close()
+  process.exit(0)
+}
+
+if (MODE === 'turns') {
+  /* Which turn count the table prints. The turns column is not in the default
+     view, so the arm arranges the table the way a person would (every column,
+     one flat list) through the same stored view the page reads, then reloads.
+
+     The mock serves rows whose stored count and displayed count differ, plus a
+     row with no count. The arm refuses to write a PNG unless the measured rows
+     print the DISPLAYED count and the unmeasured row prints no number: a build
+     that still printed the stored count would produce a capture that looks
+     right and evidences the wrong thing. */
+  await page.evaluate(
+    (key, view) => localStorage.setItem(key, view),
+    HOME_VIEW_STORAGE_KEY,
+    // A closed value serializes as its wire, the form the page stores.
+    JSON.stringify({ columns: ALL_VILLAGE_COLUMNS, collapsed: [] }),
+  )
+  const flat = new globalThis.URL(URL)
+  flat.searchParams.set(GROUP_BY_URL_PARAM, GroupBy.None.wire)
+  await page.goto(flat.href, { waitUntil: 'networkidle0' })
+  const tableSel = `[data-testid="${HomeTestId.Transcripts.wire}"] table`
+  const table = await waitFor(tableSel)
+  if (!table) {
+    await fail(
+      `ERROR [home-shoot.mjs] the home table never mounted at ${flat.href}.
+  What failed: no element matches ${tableSel}.
+  Why: the served build does not render the home table, or the visitor is not signed in.
+  Where: home-shoot.mjs turns-arm readiness wait.
+  Means: the capture would not show the turns column.
+  Fix: start the home mock with MOCK_TURN_COUNTS=1, rebuild from this worktree, and retry.`,
+      2,
+    )
+  }
+  // What the mock serves, restated as what each row must print. `stored` is the
+  // number a build that ignored the displayed count would print instead.
+  const expectRows = [
+    { title: 'Publish wizard: consent and receipt copy', prints: '38', stored: '212' },
+    { title: 'Observed model on the session stats', prints: '1,312', stored: '4,812' },
+    { title: 'Governance audit trigger, fail closed', prints: 'not counted', stored: null },
+    { title: 'Group a project contribution by session', prints: '24', stored: null },
+  ]
+  // The column is the one the page declares as `ColumnId.Turns`; its header
+  // carries that member's label.
+  const cells = await page.evaluate((tableSel, rowTitleSel, turnsLabel) => {
+    const root = document.querySelector(tableSel)
+    const column = [...root.querySelectorAll('thead th')].findIndex(
+      (th) => (th.textContent ?? '').trim() === turnsLabel,
+    )
+    return {
+      column,
+      rows: [...root.querySelectorAll('tr[data-row-kind="row"]')].map((tr) => {
+        const cell = column < 0 ? null : tr.children[column]
+        // The shared table wraps a numeric cell's value; the figures are styled
+        // on that wrapper, so that is the element whose style is read.
+        const figures = cell?.firstElementChild ?? cell
+        return {
+          title: (tr.querySelector(rowTitleSel)?.textContent ?? '').trim(),
+          text: (cell?.textContent ?? '').trim(),
+          fontVariantNumeric: figures ? getComputedStyle(figures).fontVariantNumeric : null,
+          textAlign: cell ? getComputedStyle(cell).textAlign : null,
+        }
+      }),
+    }
+  }, tableSel, `[data-testid="${HomeTestId.TranscriptRow.wire}"] > a`, ColumnId.Turns.label)
+  const wrong = expectRows.filter((want) => {
+    const got = cells.rows.find((row) => row.title === want.title)
+    return got == null || got.text !== want.prints
+  })
+  // A count must sit in tabular figures, or a column of them does not line up.
+  const untabular = cells.rows.filter(
+    (row) => /^\d/.test(row.text) && !/tabular-nums/.test(row.fontVariantNumeric ?? ''),
+  )
+  if (cells.column < 0 || wrong.length > 0 || untabular.length > 0) {
+    await fail(
+      `ERROR [home-shoot.mjs] the turns column does not print the count the server chose for display.
+  What failed: expected ${JSON.stringify(expectRows.map(({ title, prints }) => ({ title, prints })))}; rendered ${JSON.stringify(cells)}.
+  Why: the served build prints the stored count (${expectRows.map((r) => r.stored).filter(Boolean).join(', ')}), the mock is not serving differing counts, or a count lost its tabular figures.
+  Where: home-shoot.mjs turns-arm build-provenance check.
+  Means: the capture would evidence the wrong count, or a build from another worktree.
+  Fix: restart the mock with MOCK_TURN_COUNTS=1, rebuild and restart the server from this worktree, then retry.`,
+      2,
+    )
+  }
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await pause(150)
+  const body = await page.$('body')
+  const bodyBox = await body.boundingBox()
+  if (!bodyBox || bodyBox.width < 4 || bodyBox.height < 4) {
+    await fail(`ERROR [home-shoot.mjs] body resolved to a blank box at ${flat.href}.`, 1)
+  }
+  const file = `${out}/village-home-turns.png`
+  await body.screenshot({ path: file, captureBeyondViewport: true })
+  const r = await gate.assert('village-home-turns', file, { sel: 'body', where: 'home-shoot.mjs' })
+  const tableFile = `${out}/village-home-turns-table.png`
+  await table.screenshot({ path: tableFile })
+  await gate.assert('village-home-turns-table', tableFile, {
+    sel: tableSel,
+    where: 'home-shoot.mjs',
+  })
+  console.log('shot', 'village-home-turns'.padEnd(26), `${Math.round(bodyBox.width)}x${Math.round(bodyBox.height)}`.padEnd(11), `nonbg=${(r.nonbgRatio * 100).toFixed(1)}% colors=${r.distinctColors} ${(statSync(file).size / 1024).toFixed(1)}KB`)
+  console.log('shot', 'village-home-turns-table'.padEnd(26), `${(statSync(tableFile).size / 1024).toFixed(1)}KB`)
+  console.log('turns column:', JSON.stringify(cells))
   console.log('console errors:', errs.length ? errs.slice(0, 6) : 'none')
   await browser.close()
   process.exit(0)
@@ -432,30 +550,27 @@ if (!ready) {
   What failed: no [data-testid="home-page"] element appeared after the app loaded.
   Why: the served build predates this change, the visitor is not signed in, or NEXT_PUBLIC_API_URL points at a backend that does not answer /auth/me.
   Where: home-shoot.mjs surface readiness wait.
-  Means: the capture would be the discovery list or a loading skeleton.
+  Means: the capture would be the sign-in page or a loading skeleton.
   Fix: start the home mock REST server, point NEXT_PUBLIC_API_URL at it, set the auth cookie, and retry.`,
     2,
   )
 }
 
-// Build provenance: the two sections, in order, and hash-keyed project links.
+// Build provenance: the transcripts table, and hash-keyed project links in its rows.
 const provenance = await page.evaluate(() => {
-  const home = document.querySelector('[data-testid="home-page"]')
-  const order = [...home.querySelectorAll('[data-testid]')]
-    .map((e) => e.getAttribute('data-testid'))
-    .filter((id) => id === 'home-recent-sessions' || id === 'home-projects')
-  const rows = [...document.querySelectorAll('[data-testid="home-project-row"]')]
+  const table = document.querySelector('[data-testid="home-transcripts"] table')
+  const links = [...document.querySelectorAll('[data-testid="home-transcript-row"] .iu-session-sub a')]
   return {
-    order,
-    hrefs: rows.map((r) => r.getAttribute('href')),
+    table: table != null,
+    hrefs: links.map((a) => a.getAttribute('href')),
   }
 })
 
-if (provenance.order.join(',') !== 'home-recent-sessions,home-projects') {
+if (!provenance.table) {
   await fail(
-    `ERROR [home-shoot.mjs] the home sections are missing or out of order.
-  What failed: found [${provenance.order.join(', ')}].
-  Why: the served build does not render recent sessions above projects.
+    `ERROR [home-shoot.mjs] the transcripts table is missing.
+  What failed: no table under [data-testid="home-transcripts"].
+  Why: the served build does not render the home table.
   Where: home-shoot.mjs build-provenance check.
   Means: the capture would not show the surface under review.
   Fix: rebuild and restart the server from this worktree, then retry.`,
@@ -465,28 +580,27 @@ if (provenance.order.join(',') !== 'home-recent-sessions,home-projects') {
 const hashKeyed = provenance.hrefs.length > 0 && provenance.hrefs.every((h) => /\/projects\/[0-9a-f]{64}$/.test(h ?? ''))
 if (!hashKeyed) {
   await fail(
-    `ERROR [home-shoot.mjs] the project rows are absent or not keyed on a project hash.
+    `ERROR [home-shoot.mjs] the project links are absent or not keyed on a project hash.
   What failed: hrefs ${JSON.stringify(provenance.hrefs)}.
-  Why: the fixture served no projects, or the rows regressed to a name-keyed link.
+  Why: the fixture served no projects, or the links regressed to a name-keyed link.
   Where: home-shoot.mjs build-provenance check.
-  Means: the capture would not evidence the project list the change is about.
+  Means: the capture would not evidence the project links the rows carry.
   Fix: confirm the mock serves rows carrying project_hash, then retry.`,
     2,
   )
 }
 
-// The session count beside a project name is the surface's own token claim:
-// mono, tabular figures (so counts line up under names of any length), square.
-// Read from the live DOM and ASSERTED, not merely reported: a count that had
-// lost its font would be invisible in a scaled PNG.
+// The count line under the table is the surface's own token claim: mono,
+// tabular figures, square. Read from the live DOM and ASSERTED, not merely
+// reported: a count that had lost its font would be invisible in a scaled PNG.
 const countStyle = await assertComputed(
-  '[data-testid="home-project-row"] span.font-mono',
+  '[data-testid="home-count"] .tnum',
   {
     fontFamily: isMono,
     fontVariantNumeric: (v) => v === 'tabular-nums',
     borderRadius: isSquare,
   },
-  "the project row's session count",
+  "the table's count line",
 )
 
 await page.evaluate(() => window.scrollTo(0, 0))
@@ -512,6 +626,6 @@ const r = await gate.assert('village-home', file, { sel: 'body', where: 'home-sh
 const bytes = statSync(file).size
 
 console.log('shot', 'village-home'.padEnd(22), `${Math.round(box.width)}x${Math.round(box.height)}`.padEnd(11), `nonbg=${(r.nonbgRatio * 100).toFixed(1)}% colors=${r.distinctColors} ${(bytes / 1024).toFixed(1)}KB`)
-console.log('computed session-count style:', JSON.stringify(countStyle))
+console.log('computed count-line style:', JSON.stringify(countStyle))
 console.log('console errors:', errs.length ? errs.slice(0, 6) : 'none')
 await browser.close()

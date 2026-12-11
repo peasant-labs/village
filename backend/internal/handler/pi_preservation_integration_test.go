@@ -31,6 +31,10 @@ func (s *countedPiBlobStore) Write(ctx context.Context, id uuid.UUID, raw []byte
 	s.writes++
 	return s.TranscriptBlobStore.Write(ctx, id, raw)
 }
+func (s *countedPiBlobStore) WriteGeneration(ctx context.Context, id uuid.UUID, body, metadata []byte) (storage.BlobDescriptor, storage.ContentIdentity, *storage.MetadataObject, error) {
+	s.writes++
+	return s.TranscriptBlobStore.WriteGeneration(ctx, id, body, metadata)
+}
 func (s *countedPiBlobStore) Delete(ctx context.Context, d storage.BlobDescriptor) error {
 	s.deletes++
 	return s.TranscriptBlobStore.Delete(ctx, d)
@@ -230,16 +234,7 @@ func TestPiEncryptedPublishRewriteReadPull(t *testing.T) {
 			invalid.BlobSizeBytes = pgtype.Int8{Int64: identity.PlaintextSize(), Valid: true}
 			install := func(from, to sqlc.Transcript) {
 				t.Helper()
-				result := h.inEncryptedTx(ctx, owner, func(q Querier) error {
-					_, err := q.CompareAndSwapTranscriptBlob(ctx, sqlc.CompareAndSwapTranscriptBlobParams{
-						ID: tid, BlobKey: to.BlobKey, WrappedDataKey: to.WrappedDataKey, EncryptionAlgorithm: to.EncryptionAlgorithm, KeyVersion: to.KeyVersion, ContentHash: to.ContentHash, PlaintextSize: to.BlobSizeBytes,
-						ExpectedBlobKey: from.BlobKey, ExpectedWrappedDataKey: from.WrappedDataKey, ExpectedEncryptionAlgorithm: from.EncryptionAlgorithm, ExpectedKeyVersion: from.KeyVersion,
-					})
-					return err
-				})
-				if result.Err != nil {
-					t.Fatal(result.Err)
-				}
+				swapFixtureDescriptor(t, ctx, h.pool, tid, from, to)
 			}
 			install(row, invalid)
 			defer install(invalid, row)

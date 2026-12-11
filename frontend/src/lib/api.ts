@@ -1,6 +1,6 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://localhost/api/v1";
+import { AUTH_COOKIE } from "./authCookieName";
 
-const AUTH_COOKIE = "peasant_token";
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://localhost/api/v1";
 
 /**
  * Error thrown by {@link api} for any non-2xx response. Carries the HTTP
@@ -11,10 +11,24 @@ const AUTH_COOKIE = "peasant_token";
  */
 export class ApiError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  /** The machine-readable refusal code the body carried, when it carried a
+   *  string one (`VillageContributionErrorResponse.code`). Callers branch on it where the
+   *  status alone is ambiguous, such as two different 413s. */
+  readonly code?: string;
+  /** The refusal's per-record details, unvalidated: a caller that acts on
+   *  them parses them against the contract first. */
+  readonly details?: unknown;
+  /** Whether the body carried the server's own `error` message. A route the
+   *  server does not mount answers with the router's plain-text default, so a
+   *  404 without one is a missing route, not a missing resource. */
+  readonly fromServer: boolean;
+  constructor(status: number, message: string, body?: { error?: unknown; code?: unknown; details?: unknown }) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.fromServer = typeof body?.error === "string" && body.error !== "";
+    if (typeof body?.code === "string") this.code = body.code;
+    if (body?.details !== undefined) this.details = body.details;
   }
 }
 
@@ -50,11 +64,18 @@ export async function api<T>(
   });
 
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new ApiError(res.status, body.error || `API error: ${res.status}`);
+    // A JSON `null` body is as empty as an unparseable one.
+    const body = ((await res.json().catch(() => null)) ?? {}) as { error?: unknown; code?: unknown; details?: unknown };
+    const message = typeof body.error === "string" && body.error !== "" ? body.error : `API error: ${res.status}`;
+    throw new ApiError(res.status, message, body);
   }
 
   return res.json();
+}
+
+/** Whether this browser holds a session cookie at all (it may still be stale). */
+export function hasAuthTokenCookie(): boolean {
+  return getToken() !== null;
 }
 
 export function getAuthHeaders(): Record<string, string> {
@@ -62,7 +83,7 @@ export function getAuthHeaders(): Record<string, string> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-const AUTH_COOKIE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
+export const AUTH_COOKIE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
 
 /**
  * The auth cookie's `domain` attribute, or undefined for a host-only cookie.

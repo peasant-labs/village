@@ -18,7 +18,7 @@ import {
  * Mounted evidence for the grouped my-shares panel on the REAL collective page,
  * driven by `src/testdata/collective-grouped-my-shares.yaml`.
  *
- * The REAL `/groups/{id}` route renders through the REAL grouped query hook;
+ * The REAL `/collectives/{id}` route renders through the REAL grouped query hook;
  * only HTTP is controlled. The panel reads the grouped variant of the same
  * `my-shares` route as a supplement to the flat contributions it already read,
  * so what is proved here is:
@@ -86,7 +86,7 @@ async function linkedMember(transcriptID: string): Promise<HTMLElement> {
 
 for (const testCase of fixtures.cases) {
   it(testCase.name, async () => {
-    installGroupRouteREST({
+    const requests = installGroupRouteREST({
       viewer: VIEWER,
       groupId: GROUP_ID,
       groupName: "commons",
@@ -97,14 +97,22 @@ for (const testCase of fixtures.cases) {
       helperMembers,
     });
 
-    await act(async () => {
-      await renderGroupDetailRoute(GROUP_ID);
-    });
+    const queryClient = await renderGroupDetailRoute(GROUP_ID);
 
     if (testCase.grouped === "empty") {
       // Neither read carries a contribution, so the panel must not be mounted at
       // all -- no header, no grouped exit.
-      await waitFor(() => expect(screen.queryByTestId("my-contributions-panel")).toBeNull());
+      await waitFor(() => {
+        expect(requests.some((request) => request.url.endsWith(`/collectives/${GROUP_ID}/my-shares`))).toBe(true);
+        expect(requests.some((request) => request.url.includes(`/collectives/${GROUP_ID}/my-shares?view=grouped`))).toBe(true);
+        const flat = queryClient.getQueryCache().findAll({ queryKey: ["group-my-shares", GROUP_ID] }).find((query) => query.queryKey[2] === "flat" && query.queryKey[3] !== "anonymous");
+        const grouped = queryClient.getQueryCache().findAll({ queryKey: ["group-my-shares", GROUP_ID] }).find((query) => query.queryKey[2] === "grouped-paged");
+        expect(flat?.state.status).toBe("success");
+        expect(flat?.state.data).toEqual([]);
+        expect(grouped?.state.status).toBe("success");
+        expect(grouped?.state.data).toMatchObject({ pages: [{ items: [] }] });
+      });
+      expect(screen.queryByTestId("my-contributions-panel")).toBeNull();
       expect(document.querySelector('[data-testid="grouped-helper-fallback"]')).toBeNull();
       return;
     }
@@ -114,7 +122,7 @@ for (const testCase of fixtures.cases) {
     // The panel keeps its own header and the count of the flat contributions it
     // always counted, whether or not the grouped read supplements them.
     const header = panel.firstElementChild as HTMLElement;
-    expect(header.textContent).toContain("Your contributions");
+    expect(header.textContent).toContain("your contributions");
     expect(header.textContent).toContain(String(flatRows(testCase).length));
 
     if (testCase.flat === "empty") {
@@ -129,7 +137,7 @@ for (const testCase of fixtures.cases) {
         return found!;
       });
       expect(
-        panel.querySelectorAll('button[title="Unshare from this collective"]'),
+        panel.querySelectorAll('button[title="withdraw contribution"]'),
         "no flat contribution row is drawn",
       ).toHaveLength(0);
       const groupKey = testCase.grouped === "context" ? "context" : "owner";
@@ -146,7 +154,7 @@ for (const testCase of fixtures.cases) {
       );
       expect(group, "the saved helper group mounts on the grouped exit").not.toBeNull();
       act(() => {
-        fireEvent.click(group!.querySelector<HTMLButtonElement>("button.helper-group-trigger")!);
+        fireEvent.click(group!.querySelector<HTMLButtonElement>("button.sgd-trigger")!);
       });
       for (const member of fixtures.members[groupKey]) {
         await linkedMember(memberUUIDFor(member.name));
@@ -171,12 +179,12 @@ for (const testCase of fixtures.cases) {
       // The flat contribution this helper belongs to is still its own unshareable
       // row: the grouped exit adds the disclosure, it does not replace the row.
       const flatRowLink = document.querySelector(
-        `a[href="/transcripts/${row.id}"]`,
+        `a[href="/transcripts/${row.id}?in=collective:${GROUP_ID}"]`,
       );
       expect(flatRowLink, "the flat contribution keeps its own row").not.toBeNull();
 
       act(() => {
-        fireEvent.click(group!.querySelector<HTMLButtonElement>("button.helper-group-trigger")!);
+        fireEvent.click(group!.querySelector<HTMLButtonElement>("button.sgd-trigger")!);
       });
       await linkedMember(memberUUIDFor(fixtures.members.context[0].name));
       return;
@@ -191,14 +199,14 @@ for (const testCase of fixtures.cases) {
     ).toBeNull();
     const contribution = await waitFor(() => contributionRow(row.id));
     expect(
-      contribution.querySelector(`a[href="/transcripts/${row.id}"]`),
+      contribution.querySelector(`a[href="/transcripts/${row.id}?in=collective:${GROUP_ID}"]`),
       "the contribution still links to its own transcript",
     ).not.toBeNull();
     if (row.status === "pending") {
       expect(within(contribution).getByText("pending")).toBeInTheDocument();
     }
     expect(
-      within(contribution).getByTitle("Unshare from this collective"),
+      within(contribution).getByTitle("withdraw contribution"),
       "the contribution still carries its unshare control",
     ).toBeInTheDocument();
 
@@ -210,7 +218,7 @@ for (const testCase of fixtures.cases) {
 
     // Expanding it reaches each member as its own link.
     act(() => {
-      fireEvent.click(group!.querySelector<HTMLButtonElement>("button.helper-group-trigger")!);
+      fireEvent.click(group!.querySelector<HTMLButtonElement>("button.sgd-trigger")!);
     });
     for (const member of fixtures.members.owner) {
       expect((await linkedMember(memberUUIDFor(member.name))).textContent).toContain(member.title);
@@ -278,7 +286,7 @@ for (const testCase of fixtures.continuationCases) {
 
     act(() => {
       fireEvent.click(
-        contribution.querySelector<HTMLButtonElement>("button.helper-group-trigger")!,
+        contribution.querySelector<HTMLButtonElement>("button.sgd-trigger")!,
       );
     });
     for (const member of fixtures.members.owner) {

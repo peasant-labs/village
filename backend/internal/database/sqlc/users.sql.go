@@ -11,6 +11,47 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const confirmOwnHandle = `-- name: ConfirmOwnHandle :one
+UPDATE users SET
+    username_chosen = true,
+    updated_at = now()
+WHERE id = $1 AND github_username = $2 AND NOT username_chosen
+RETURNING id, github_id, github_username, display_name, avatar_url, created_at, updated_at, is_discoverable, provider, provider_user_id, username_chosen, provider_username, preview_before_attach, auto_attach_pull_requests, github_org_sync_generation
+`
+
+type ConfirmOwnHandleParams struct {
+	ID             pgtype.UUID `db:"id" json:"id"`
+	GithubUsername string      `db:"github_username" json:"github_username"`
+}
+
+// Marks the handle chosen at sign-in, when the handle the account holds is its
+// own login. It writes only the flag, never the handle. The guard confirms
+// exactly the handle the caller read and approved, and only while the row is
+// still unchosen; no row means the account changed since it was read (renamed,
+// or chosen by the person on the handle step), and the caller re-reads it.
+func (q *Queries) ConfirmOwnHandle(ctx context.Context, arg ConfirmOwnHandleParams) (User, error) {
+	row := q.db.QueryRow(ctx, confirmOwnHandle, arg.ID, arg.GithubUsername)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.GithubID,
+		&i.GithubUsername,
+		&i.DisplayName,
+		&i.AvatarUrl,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.IsDiscoverable,
+		&i.Provider,
+		&i.ProviderUserID,
+		&i.UsernameChosen,
+		&i.ProviderUsername,
+		&i.PreviewBeforeAttach,
+		&i.AutoAttachPullRequests,
+		&i.GithubOrgSyncGeneration,
+	)
+	return i, err
+}
+
 const deleteUser = `-- name: DeleteUser :exec
 DELETE FROM users WHERE id = $1
 `
@@ -22,7 +63,7 @@ func (q *Queries) DeleteUser(ctx context.Context, id pgtype.UUID) error {
 
 const getUserByID = `-- name: GetUserByID :one
 
-SELECT id, github_id, github_username, display_name, avatar_url, created_at, updated_at, is_discoverable, provider, provider_user_id, username_chosen, provider_username, preview_before_attach FROM users WHERE id = $1
+SELECT id, github_id, github_username, display_name, avatar_url, created_at, updated_at, is_discoverable, provider, provider_user_id, username_chosen, provider_username, preview_before_attach, auto_attach_pull_requests, github_org_sync_generation FROM users WHERE id = $1
 `
 
 // ⚠️ DO-NOT-TOUCH (TRAP — NOT the harness wire key): users.provider here is the
@@ -46,12 +87,14 @@ func (q *Queries) GetUserByID(ctx context.Context, id pgtype.UUID) (User, error)
 		&i.UsernameChosen,
 		&i.ProviderUsername,
 		&i.PreviewBeforeAttach,
+		&i.AutoAttachPullRequests,
+		&i.GithubOrgSyncGeneration,
 	)
 	return i, err
 }
 
 const getUserByProviderIdentity = `-- name: GetUserByProviderIdentity :one
-SELECT id, github_id, github_username, display_name, avatar_url, created_at, updated_at, is_discoverable, provider, provider_user_id, username_chosen, provider_username, preview_before_attach FROM users WHERE provider = $1 AND provider_user_id = $2
+SELECT id, github_id, github_username, display_name, avatar_url, created_at, updated_at, is_discoverable, provider, provider_user_id, username_chosen, provider_username, preview_before_attach, auto_attach_pull_requests, github_org_sync_generation FROM users WHERE provider = $1 AND provider_user_id = $2
 `
 
 type GetUserByProviderIdentityParams struct {
@@ -82,12 +125,14 @@ func (q *Queries) GetUserByProviderIdentity(ctx context.Context, arg GetUserByPr
 		&i.UsernameChosen,
 		&i.ProviderUsername,
 		&i.PreviewBeforeAttach,
+		&i.AutoAttachPullRequests,
+		&i.GithubOrgSyncGeneration,
 	)
 	return i, err
 }
 
 const getUserByUsername = `-- name: GetUserByUsername :one
-SELECT id, github_id, github_username, display_name, avatar_url, created_at, updated_at, is_discoverable, provider, provider_user_id, username_chosen, provider_username, preview_before_attach FROM users WHERE lower(github_username) = lower($1)
+SELECT id, github_id, github_username, display_name, avatar_url, created_at, updated_at, is_discoverable, provider, provider_user_id, username_chosen, provider_username, preview_before_attach, auto_attach_pull_requests, github_org_sync_generation FROM users WHERE lower(github_username) = lower($1)
 `
 
 // Canonical handle lookup. github_username is globally unique (case-insensitive),
@@ -109,43 +154,108 @@ func (q *Queries) GetUserByUsername(ctx context.Context, lower string) (User, er
 		&i.UsernameChosen,
 		&i.ProviderUsername,
 		&i.PreviewBeforeAttach,
+		&i.AutoAttachPullRequests,
+		&i.GithubOrgSyncGeneration,
 	)
 	return i, err
 }
 
-const setUserPreviewBeforeAttach = `-- name: SetUserPreviewBeforeAttach :one
-UPDATE users
-SET preview_before_attach = $2, updated_at = now()
-WHERE id = $1
-RETURNING id, github_id, github_username, display_name, avatar_url, created_at, updated_at, is_discoverable, provider, provider_user_id, username_chosen, provider_username, preview_before_attach
+const listPublicOwnersForViewer = `-- name: ListPublicOwnersForViewer :many
+SELECT u.id, u.github_username, u.display_name, u.avatar_url,
+       (
+         u.is_discoverable
+         OR COALESCE(u.id = $1::uuid, FALSE)
+         OR EXISTS (
+             SELECT 1
+             FROM group_members viewer_role
+             WHERE viewer_role.user_id = $1::uuid
+               AND viewer_role.role = 'owner'
+               AND (
+                     EXISTS (
+                         SELECT 1 FROM group_members person_role
+                         WHERE person_role.group_id = viewer_role.group_id
+                           AND person_role.user_id = u.id
+                           AND (
+                                 person_role.origin IN ('creator', 'self_join', 'invitation')
+                                 OR person_role.role = 'pending'
+                               )
+                     )
+                     OR EXISTS (
+                         SELECT 1
+                         FROM transcript_shares ts
+                         JOIN transcripts t ON t.id = ts.transcript_id
+                         WHERE ts.group_id = viewer_role.group_id
+                           AND t.owner_id = u.id
+                           AND ts.status IN ('pending', 'approved')
+                     )
+                   )
+         )
+       )::boolean AS profile_visible
+FROM users u
+WHERE u.id = ANY($2::uuid[])
 `
 
-type SetUserPreviewBeforeAttachParams struct {
-	ID                  pgtype.UUID `db:"id" json:"id"`
-	PreviewBeforeAttach bool        `db:"preview_before_attach" json:"preview_before_attach"`
+type ListPublicOwnersForViewerParams struct {
+	ViewerID  pgtype.UUID   `db:"viewer_id" json:"viewer_id"`
+	PersonIds []pgtype.UUID `db:"person_ids" json:"person_ids"`
 }
 
-// Sets whether this user's own pull request attachments stop at a preview the
-// user confirms, instead of attaching immediately.
-func (q *Queries) SetUserPreviewBeforeAttach(ctx context.Context, arg SetUserPreviewBeforeAttachParams) (User, error) {
-	row := q.db.QueryRow(ctx, setUserPreviewBeforeAttach, arg.ID, arg.PreviewBeforeAttach)
-	var i User
-	err := row.Scan(
-		&i.ID,
-		&i.GithubID,
-		&i.GithubUsername,
-		&i.DisplayName,
-		&i.AvatarUrl,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.IsDiscoverable,
-		&i.Provider,
-		&i.ProviderUserID,
-		&i.UsernameChosen,
-		&i.ProviderUsername,
-		&i.PreviewBeforeAttach,
-	)
-	return i, err
+type ListPublicOwnersForViewerRow struct {
+	ID             pgtype.UUID `db:"id" json:"id"`
+	GithubUsername string      `db:"github_username" json:"github_username"`
+	DisplayName    pgtype.Text `db:"display_name" json:"display_name"`
+	AvatarUrl      pgtype.Text `db:"avatar_url" json:"avatar_url"`
+	ProfileVisible bool        `db:"profile_visible" json:"profile_visible"`
+}
+
+// The people one response shows, each with whether this viewer may see their
+// public profile. It is the single statement behind every owner, member,
+// contributor, and annotation author Village sends to a viewer, and it is
+// batched: a page names every person on it once, never one read per row.
+//
+// A profile is visible when ANY of these holds; otherwise the person is shown
+// as anonymous:
+//   - the person is discoverable (users.is_discoverable);
+//   - the viewer IS the person;
+//   - the viewer owns a collective (group_members.role = 'owner') where the
+//     person took an act of their own: a membership they consented to
+//     (group_members.origin creator, self_join or invitation: they created
+//     the collective, joined it themselves, or accepted an invitation), a
+//     pending or approved submission of one of their transcripts
+//     (transcript_shares.status, the current-state row the review queue and
+//     the collective library read), or a leftover 'pending' join-request row.
+//     The origins are a positive list, so an origin added later reveals
+//     nothing until it is listed here. A 'legacy' membership never counts: it
+//     predates provenance, and an owner could add anyone by username then, so
+//     it must reveal nothing about a person's transcripts. An invitation the
+//     person has not accepted is never read here. Collective owners still see
+//     their own roster in full (handler collectivePeopleFor).
+//
+// A NULL viewer (signed out) sees discoverable people only.
+func (q *Queries) ListPublicOwnersForViewer(ctx context.Context, arg ListPublicOwnersForViewerParams) ([]ListPublicOwnersForViewerRow, error) {
+	rows, err := q.db.Query(ctx, listPublicOwnersForViewer, arg.ViewerID, arg.PersonIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPublicOwnersForViewerRow{}
+	for rows.Next() {
+		var i ListPublicOwnersForViewerRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.GithubUsername,
+			&i.DisplayName,
+			&i.AvatarUrl,
+			&i.ProfileVisible,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setUsername = `-- name: SetUsername :one
@@ -154,7 +264,7 @@ UPDATE users SET
     username_chosen = true,
     updated_at = now()
 WHERE id = $1
-RETURNING id, github_id, github_username, display_name, avatar_url, created_at, updated_at, is_discoverable, provider, provider_user_id, username_chosen, provider_username, preview_before_attach
+RETURNING id, github_id, github_username, display_name, avatar_url, created_at, updated_at, is_discoverable, provider, provider_user_id, username_chosen, provider_username, preview_before_attach, auto_attach_pull_requests, github_org_sync_generation
 `
 
 type SetUsernameParams struct {
@@ -181,6 +291,52 @@ func (q *Queries) SetUsername(ctx context.Context, arg SetUsernameParams) (User,
 		&i.UsernameChosen,
 		&i.ProviderUsername,
 		&i.PreviewBeforeAttach,
+		&i.AutoAttachPullRequests,
+		&i.GithubOrgSyncGeneration,
+	)
+	return i, err
+}
+
+const updateUserAttachSettings = `-- name: UpdateUserAttachSettings :one
+UPDATE users
+SET preview_before_attach     = COALESCE($1, preview_before_attach),
+    auto_attach_pull_requests = COALESCE($2, auto_attach_pull_requests),
+    updated_at                = now()
+WHERE id = $3
+RETURNING id, github_id, github_username, display_name, avatar_url, created_at, updated_at, is_discoverable, provider, provider_user_id, username_chosen, provider_username, preview_before_attach, auto_attach_pull_requests, github_org_sync_generation
+`
+
+type UpdateUserAttachSettingsParams struct {
+	PreviewBeforeAttach    pgtype.Bool `db:"preview_before_attach" json:"preview_before_attach"`
+	AutoAttachPullRequests pgtype.Bool `db:"auto_attach_pull_requests" json:"auto_attach_pull_requests"`
+	ID                     pgtype.UUID `db:"id" json:"id"`
+}
+
+// Sets the attach choices one settings PATCH carries: whether this user's own
+// pull request attachments stop at a preview the user confirms, and whether
+// their transcripts are linked automatically when a pull request opens in a
+// repository one of their collectives links. A NULL leaves that choice as it
+// is, so a PATCH that carries one field changes that one only, in one
+// statement.
+func (q *Queries) UpdateUserAttachSettings(ctx context.Context, arg UpdateUserAttachSettingsParams) (User, error) {
+	row := q.db.QueryRow(ctx, updateUserAttachSettings, arg.PreviewBeforeAttach, arg.AutoAttachPullRequests, arg.ID)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.GithubID,
+		&i.GithubUsername,
+		&i.DisplayName,
+		&i.AvatarUrl,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.IsDiscoverable,
+		&i.Provider,
+		&i.ProviderUserID,
+		&i.UsernameChosen,
+		&i.ProviderUsername,
+		&i.PreviewBeforeAttach,
+		&i.AutoAttachPullRequests,
+		&i.GithubOrgSyncGeneration,
 	)
 	return i, err
 }
@@ -190,7 +346,7 @@ UPDATE users SET
     is_discoverable = $2,
     updated_at = now()
 WHERE id = $1
-RETURNING id, github_id, github_username, display_name, avatar_url, created_at, updated_at, is_discoverable, provider, provider_user_id, username_chosen, provider_username, preview_before_attach
+RETURNING id, github_id, github_username, display_name, avatar_url, created_at, updated_at, is_discoverable, provider, provider_user_id, username_chosen, provider_username, preview_before_attach, auto_attach_pull_requests, github_org_sync_generation
 `
 
 type UpdateUserDiscoverableParams struct {
@@ -215,6 +371,8 @@ func (q *Queries) UpdateUserDiscoverable(ctx context.Context, arg UpdateUserDisc
 		&i.UsernameChosen,
 		&i.ProviderUsername,
 		&i.PreviewBeforeAttach,
+		&i.AutoAttachPullRequests,
+		&i.GithubOrgSyncGeneration,
 	)
 	return i, err
 }
@@ -227,7 +385,7 @@ ON CONFLICT (github_id) DO UPDATE SET
     display_name = EXCLUDED.display_name,
     avatar_url = EXCLUDED.avatar_url,
     updated_at = now()
-RETURNING id, github_id, github_username, display_name, avatar_url, created_at, updated_at, is_discoverable, provider, provider_user_id, username_chosen, provider_username, preview_before_attach
+RETURNING id, github_id, github_username, display_name, avatar_url, created_at, updated_at, is_discoverable, provider, provider_user_id, username_chosen, provider_username, preview_before_attach, auto_attach_pull_requests, github_org_sync_generation
 `
 
 type UpsertUserParams struct {
@@ -264,6 +422,8 @@ func (q *Queries) UpsertUser(ctx context.Context, arg UpsertUserParams) (User, e
 		&i.UsernameChosen,
 		&i.ProviderUsername,
 		&i.PreviewBeforeAttach,
+		&i.AutoAttachPullRequests,
+		&i.GithubOrgSyncGeneration,
 	)
 	return i, err
 }
@@ -276,7 +436,7 @@ ON CONFLICT (provider, provider_user_id) DO UPDATE SET
     display_name = EXCLUDED.display_name,
     avatar_url = EXCLUDED.avatar_url,
     updated_at = now()
-RETURNING id, github_id, github_username, display_name, avatar_url, created_at, updated_at, is_discoverable, provider, provider_user_id, username_chosen, provider_username, preview_before_attach
+RETURNING id, github_id, github_username, display_name, avatar_url, created_at, updated_at, is_discoverable, provider, provider_user_id, username_chosen, provider_username, preview_before_attach, auto_attach_pull_requests, github_org_sync_generation
 `
 
 type UpsertUserByProviderParams struct {
@@ -320,6 +480,8 @@ func (q *Queries) UpsertUserByProvider(ctx context.Context, arg UpsertUserByProv
 		&i.UsernameChosen,
 		&i.ProviderUsername,
 		&i.PreviewBeforeAttach,
+		&i.AutoAttachPullRequests,
+		&i.GithubOrgSyncGeneration,
 	)
 	return i, err
 }

@@ -3,12 +3,21 @@
 // Deprecated compatibility component for the former transcript list, superseded
 // by the shared fairtrade <Explore> surface. It has no remaining import sites.
 
+import { closed } from "@peasant-labs/fairtrade/closed-value";
 import Link from "next/link";
+import Image from "next/image";
 import { ProviderName, Tag, VisibilityEye } from "@/lib/ft-ui";
 import { isHarness } from "@/lib/harness";
 import type { TranscriptListItem } from "@/lib/types";
 import { resolveAttribution } from "@/lib/format";
-import { useAuth } from "@/providers/AuthProvider";
+
+/** The test ids this component renders. */
+const TranscriptRowTestIdValues = {
+  Turns: closed("transcript-row-turns", "the turn count a row states"),
+} as const;
+
+export type TranscriptRowTestId = (typeof TranscriptRowTestIdValues)[keyof typeof TranscriptRowTestIdValues];
+export const TranscriptRowTestId = TranscriptRowTestIdValues;
 
 function formatDuration(ms: number): string {
   const mins = Math.floor(ms / 60000);
@@ -20,8 +29,8 @@ function formatDuration(ms: number): string {
 
 export default function TranscriptRow({ item }: { item: TranscriptListItem }) {
   const { transcript: t, owner, shares } = item;
-  const { user: viewer } = useAuth();
-  const attribution = resolveAttribution(owner, viewer?.id);
+  const attribution = resolveAttribution(owner);
+  const profile = attribution.profile;
 
   return (
     <Link
@@ -47,9 +56,9 @@ export default function TranscriptRow({ item }: { item: TranscriptListItem }) {
         })}
       </span>
 
-      <div className="flex items-center gap-3 text-[11px] font-mono text-ink-4 tabular-nums">
+      <div className="flex items-center gap-3 text-[length:var(--fs-label)] font-mono text-ink-4 tabular-nums">
         {t.duration_ms != null && <span>{formatDuration(t.duration_ms)}</span>}
-        {t.turn_count != null && <span>{t.turn_count} turns</span>}
+        {t.displayed_turn_count != null && <span data-testid={TranscriptRowTestId.Turns.wire}>{t.displayed_turn_count} turns</span>}
         {t.tool_call_count != null && <span>{t.tool_call_count} tools</span>}
       </div>
 
@@ -60,18 +69,21 @@ export default function TranscriptRow({ item }: { item: TranscriptListItem }) {
           <div className="w-4 h-4 bg-surface-hover border border-rule flex items-center justify-center text-[8px] font-bold text-ink-3">
             ?
           </div>
-        ) : owner.avatar_url ? (
-          <img
-            src={owner.avatar_url}
+        ) : profile?.avatar_url ? (
+          <Image
+            src={profile.avatar_url}
             alt=""
+            width={16}
+            height={16}
+            unoptimized
             className="w-4 h-4 border border-rule"
           />
         ) : (
           <div className="w-4 h-4 bg-surface-hover border border-rule flex items-center justify-center text-[8px] font-bold text-ink-2">
-            {owner.github_username[0].toUpperCase()}
+            {attribution.label[0].toUpperCase()}
           </div>
         )}
-        <span className="text-xs text-ink-3">{attribution.label}</span>
+        <span className="text-[length:var(--fs-body)] text-ink-3">{attribution.label}</span>
       </div>
 
       <VisibilityEye

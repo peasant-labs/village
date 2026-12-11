@@ -1,17 +1,26 @@
-# Case corpus for `src/homePage.test.tsx` — the signed-in home route (`/`) and
-# the explore route (`/explore`).
+# Case corpus for `src/homePage.test.tsx`: the root route (`/`), the sign-in
+# route (`/login`), the explore route (`/explore`), and the nav the app chrome
+# mounts around them.
 #
 # Deletion protection is the required-NAME manifest in
 # `src/test/homePageFixtures.ts`. A removed or renamed case fails the loader
 # because its name goes missing from the declared set.
 
-# Which surface each (path, viewer) pair must land on. `/` is the only route
-# whose answer depends on who is asking.
+# Which surface each (path, viewer) pair must land on. The app's one signed-out
+# view is a public transcript (`signed-out-transcript.yaml`); on these routes
+# anybody without a session is sent to the marketing site's log-in popup (the
+# frame says where it is taking them and leaves), `/login` included. A
+# signed-in visitor gets the page: home at `/`, discovery at `/explore`, which
+# left the root and the nav and keeps its own address.
 routeCases:
-  - name: signed-out-visitor-at-the-root-still-gets-explore
+  - name: signed-out-visitor-at-the-root-leaves-for-the-marketing-site
     path: "/"
     viewerUsername: null
-    expectSurface: explore
+    expectSurface: marketing
+  - name: signed-out-visitor-at-login-leaves-for-the-marketing-site
+    path: "/login"
+    viewerUsername: null
+    expectSurface: marketing
   - name: signed-in-visitor-at-the-root-gets-their-own-home
     path: "/"
     viewerUsername: alice-dev
@@ -20,42 +29,180 @@ routeCases:
     path: "/explore"
     viewerUsername: alice-dev
     expectSurface: explore
-  - name: signed-out-visitor-at-explore-gets-explore
+  - name: signed-out-visitor-at-explore-leaves-for-the-marketing-site
     path: "/explore"
     viewerUsername: null
-    expectSurface: explore
+    expectSurface: marketing
 
-# Which top-nav entry is marked active for a given (signed-in, pathname) pair.
-# Discovery's entry moved off "/", so the entry a visitor sees highlighted is
-# the part of the move most likely to regress quietly.
+# What the MOUNTED sidebar offers for a (signed-in, address) pair. Every
+# signed-in case is served one collective the viewer belongs to, Acme Platform
+# (c011ec71-0000-4000-8000-000000000001), so its row follows the sections.
+#   expectNav          which navigation the chrome draws: `sections` (home,
+#                      discover, pull requests, collectives and the viewer's
+#                      collectives, on every signed-in page, a collective's
+#                      settings page included), `public` (the public bar, on
+#                      the one page a signed-out reader is served), or `none`
+#                      (a signed-out visitor anywhere else is sent to sign in
+#                      and gets no chrome at all).
+#   expectLabels       that navigation's entries, in order.
+#   expectActiveLabel  the one entry marked current, or null for none.
+#   expectBackHref     where the settings navigation's way back leads, or null
+#                      when there is none. Written on every case so none is
+#                      read as "no link" by omission.
 navCases:
   - name: signed-in-visitor-at-the-root-highlights-home
     isLoggedIn: true
     pathname: "/"
-    expectLabels: [home, explore, collectives, publish, profile]
+    expectNav: sections
+    expectLabels: [home, discover, pull requests, collectives, Acme Platform]
     expectActiveLabel: home
-  - name: signed-in-visitor-at-explore-highlights-explore
+    expectBackHref: null
+  - name: signed-in-visitor-at-their-collective-highlights-it
     isLoggedIn: true
-    pathname: "/explore"
-    expectLabels: [home, explore, collectives, publish, profile]
-    expectActiveLabel: explore
-  - name: signed-out-visitor-at-the-root-highlights-explore
-    isLoggedIn: false
-    pathname: "/"
-    expectLabels: [explore]
-    expectActiveLabel: explore
-  - name: signed-out-visitor-has-no-home-entry-at-explore
-    isLoggedIn: false
-    pathname: "/explore"
-    expectLabels: [explore]
-    expectActiveLabel: explore
-  - name: a-transcript-page-still-highlights-explore
+    pathname: "/collectives/c011ec71-0000-4000-8000-000000000001"
+    expectNav: sections
+    expectLabels: [home, discover, pull requests, collectives, Acme Platform]
+    expectActiveLabel: Acme Platform
+    expectBackHref: null
+  - name: signed-in-visitor-at-another-collective-highlights-collectives
+    isLoggedIn: true
+    pathname: "/collectives/acme-elsewhere"
+    expectNav: sections
+    expectLabels: [home, discover, pull requests, collectives, Acme Platform]
+    expectActiveLabel: collectives
+    expectBackHref: null
+  - name: a-transcript-page-highlights-home
     isLoggedIn: true
     pathname: "/transcripts/abc123"
-    expectLabels: [home, explore, collectives, publish, profile]
-    expectActiveLabel: explore
+    expectNav: sections
+    expectLabels: [home, discover, pull requests, collectives, Acme Platform]
+    expectActiveLabel: home
+    expectBackHref: null
+  # A transcript marks the place it was opened from, which its address carries
+  # (`?in=`): the person's collective, collectives for one they are not in,
+  # pull requests, or home.
+  - name: a-transcript-opened-from-their-collective-highlights-it
+    isLoggedIn: true
+    pathname: "/transcripts/abc123?in=collective:c011ec71-0000-4000-8000-000000000001"
+    expectNav: sections
+    expectLabels: [home, discover, pull requests, collectives, Acme Platform]
+    expectActiveLabel: Acme Platform
+    expectBackHref: null
+  - name: a-transcript-opened-from-another-collective-highlights-collectives
+    isLoggedIn: true
+    pathname: "/transcripts/abc123?in=collective:acme-elsewhere"
+    expectNav: sections
+    expectLabels: [home, discover, pull requests, collectives, Acme Platform]
+    expectActiveLabel: collectives
+    expectBackHref: null
+  - name: a-transcript-opened-from-a-pull-request-highlights-pull-requests
+    isLoggedIn: true
+    pathname: "/transcripts/abc123?in=pull:acme/app/42&turn=3"
+    expectNav: sections
+    expectLabels: [home, discover, pull requests, collectives, Acme Platform]
+    expectActiveLabel: pull requests
+    expectBackHref: null
+  - name: a-transcript-opened-from-home-highlights-home
+    isLoggedIn: true
+    pathname: "/transcripts/abc123?in=home"
+    expectNav: sections
+    expectLabels: [home, discover, pull requests, collectives, Acme Platform]
+    expectActiveLabel: home
+    expectBackHref: null
+  - name: a-pull-request-page-highlights-pull-requests
+    isLoggedIn: true
+    pathname: "/pulls/acme/app/42"
+    expectNav: sections
+    expectLabels: [home, discover, pull requests, collectives, Acme Platform]
+    expectActiveLabel: pull requests
+    expectBackHref: null
+  - name: discover-highlights-discover
+    isLoggedIn: true
+    pathname: "/discover"
+    expectNav: sections
+    expectLabels: [home, discover, pull requests, collectives, Acme Platform]
+    expectActiveLabel: discover
+    expectBackHref: null
+  - name: signed-in-visitor-at-explore-highlights-discover
+    isLoggedIn: true
+    pathname: "/explore"
+    expectNav: sections
+    expectLabels: [home, discover, pull requests, collectives, Acme Platform]
+    expectActiveLabel: discover
+    expectBackHref: null
+  - name: signed-in-visitor-at-publish-highlights-nothing
+    isLoggedIn: true
+    pathname: "/publish"
+    expectNav: sections
+    expectLabels: [home, discover, pull requests, collectives, Acme Platform]
+    expectActiveLabel: null
+    expectBackHref: null
+  - name: a-collectives-settings-page-keeps-the-sections
+    # The sidebar stays the app's own on a settings page, the collective marked
+    # current; the settings sections are a bar inside the page body, as on
+    # `/settings`.
+    isLoggedIn: true
+    pathname: "/collectives/c011ec71-0000-4000-8000-000000000001/settings?section=members"
+    expectNav: sections
+    expectLabels: [home, discover, pull requests, collectives, Acme Platform]
+    expectActiveLabel: Acme Platform
+    expectBackHref: null
+  - name: signed-out-visitor-at-the-root-is-offered-no-entries
+    isLoggedIn: false
+    pathname: "/"
+    expectNav: none
+    expectLabels: []
+    expectActiveLabel: null
+    expectBackHref: null
+  - name: signed-out-visitor-at-explore-is-offered-no-entries
+    isLoggedIn: false
+    pathname: "/explore"
+    expectNav: none
+    expectLabels: []
+    expectActiveLabel: null
+    expectBackHref: null
+  - name: a-signed-out-transcript-reader-gets-no-sidebar
+    # The reader of a transcript its server did not mark public, who is not
+    # signed in, is sent to sign in first, with no sidebar of sections drawn
+    # on the way. (A public one is `signed-out-transcript.yaml`'s.)
+    isLoggedIn: false
+    pathname: "/transcripts/abc123"
+    expectNav: none
+    expectLabels: []
+    expectActiveLabel: null
+    expectBackHref: null
+  - name: a-signed-out-privacy-reader-gets-the-public-bar
+    # The privacy notice is the one page served without a session (the log-in
+    # popup links to it): the public bar, with one way in.
+    isLoggedIn: false
+    pathname: "/privacy"
+    expectNav: public
+    expectLabels: []
+    expectActiveLabel: null
+    expectBackHref: null
 
-# What the home surface renders for a given owner-scoped transcript list.
+# The account menu at the foot of the sidebar, the only way to the signed-in
+# person's profile and the only way to sign out from the chrome. Each row names the item as it is read and what choosing it
+# must do: `navigate` pushes `target`; `sign-out` posts to the logout route.
+# The rows are the menu's whole item set, in order.
+accountMenuCases:
+  - name: profile-opens-the-signed-in-persons-profile
+    item: profile
+    effect: navigate
+    target: "/users/alice-dev"
+  - name: settings-opens-the-signed-in-persons-settings
+    item: settings
+    effect: navigate
+    target: "/settings"
+  - name: sign-out-ends-the-session
+    item: sign out
+    effect: sign-out
+    target: null
+
+# What the home surface renders for a given owner-scoped transcript list: the
+# table of the person's own transcripts, the totals above it, the newest few as
+# cards, and what is waiting for a collective's approval. The person's
+# collectives are listed in the sidebar (`src/sidebar.test.tsx`).
 #
 # Three fields describe the REQUEST rather than the rows, and each is written on
 # every case, never defaulted, so a case can never be silently read as the happy
@@ -69,11 +216,52 @@ navCases:
 #   expectHomeSurface  which of the page's six answers the case must land on.
 #                      A closed set, so a case cannot invent a seventh.
 #
-# `transcripts` is deliberately NOT written in published order: the page sorts
-# most-recent-first itself rather than trusting the response order, and a
-# corpus already in order could not tell the two apart.
+# Two more are written on every case too:
+#
+#   expectRowTitles     the titles the table lists when the page first settles,
+#                       in order. The mock serves the rows in the order written
+#                       here, a page at a time, so a case whose rows are NOT
+#                       written newest first proves the page orders them itself.
+#   expectProjectLinks  for each listed title, where its project name links: the
+#                       project page under the viewer's own profile, or null for
+#                       a row that arrived with no project identity.
+#
+# The rest are OPTIONAL, and each is present only on the case about it. Absent,
+# the mock serves no totals, no collectives and nothing waiting.
+#
+#   stats / expectStats            GET /users/me/stats, and the summary line.
+#   collectives                    GET /collectives (the caller's memberships),
+#                                  which the totals count.
+#   contributions / expectWaiting  GET /users/me/collectives/contributions, and
+#                                  the collectives the waiting notice names.
+#   search                         a query typed into the search box, and the
+#                                  titles the table lists for it.
+#   pages                          the numbered pages the case presses through,
+#                                  each naming its own rows.
+#   clampFrom / startPage          a cold URL past the last page, and the page
+#                                  the URL carries on mount.
+#   expectRequestedPages           every page the test should see requested.
+#   expectPullRequestCells         the pull requests column for named rows.
+#   expectSharedWithCells          the shared with column for named rows.
 homeCases:
+  - name: canonical-provider-marks-use-received-harness-without-provider-facts
+    viewerUsername: alice-dev
+    transcripts:
+      - { id: mark-claude, title: Claude recorded work, projectHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", projectDisplayName: village, publishedAt: "2026-08-21T12:00:00Z", modelProvider: claude-code }
+      - { id: mark-codex, title: Codex recorded work, projectHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", projectDisplayName: village, publishedAt: "2026-08-21T11:00:00Z", modelProvider: codex }
+      - { id: mark-unknown, title: Earlier recorded work, projectHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", projectDisplayName: village, publishedAt: "2026-08-21T10:00:00Z", modelProvider: earlier-agent }
+    usernameChosen: true
+    requestFailure: never
+    expectHomeSurface: rows
+    expectRowTitles: [Claude recorded work, Codex recorded work, Earlier recorded work]
+    expectProjectLinks: []
+    expectProviderMarks:
+      - { title: Claude recorded work, brand: claude, name: claude-code }
+      - { title: Codex recorded work, brand: openai, name: codex }
+      - { title: Earlier recorded work, brand: null, name: earlier-agent }
   - name: recent-sessions-lead-and-projects-follow
+    # Newest first, whatever order the rows arrive in, and each row's project
+    # name leads to that project's page.
     viewerUsername: alice-dev
     transcripts:
       - id: t-oldest
@@ -86,84 +274,649 @@ homeCases:
         projectHash: "2222222222222222222222222222222222222222222222222222222222222222"
         projectDisplayName: peasant
         publishedAt: "2026-08-20T10:00:00.000Z"
+        sharedWith: [Acme Platform, Acme Company]
       - id: t-middle
         title: license menu
         projectHash: "1111111111111111111111111111111111111111111111111111111111111111"
         projectDisplayName: village
         publishedAt: "2026-08-10T10:00:00.000Z"
-    expectRecentTitles:
+        visibility: public
+    usernameChosen: true
+    requestFailure: never
+    expectHomeSurface: rows
+    expectRowTitles:
       - publish wizard rebuild
       - license menu
       - first steps
-    # Most recently worked first: peasant's newest session is later than
-    # village's, so peasant leads even though village appears first in the
-    # rows above.
-    expectProjectRows:
-      - displayName: peasant
-        sessionCount: 1
+    expectProjectLinks:
+      - title: publish wizard rebuild
         href: /users/alice-dev/projects/2222222222222222222222222222222222222222222222222222222222222222
-      - displayName: village
-        sessionCount: 2
+      - title: license menu
         href: /users/alice-dev/projects/1111111111111111111111111111111111111111111111111111111111111111
-    usernameChosen: true
-    requestFailure: never
-    expectHomeSurface: rows
+      - title: first steps
+        href: /users/alice-dev/projects/1111111111111111111111111111111111111111111111111111111111111111
+    # The collectives that approved a row are named in their own case; with none,
+    # the row's own visibility answers.
+    expectSharedWithCells:
+      - title: publish wizard rebuild
+        text: [Acme Platform, Acme Company]
+      - title: license menu
+        text: [anyone with the link]
+      - title: first steps
+        text: [not shared with collective members]
 
-  - name: more-sessions-than-the-recent-list-shows-are-capped
+  - name: public-link-access-is-named-alongside-approved-collectives
     viewerUsername: alice-dev
     transcripts:
-      - id: t-1
-        title: session one
-        projectHash: "3333333333333333333333333333333333333333333333333333333333333333"
-        projectDisplayName: schema
-        publishedAt: "2026-07-01T10:00:00.000Z"
-      - id: t-6
-        title: session six
-        projectHash: "3333333333333333333333333333333333333333333333333333333333333333"
-        projectDisplayName: schema
-        publishedAt: "2026-07-06T10:00:00.000Z"
-      - id: t-2
-        title: session two
-        projectHash: "3333333333333333333333333333333333333333333333333333333333333333"
-        projectDisplayName: schema
-        publishedAt: "2026-07-02T10:00:00.000Z"
-      - id: t-5
-        title: session five
-        projectHash: "3333333333333333333333333333333333333333333333333333333333333333"
-        projectDisplayName: schema
-        publishedAt: "2026-07-05T10:00:00.000Z"
-      - id: t-3
-        title: session three
-        projectHash: "3333333333333333333333333333333333333333333333333333333333333333"
-        projectDisplayName: schema
-        publishedAt: "2026-07-03T10:00:00.000Z"
-      - id: t-4
-        title: session four
-        projectHash: "3333333333333333333333333333333333333333333333333333333333333333"
-        projectDisplayName: schema
-        publishedAt: "2026-07-04T10:00:00.000Z"
-    expectRecentTitles:
-      - session six
-      - session five
-      - session four
-      - session three
-      - session two
-    expectProjectRows:
-      - displayName: schema
-        sessionCount: 6
-        href: /users/alice-dev/projects/3333333333333333333333333333333333333333333333333333333333333333
+      - { id: public-approved, title: Public approved session, projectHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", projectDisplayName: village, publishedAt: "2026-08-21T10:00:00Z", visibility: public, sharedWith: [Acme Platform] }
     usernameChosen: true
     requestFailure: never
     expectHomeSurface: rows
+    expectRowTitles: [Public approved session]
+    expectProjectLinks: []
+    expectSharedWithCells:
+      - { title: Public approved session, text: [anyone with the link, Acme Platform] }
+
+  - name: pending-private-submission-does-not-claim-author-only-access
+    viewerUsername: alice-dev
+    transcripts:
+      - { id: private-pending, title: Private pending session, projectHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", projectDisplayName: village, publishedAt: "2026-08-21T10:00:00Z", visibility: private }
+    usernameChosen: true
+    requestFailure: never
+    expectHomeSurface: rows
+    expectRowTitles: [Private pending session]
+    expectProjectLinks: []
+    contributions:
+      - { id: 33333333-3333-4333-8333-333333333333, name: ML Reading Group, pending: 1 }
+    expectWaiting: [ML Reading Group]
+    expectSharedWithCells:
+      - { title: Private pending session, text: [not shared with collective members] }
+
+  - name: private-visibility-does-not-claim-retained-approved-members-can-read
+    viewerUsername: alice-dev
+    transcripts:
+      - { id: private-approved, title: Private approved session, projectHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", projectDisplayName: village, publishedAt: "2026-08-21T10:00:00Z", visibility: private, sharedWith: [Acme Platform] }
+    usernameChosen: true
+    requestFailure: never
+    expectHomeSurface: rows
+    expectRowTitles: [Private approved session]
+    expectProjectLinks: []
+    expectSharedWithCells:
+      - { title: Private approved session, text: [not shared with collective members] }
+
+  - name: a-long-library-pages-without-dropping-transcripts
+    # More rows than one page: the numbered pager lists one page at a time and
+    # each page names its own rows. Nothing is appended and nothing is dropped:
+    # page 3 is the last page's own twenty-five rows, not a residual.
+    viewerUsername: alice-dev
+    transcripts:
+      - { id: t-75, title: session 75, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-16T10:00:00.000Z" }
+      - { id: t-74, title: session 74, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-15T10:00:00.000Z" }
+      - { id: t-73, title: session 73, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-14T10:00:00.000Z" }
+      - { id: t-72, title: session 72, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-13T10:00:00.000Z" }
+      - { id: t-71, title: session 71, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-12T10:00:00.000Z" }
+      - { id: t-70, title: session 70, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-11T10:00:00.000Z" }
+      - { id: t-69, title: session 69, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-10T10:00:00.000Z" }
+      - { id: t-68, title: session 68, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-09T10:00:00.000Z" }
+      - { id: t-67, title: session 67, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-08T10:00:00.000Z" }
+      - { id: t-66, title: session 66, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-07T10:00:00.000Z" }
+      - { id: t-65, title: session 65, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-06T10:00:00.000Z" }
+      - { id: t-64, title: session 64, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-05T10:00:00.000Z" }
+      - { id: t-63, title: session 63, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-04T10:00:00.000Z" }
+      - { id: t-62, title: session 62, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-03T10:00:00.000Z" }
+      - { id: t-61, title: session 61, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-02T10:00:00.000Z" }
+      - { id: t-60, title: session 60, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-01T10:00:00.000Z" }
+      - { id: t-59, title: session 59, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-28T10:00:00.000Z" }
+      - { id: t-58, title: session 58, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-27T10:00:00.000Z" }
+      - { id: t-57, title: session 57, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-26T10:00:00.000Z" }
+      - { id: t-56, title: session 56, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-25T10:00:00.000Z" }
+      - { id: t-55, title: session 55, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-24T10:00:00.000Z" }
+      - { id: t-54, title: session 54, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-23T10:00:00.000Z" }
+      - { id: t-53, title: session 53, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-22T10:00:00.000Z" }
+      - { id: t-52, title: session 52, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-21T10:00:00.000Z" }
+      - { id: t-51, title: session 51, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-20T10:00:00.000Z" }
+      - { id: t-50, title: session 50, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-19T10:00:00.000Z" }
+      - { id: t-49, title: session 49, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-18T10:00:00.000Z" }
+      - { id: t-48, title: session 48, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-17T10:00:00.000Z" }
+      - { id: t-47, title: session 47, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-16T10:00:00.000Z" }
+      - { id: t-46, title: session 46, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-15T10:00:00.000Z" }
+      - { id: t-45, title: session 45, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-14T10:00:00.000Z" }
+      - { id: t-44, title: session 44, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-13T10:00:00.000Z" }
+      - { id: t-43, title: session 43, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-12T10:00:00.000Z" }
+      - { id: t-42, title: session 42, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-11T10:00:00.000Z" }
+      - { id: t-41, title: session 41, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-10T10:00:00.000Z" }
+      - { id: t-40, title: session 40, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-09T10:00:00.000Z" }
+      - { id: t-39, title: session 39, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-08T10:00:00.000Z" }
+      - { id: t-38, title: session 38, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-07T10:00:00.000Z" }
+      - { id: t-37, title: session 37, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-06T10:00:00.000Z" }
+      - { id: t-36, title: session 36, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-05T10:00:00.000Z" }
+      - { id: t-35, title: session 35, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-04T10:00:00.000Z" }
+      - { id: t-34, title: session 34, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-03T10:00:00.000Z" }
+      - { id: t-33, title: session 33, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-02T10:00:00.000Z" }
+      - { id: t-32, title: session 32, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-01T10:00:00.000Z" }
+      - { id: t-31, title: session 31, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-31T10:00:00.000Z" }
+      - { id: t-30, title: session 30, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-30T10:00:00.000Z" }
+      - { id: t-29, title: session 29, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-29T10:00:00.000Z" }
+      - { id: t-28, title: session 28, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-28T10:00:00.000Z" }
+      - { id: t-27, title: session 27, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-27T10:00:00.000Z" }
+      - { id: t-26, title: session 26, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-26T10:00:00.000Z" }
+      - { id: t-25, title: session 25, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-25T10:00:00.000Z" }
+      - { id: t-24, title: session 24, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-24T10:00:00.000Z" }
+      - { id: t-23, title: session 23, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-23T10:00:00.000Z" }
+      - { id: t-22, title: session 22, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-22T10:00:00.000Z" }
+      - { id: t-21, title: session 21, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-21T10:00:00.000Z" }
+      - { id: t-20, title: session 20, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-20T10:00:00.000Z" }
+      - { id: t-19, title: session 19, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-19T10:00:00.000Z" }
+      - { id: t-18, title: session 18, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-18T10:00:00.000Z" }
+      - { id: t-17, title: session 17, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-17T10:00:00.000Z" }
+      - { id: t-16, title: session 16, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-16T10:00:00.000Z" }
+      - { id: t-15, title: session 15, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-15T10:00:00.000Z" }
+      - { id: t-14, title: session 14, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-14T10:00:00.000Z" }
+      - { id: t-13, title: session 13, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-13T10:00:00.000Z" }
+      - { id: t-12, title: session 12, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-12T10:00:00.000Z" }
+      - { id: t-11, title: session 11, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-11T10:00:00.000Z" }
+      - { id: t-10, title: session 10, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-10T10:00:00.000Z" }
+      - { id: t-09, title: session 09, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-09T10:00:00.000Z" }
+      - { id: t-08, title: session 08, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-08T10:00:00.000Z" }
+      - { id: t-07, title: session 07, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-07T10:00:00.000Z" }
+      - { id: t-06, title: session 06, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-06T10:00:00.000Z" }
+      - { id: t-05, title: session 05, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-05T10:00:00.000Z" }
+      - { id: t-04, title: session 04, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-04T10:00:00.000Z" }
+      - { id: t-03, title: session 03, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-03T10:00:00.000Z" }
+      - { id: t-02, title: session 02, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-02T10:00:00.000Z" }
+      - { id: t-01, title: session 01, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-01T10:00:00.000Z" }
+    usernameChosen: true
+    requestFailure: never
+    expectHomeSurface: rows
+    expectRowTitles:
+      [session 75, session 74, session 73, session 72,
+           session 71, session 70, session 69, session 68,
+           session 67, session 66, session 65, session 64,
+           session 63, session 62, session 61, session 60,
+           session 59, session 58, session 57, session 56,
+           session 55, session 54, session 53, session 52,
+           session 51]
+    expectProjectLinks: []
+    pages:
+      - page: 1
+        perPage: 25
+        expectRowTitles:
+          [session 75, session 74, session 73, session 72,
+           session 71, session 70, session 69, session 68,
+           session 67, session 66, session 65, session 64,
+           session 63, session 62, session 61, session 60,
+           session 59, session 58, session 57, session 56,
+           session 55, session 54, session 53, session 52,
+           session 51]
+      - page: 2
+        perPage: 25
+        expectRowTitles:
+          [session 50, session 49, session 48, session 47,
+           session 46, session 45, session 44, session 43,
+           session 42, session 41, session 40, session 39,
+           session 38, session 37, session 36, session 35,
+           session 34, session 33, session 32, session 31,
+           session 30, session 29, session 28, session 27,
+           session 26]
+      - page: 3
+        perPage: 25
+        expectRowTitles:
+          [session 25, session 24, session 23, session 22,
+           session 21, session 20, session 19, session 18,
+           session 17, session 16, session 15, session 14,
+           session 13, session 12, session 11, session 10,
+           session 09, session 08, session 07, session 06,
+           session 05, session 04, session 03, session 02,
+           session 01]
+    expectRequestedPages: [1, 2, 3]
+
+  - name: a-short-library-shows-real-page-numbers
+    # Two numbered pages: the pager says which page the reader is on and how
+    # many there are, and the second page lists its own five rows.
+    viewerUsername: alice-dev
+    transcripts:
+      - { id: t-30, title: session 30, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-30T10:00:00.000Z" }
+      - { id: t-29, title: session 29, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-29T10:00:00.000Z" }
+      - { id: t-28, title: session 28, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-28T10:00:00.000Z" }
+      - { id: t-27, title: session 27, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-27T10:00:00.000Z" }
+      - { id: t-26, title: session 26, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-26T10:00:00.000Z" }
+      - { id: t-25, title: session 25, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-25T10:00:00.000Z" }
+      - { id: t-24, title: session 24, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-24T10:00:00.000Z" }
+      - { id: t-23, title: session 23, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-23T10:00:00.000Z" }
+      - { id: t-22, title: session 22, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-22T10:00:00.000Z" }
+      - { id: t-21, title: session 21, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-21T10:00:00.000Z" }
+      - { id: t-20, title: session 20, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-20T10:00:00.000Z" }
+      - { id: t-19, title: session 19, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-19T10:00:00.000Z" }
+      - { id: t-18, title: session 18, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-18T10:00:00.000Z" }
+      - { id: t-17, title: session 17, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-17T10:00:00.000Z" }
+      - { id: t-16, title: session 16, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-16T10:00:00.000Z" }
+      - { id: t-15, title: session 15, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-15T10:00:00.000Z" }
+      - { id: t-14, title: session 14, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-14T10:00:00.000Z" }
+      - { id: t-13, title: session 13, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-13T10:00:00.000Z" }
+      - { id: t-12, title: session 12, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-12T10:00:00.000Z" }
+      - { id: t-11, title: session 11, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-11T10:00:00.000Z" }
+      - { id: t-10, title: session 10, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-10T10:00:00.000Z" }
+      - { id: t-09, title: session 09, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-09T10:00:00.000Z" }
+      - { id: t-08, title: session 08, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-08T10:00:00.000Z" }
+      - { id: t-07, title: session 07, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-07T10:00:00.000Z" }
+      - { id: t-06, title: session 06, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-06T10:00:00.000Z" }
+      - { id: t-05, title: session 05, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-05T10:00:00.000Z" }
+      - { id: t-04, title: session 04, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-04T10:00:00.000Z" }
+      - { id: t-03, title: session 03, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-03T10:00:00.000Z" }
+      - { id: t-02, title: session 02, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-02T10:00:00.000Z" }
+      - { id: t-01, title: session 01, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-01T10:00:00.000Z" }
+    usernameChosen: true
+    requestFailure: never
+    expectHomeSurface: rows
+    expectRowTitles:
+      [session 30, session 29, session 28, session 27,
+           session 26, session 25, session 24, session 23,
+           session 22, session 21, session 20, session 19,
+           session 18, session 17, session 16, session 15,
+           session 14, session 13, session 12, session 11,
+           session 10, session 09, session 08, session 07,
+           session 06]
+    expectProjectLinks: []
+    pages:
+      - page: 1
+        perPage: 25
+        expectRowTitles:
+          [session 30, session 29, session 28, session 27,
+           session 26, session 25, session 24, session 23,
+           session 22, session 21, session 20, session 19,
+           session 18, session 17, session 16, session 15,
+           session 14, session 13, session 12, session 11,
+           session 10, session 09, session 08, session 07,
+           session 06]
+      - page: 2
+        perPage: 25
+        expectRowTitles:
+          [session 05, session 04, session 03, session 02,
+           session 01]
+    expectRequestedPages: [1, 2]
+
+  - name: an-out-of-range-page-clamps-to-the-last-page
+    # A copied URL names a page past the last one. The server echoes it and
+    # answers with no rows; the client reads the echoed total and asks for the
+    # last page in a second request, then rewrites the URL to it.
+    viewerUsername: alice-dev
+    transcripts:
+      - { id: t-30, title: session 30, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-30T10:00:00.000Z" }
+      - { id: t-29, title: session 29, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-29T10:00:00.000Z" }
+      - { id: t-28, title: session 28, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-28T10:00:00.000Z" }
+      - { id: t-27, title: session 27, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-27T10:00:00.000Z" }
+      - { id: t-26, title: session 26, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-26T10:00:00.000Z" }
+      - { id: t-25, title: session 25, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-25T10:00:00.000Z" }
+      - { id: t-24, title: session 24, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-24T10:00:00.000Z" }
+      - { id: t-23, title: session 23, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-23T10:00:00.000Z" }
+      - { id: t-22, title: session 22, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-22T10:00:00.000Z" }
+      - { id: t-21, title: session 21, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-21T10:00:00.000Z" }
+      - { id: t-20, title: session 20, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-20T10:00:00.000Z" }
+      - { id: t-19, title: session 19, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-19T10:00:00.000Z" }
+      - { id: t-18, title: session 18, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-18T10:00:00.000Z" }
+      - { id: t-17, title: session 17, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-17T10:00:00.000Z" }
+      - { id: t-16, title: session 16, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-16T10:00:00.000Z" }
+      - { id: t-15, title: session 15, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-15T10:00:00.000Z" }
+      - { id: t-14, title: session 14, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-14T10:00:00.000Z" }
+      - { id: t-13, title: session 13, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-13T10:00:00.000Z" }
+      - { id: t-12, title: session 12, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-12T10:00:00.000Z" }
+      - { id: t-11, title: session 11, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-11T10:00:00.000Z" }
+      - { id: t-10, title: session 10, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-10T10:00:00.000Z" }
+      - { id: t-09, title: session 09, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-09T10:00:00.000Z" }
+      - { id: t-08, title: session 08, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-08T10:00:00.000Z" }
+      - { id: t-07, title: session 07, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-07T10:00:00.000Z" }
+      - { id: t-06, title: session 06, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-06T10:00:00.000Z" }
+      - { id: t-05, title: session 05, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-05T10:00:00.000Z" }
+      - { id: t-04, title: session 04, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-04T10:00:00.000Z" }
+      - { id: t-03, title: session 03, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-03T10:00:00.000Z" }
+      - { id: t-02, title: session 02, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-02T10:00:00.000Z" }
+      - { id: t-01, title: session 01, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-01T10:00:00.000Z" }
+    usernameChosen: true
+    requestFailure: never
+    expectHomeSurface: rows
+    startPage: 3
+    clampFrom: 3
+    expectRowTitles:
+      [session 05, session 04, session 03, session 02,
+           session 01]
+    expectProjectLinks: []
+    pages:
+      - page: 2
+        perPage: 25
+        expectRowTitles:
+          [session 05, session 04, session 03, session 02,
+           session 01]
+    expectRequestedPages: [3, 2]
+
+
+  - name: a-search-resets-to-page-one
+    # A search asked from page two is a different result set: it starts at page
+    # one, and the address names it. The rows the page shows after the search
+    # are its first page, not the tail of the previous question.
+    viewerUsername: alice-dev
+    transcripts:
+      - { id: t-30, title: session 30, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-30T10:00:00.000Z" }
+      - { id: t-29, title: session 29, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-29T10:00:00.000Z" }
+      - { id: t-28, title: session 28, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-28T10:00:00.000Z" }
+      - { id: t-27, title: session 27, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-27T10:00:00.000Z" }
+      - { id: t-26, title: session 26, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-26T10:00:00.000Z" }
+      - { id: t-25, title: session 25, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-25T10:00:00.000Z" }
+      - { id: t-24, title: session 24, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-24T10:00:00.000Z" }
+      - { id: t-23, title: session 23, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-23T10:00:00.000Z" }
+      - { id: t-22, title: session 22, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-22T10:00:00.000Z" }
+      - { id: t-21, title: session 21, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-21T10:00:00.000Z" }
+      - { id: t-20, title: session 20, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-20T10:00:00.000Z" }
+      - { id: t-19, title: session 19, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-19T10:00:00.000Z" }
+      - { id: t-18, title: session 18, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-18T10:00:00.000Z" }
+      - { id: t-17, title: session 17, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-17T10:00:00.000Z" }
+      - { id: t-16, title: session 16, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-16T10:00:00.000Z" }
+      - { id: t-15, title: session 15, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-15T10:00:00.000Z" }
+      - { id: t-14, title: session 14, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-14T10:00:00.000Z" }
+      - { id: t-13, title: session 13, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-13T10:00:00.000Z" }
+      - { id: t-12, title: session 12, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-12T10:00:00.000Z" }
+      - { id: t-11, title: session 11, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-11T10:00:00.000Z" }
+      - { id: t-10, title: session 10, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-10T10:00:00.000Z" }
+      - { id: t-09, title: session 09, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-09T10:00:00.000Z" }
+      - { id: t-08, title: session 08, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-08T10:00:00.000Z" }
+      - { id: t-07, title: session 07, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-07T10:00:00.000Z" }
+      - { id: t-06, title: session 06, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-06T10:00:00.000Z" }
+      - { id: t-05, title: session 05, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-05T10:00:00.000Z" }
+      - { id: t-04, title: session 04, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-04T10:00:00.000Z" }
+      - { id: t-03, title: session 03, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-03T10:00:00.000Z" }
+      - { id: t-02, title: session 02, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-02T10:00:00.000Z" }
+      - { id: t-01, title: session 01, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-01T10:00:00.000Z" }
+    usernameChosen: true
+    requestFailure: never
+    expectHomeSurface: rows
+    startPage: 2
+    expectRowTitles:
+      - session 05
+      - session 04
+      - session 03
+      - session 02
+      - session 01
+    expectProjectLinks: []
+    pages:
+      - page: 2
+        perPage: 25
+        expectRowTitles:
+          - session 05
+          - session 04
+          - session 03
+          - session 02
+          - session 01
+    search:
+      query: "session 0"
+      expectRowTitles:
+        - session 09
+        - session 08
+        - session 07
+        - session 06
+        - session 05
+        - session 04
+        - session 03
+        - session 02
+        - session 01
+    expectRequestedPages: [2, 1]
+
+  - name: a-continuing-group-opens-with-a-compact-continuation-row
+    # One project spans two page boundaries. Page two opens with a single
+    # compact continuation row; toggling a column there keeps it (a column is
+    # not a new traversal), and page three marks its own continuation too.
+    viewerUsername: alice-dev
+    transcripts:
+      - { id: t-75, title: session 75, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-16T10:00:00.000Z" }
+      - { id: t-74, title: session 74, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-15T10:00:00.000Z" }
+      - { id: t-73, title: session 73, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-14T10:00:00.000Z" }
+      - { id: t-72, title: session 72, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-13T10:00:00.000Z" }
+      - { id: t-71, title: session 71, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-12T10:00:00.000Z" }
+      - { id: t-70, title: session 70, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-11T10:00:00.000Z" }
+      - { id: t-69, title: session 69, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-10T10:00:00.000Z" }
+      - { id: t-68, title: session 68, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-09T10:00:00.000Z" }
+      - { id: t-67, title: session 67, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-08T10:00:00.000Z" }
+      - { id: t-66, title: session 66, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-07T10:00:00.000Z" }
+      - { id: t-65, title: session 65, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-06T10:00:00.000Z" }
+      - { id: t-64, title: session 64, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-05T10:00:00.000Z" }
+      - { id: t-63, title: session 63, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-04T10:00:00.000Z" }
+      - { id: t-62, title: session 62, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-03T10:00:00.000Z" }
+      - { id: t-61, title: session 61, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-02T10:00:00.000Z" }
+      - { id: t-60, title: session 60, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-01T10:00:00.000Z" }
+      - { id: t-59, title: session 59, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-28T10:00:00.000Z" }
+      - { id: t-58, title: session 58, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-27T10:00:00.000Z" }
+      - { id: t-57, title: session 57, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-26T10:00:00.000Z" }
+      - { id: t-56, title: session 56, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-25T10:00:00.000Z" }
+      - { id: t-55, title: session 55, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-24T10:00:00.000Z" }
+      - { id: t-54, title: session 54, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-23T10:00:00.000Z" }
+      - { id: t-53, title: session 53, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-22T10:00:00.000Z" }
+      - { id: t-52, title: session 52, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-21T10:00:00.000Z" }
+      - { id: t-51, title: session 51, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-20T10:00:00.000Z" }
+      - { id: t-50, title: session 50, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-19T10:00:00.000Z" }
+      - { id: t-49, title: session 49, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-18T10:00:00.000Z" }
+      - { id: t-48, title: session 48, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-17T10:00:00.000Z" }
+      - { id: t-47, title: session 47, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-16T10:00:00.000Z" }
+      - { id: t-46, title: session 46, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-15T10:00:00.000Z" }
+      - { id: t-45, title: session 45, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-14T10:00:00.000Z" }
+      - { id: t-44, title: session 44, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-13T10:00:00.000Z" }
+      - { id: t-43, title: session 43, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-12T10:00:00.000Z" }
+      - { id: t-42, title: session 42, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-11T10:00:00.000Z" }
+      - { id: t-41, title: session 41, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-10T10:00:00.000Z" }
+      - { id: t-40, title: session 40, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-09T10:00:00.000Z" }
+      - { id: t-39, title: session 39, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-08T10:00:00.000Z" }
+      - { id: t-38, title: session 38, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-07T10:00:00.000Z" }
+      - { id: t-37, title: session 37, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-06T10:00:00.000Z" }
+      - { id: t-36, title: session 36, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-05T10:00:00.000Z" }
+      - { id: t-35, title: session 35, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-04T10:00:00.000Z" }
+      - { id: t-34, title: session 34, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-03T10:00:00.000Z" }
+      - { id: t-33, title: session 33, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-02T10:00:00.000Z" }
+      - { id: t-32, title: session 32, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-01T10:00:00.000Z" }
+      - { id: t-31, title: session 31, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-31T10:00:00.000Z" }
+      - { id: t-30, title: session 30, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-30T10:00:00.000Z" }
+      - { id: t-29, title: session 29, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-29T10:00:00.000Z" }
+      - { id: t-28, title: session 28, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-28T10:00:00.000Z" }
+      - { id: t-27, title: session 27, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-27T10:00:00.000Z" }
+      - { id: t-26, title: session 26, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-26T10:00:00.000Z" }
+      - { id: t-25, title: session 25, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-25T10:00:00.000Z" }
+      - { id: t-24, title: session 24, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-24T10:00:00.000Z" }
+      - { id: t-23, title: session 23, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-23T10:00:00.000Z" }
+      - { id: t-22, title: session 22, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-22T10:00:00.000Z" }
+      - { id: t-21, title: session 21, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-21T10:00:00.000Z" }
+      - { id: t-20, title: session 20, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-20T10:00:00.000Z" }
+      - { id: t-19, title: session 19, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-19T10:00:00.000Z" }
+      - { id: t-18, title: session 18, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-18T10:00:00.000Z" }
+      - { id: t-17, title: session 17, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-17T10:00:00.000Z" }
+      - { id: t-16, title: session 16, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-16T10:00:00.000Z" }
+      - { id: t-15, title: session 15, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-15T10:00:00.000Z" }
+      - { id: t-14, title: session 14, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-14T10:00:00.000Z" }
+      - { id: t-13, title: session 13, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-13T10:00:00.000Z" }
+      - { id: t-12, title: session 12, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-12T10:00:00.000Z" }
+      - { id: t-11, title: session 11, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-11T10:00:00.000Z" }
+      - { id: t-10, title: session 10, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-10T10:00:00.000Z" }
+      - { id: t-09, title: session 09, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-09T10:00:00.000Z" }
+      - { id: t-08, title: session 08, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-08T10:00:00.000Z" }
+      - { id: t-07, title: session 07, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-07T10:00:00.000Z" }
+      - { id: t-06, title: session 06, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-06T10:00:00.000Z" }
+      - { id: t-05, title: session 05, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-05T10:00:00.000Z" }
+      - { id: t-04, title: session 04, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-04T10:00:00.000Z" }
+      - { id: t-03, title: session 03, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-03T10:00:00.000Z" }
+      - { id: t-02, title: session 02, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-02T10:00:00.000Z" }
+      - { id: t-01, title: session 01, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-01T10:00:00.000Z" }
+    usernameChosen: true
+    requestFailure: never
+    expectHomeSurface: rows
+    expectRowTitles:
+      [session 75, session 74, session 73, session 72, session 71, session 70, session 69, session 68, session 67, session 66, session 65, session 64, session 63, session 62, session 61, session 60, session 59, session 58, session 57, session 56, session 55, session 54, session 53, session 52, session 51]
+    expectProjectLinks: []
+    pages:
+      - page: 1
+        perPage: 25
+        expectRowTitles:
+          [session 75, session 74, session 73, session 72, session 71, session 70, session 69, session 68, session 67, session 66, session 65, session 64, session 63, session 62, session 61, session 60, session 59, session 58, session 57, session 56, session 55, session 54, session 53, session 52, session 51]
+        expectContinuationRows: false
+      - page: 2
+        perPage: 25
+        expectRowTitles:
+          [session 50, session 49, session 48, session 47, session 46, session 45, session 44, session 43, session 42, session 41, session 40, session 39, session 38, session 37, session 36, session 35, session 34, session 33, session 32, session 31, session 30, session 29, session 28, session 27, session 26]
+        toggleColumn: turns
+        expectContinuationRows: true
+      - page: 3
+        perPage: 25
+        expectRowTitles:
+          [session 25, session 24, session 23, session 22, session 21, session 20, session 19, session 18, session 17, session 16, session 15, session 14, session 13, session 12, session 11, session 10, session 09, session 08, session 07, session 06, session 05, session 04, session 03, session 02, session 01]
+        expectContinuationRows: true
+    expectRequestedPages: [1, 2, 3]
+    groupBy: project
+    expectContinuationRows: true
+
+  - name: returning-to-page-one-restores-full-group-labels
+    # Page one -> page two -> page one. Page one has no page zero, so its
+    # project keeps its full header; nothing is marked continued.
+    viewerUsername: alice-dev
+    transcripts:
+      - { id: t-30, title: session 30, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-30T10:00:00.000Z" }
+      - { id: t-29, title: session 29, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-29T10:00:00.000Z" }
+      - { id: t-28, title: session 28, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-28T10:00:00.000Z" }
+      - { id: t-27, title: session 27, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-27T10:00:00.000Z" }
+      - { id: t-26, title: session 26, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-26T10:00:00.000Z" }
+      - { id: t-25, title: session 25, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-25T10:00:00.000Z" }
+      - { id: t-24, title: session 24, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-24T10:00:00.000Z" }
+      - { id: t-23, title: session 23, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-23T10:00:00.000Z" }
+      - { id: t-22, title: session 22, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-22T10:00:00.000Z" }
+      - { id: t-21, title: session 21, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-21T10:00:00.000Z" }
+      - { id: t-20, title: session 20, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-20T10:00:00.000Z" }
+      - { id: t-19, title: session 19, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-19T10:00:00.000Z" }
+      - { id: t-18, title: session 18, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-18T10:00:00.000Z" }
+      - { id: t-17, title: session 17, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-17T10:00:00.000Z" }
+      - { id: t-16, title: session 16, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-16T10:00:00.000Z" }
+      - { id: t-15, title: session 15, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-15T10:00:00.000Z" }
+      - { id: t-14, title: session 14, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-14T10:00:00.000Z" }
+      - { id: t-13, title: session 13, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-13T10:00:00.000Z" }
+      - { id: t-12, title: session 12, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-12T10:00:00.000Z" }
+      - { id: t-11, title: session 11, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-11T10:00:00.000Z" }
+      - { id: t-10, title: session 10, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-10T10:00:00.000Z" }
+      - { id: t-09, title: session 09, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-09T10:00:00.000Z" }
+      - { id: t-08, title: session 08, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-08T10:00:00.000Z" }
+      - { id: t-07, title: session 07, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-07T10:00:00.000Z" }
+      - { id: t-06, title: session 06, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-06T10:00:00.000Z" }
+      - { id: t-05, title: session 05, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-05T10:00:00.000Z" }
+      - { id: t-04, title: session 04, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-04T10:00:00.000Z" }
+      - { id: t-03, title: session 03, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-03T10:00:00.000Z" }
+      - { id: t-02, title: session 02, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-02T10:00:00.000Z" }
+      - { id: t-01, title: session 01, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-01T10:00:00.000Z" }
+    usernameChosen: true
+    requestFailure: never
+    expectHomeSurface: rows
+    expectRowTitles:
+      [session 30, session 29, session 28, session 27, session 26, session 25, session 24, session 23, session 22, session 21, session 20, session 19, session 18, session 17, session 16, session 15, session 14, session 13, session 12, session 11, session 10, session 09, session 08, session 07, session 06]
+    expectProjectLinks: []
+    pages:
+      - page: 1
+        perPage: 25
+        expectRowTitles:
+          [session 30, session 29, session 28, session 27, session 26, session 25, session 24, session 23, session 22, session 21, session 20, session 19, session 18, session 17, session 16, session 15, session 14, session 13, session 12, session 11, session 10, session 09, session 08, session 07, session 06]
+      - page: 2
+        perPage: 25
+        expectRowTitles:
+          [session 05, session 04, session 03, session 02, session 01]
+    returnToPage: 1
+    expectRequestedPages: [1, 2, 1]
+    groupBy: project
+    expectContinuationRows: false
+
+  - name: changing-the-page-size-resets-to-the-first-page
+    # A page-size change is a different row set: the table resets to page one,
+    # asks for it at the new size, and the address follows. It must not keep
+    # the page number the old size was on.
+    viewerUsername: alice-dev
+    transcripts:
+      - { id: t-60, title: session 60, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-03-01T10:00:00.000Z" }
+      - { id: t-59, title: session 59, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-28T10:00:00.000Z" }
+      - { id: t-58, title: session 58, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-27T10:00:00.000Z" }
+      - { id: t-57, title: session 57, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-26T10:00:00.000Z" }
+      - { id: t-56, title: session 56, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-25T10:00:00.000Z" }
+      - { id: t-55, title: session 55, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-24T10:00:00.000Z" }
+      - { id: t-54, title: session 54, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-23T10:00:00.000Z" }
+      - { id: t-53, title: session 53, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-22T10:00:00.000Z" }
+      - { id: t-52, title: session 52, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-21T10:00:00.000Z" }
+      - { id: t-51, title: session 51, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-20T10:00:00.000Z" }
+      - { id: t-50, title: session 50, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-19T10:00:00.000Z" }
+      - { id: t-49, title: session 49, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-18T10:00:00.000Z" }
+      - { id: t-48, title: session 48, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-17T10:00:00.000Z" }
+      - { id: t-47, title: session 47, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-16T10:00:00.000Z" }
+      - { id: t-46, title: session 46, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-15T10:00:00.000Z" }
+      - { id: t-45, title: session 45, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-14T10:00:00.000Z" }
+      - { id: t-44, title: session 44, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-13T10:00:00.000Z" }
+      - { id: t-43, title: session 43, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-12T10:00:00.000Z" }
+      - { id: t-42, title: session 42, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-11T10:00:00.000Z" }
+      - { id: t-41, title: session 41, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-10T10:00:00.000Z" }
+      - { id: t-40, title: session 40, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-09T10:00:00.000Z" }
+      - { id: t-39, title: session 39, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-08T10:00:00.000Z" }
+      - { id: t-38, title: session 38, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-07T10:00:00.000Z" }
+      - { id: t-37, title: session 37, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-06T10:00:00.000Z" }
+      - { id: t-36, title: session 36, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-05T10:00:00.000Z" }
+      - { id: t-35, title: session 35, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-04T10:00:00.000Z" }
+      - { id: t-34, title: session 34, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-03T10:00:00.000Z" }
+      - { id: t-33, title: session 33, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-02T10:00:00.000Z" }
+      - { id: t-32, title: session 32, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-02-01T10:00:00.000Z" }
+      - { id: t-31, title: session 31, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-31T10:00:00.000Z" }
+      - { id: t-30, title: session 30, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-30T10:00:00.000Z" }
+      - { id: t-29, title: session 29, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-29T10:00:00.000Z" }
+      - { id: t-28, title: session 28, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-28T10:00:00.000Z" }
+      - { id: t-27, title: session 27, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-27T10:00:00.000Z" }
+      - { id: t-26, title: session 26, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-26T10:00:00.000Z" }
+      - { id: t-25, title: session 25, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-25T10:00:00.000Z" }
+      - { id: t-24, title: session 24, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-24T10:00:00.000Z" }
+      - { id: t-23, title: session 23, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-23T10:00:00.000Z" }
+      - { id: t-22, title: session 22, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-22T10:00:00.000Z" }
+      - { id: t-21, title: session 21, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-21T10:00:00.000Z" }
+      - { id: t-20, title: session 20, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-20T10:00:00.000Z" }
+      - { id: t-19, title: session 19, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-19T10:00:00.000Z" }
+      - { id: t-18, title: session 18, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-18T10:00:00.000Z" }
+      - { id: t-17, title: session 17, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-17T10:00:00.000Z" }
+      - { id: t-16, title: session 16, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-16T10:00:00.000Z" }
+      - { id: t-15, title: session 15, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-15T10:00:00.000Z" }
+      - { id: t-14, title: session 14, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-14T10:00:00.000Z" }
+      - { id: t-13, title: session 13, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-13T10:00:00.000Z" }
+      - { id: t-12, title: session 12, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-12T10:00:00.000Z" }
+      - { id: t-11, title: session 11, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-11T10:00:00.000Z" }
+      - { id: t-10, title: session 10, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-10T10:00:00.000Z" }
+      - { id: t-09, title: session 09, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-09T10:00:00.000Z" }
+      - { id: t-08, title: session 08, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-08T10:00:00.000Z" }
+      - { id: t-07, title: session 07, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-07T10:00:00.000Z" }
+      - { id: t-06, title: session 06, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-06T10:00:00.000Z" }
+      - { id: t-05, title: session 05, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-05T10:00:00.000Z" }
+      - { id: t-04, title: session 04, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-04T10:00:00.000Z" }
+      - { id: t-03, title: session 03, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-03T10:00:00.000Z" }
+      - { id: t-02, title: session 02, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-02T10:00:00.000Z" }
+      - { id: t-01, title: session 01, projectHash: "3333333333333333333333333333333333333333333333333333333333333333", projectDisplayName: schema, publishedAt: "2026-01-01T10:00:00.000Z" }
+    usernameChosen: true
+    requestFailure: never
+    expectHomeSurface: rows
+    startPage: 2
+    expectRowTitles:
+      [session 35, session 34, session 33, session 32, session 31, session 30, session 29, session 28, session 27, session 26, session 25, session 24, session 23, session 22, session 21, session 20, session 19, session 18, session 17, session 16, session 15, session 14, session 13, session 12, session 11]
+    expectProjectLinks: []
+    pages:
+      - page: 2
+        perPage: 25
+        expectRowTitles:
+          [session 35, session 34, session 33, session 32, session 31, session 30, session 29, session 28, session 27, session 26, session 25, session 24, session 23, session 22, session 21, session 20, session 19, session 18, session 17, session 16, session 15, session 14, session 13, session 12, session 11]
+    pageSizeChanges:
+      - to: 50
+        expectRowTitles:
+          [session 60, session 59, session 58, session 57, session 56, session 55, session 54, session 53, session 52, session 51, session 50, session 49, session 48, session 47, session 46, session 45, session 44, session 43, session 42, session 41, session 40, session 39, session 38, session 37, session 36, session 35, session 34, session 33, session 32, session 31, session 30, session 29, session 28, session 27, session 26, session 25, session 24, session 23, session 22, session 21, session 20, session 19, session 18, session 17, session 16, session 15, session 14, session 13, session 12, session 11]
+      - to: 100
+        expectRowTitles:
+          [session 60, session 59, session 58, session 57, session 56, session 55, session 54, session 53, session 52, session 51, session 50, session 49, session 48, session 47, session 46, session 45, session 44, session 43, session 42, session 41, session 40, session 39, session 38, session 37, session 36, session 35, session 34, session 33, session 32, session 31, session 30, session 29, session 28, session 27, session 26, session 25, session 24, session 23, session 22, session 21, session 20, session 19, session 18, session 17, session 16, session 15, session 14, session 13, session 12, session 11, session 10, session 09, session 08, session 07, session 06, session 05, session 04, session 03, session 02, session 01]
+    expectRequestedPages: [2, 1, 1]
 
   - name: a-person-with-nothing-published-gets-the-teaching-empty-state
     viewerUsername: newcomer
     transcripts: []
-    expectRecentTitles: []
-    expectProjectRows: []
     usernameChosen: true
     requestFailure: never
     expectHomeSurface: empty
+    expectRowTitles: []
+    expectProjectLinks: []
 
   - name: a-username-needing-escaping-still-links-to-its-project
     viewerUsername: a b
@@ -173,15 +926,14 @@ homeCases:
         projectHash: "4444444444444444444444444444444444444444444444444444444444444444"
         projectDisplayName: Mixed Case Project
         publishedAt: "2026-08-05T10:00:00.000Z"
-    expectRecentTitles:
-      - only session
-    expectProjectRows:
-      - displayName: Mixed Case Project
-        sessionCount: 1
-        href: /users/a%20b/projects/4444444444444444444444444444444444444444444444444444444444444444
     usernameChosen: true
     requestFailure: never
     expectHomeSurface: rows
+    expectRowTitles:
+      - only session
+    expectProjectLinks:
+      - title: only session
+        href: /users/a%20b/projects/4444444444444444444444444444444444444444444444444444444444444444
 
   - name: a-row-arriving-without-a-project-identity-is-reported-not-dropped
     viewerUsername: alice-dev
@@ -196,30 +948,32 @@ homeCases:
         projectHash: ""
         projectDisplayName: village
         publishedAt: "2026-08-16T10:00:00Z"
-    # Both rows still reach the recent list: only the PROJECT grouping needs an
-    # identity, so a malformed row is never hidden from the person who owns it.
-    expectRecentTitles:
-      - a session with no project identity
-      - a groupable session
-    expectProjectRows:
-      - displayName: village
-        sessionCount: 1
-        href: /users/alice-dev/projects/5555555555555555555555555555555555555555555555555555555555555555
     usernameChosen: true
     requestFailure: never
     expectHomeSurface: rows
+    # Both rows are listed: only the project LINK needs an identity, so a
+    # malformed row is never hidden from the person who owns it, and its project
+    # is named without a link rather than linked to a made-up project.
+    expectRowTitles:
+      - a session with no project identity
+      - a groupable session
+    expectProjectLinks:
+      - title: a session with no project identity
+        href: null
+      - title: a groupable session
+        href: /users/alice-dev/projects/5555555555555555555555555555555555555555555555555555555555555555
 
   - name: a-failed-request-is-not-an-empty-library
     viewerUsername: alice-dev
     # The request never answers, so the page has no rows — but the person may
     # well own hundreds. Telling them they have published nothing, and offering
-    # them a link to publish their first, is the failure this case forbids.
+    # them a way to publish their first, is the failure this case forbids.
     transcripts: []
     usernameChosen: true
     requestFailure: always
-    expectRecentTitles: []
-    expectProjectRows: []
     expectHomeSurface: failure
+    expectRowTitles: []
+    expectProjectLinks: []
 
   - name: a-failed-refresh-keeps-the-rows-it-already-had
     viewerUsername: alice-dev
@@ -235,13 +989,12 @@ homeCases:
         publishedAt: "2026-08-19T10:00:00Z"
     usernameChosen: true
     requestFailure: after-first-answer
-    expectRecentTitles:
-      - a confirmed session
-    expectProjectRows:
-      - displayName: village
-        sessionCount: 1
-        href: /users/alice-dev/projects/6666666666666666666666666666666666666666666666666666666666666666
     expectHomeSurface: stale
+    expectRowTitles:
+      - a confirmed session
+    expectProjectLinks:
+      - title: a confirmed session
+        href: /users/alice-dev/projects/6666666666666666666666666666666666666666666666666666666666666666
 
   - name: a-handle-still-being-chosen-asks-for-nothing
     # No handle yet, and the account has not claimed one, so the handle gate is
@@ -252,9 +1005,9 @@ homeCases:
     transcripts: []
     usernameChosen: false
     requestFailure: never
-    expectRecentTitles: []
-    expectProjectRows: []
     expectHomeSurface: skeleton
+    expectRowTitles: []
+    expectProjectLinks: []
 
   - name: a-chosen-handle-that-is-blank-says-so
     # The account claims a chosen handle and carries none, so nothing is coming
@@ -264,9 +1017,167 @@ homeCases:
     transcripts: []
     usernameChosen: true
     requestFailure: never
-    expectRecentTitles: []
-    expectProjectRows: []
     expectHomeSurface: no-handle
+    expectRowTitles: []
+    expectProjectLinks: []
+
+  - name: the-stats-line-states-the-personal-totals
+    # One line above the table, read from GET /users/me/stats, with the number
+    # of collectives from GET /collectives. Values are formatted for a glance: a
+    # compact token count and whole hours recorded.
+    viewerUsername: alice-dev
+    transcripts:
+      - id: t-stats
+        title: fix flaky ingest test
+        projectHash: "7777777777777777777777777777777777777777777777777777777777777777"
+        projectDisplayName: ingest-api
+        publishedAt: "2026-08-21T10:00:00Z"
+    usernameChosen: true
+    requestFailure: never
+    expectHomeSurface: rows
+    expectRowTitles:
+      - fix flaky ingest test
+    expectProjectLinks:
+      - title: fix flaky ingest test
+        href: /users/alice-dev/projects/7777777777777777777777777777777777777777777777777777777777777777
+    stats:
+      transcripts: 38
+      turns: 1200
+      durationMs: 111600000
+      tokens: 19100000
+      pullRequests: 9
+    collectives:
+      - { id: 11111111-1111-4111-8111-111111111111, name: Acme Platform, role: owner, members: 12 }
+      - { id: 22222222-2222-4222-8222-222222222222, name: Acme Company, role: member, members: 87 }
+      - { id: 33333333-3333-4333-8333-333333333333, name: ML Reading Group, role: contributor, members: 21 }
+    expectStats:
+      - 38 transcripts
+      - 3 collectives
+      - 9 pull requests linked
+      - 19.1M tokens recorded
+
+  - name: a-search-lists-only-the-matching-transcripts
+    # The query is sent to the list as `q`; the table lists what the server
+    # matched and nothing else.
+    viewerUsername: alice-dev
+    transcripts:
+      - { id: t-login, title: Fix login flow, projectHash: "8888888888888888888888888888888888888888888888888888888888888888", projectDisplayName: web, publishedAt: "2026-08-18T10:00:00Z" }
+      - { id: t-page, title: Paginate the collectives list, projectHash: "8888888888888888888888888888888888888888888888888888888888888888", projectDisplayName: web, publishedAt: "2026-08-19T10:00:00Z" }
+      - { id: t-flaky, title: fix flaky ingest test, projectHash: "8888888888888888888888888888888888888888888888888888888888888888", projectDisplayName: web, publishedAt: "2026-08-20T10:00:00Z" }
+    usernameChosen: true
+    requestFailure: never
+    expectHomeSurface: rows
+    expectRowTitles:
+      - fix flaky ingest test
+      - Paginate the collectives list
+      - Fix login flow
+    expectProjectLinks: []
+    search:
+      query: fix
+      expectRowTitles:
+        - fix flaky ingest test
+        - Fix login flow
+
+  - name: a-search-that-matches-nothing-says-so
+    # An answered search with no rows is not an empty library: it says nothing
+    # matched and offers to clear the search, never the first-publish teaching.
+    viewerUsername: alice-dev
+    transcripts:
+      - { id: t-only, title: Refactoring database queries, projectHash: "9999999999999999999999999999999999999999999999999999999999999999", projectDisplayName: ingest-api, publishedAt: "2026-08-17T10:00:00Z" }
+    usernameChosen: true
+    requestFailure: never
+    expectHomeSurface: rows
+    expectRowTitles:
+      - Refactoring database queries
+    expectProjectLinks: []
+    search:
+      query: tokenizer
+      expectRowTitles: []
+
+  - name: the-pull-request-column-with-none-one-and-several
+    # A row carries how many pull requests it is attached to and at most the
+    # three newest. Two numbers show; the rest fold behind `+N`, which reveals
+    # them in place when the row carries them all, and leads to the transcript
+    # page when it does not. N is always the true count not shown.
+    viewerUsername: alice-dev
+    transcripts:
+      - id: t-none
+        title: Migrate retry queue to worker
+        projectHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        projectDisplayName: worker
+        publishedAt: "2026-08-10T10:00:00Z"
+        pullRequests: { count: 0, recent: [] }
+      - id: t-one
+        title: Guard empty turns in the digest
+        projectHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        projectDisplayName: worker
+        publishedAt: "2026-08-11T10:00:00Z"
+        pullRequests: { count: 1, recent: [{ repo: acme/ingest-api, number: 42 }] }
+      - id: t-three
+        title: Paginate the collectives list
+        projectHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        projectDisplayName: worker
+        publishedAt: "2026-08-12T10:00:00Z"
+        pullRequests:
+          count: 3
+          recent: [{ repo: acme/web, number: 33 }, { repo: acme/web, number: 31 }, { repo: acme/web, number: 29 }]
+      - id: t-four
+        title: Fix flaky ingest test
+        projectHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        projectDisplayName: worker
+        publishedAt: "2026-08-13T10:00:00Z"
+        pullRequests:
+          count: 4
+          recent: [{ repo: acme/ingest-api, number: 45 }, { repo: acme/ingest-api, number: 42 }, { repo: acme/web, number: 7 }]
+    usernameChosen: true
+    requestFailure: never
+    expectHomeSurface: rows
+    expectRowTitles:
+      - Fix flaky ingest test
+      - Paginate the collectives list
+      - Guard empty turns in the digest
+      - Migrate retry queue to worker
+    expectProjectLinks: []
+    expectPullRequestCells:
+      - { title: Migrate retry queue to worker, shown: [], more: none }
+      - { title: Guard empty turns in the digest, shown: ["#42"], more: none }
+      - { title: Paginate the collectives list, shown: ["#33", "#31"], more: reveal }
+      - { title: Fix flaky ingest test, shown: ["#45", "#42"], more: link }
+
+  - name: transcripts-waiting-for-approval-are-listed-by-collective
+    # A curated collective holds each transcript until its owner approves it.
+    # The waiting notice names every collective holding something of the viewer's, from
+    # the pending counts GET /users/me/collectives/contributions already serves.
+    viewerUsername: alice-dev
+    transcripts:
+      - { id: t-bench, title: Reproduce the tokenizer benchmark, projectHash: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", projectDisplayName: ml-notes, publishedAt: "2026-08-14T10:00:00Z" }
+    usernameChosen: true
+    requestFailure: never
+    expectHomeSurface: rows
+    expectRowTitles:
+      - Reproduce the tokenizer benchmark
+    expectProjectLinks: []
+    contributions:
+      - { id: 33333333-3333-4333-8333-333333333333, name: ML Reading Group, pending: 2 }
+      - { id: 11111111-1111-4111-8111-111111111111, name: Acme Platform, pending: 0 }
+    expectWaiting:
+      - ML Reading Group
+
+  - name: nothing-waiting-draws-no-waiting-section
+    # Contributions that are all approved leave nothing to wait for, so the page
+    # draws no waiting section at all rather than an empty one.
+    viewerUsername: alice-dev
+    transcripts:
+      - { id: t-approved, title: Refactoring database queries, projectHash: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", projectDisplayName: ingest-api, publishedAt: "2026-08-14T10:00:00Z" }
+    usernameChosen: true
+    requestFailure: never
+    expectHomeSurface: rows
+    expectRowTitles:
+      - Refactoring database queries
+    expectProjectLinks: []
+    contributions:
+      - { id: 11111111-1111-4111-8111-111111111111, name: Acme Platform, pending: 0 }
+    expectWaiting: []
 
 # Ordering cases for the exported sort itself, including timestamps that do NOT
 # parse. The mounted corpus above rejects an unparseable timestamp on purpose (a

@@ -1,12 +1,10 @@
 "use client";
 
-import { use, useState } from "react";
+import { use, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { VillageProjectNameSource } from "@peasant-labs/schema";
 import {
-  ChevronRight,
   EyeOff,
-  FileText,
-  FolderOpen,
   Library,
   Pencil,
   Users,
@@ -14,13 +12,12 @@ import {
 import {
   Button,
   DataState,
-  EmptyState,
   Input,
   RailSection,
   RailShell,
-  StatGrid,
 } from "@/lib/ft-ui";
 import TranscriptList from "@/components/transcript/TranscriptList";
+import { SessionGroupDisclosure } from "@/lib/ft-ui";
 import {
   ScopedContextContainerList,
   ScopedOwnerHelperGroups,
@@ -35,14 +32,16 @@ import {
 } from "@/lib/queries/transcripts";
 import { useGroupedTranscriptsPaged } from "@/lib/queries/helperGroups";
 import { describeNameSource } from "@/lib/format";
-import { childSessionsByParentID, groupChildSessions } from "@/lib/childSessions";
+import { isOwnedBy } from "@/lib/publicOwner";
+import { childSessionsByParentID, groupProjectSessions } from "@/lib/childSessions";
 import { isApiErrorStatus } from "@/lib/api";
-import { EXPLORE_SECTION } from "@/lib/nav/sections";
+import RequestFailureState from "@/components/RequestFailureState";
+import { HOME_SECTION } from "@/lib/nav/sections";
+import { OnCrumb, OnEmpty, OnPage } from "@/components/online/Page";
 import type {
   ProjectCollectiveRollupEntry,
   Transcript,
   TranscriptListItem,
-  User,
 } from "@/lib/types";
 
 /** Longest display name the correction route accepts (village handler). */
@@ -62,8 +61,10 @@ export default function UserProjectPage({
   params: Promise<{ username: string; projectHash: string }>;
 }) {
   const { username, projectHash } = use(params);
-  const { user } = useAuth();
-  const { data, isLoading, error } = useUserProject(username, projectHash);
+  const { user, isLoggedIn } = useAuth();
+  const projectRead = useUserProject(username, projectHash);
+  const { data, isLoading, error } = projectRead;
+  const [retryingProject, setRetryingProject] = useState(false);
   // The server's own helper-group fold, scoped to this project and owner. It
   // rides beside the flat project list, whose rows, child chip and pagination
   // are unchanged; a grouped read that fails contributes no groups. The read
@@ -83,11 +84,9 @@ export default function UserProjectPage({
   // a completed set or clear drops it, so the field re-reads the resolved name
   // the server just returned rather than echoing what was typed.
   const [draft, setDraft] = useState<string | null>(null);
+  const [orphansExpanded, setOrphansExpanded] = useState(false);
 
-  const isOwner =
-    !!user &&
-    !!data &&
-    user.github_username.toLowerCase() === data.owner.github_username.toLowerCase();
+  const isOwner = !!data && isOwnedBy(data.owner, user?.id);
 
   // ── Not found ───────────────────────────────────────────────────────────────
   // ONE answer for every refusal this route can make. A missing user, a user who
@@ -97,62 +96,62 @@ export default function UserProjectPage({
   // friendlier, case-specific message.
   if (isApiErrorStatus(error, 404)) {
     return (
-      <div className="max-w-[1600px] mx-auto px-6 pt-6 pb-12 flex flex-col gap-6 animate-fade-up">
-        <Crumbs username={username} current={null} />
-        {/* The design system's own zero-state block, the same component the
-            transcript and collectives panels use, with the way back in its
-            action slot. Its wording stays lowercase chrome like its siblings
-            and says nothing about WHICH refusal produced it. */}
-        <div data-testid="project-page-not-found">
-          <EmptyState
-            icon={EyeOff}
-            as="h3"
-            title="project not found"
-            message="Village has no project page here that you can open."
-            action={
-              <Link
-                href={EXPLORE_SECTION.href}
-                className="text-[13px] text-ink-3 hover:text-ink transition-colors focus-mono cursor-pointer"
-              >
-                back to commons
+      <OnPage tight>
+        <Crumbs username={username} current={null} signedIn={isLoggedIn} />
+        {/* One zero state for every refusal, with the way back in its action
+            slot. Its wording says nothing about WHICH refusal produced it. */}
+        <OnEmpty
+          headingLevel={1}
+          icon={<EyeOff aria-hidden="true" />}
+          title="project not found"
+          body="peasant has no project page here that you can open."
+          testId="project-page-not-found"
+          actions={
+            isLoggedIn ? (
+              <Link href={HOME_SECTION.href} className="btn btn-secondary">
+                back to home
               </Link>
-            }
-          />
-        </div>
-      </div>
+            ) : undefined
+          }
+        />
+      </OnPage>
     );
   }
 
-  if (error) {
+  if (error || retryingProject) {
     return (
-      <div className="max-w-[1600px] mx-auto px-6 pt-6 pb-12 flex flex-col gap-6 animate-fade-up">
-        <Crumbs username={username} current={null} />
-        <div className="border border-danger/40 bg-danger-soft px-5 py-6 text-sm text-danger">
-          <p className="font-medium">This project page could not be loaded</p>
-          <p className="mt-1 text-[13px]">
-            The request to Village failed before the project could be read, so nothing is
-            shown rather than showing a partial page. Reload to try again.
-          </p>
-        </div>
-      </div>
+      <OnPage tight>
+        <Crumbs username={username} current={null} signedIn={isLoggedIn} />
+        <RequestFailureState
+          headingLevel={1}
+          title="this project could not load"
+          message="the project could not be read. retry to load it before continuing."
+          retryLabel="retry project"
+          retryDisabled={projectRead.isFetching || retryingProject}
+          onRetry={() => {
+            setRetryingProject(true);
+            void projectRead.refetch().finally(() => setRetryingProject(false));
+          }}
+        />
+      </OnPage>
     );
   }
 
   if (isLoading || !data) {
     return (
-      <div className="max-w-[1600px] mx-auto px-6 pt-6 pb-12 flex flex-col gap-6">
+      <OnPage tight>
         <div className="h-4 w-40 animate-shimmer" />
         <div className="h-8 w-2/3 animate-shimmer" />
         <div className="h-24 w-full animate-shimmer" />
         <div className="h-96 w-full animate-shimmer" />
-      </div>
+      </OnPage>
     );
   }
 
   const project = data.project;
   const resolvedName = project.project_display_name;
   const remoteLabel = project.project_remote_label;
-  const hasOverride = project.project_name_source === "override";
+  const hasOverride = project.project_name_source === VillageProjectNameSource.Override;
   const nameValue = draft ?? resolvedName;
   const trimmedName = nameValue.trim();
   const pending = setName.isPending || clearName.isPending;
@@ -161,18 +160,17 @@ export default function UserProjectPage({
   const items: TranscriptListItem[] = data.transcripts.map((t: Transcript) => ({
     transcript: t,
     tags: [],
-    owner: data.owner as User,
+    owner: data.owner,
   }));
 
   // A project page is where a person asks what a session did, so a session that
-  // another session started is listed under the one that started it rather than
-  // beside it. The rows are the same rows either way: a started session whose
-  // starter is not in this project's list keeps its own place in it.
+  // another session started is listed under the genuine root of its complete
+  // ancestry. Unresolved ancestry is kept reachable in one display-only group.
   //
   // The panel's own count still counts every transcript in the project,
   // including the ones inside a chip. It answers how much this project holds,
   // which is not changed by where a row is drawn.
-  const grouping = groupChildSessions(items);
+  const grouping = groupProjectSessions(items);
   const childSessions = childSessionsByParentID(grouping);
 
   // Panels are <div>s, not <section>s. The design system styles the bare
@@ -187,7 +185,10 @@ export default function UserProjectPage({
           <Library size={14} className="text-ink-3" />
           transcripts
         </span>
-        <span className="font-mono text-sm text-ink-3 tabular-nums">
+        <span
+          data-testid="project-transcript-count"
+          className="font-mono text-sm text-ink-3 tabular-nums"
+        >
           {data.transcripts.length.toLocaleString()}
         </span>
       </div>
@@ -195,12 +196,8 @@ export default function UserProjectPage({
         empty={data.transcripts.length === 0}
         emptyState={
           <div className="px-5 py-10">
-            <EmptyState
-              icon={Library}
-              as="h3"
-              title="no transcripts to show"
-              message="This project has no published sessions you can open."
-            />
+            <h3 className="on-h2">no transcripts to show</h3>
+            <p className="on-muted">this project has no published sessions you can open.</p>
           </div>
         }
       >
@@ -229,6 +226,31 @@ export default function UserProjectPage({
           busy={grouped.isFetchingNextPage}
           onLoadMore={() => void grouped.fetchNextPage()}
         />
+        {grouping.orphanItems.length > 0 && (
+          <SessionGroupDisclosure
+            label={`orphan sessions ${grouping.orphanItems.length}`}
+            collapsedLabel={`orphan sessions ${grouping.orphanItems.length}`}
+            expanded={orphansExpanded}
+            onToggle={() => setOrphansExpanded((open) => !open)}
+            rowsID="project-orphan-session-rows"
+            testID="project-orphan-session-group"
+            bare
+            indent
+          >
+            <div
+              id="project-orphan-session-rows"
+              data-testid="project-orphan-session-rows"
+              className="border-t border-rule"
+            >
+              <TranscriptList
+                items={grouping.orphanItems}
+                showOwnerActions={isOwner}
+                hideOwner
+                bare
+              />
+            </div>
+          </SessionGroupDisclosure>
+        )}
       </DataState>
     </div>
   );
@@ -252,12 +274,8 @@ export default function UserProjectPage({
         empty={data.collectives.length === 0}
         emptyState={
           <div className="px-5 py-10">
-            <EmptyState
-              icon={Users}
-              as="h3"
-              title="no collectives to show"
-              message="No collective you can see holds a transcript from this project."
-            />
+            <h3 className="on-h2">no collectives to show</h3>
+            <p className="on-muted">no collective you can see holds a transcript from this project.</p>
           </div>
         }
       >
@@ -266,13 +284,13 @@ export default function UserProjectPage({
             <li key={c.id} className="flex items-start gap-3 px-5 py-3">
               <div className="min-w-0 flex-1 flex flex-col gap-0.5">
                 <Link
-                  href={`/groups/${c.id}`}
+                  href={`/collectives/${c.id}`}
                   className="text-sm font-medium text-ink hover:text-ink-2 transition-colors focus-mono cursor-pointer truncate"
                 >
                   {c.name}
                 </Link>
                 {c.description && (
-                  <span className="text-[13px] text-ink-3 leading-relaxed line-clamp-2">
+                  <span className="text-[length:var(--fs-body)] text-ink-3 leading-relaxed line-clamp-2">
                     {c.description}
                   </span>
                 )}
@@ -342,13 +360,13 @@ export default function UserProjectPage({
             {clearName.isPending ? "resetting" : "reset to default"}
           </Button>
         </div>
-        <p className="text-[13px] text-ink-3 leading-relaxed">
+        <p className="text-[length:var(--fs-body)] text-ink-3 leading-relaxed">
           {hasOverride
-            ? "Resetting removes your name and returns the project to the name Village resolves from its transcripts."
-            : "This project uses the name Village resolves from its transcripts. There is nothing to reset."}
+            ? "Resetting removes your name and returns the project to the name peasant resolves from its transcripts."
+            : "This project uses the name peasant resolves from its transcripts. There is nothing to reset."}
         </p>
         {mutationError && (
-          <p role="alert" className="text-[13px] text-danger leading-relaxed">
+          <p role="alert" className="text-[length:var(--fs-body)] text-danger leading-relaxed">
             {mutationError.message}
           </p>
         )}
@@ -364,49 +382,33 @@ export default function UserProjectPage({
   );
 
   return (
-    <div className="max-w-[1600px] mx-auto px-6 pt-6 pb-12 flex flex-col gap-6 animate-fade-up">
-      <Crumbs username={username} current={resolvedName} />
+    <OnPage tight testId="project-page">
+      <Crumbs username={username} current={resolvedName} signedIn={isLoggedIn} />
 
       {/* Header: the project's name, and the repository it came from as its one
-          subtitle. Both are USER CONTENT and are rendered exactly as stored —
+          subtitle. Both are USER CONTENT and are rendered exactly as stored:
           never lowercased, never re-derived on the client. The repository label
           carries no port, so two forges on the same host read alike by design. */}
-      <div className="flex flex-col gap-1.5">
-        {/* `normal-case` is load-bearing: the design system lowercases h1/h2/h3
-            as UI chrome, and a project's display name is USER CONTENT, which is
-            never lowercased. */}
-        <h1
-          data-testid="project-display-name"
-          className="font-[family-name:var(--font-display)] text-2xl font-semibold tracking-tight text-ink normal-case"
-        >
-          {resolvedName}
-        </h1>
-        {remoteLabel && (
-          <p
-            data-testid="project-remote-label"
-            className="font-mono text-sm text-ink-3"
-          >
-            {remoteLabel}
-          </p>
-        )}
-      </div>
+      <header className="on-head">
+        <div className="min-w-0 flex flex-col gap-1.5">
+          {/* `normal-case` is load-bearing: the design system lowercases
+              h1/h2/h3 as UI chrome, and a project's display name is USER
+              CONTENT, which is never lowercased. */}
+          <h1 data-testid="project-display-name" className="on-title normal-case">
+            {resolvedName}
+          </h1>
+          {remoteLabel && (
+            <p data-testid="project-remote-label" className="on-chrome m-0">
+              {remoteLabel}
+            </p>
+          )}
+        </div>
+      </header>
 
-      <StatGrid
-        tiles={[
-          {
-            key: "transcripts",
-            label: "transcripts",
-            value: data.transcripts.length.toLocaleString(),
-            icon: FileText,
-          },
-          {
-            key: "collectives",
-            label: "collectives",
-            value: data.collectives.length.toLocaleString(),
-            icon: Users,
-          },
-        ]}
-      />
+      <dl className="on-stats on-profile-stats" aria-label="project in numbers">
+        <div className="on-stat"><dt>transcripts</dt><dd>{data.transcripts.length.toLocaleString()}</dd></div>
+        <div className="on-stat"><dt>collectives</dt><dd>{data.collectives.length.toLocaleString()}</dd></div>
+      </dl>
 
       {ownerRail ? (
         <RailShell
@@ -418,47 +420,32 @@ export default function UserProjectPage({
           {canvas}
         </RailShell>
       ) : (
-        // No rail for a viewer who is not the owner, so the canvas would run the
-        // full page width. It is held to the design system's own content measure
-        // instead: the transcript rows carry a `group` class that the design
-        // system also styles as a capped layout group, so a wider container
-        // leaves the rows centred inside their own panel.
-        <div style={{ maxWidth: "var(--maxw)" }}>{canvas}</div>
+        canvas
       )}
-    </div>
+    </OnPage>
   );
 }
 
 /**
- * The path back. fairtrade's own Breadcrumb emits bare anchors, which would drop
- * client-side navigation on every crumb, so this mirrors the profile page's
- * next/link trail instead — the same markup, tokens and chevron, one route up.
+ * The path back: the reader's own home when they are signed in, then the
+ * person whose project this is, then the project. A signed-out visitor has no
+ * home here, so their trail starts at the person. Nothing here leads to the
+ * discovery list, which is hidden.
  */
-function Crumbs({ username, current }: { username: string; current: string | null }) {
-  return (
-    <nav aria-label="breadcrumb" className="flex items-center gap-1.5 text-xs">
-      <Link
-        href={EXPLORE_SECTION.href}
-        className="text-ink-3 hover:text-ink transition-colors focus-mono cursor-pointer"
-      >
-        Commons
-      </Link>
-      <ChevronRight size={12} strokeWidth={2} className="text-ink-4" />
-      <Link
-        href={`/users/${encodeURIComponent(username)}`}
-        className="text-ink-3 hover:text-ink transition-colors focus-mono cursor-pointer"
-      >
-        @{username}
-      </Link>
-      {current !== null && (
-        <>
-          <ChevronRight size={12} strokeWidth={2} className="text-ink-4" />
-          <span className="text-ink font-medium inline-flex items-center gap-1.5">
-            <FolderOpen size={12} className="text-ink-4" />
-            {current}
-          </span>
-        </>
-      )}
-    </nav>
-  );
+function Crumbs({
+  username,
+  current,
+  signedIn,
+}: {
+  username: string;
+  current: string | null;
+  signedIn: boolean;
+}) {
+  const items: { label: ReactNode; href?: string }[] = [];
+  if (signedIn) items.push({ label: HOME_SECTION.label, href: HOME_SECTION.href });
+  items.push({ label: `@${username}`, href: `/users/${encodeURIComponent(username)}` });
+  // The project's name is user content: it keeps its case. A project the page
+  // could not open has no name to show, so the step is named generically.
+  items.push({ label: current === null ? "project" : <span className="normal-case">{current}</span> });
+  return <OnCrumb items={items} />;
 }

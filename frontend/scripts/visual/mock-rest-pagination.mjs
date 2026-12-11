@@ -7,7 +7,7 @@
    an optional PAGINATION_DELAY_MS on the /transcripts route so the "loading page
    N; showing page M" busy state can be captured in a real browser.
 
-   Routes mirror the production discovery surface (offset page/limit, total from
+   Routes mirror the production discovery surface (offset page/per_page, total from
    one filtered set) and the auth/profile probes LayoutShell issues so the real
    page mounts signed-in (no username-claim gate).
 
@@ -25,7 +25,7 @@ const TOTAL_ROWS = Math.max(1, Number(process.env.PAGINATION_TOTAL_ROWS || '60')
 const HARNESSES = ['claude-code', 'gemini-cli', 'codex', 'opencode', 'cursor', 'strike']
 const MODEL_NAMES = ['Claude Opus 4.5', 'Gemini 2.5 Pro', 'Codex', 'OpenCode', 'Cursor', 'Strike']
 
-const owner = { github_username: 'octo-cat', display_name: 'Octo Cat', avatar_url: null }
+const owner = { kind: 'profile', id: 'owner-octo-cat', username: 'octo-cat', display_name: 'Octo Cat', avatar_url: null }
 
 const user = {
   id: 'user-pagination',
@@ -57,7 +57,6 @@ const rows = Array.from({ length: TOTAL_ROWS }, (_, index) => {
   return {
     transcript: {
       id,
-      owner_id: 'owner-octo-cat',
       local_id: id,
       title: `Page ${pageOfRow} · Session ${seq}`,
       description: `pagination fixture row ${seq}`,
@@ -75,6 +74,7 @@ const rows = Array.from({ length: TOTAL_ROWS }, (_, index) => {
       published_at: stamp,
       updated_at: stamp,
       parent_session_id: null,
+      parent_transcript_id: null,
       ingested_at: stamp,
       source_file_path: null,
       source_format: 'json',
@@ -118,10 +118,16 @@ const sortRows = (list, sort) =>
 const listTranscripts = (url) => {
   const sort = url.searchParams.get('sort') || 'recent'
   const page = Math.max(1, Number(url.searchParams.get('page') || '1'))
-  const limit = Math.max(1, Number(url.searchParams.get('limit') || '24'))
+  const perPage = Math.max(1, Number(url.searchParams.get('per_page') || '25'))
   const sorted = sortRows(rows, sort)
-  const start = (page - 1) * limit
-  return { transcripts: sorted.slice(start, start + limit), total: sorted.length, page, limit }
+  const start = (page - 1) * perPage
+  return {
+    transcripts: sorted.slice(start, start + perPage),
+    total: sorted.length,
+    page,
+    per_page: perPage,
+    next_items: sorted.slice(start + perPage, start + 2 * perPage),
+  }
 }
 
 const server = createServer((req, res) => {
@@ -134,9 +140,9 @@ const server = createServer((req, res) => {
     if (DELAY_MS > 0) return void setTimeout(() => send(res, 200, body), DELAY_MS)
     return send(res, 200, body)
   }
-  if (req.method === 'GET' && path === '/groups/search') return send(res, 200, { collectives: [] })
+  if (req.method === 'GET' && path === '/collectives/search') return send(res, 200, { collectives: [] })
   if (req.method === 'GET' && path === '/tags/popular') return send(res, 200, [])
-  if (req.method === 'GET' && path === '/groups') return send(res, 200, [])
+  if (req.method === 'GET' && path === '/collectives') return send(res, 200, [])
   if (req.method === 'GET' && path === '/auth/me') return send(res, 200, user)
   if (req.method === 'GET' && path === '/auth/orgs') return send(res, 200, [])
 

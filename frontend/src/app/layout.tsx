@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { LayoutShell } from "@/components/LayoutShell";
 import { atkinsonHyperlegible, atkinsonHyperlegibleMono } from "@/app/fonts";
+import { THEME_BOOT_SCRIPT } from "@/lib/themeBoot";
+import { rootMetadata } from "./rootMetadata";
 // CSS import order: fairtrade components.css (tokens + base + component
 // styles) FIRST, then the fairtrade analytics per-surface bundle (nothing
 // auto-loads it — the dashboard ships unstyled without the explicit import),
@@ -25,11 +27,12 @@ import "@peasant-labs/fairtrade/components.css";
 import "@peasant-labs/fairtrade/analytics.css";
 import "@peasant-labs/fairtrade/graph.css";
 import "./globals.css";
+// The online page patterns (on-*): layout only, every value a fairtrade token.
+import "./online.css";
+import "./online-library.css";
 
-export const metadata: Metadata = {
-  title: "village | peasant labs",
-  description: "A commons for AI agent transcripts",
-};
+// The public origin, when configured, makes link-preview image URLs absolute.
+export const metadata: Metadata = rootMetadata();
 
 export default function RootLayout({
   children,
@@ -37,17 +40,26 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    // data-theme="dark" is the server-rendered default; useTheme.ts takes over
-    // on the client and applies the stored preference (dark unless overridden).
+    // data-theme="dark" is what the server renders; the head script below
+    // replaces it before the first paint with the person's stored choice, or
+    // the system's scheme when there is none, and useTheme.ts keeps it there.
+    // The attribute is expected to differ from the server's at hydration.
     <html
       lang="en"
       data-theme="dark"
+      suppressHydrationWarning
       className={`${atkinsonHyperlegible.variable} ${atkinsonHyperlegibleMono.variable}`}
     >
-      <body className="min-h-screen bg-surface text-ink antialiased">
-        <LayoutShell>
-          <main className="min-h-screen pt-[var(--app-header-height)]">{children}</main>
-        </LayoutShell>
+      <head>
+        {/* A plain inline script, run by the browser as it parses the head,
+            before the body paints. (next/script's beforeInteractive queues
+            inline code and inserts it into the head later, which both misses
+            the first paint and changes the head under hydration.) The text is
+            the fixed constant above, never anything a person supplied. */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+      </head>
+      <body className="min-h-screen bg-canvas text-ink antialiased">
+        <LayoutShell>{children}</LayoutShell>
       </body>
     </html>
   );

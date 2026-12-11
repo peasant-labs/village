@@ -1,0 +1,126 @@
+# The parts of the contribution snapshot that are decided without a database:
+# how many snapshots one process builds at once, which errors are a time bound,
+# how a search is escaped for LIKE, and which project names a search matches.
+
+# capacity: contributionSnapshotCapacity(configured, pool_max). Unset (zero or
+# negative) is a quarter of the pool, at least 1 and at most 4; a positive
+# configured value is taken as given.
+capacity:
+  - name: unset_is_a_quarter_of_the_pool
+    configured: 0
+    pool_max: 10
+    want: 2
+  - name: unset_on_a_small_pool_is_at_least_one
+    configured: 0
+    pool_max: 2
+    want: 1
+  - name: unset_on_a_one_connection_pool_is_one
+    configured: 0
+    pool_max: 1
+    want: 1
+  - name: unset_reaches_the_ceiling_at_sixteen
+    configured: 0
+    pool_max: 16
+    want: 4
+  - name: unset_on_a_large_pool_is_at_most_four
+    configured: 0
+    pool_max: 400
+    want: 4
+  - name: a_negative_value_is_unset
+    configured: -3
+    pool_max: 16
+    want: 4
+  - name: a_configured_value_is_taken_as_given
+    configured: 7
+    pool_max: 10
+    want: 7
+  - name: a_configured_value_below_the_default_is_taken_as_given
+    configured: 1
+    pool_max: 400
+    want: 1
+
+# classify: classifyContributionSnapshotError. error is one of deadline,
+# cancelled, plain, nil, or postgres (with sqlstate); wrapped wraps it once with
+# fmt.Errorf. time_bound is whether the error answers snapshot_timeout. The
+# SQLSTATEs are PostgreSQL's own codes, written out so the named constants are
+# checked against them.
+classify:
+  - name: deadline
+    error: deadline
+    time_bound: true
+  - name: wrapped_deadline
+    error: deadline
+    wrapped: true
+    time_bound: true
+  - name: statement_timeout
+    error: postgres
+    sqlstate: "57014"
+    time_bound: true
+  - name: lock_timeout
+    error: postgres
+    sqlstate: "55P03"
+    time_bound: true
+  - name: wrapped_statement_timeout
+    error: postgres
+    sqlstate: "57014"
+    wrapped: true
+    time_bound: true
+  - name: nil_is_not_an_error
+    error: nil
+    time_bound: false
+  - name: a_plain_error_is_not_a_time_bound
+    error: plain
+    time_bound: false
+  - name: a_cancelled_request_is_not_a_time_bound
+    error: cancelled
+    time_bound: false
+  - name: another_postgres_error_is_not_a_time_bound
+    error: postgres
+    sqlstate: "42P01"
+    time_bound: false
+
+# like_escape: escapeLikePattern escapes the LIKE wildcards and the default
+# escape character, and leaves everything else alone.
+like_escape:
+  - name: plain_text_is_unchanged
+    in: plain
+    want: plain
+  - name: percent_is_escaped
+    in: "100%"
+    want: '100\%'
+  - name: underscore_is_escaped
+    in: a_b
+    want: 'a\_b'
+  - name: backslash_is_escaped
+    in: 'a\b'
+    want: 'a\\b'
+  - name: every_special_character_together
+    in: '%_\'
+    want: '\%\_\\'
+  - name: empty_stays_empty
+    in: ""
+    want: ""
+  - name: case_is_kept
+    in: Mixed Ca
+    want: Mixed Ca
+
+# project_names: projectHashesNamed over the display names below. The match is
+# a case-insensitive literal substring, and the hashes come back sorted.
+project_names:
+  display_names:
+    h1: Orchard Alpha
+    h2: Zeta Service
+    h3: orchard beta
+  cases:
+    - name: matching_ignores_case_and_sorts
+      q: ORCHARD
+      want: [h1, h3]
+    - name: a_substring_matches
+      q: service
+      want: [h2]
+    - name: a_percent_sign_is_literal_text
+      q: "%"
+      want: []
+    - name: no_query_matches_no_project
+      q: ""
+      want: []

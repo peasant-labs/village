@@ -1,9 +1,9 @@
 /* Host-integration boot check for the village Manage surfaces.
 
    Verifies the real routes mount non-empty through the live app + REST path:
-     - /groups                → collectives list
-      - /groups/:id            -> collective detail shell (shared manage surface)
-      - /groups/:id/settings   -> settings form
+     - /collectives                → collectives list
+      - /collectives/:id            -> collective detail shell (shared manage surface)
+      - /collectives/:id/settings   -> settings form
 
    usage:
      MOCK_REST_PORT=8788 node scripts/visual/mock-rest.mjs &
@@ -16,7 +16,7 @@ import { applyDeterminism } from './determinism.mjs'
 
 const CHROME = process.env.CHROME_PATH
 const ORIGIN = (process.env.VILLAGE_REAL_ORIGIN || 'http://localhost:3000').replace(/\/$/, '')
-const GROUP_ID = process.env.VILLAGE_GROUP_ID || 'demo-group'
+const GROUP_ID = process.env.VILLAGE_GROUP_ID || '9a11e000-0000-4000-8000-000000000001'
 const THEME = process.argv[2] || 'dark'
 
 if (!CHROME) {
@@ -71,11 +71,11 @@ const shotCurrent = async (label, sel) => {
   console.log(`OK ${label}: ${Math.round(box.width)}x${Math.round(box.height)} nonbg=${(r.nonbgRatio * 100).toFixed(1)}% colors=${r.distinctColors}`)
 }
 
-await capture('manage-collectives', `${ORIGIN}/groups`, '.cmg-grid')
-await page.goto(`${ORIGIN}/groups/${encodeURIComponent(GROUP_ID)}`, { waitUntil: 'networkidle0' })
+await capture('manage-collectives', `${ORIGIN}/collectives`, '.cmg-grid')
+await page.goto(`${ORIGIN}/collectives/${encodeURIComponent(GROUP_ID)}`, { waitUntil: 'networkidle0' })
 await pause(800)
 await shotCurrent('manage-detail', '.cmg-d-main')
-await page.goto(`${ORIGIN}/groups/${encodeURIComponent(GROUP_ID)}/settings`, { waitUntil: 'networkidle0' })
+await page.goto(`${ORIGIN}/collectives/${encodeURIComponent(GROUP_ID)}/settings`, { waitUntil: 'networkidle0' })
 await pause(600)
 await shotCurrent('manage-settings', '.cmg-settings form')
 

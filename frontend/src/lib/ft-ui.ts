@@ -13,6 +13,7 @@
  * adopted. (A future fairtrade `.d.ts` fix removes the need for the widenings.)
  */
 import type {
+  AnchorHTMLAttributes,
   ButtonHTMLAttributes,
   ChangeEvent,
   ComponentProps,
@@ -20,10 +21,12 @@ import type {
   CSSProperties,
   InputHTMLAttributes,
   ReactNode,
+  RefObject,
   TextareaHTMLAttributes,
 } from "react";
 import {
   Button as FtButton,
+  Dialog as FtDialog,
   Checkbox as FtCheckbox,
   Input as FtInput,
   PromptDigest as FtPromptDigest,
@@ -31,7 +34,10 @@ import {
   RadioGroup as FtRadioGroup,
   RailSection as FtRailSection,
   RailShell as FtRailShell,
+  OverflowList as FtOverflowList,
   Select as FtSelect,
+  SettingGroup as FtSettingGroup,
+  SettingRow as FtSettingRow,
   Switch as FtSwitch,
   TeachingEmptyState as FtTeachingEmptyState,
   Textarea as FtTextarea,
@@ -44,6 +50,15 @@ import {
  */
 export const Button = FtButton as ComponentType<
   ComponentProps<typeof FtButton> & ButtonHTMLAttributes<HTMLButtonElement>
+>;
+
+/**
+ * fairtrade Button rendered as a real `<a>` (`as="a"`). It forwards native
+ * anchor attributes (`href`, `target`, `rel`, …) via `{...rest}`; widen its
+ * published type to expose them. Use it for a control that navigates.
+ */
+export const LinkButton = FtButton as ComponentType<
+  Omit<ComponentProps<typeof FtButton>, "as"> & { as: "a" } & AnchorHTMLAttributes<HTMLAnchorElement>
 >;
 
 /**
@@ -79,15 +94,33 @@ export const Select = FtSelect as ComponentType<
  *  - `Tag` / `Chip` — neutral / semantic pills.
  *  - `Card` / `Tooltip` / `DataTable` — layout & data chrome.
  *  - `VisibilityEye` — transcript visibility glyph + tooltip.
+ *  - `SessionGroupDisclosure` — the collapsed count control for a session
+ *    list (0.0.21+); replaces the former local copy.
+ *  - `Toast` — the one-line result of an action on the collective pages
+ *    (saved, or what went wrong), with its own status or alert role.
+ *  - `Segmented` — one track of mutually exclusive options (aria-pressed).
+ *  - `ButtonGroup` — one track of related `Button`s sharing their seams; a
+ *    `Button` with `pressed` in it is a toggle that can also be disabled.
+ *  - `AppPage` — the frame for one page beside the app sidebar: the full
+ *    width of the main column, the same padding on the left and the right.
+ *  - `SettingsLayout` — a settings page body: fairtrade's settings section
+ *    bar beside the sections on a wide page, above them on a narrow one.
  */
 export {
+  AppPage,
+  ButtonGroup,
   Card,
   Chip,
   DataTable,
   Pagination,
+  ProviderIcon,
   ProviderName,
   ProviderTag,
+  Segmented,
+  SessionGroupDisclosure,
+  SettingsLayout,
   Tag,
+  Toast,
   Tooltip,
   VisibilityEye,
 } from "@peasant-labs/fairtrade/ui";
@@ -244,6 +277,17 @@ export const TeachingEmptyState = FtTeachingEmptyState as ComponentType<
  */
 export { SignInProviders, HandleClaim, OnboardingCard } from "@peasant-labs/fairtrade/ui";
 
+// ── Menus ─────────────────────────────────────────────────────────────────────
+
+/**
+ * Menu — a dropdown menu owned by one trigger button (`.menu-trigger`), with a
+ *   role="menu" popout of role="menuitem" rows (icon, label, optional kbd hint,
+ *   danger and separator rows). Keyboard behaviour is the design system's: arrow
+ *   keys move, Home/End jump, Esc/Tab/outside-click close, Esc returns focus to
+ *   the trigger. Rows fire `onSelect`; they are not links.
+ */
+export { Menu } from "@peasant-labs/fairtrade/ui";
+
 // ── CLI onboarding ────────────────────────────────────────────────────────────
 
 /**
@@ -348,3 +392,100 @@ export { RoleRoster, ConfirmInline, DangerZone } from "@peasant-labs/fairtrade/u
  *   overlap + an optional "+N" overflow tile.
  */
 export { GraphSectionNav, Avatar, AvatarGroup } from "@peasant-labs/fairtrade/ui";
+
+// ── Summary lines, short lists and per-field settings ────────────────────────
+
+/**
+ * StatsStrip   — one quiet line of value/label pairs above a list ("38
+ *   transcripts  9 pull requests"). The host formats every value; a bare number
+ *   is grouped. No boxes and no big numerals, unlike StatTile.
+ * OverflowList — a short inline list that shows its first items and folds the
+ *   rest behind a `+N` button that reveals them in place ("#42, #45 +2").
+ *   Nothing is fetched: it can only reveal the items it was given. Widened
+ *   because the published type omits the `data-*` attributes it forwards.
+ */
+export { StatsStrip } from "@peasant-labs/fairtrade/ui";
+
+export const OverflowList = FtOverflowList as ComponentType<
+  ComponentProps<typeof FtOverflowList> & { "data-testid"?: string }
+>;
+
+/**
+ * SettingRow   — one setting that saves on its own: a switch applies the
+ *   moment it changes; a text value stays read-only until `edit`, then saves on
+ *   `save` or Enter. The host passes `onCommit(next)`, the one write; a rejected
+ *   promise restores the previous value and shows the error's message beside
+ *   the control. Widened because the published type omits the `data-*` and
+ *   `id` attributes it forwards onto its root.
+ * SettingGroup — a native <details> of setting rows whose summary names the
+ *   group and counts its rows (`count={null}` for a group of actions). Widened
+ *   the same way.
+ */
+export const SettingRow = FtSettingRow as ComponentType<
+  ComponentProps<typeof FtSettingRow> & { id?: string; "data-testid"?: string }
+>;
+
+export const SettingGroup = FtSettingGroup as ComponentType<
+  ComponentProps<typeof FtSettingGroup> & { id?: string; "data-testid"?: string }
+>;
+// ── Transcript page: link, access, dialog ────────────────────────────────────
+
+/**
+ * CopyIconButton — an icon-only copy control for the link beside it. Its name
+ *   says what it copies ("copy link"); after a copy the icon becomes a check and
+ *   a polite live region says "copied". It renders nothing without a clipboard
+ *   (an insecure context), so the link beside it stays the way to copy by hand.
+ * AccessList — who can read a transcript: one row per collective with a named
+ *   remove button. A row can be marked pending ("adding, waits for approval").
+ * CollectivePicker — search plus suggestions for adding a collective. The host
+ *   searches and passes the results; the picker reports the query and the choice.
+ */
+export { CopyIconButton, AccessList, CollectivePicker } from "@peasant-labs/fairtrade/ui";
+
+/**
+ * RepoPicker: the dialog an owner links a collective's repositories in:
+ *   repositories grouped by owner, a search, select all / clear, and one save
+ *   that reports what to link and unlink as `{ add, remove }`. Re-exported as
+ *   shipped (its published type is precise).
+ */
+export { BrandMark, RepoPicker } from "@peasant-labs/fairtrade/ui";
+
+/**
+ * fairtrade's number formatters: the one rule every count in the app reads by.
+ * `formatCount` shortens for a glance ("1.2k", "66.7B"), `formatInteger`
+ * groups exactly ("272,000"), and a missing or unreadable value reads "—".
+ */
+export { formatCount, formatInteger } from "@peasant-labs/fairtrade/ui";
+
+/**
+ * The shared transcript library table and the two host contracts that come with
+ * it. The table is controlled: it renders the rows, page, and saved view the
+ * host gives it and reports changes back, so a host owns the URL and storage.
+ * `groupKeysFor` unions a page's bare group keys; `ColumnAlign` is the closed
+ * alignment set a host column declares.
+ */
+export { ColumnAlign, TranscriptLibraryTable, groupKeysFor } from "@peasant-labs/fairtrade/ui";
+export type {
+  SavedView,
+  TranscriptLibraryColumn,
+  TranscriptLibraryPage,
+} from "@peasant-labs/fairtrade/ui";
+
+/**
+ * fairtrade Dialog — a real modal: role=dialog, focus trapped, Escape and the
+ * scrim close it, focus returns to the opener. Widened because the published
+ * `.d.ts` types every prop as a required `any`, although `footer`,
+ * `returnFocusRef`, `size` and `dismissible` are optional at runtime.
+ */
+export const Dialog = FtDialog as ComponentType<{
+  open: boolean;
+  onClose: () => void;
+  title: ReactNode;
+  labelId?: string;
+  children: ReactNode;
+  footer?: ReactNode;
+  returnFocusRef?: RefObject<HTMLElement | null>;
+  size?: "default" | "wide";
+  className?: string;
+  dismissible?: boolean;
+}>;

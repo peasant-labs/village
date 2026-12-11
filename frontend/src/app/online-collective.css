@@ -1,0 +1,472 @@
+/* ============================================
+   peasant online: a collective and its settings.
+
+   What online.css does not already carry for these two pages: the tab panels,
+   the transcripts table's title cell, the members list, the org line, and the
+   settings page's choice cards with their save state. Every value reads a
+   fairtrade token; motion is transform and opacity only.
+   ============================================ */
+
+/* fairtrade frames a bare <section> as a page band (a max width, a gutter,
+   centred); these sections are parts of a page body and take its width */
+section.on-section,
+section.on-choices {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* ---------- the head ---------- */
+
+/* fairtrade lowercases every h1 to h3 as chrome; a collective's name is user
+   content and keeps its case wherever a heading carries it */
+.on-keep-case {
+  text-transform: none;
+}
+
+/* the actions arrive wrapped (for their test id); the row lays them out */
+.on-cactions {
+  display: contents;
+}
+.on-actions .btn svg,
+.on-cactions .btn svg {
+  flex: none;
+}
+
+/* ---------- tabs and their panels ---------- */
+
+.on-ctabs {
+  display: grid;
+  gap: var(--sp-5);
+  min-width: 0;
+}
+.on-ctabs .on-tab {
+  white-space: nowrap;
+}
+.on-tabpanel {
+  min-width: 0;
+}
+.on-tabpanel[hidden] {
+  display: none;
+}
+.on-cpanel {
+  gap: var(--sp-6);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .on-tabpanel:not([hidden]) {
+    animation: on-panel-in var(--dur-2) var(--on-ease);
+  }
+}
+@keyframes on-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---------- tables ---------- */
+
+.on-tbl caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.on-ctable .on-ctable-title {
+  min-width: 16rem;
+}
+.on-ctable .is-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--sp-2);
+  margin-top: var(--sp-1);
+}
+.on-pr-link {
+  color: var(--ink-2);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.on-pr-link:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+@media (hover: hover) and (pointer: fine) {
+  .on-pr-link:hover {
+    color: var(--ink-strong);
+    text-decoration-style: solid;
+  }
+}
+.on-pr-repo {
+  color: var(--ink-4);
+}
+/* A collective's transcript tables (its transcripts, and those waiting) on a
+   phone: the table fits the screen. The contributor, agent and turns or
+   status columns give way, and each row states them under its title; the
+   title and when stay. Wider, the facts line is not drawn and the columns
+   carry them. */
+.on-ctable .on-ctable-facts {
+  display: none;
+  gap: var(--sp-1) var(--sp-3);
+}
+@media (max-width: 767px) {
+  .on-tbl table.on-ctable {
+    min-width: 0;
+  }
+  .on-ctable .on-ctable-title {
+    min-width: 0;
+  }
+  .on-ctable .is-wide {
+    display: none;
+  }
+  .on-ctable .on-ctable-facts {
+    display: flex;
+  }
+}
+.on-handle-cell {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  letter-spacing: 0;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.on-tbl .on-when {
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.on-pager .on-n {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+.on-waiting-head,
+.on-members-head {
+  justify-content: space-between;
+}
+.on-waiting-head p,
+.on-members-head p {
+  margin: 0;
+  max-width: 60ch;
+}
+
+/* ---------- members ---------- */
+
+.on-mem-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--rule);
+}
+.on-mem .on-handle {
+  display: flex;
+  align-items: baseline;
+  gap: 0 var(--sp-3);
+  min-width: 0;
+  overflow: hidden;
+}
+.on-mem-login,
+.on-mem-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.on-mem-login {
+  flex: none;
+  max-width: 100%;
+  font-family: var(--font-mono);
+  font-size: var(--fs-body);
+  letter-spacing: 0;
+  color: var(--ink-strong);
+}
+.on-mem-name {
+  color: var(--ink-3);
+}
+.on-mem-remove {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.on-mem .select-wrap {
+  min-width: 9rem;
+}
+/* on a phone the row stays one line: avatar, handle, role, then the remove
+   action as an icon the height of the row; the display name gives way */
+@media (max-width: 559px) {
+  .on-mem {
+    gap: var(--sp-2);
+  }
+  .on-mem-name {
+    display: none;
+  }
+  .on-mem .select-wrap {
+    min-width: 0;
+  }
+  .on-mem .select { min-height: var(--target-comfortable); }
+  .on-mem-remove {
+    width: var(--target-comfortable);
+    min-height: var(--target-comfortable);
+    justify-content: center;
+    padding: 0;
+  }
+  .on-mem-remove-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* ---------- stats and the github org ---------- */
+
+.on-cstats {
+  gap: var(--sp-7);
+}
+/* the org line is one row: the mark, the org and its count (wrapping beside
+   the mark when long), and the manage action at the right */
+.on-orgline {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+.on-orgline-manage {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.on-orgline-manage svg {
+  flex: none;
+  width: var(--ic-sm);
+  height: var(--ic-sm);
+}
+/* on a phone the action is its icon, the row's height; its words stay its name */
+@media (max-width: 559px) {
+  .on-orgline-manage {
+    width: var(--target-comfortable);
+    min-height: var(--target-comfortable);
+    justify-content: center;
+    padding: 0;
+  }
+  .on-orgline-manage-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+.on-orgline > svg {
+  flex: none;
+  width: var(--ic-lg);
+  height: var(--ic-lg);
+  color: var(--ink-strong);
+}
+.on-orgline-text {
+  font-family: var(--font-mono);
+  font-size: var(--fs-body);
+  letter-spacing: 0;
+  color: var(--ink-strong);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- loading ---------- */
+
+.on-cskel {
+  display: grid;
+  gap: var(--sp-5);
+}
+
+/* ---------- the transcript groups' toolbar ---------- */
+
+/* one bar: how the groups are listed and whose, then (for the owner) picking
+   rows out to remove. The two halves wrap apart on a narrow screen. */
+.on-lib-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3) var(--sp-5);
+  padding: var(--sp-3) var(--sp-5);
+  border-bottom: 1px solid var(--rule);
+}
+.on-lib-tools-view,
+.on-lib-tools-select {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+.on-lib-tools .is-field {
+  margin: 0;
+  min-width: 12rem;
+  max-width: 100%;
+}
+
+/* ---------- settings ---------- */
+
+/* a group of choice cards: its heading, then the cards, then what happened */
+.on-choices {
+  display: grid;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+.on-choices-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-4);
+}
+.on-choices-head .on-h2 {
+  font-size: var(--fs-md);
+}
+.on-choice-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  letter-spacing: 0;
+  color: var(--ink-3);
+  min-height: var(--sp-5);
+}
+.on-choice-status svg {
+  flex: none;
+  width: var(--ic-sm);
+  height: var(--ic-sm);
+}
+.on-choice-status[data-status="settled"] {
+  color: var(--olive);
+}
+.on-choice-status[data-status="failed"] {
+  color: var(--clay);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .on-choice-status[data-status="pending"] svg {
+    animation: on-spin 0.9s linear infinite;
+  }
+}
+@keyframes on-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.on-choices .on-error {
+  margin: 0;
+  color: var(--clay);
+}
+.on-opt[aria-busy="true"] {
+  cursor: progress;
+}
+.on-opt .on-ico-tile svg {
+  width: var(--ic-lg);
+  height: var(--ic-lg);
+}
+
+/* the invite row: a username, invite, and the search beside it */
+.on-invite {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sp-3);
+}
+.on-invite .on-field {
+  flex: 1 1 16rem;
+  max-width: 26rem;
+}
+.on-invite .btn {
+  height: auto;
+  min-height: var(--control-h);
+}
+
+/* ---------- a collective's settings ----------
+   Each section is one fairtrade setting group card (`srow-group`), open and
+   without a summary of its own: the page title names the section. A part of
+   a section that is not a setting row (the invite form, the member list) sits
+   at the card's padding, divided from the next part like a row. */
+.on-settings-panel .on-invite {
+  padding: var(--sp-4) var(--card-pad);
+  border-bottom: var(--bd);
+}
+.on-settings-panel .on-mem-list {
+  border-top: 0;
+}
+.on-settings-panel .on-mem {
+  padding-inline: var(--card-pad);
+}
+/* the open invitations, under the roster: a table at the card's padding,
+   narrow enough for a settings card */
+.on-settings-panel .on-invited {
+  padding: var(--sp-4) var(--card-pad);
+  border-top: var(--bd);
+}
+.on-settings-panel .on-invited table {
+  min-width: 28rem;
+}
+/* visible, unlike the table captions above that only name a table to a
+   screen reader: the two-class selector outranks .on-tbl caption */
+.on-tbl .on-invited-caption {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  white-space: normal;
+  caption-side: top;
+  padding-bottom: var(--sp-2);
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--ink-3);
+}
+.on-org-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.on-org-label svg {
+  flex: none;
+  width: var(--ic-md);
+  height: var(--ic-md);
+}
+
+.on-danger .btn svg {
+  flex: none;
+}
+
+/* a retained list with nothing to show for this viewer takes no room */
+.on-cpanel > :empty {
+  display: none;
+}
+
+/* Repository settings are part of the repository view, rather than floating beneath statistics. */
+.on-repositories { gap: var(--sp-5); }
+.on-repository-list { display: grid; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
+.on-repository-list > li { padding-block: var(--sp-3); border-bottom: var(--bd); overflow-wrap: anywhere; }
+
+
+.on-waiting-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.on-waiting-error { margin: var(--sp-2) 0 0; font-size: var(--fs-body); color: var(--danger); }
+@media (max-width: 767px) {
+  .on-waiting-table thead { display: none; }
+  .on-waiting-table tbody { display: block; }
+  .on-waiting-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-bottom: var(--bd); padding-block: var(--sp-2); }
+  .on-waiting-table tbody td { padding: var(--sp-2) 0; border: 0; }
+  .on-waiting-table .on-ctable-title { grid-column: 1 / -1; }
+  .on-waiting-table td.on-waiting-decision { display: block; grid-column: 1; grid-row: 2; }
+  .on-waiting-table .on-waiting-status { display: none; }
+  .on-waiting-table .on-when { grid-column: 2; grid-row: 2; }
+}

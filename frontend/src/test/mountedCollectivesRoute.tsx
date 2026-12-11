@@ -6,18 +6,20 @@ import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 import { parse } from "yaml";
 import { AuthProvider } from "@/providers/AuthProvider";
-import GroupsPage from "@/app/groups/page";
+import CollectivesPage from "@/app/collectives/page";
+import DiscoverPage from "@/app/discover/page";
 import type { ContributedCollective, User, VisibleGroup } from "@/lib/types";
-import { AllVillageGroupRoles, type VillageGroupRole } from "@peasant-labs/schema";
+import { AllVillageCollectiveRoles, type VillageCollectiveRole } from "@peasant-labs/schema";
+import { profileOwner } from "@/test/publicOwnerFixture";
 
 /**
- * Mount support for the REAL `/groups` collectives route, with REST stubbed at
- * `fetch`, mirroring `src/test/mountedGroupRoute.tsx`.
+ * Mount support for the REAL `/collectives` and `/discover` routes, with REST
+ * stubbed at `fetch`, mirroring `src/test/mountedGroupRoute.tsx`.
  *
- * The route mounts inside the `AuthProvider` the page's signed-in gate reads,
- * and the design system's real `CollectivesView` renders the cards, so a test
- * asserts what a signed-in person actually sees on the page rather than the
- * props the page computed.
+ * Both routes read the same visible-collectives answer: the list draws the
+ * rows the caller belongs to and discover draws the rest. Each mounts inside
+ * the `AuthProvider` its signed-in gate reads, so a test asserts what a
+ * signed-in person actually sees rather than the props the page computed.
  */
 
 // ── Fixture rows ─────────────────────────────────────────────────────────
@@ -25,15 +27,15 @@ import { AllVillageGroupRoles, type VillageGroupRole } from "@peasant-labs/schem
 export interface CollectiveBadgeExpectation {
   /** The role the row must show, or null when the row must show no member badge. */
   member_badge: string | null;
-  /** Whether the row must say "contributed". */
+  /** Always false: contribution badges are no longer part of these lists. */
   contributed_badge: boolean;
 }
 
 export interface CollectiveBadgeRow {
   name: string;
   why: string;
-  /** `role` as GET /groups/visible reports it; null for a collective the caller only sees. */
-  role: VillageGroupRole | null;
+  /** `role` as GET /collectives/visible reports it; null for a collective the caller only sees. */
+  role: VillageCollectiveRole | null;
   /** This caller's approved contributions to this collective. */
   approved: number;
   /** This caller's contributions to this collective still awaiting review. */
@@ -53,8 +55,8 @@ export interface CollectiveBadgeFixtures {
  * Required-NAME manifest (never a bare count): the fixture must carry exactly
  * these rows. Four are the combinations of the two independent axes; the fifth
  * is the collective whose every attempt ended in a refusal or a withdrawal,
- * which is the only case that can catch a badge rule widened to count past
- * events. Deleting one, or adding an unlisted one, fails the load rather than
+ * so past attempts are covered alongside live contributions. Deleting one,
+ * or adding an unlisted one, fails the load rather than
  * silently changing which cases run.
  */
 const requiredRowNames = [
@@ -105,7 +107,7 @@ export function loadCollectiveBadgeFixtures(): CollectiveBadgeFixtures {
     const name = assertString(rawRow.name, `rows[${index}].name`);
     const why = assertString(rawRow.why, `rows[${index}].why`);
     const role = assertNullableString(rawRow.role, `rows[${index}] ("${name}").role`);
-    if (role !== null && !(AllVillageGroupRoles as readonly string[]).includes(role)) {
+    if (role !== null && !(AllVillageCollectiveRoles as readonly string[]).includes(role)) {
       throw new Error(`rows[${index}] ("${name}").role ${JSON.stringify(role)} is not a collective role the contract knows`);
     }
     const approved = assertCount(rawRow.approved, `rows[${index}] ("${name}").approved`);
@@ -123,24 +125,23 @@ export function loadCollectiveBadgeFixtures(): CollectiveBadgeFixtures {
     if (typeof rawExpect.contributed_badge !== "boolean") {
       throw new Error(`rows[${index}] ("${name}").expect.contributed_badge must be a boolean`);
     }
-    // The expectation must follow from the row's own facts, so a case cannot
-    // declare an outcome its inputs could never produce and then pass.
+    // Membership still follows the server role. Contribution history must
+    // never create a badge on these listing surfaces.
     if (memberBadge !== role) {
       throw new Error(
         `rows[${index}] ("${name}") reports role ${JSON.stringify(role)} but expects member badge ` +
           `${JSON.stringify(memberBadge)}; the member badge IS the role the row carries`,
       );
     }
-    if (rawExpect.contributed_badge !== approved + pending > 0) {
+    if (rawExpect.contributed_badge !== false) {
       throw new Error(
-        `rows[${index}] ("${name}") has ${approved} approved and ${pending} pending contributions but expects ` +
-          `contributed_badge ${rawExpect.contributed_badge}; a live contribution is approved or pending`,
+        `rows[${index}] ("${name}") expects a contribution badge; these listing surfaces no longer show one`,
       );
     }
     return {
       name,
       why,
-      role: role as VillageGroupRole | null,
+      role: role as VillageCollectiveRole | null,
       approved,
       pending,
       rejected,
@@ -175,8 +176,8 @@ export function loadCollectiveBadgeFixtures(): CollectiveBadgeFixtures {
     throw new Error(
       `case "${pastEventsOnly.name}" is named for a contribution history of only refusals and withdrawals, ` +
         `but carries approved ${pastEventsOnly.approved}, pending ${pastEventsOnly.pending}, rejected ` +
-        `${pastEventsOnly.rejected}, withdrawn ${pastEventsOnly.withdrawn}. It is the only case that can catch a ` +
-        "badge rule widened to count past events, so it must have some and no live contribution.",
+        `${pastEventsOnly.rejected}, withdrawn ${pastEventsOnly.withdrawn}. ` +
+        "The historical-only case must have past events and no live contribution.",
     );
   }
   const unexpected = names.filter((n) => !(requiredRowNames as readonly string[]).includes(n));
@@ -191,12 +192,12 @@ export function loadCollectiveBadgeFixtures(): CollectiveBadgeFixtures {
 
 // ── Route fixture ────────────────────────────────────────────────────────
 
-/** The id GET /groups/visible reports for one fixture row. */
+/** The id GET /collectives/visible reports for one fixture row. */
 export function collectiveIdFor(row: CollectiveBadgeRow): string {
   return `collective-${row.name}`;
 }
 
-/** The name GET /groups/visible reports for one fixture row. */
+/** The name GET /collectives/visible reports for one fixture row. */
 export function collectiveNameFor(row: CollectiveBadgeRow): string {
   return `collective ${row.name}`;
 }
@@ -224,7 +225,7 @@ function makeVisibleGroup(row: CollectiveBadgeRow): VisibleGroup {
     linked_github_org: null,
     display_members: true,
     transcript_deletion_policy: "user_choice",
-    created_by: "user-owner",
+    creator: profileOwner({ id: "user-owner", github_username: "collective-owner" }),
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
     acceptance_mode: "open",
@@ -279,12 +280,12 @@ const json = (body: unknown, status = 200) =>
   });
 
 /**
- * Stubs `fetch` for the collectives route: `/auth/me`, `/auth/orgs`,
- * `/groups/visible`, and `/users/me/collectives/contributions`.
+ * Stubs `fetch` for the two routes: `/auth/me`, `/auth/orgs`,
+ * `/collectives/visible`, and `/users/me/collectives/contributions`.
  *
- * Every fixture row is served in ONE `/groups/visible` body, because the page
- * shows one list and the point of the change is that a person sees collectives
- * they do not belong to beside ones they do.
+ * Every fixture row is served in ONE `/collectives/visible` body, the answer
+ * both pages read: the list keeps the memberships and discover the rest, so
+ * between them a person reaches every collective they may see.
  *
  * The contributions body carries a row for every collective this caller ever
  * OFFERED something to, which is what the real endpoint does: a collective
@@ -305,20 +306,17 @@ export function installCollectivesRouteREST(rows: readonly CollectiveBadgeRow[])
 
     if (url.endsWith("/auth/me")) return json(makeUser("collectives-viewer"));
     if (url.endsWith("/auth/orgs")) return json([]);
-    if (url.endsWith("/groups/visible")) return json(groups);
+    if (url.endsWith("/collectives/visible")) return json(groups);
     if (url.endsWith("/users/me/collectives/contributions")) return json({ collectives: contributions });
-    // A request to the membership-only list is a real failure here: the page
-    // must ask the visible-collectives route, and answering both would let a
-    // regression to the old hook pass unnoticed.
-    throw new Error(`the collectives route made an unexpected ${method} request to ${url}`);
+    // A request to the membership-only list is a real failure here: both
+    // pages split the visible-collectives answer, and answering a second list
+    // would let the two drift apart unnoticed.
+    throw new Error(`a collectives route made an unexpected ${method} request to ${url}`);
   });
   vi.stubGlobal("fetch", fetchMock);
 }
 
-function Providers({ children }: { children: ReactNode }) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+function Providers({ children, client }: { children: ReactNode; client: QueryClient }) {
   return (
     <QueryClientProvider client={client}>
       <AuthProvider>
@@ -328,123 +326,87 @@ function Providers({ children }: { children: ReactNode }) {
   );
 }
 
-/**
- * The selectors the shipped stylesheet uses to collapse the card's empty
- * standing slot and the separator that follows it.
- *
- * They are READ FROM `globals.css` rather than restated here, so the test
- * cannot drift from the rule that actually ships.
- *
- * Be precise about what this can prove. The test environment loads no
- * stylesheet, so nothing here evaluates a declaration. It proves the rule still
- * has a TARGET: the selectors still match an element on a card with no
- * standing, so a design system that renames or reorders the footer fails here
- * instead of leaving the override silently inert.
- *
- * It does NOT prove the rule still HIDES that element. Changing `display: none`
- * to something else, or losing to a more specific rule elsewhere, brings the
- * stray separator back with this still green. That needs a browser, and it is
- * what `scripts/visual/probe-collectives-standing.mjs` reads on a served build.
- * No workflow runs the visual scripts, so that probe is manual: run it when
- * this rule, the card, or the pinned design system changes.
- */
-export function emptyStandingSelectors(): string[] {
-  const cssPath = resolve(process.cwd(), "src/app/globals.css");
-  const css = readFileSync(cssPath, "utf8");
-  const selectors = [...css.matchAll(/^(\.cmg-col-foot [^{\n]*:empty[^{\n]*)\{/gm)].map((m) =>
-    m[1].trim(),
-  );
-  if (selectors.length === 0) {
-    throw new Error(
-      "globals.css no longer collapses the collectives card's empty standing slot. If the design system " +
-        "now draws its footer separators between items, delete this check with the rule; otherwise a row " +
-        "with no standing has regained its stray leading separator.",
-    );
+/** Which page lists a collective: the list holds memberships, discover the rest. */
+export type CollectivePage = "collectives" | "discover";
+
+/** The page a fixture row belongs on: a row with a role is a membership. */
+export function pageFor(row: CollectiveBadgeRow): CollectivePage {
+  return row.role ? "collectives" : "discover";
+}
+
+/** The names the mounted page lists, in the order it draws them. */
+export function listedNames(page: CollectivePage): string[] {
+  if (page === "collectives") {
+    return [...document.querySelectorAll("table tbody tr td:first-child a")].map((a) => a.textContent ?? "");
   }
-  return selectors;
-}
-
-/** Every rendered card carrying this row's name. */
-function cardsNamed(name: string): Element[] {
-  return [...document.querySelectorAll(".cmg-col-card")].filter(
-    (card) => card.querySelector(".cmg-col-name")?.textContent === name,
-  );
+  return [...document.querySelectorAll(".on-cards.is-collectives > li > article h2")].map((h) => h.textContent ?? "");
 }
 
 /**
- * The card the design system rendered for one fixture row.
+ * The element the mounted page draws for one fixture row: its table row on
+ * the list, its card on discover.
  *
- * ONE way to reach a card, shared by the render helper's wait condition and by
- * the assertions, so a change to the card markup breaks in one place instead of
- * being fixed in one file and silently missed in the other. Two matches is a
- * failure, not a coin toss: the page shows one list, and a duplicated row would
- * otherwise be read as the row the test meant.
+ * ONE way to reach a row, shared by the render helper's wait condition and by
+ * the assertions. Two matches is a failure, not a coin toss: each page lists
+ * a collective once, and a duplicate would otherwise be read as the row the
+ * test meant.
  */
-export function collectiveCard(row: CollectiveBadgeRow): HTMLElement {
+export function drawnFor(row: CollectiveBadgeRow, page: CollectivePage): HTMLElement {
   const name = collectiveNameFor(row);
-  const found = cardsNamed(name);
-  if (found.length === 0) {
-    throw new Error(`the collectives page shows no card named "${name}"`);
-  }
-  if (found.length > 1) {
-    throw new Error(`the collectives page shows ${found.length} cards named "${name}"; it must show one`);
-  }
-  return found[0] as HTMLElement;
+  const found =
+    page === "collectives"
+      ? [...document.querySelectorAll<HTMLElement>("table tbody tr")].filter(
+          (tr) => tr.querySelector("td:first-child a")?.textContent === name,
+        )
+      : [...document.querySelectorAll<HTMLElement>(".on-cards.is-collectives > li > article")].filter(
+          (card) => card.querySelector("h2")?.textContent === name,
+        );
+  if (found.length === 0) throw new Error(`the ${page} page shows nothing named "${name}"`);
+  if (found.length > 1) throw new Error(`the ${page} page shows ${found.length} entries named "${name}"; it must show one`);
+  return found[0];
 }
 
 /**
- * What one card claims about the caller.
+ * What the page claims about the caller's standing in one collective: on the
+ * list, the "your role" cell;
+ * on discover, the card's standing tags.
  *
- * Read from the standing slot rather than the whole card, because the card's
- * member COUNT ("4 members") would otherwise be mistaken for a member badge.
+ * Read from that place alone rather than the whole row or card, because the
+ * member COUNT would otherwise be mistaken for a member badge.
  */
-export function standingTextFor(row: CollectiveBadgeRow): string {
-  return (collectiveCard(row).querySelector(".cmg-col-role")?.textContent ?? "").trim();
+export function standingTextFor(row: CollectiveBadgeRow, page: CollectivePage = pageFor(row)): string {
+  const drawn = drawnFor(row, page);
+  if (page === "collectives") {
+    const headers = [...document.querySelectorAll("table thead th")].map((th) => th.textContent?.trim());
+    const roleColumn = headers.indexOf("your role");
+    if (roleColumn < 0) {
+      throw new Error(`the collectives table has no "your role" column; its columns are ${headers.join(", ")}`);
+    }
+    return (drawn.querySelectorAll("td")[roleColumn]?.textContent ?? "").replace(/\s+/g, " ").trim();
+  }
+  return [...drawn.querySelectorAll(".on-card-tags .on-tag")].map((tag) => tag.textContent?.trim()).join(" ");
 }
 
-/**
- * Renders the real `/groups` route and waits until BOTH of its requests have
- * landed and been rendered.
- *
- * The viewer's identity and the contribution counters arrive over the same
- * stubbed `fetch` as everything else, and the cards render as soon as the
- * collectives answer, before the counters do. A test that asserted then would
- * find every "shows no contributed badge" expectation true merely because the
- * counters had not arrived, and would pass against a page that never reads them
- * at all.
- *
- * So the wait is on a POSITIVE signal that can only be true after the counters
- * are rendered: the one row the corpus guarantees must say "contributed". A
- * page that never asks for the counters, or ignores them, times out here rather
- * than passing.
+/** Mounts the real route, waits for its visible rows and lets all reads settle.
+ * Contribution badges are absent, so their appearance is no longer a readiness
+ * signal. Settling the query client avoids asserting absence before a late
+ * contribution response could render a regression.
  */
-export async function renderCollectivesRoute(): Promise<void> {
-  const contributing = servedRows.find((row) => row.expect.contributed_badge);
-  if (!contributing) {
-    throw new Error(
-      "the served corpus has no row expecting a contributed badge, so there is no signal that the " +
-        "contribution counters were ever rendered; restore that case rather than waiting on nothing",
-    );
-  }
+export async function renderCollectivePage(page: CollectivePage): Promise<void> {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  const Page = page === "collectives" ? CollectivesPage : DiscoverPage;
   await act(async () => {
     render(
-      <Providers>
-        <GroupsPage />
+      <Providers client={client}>
+        <Page />
       </Providers>,
     );
   });
   await waitFor(() => {
-    // standingTextFor throws while the card is absent, which waitFor treats as
-    // "not ready yet" and retries. Going through it rather than a second inline
-    // lookup is what makes collectiveCard the ONE way to reach a card.
-    const standing = standingTextFor(contributing);
-    if (!standing.includes("contributed")) {
-      throw new Error(
-        `the contribution counters have not reached the page: "${collectiveNameFor(contributing)}" ` +
-          `has ${contributing.approved} approved and ${contributing.pending} pending contributions but its ` +
-          `standing reads "${standing}"`,
-      );
-    }
+    for (const row of servedRows.filter((row) => pageFor(row) === page)) drawnFor(row, page);
+    if (client.isFetching() !== 0) throw new Error("collective reads are still pending");
   });
 }
 

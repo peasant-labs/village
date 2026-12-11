@@ -6,6 +6,20 @@ SET org_id = EXCLUDED.org_id,
     avatar_url = EXCLUDED.avatar_url,
     fetched_at = now();
 
+-- name: IssueGitHubOrgSyncGeneration :one
+-- Allocate before external I/O. An empty or failed newer fetch still fences
+-- older responses. Never wrap an exhausted generation or recreate a user.
+UPDATE users SET github_org_sync_generation = github_org_sync_generation + 1
+WHERE id = $1 AND github_org_sync_generation < 9223372036854775807
+RETURNING github_org_sync_generation;
+
+-- name: GetGitHubOrgSyncGenerationForUpdate :one
+SELECT github_org_sync_generation FROM users WHERE id = $1 FOR UPDATE;
+
+-- name: DeleteUserOrgsOutsideSnapshot :exec
+DELETE FROM user_github_orgs
+WHERE user_id = $1 AND NOT (lower(org_login) = ANY($2::text[]));
+
 -- name: DeleteStaleUserOrgs :exec
 DELETE FROM user_github_orgs
 WHERE user_id = $1 AND fetched_at < $2;
@@ -93,3 +107,11 @@ WHERE ugo.visible = true
   AND lower(ugo.org_login) = lower($1)
 GROUP BY u.id, u.github_username, u.display_name, u.avatar_url
 ORDER BY transcript_count DESC, u.github_username;
+
+-- name: ListUserIDsWithVisibleOrg :many
+-- The accounts that show one organization, for the transcript lists' org
+-- filter. The handler keeps only the accounts the viewer may see as a profile
+-- (ListPublicOwnersForViewer) before filtering, so the filter cannot tie an
+-- anonymous owner's transcripts to an organization.
+SELECT DISTINCT user_id FROM user_github_orgs
+WHERE lower(org_login) = lower(@org_login::text) AND visible = true;

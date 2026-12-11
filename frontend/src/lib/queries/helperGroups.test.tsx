@@ -6,6 +6,7 @@ import { AuthProvider } from "@/providers/AuthProvider";
 import { loadHelperGroupQueryFixtures } from "@/test/helperGroupQueryFixtures";
 import { makeTranscriptFixture } from "@/test/transcriptRowFixture";
 import { useGroupedTranscripts, useHelperGroupMembers } from "./helperGroups";
+import { PageSize } from "@peasant-labs/schema";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -22,13 +23,13 @@ for (const fixture of fixtures.cases) {
       if (url.searchParams.get("scope") === fixtures.nestedGroup.memberScope) {
         if (fixture.nestedStatus !== 200) return new Response(JSON.stringify({code: "group_scope_expired", error: "refresh the originating list"}), {status: fixture.nestedStatus});
         const session = {...makeTranscriptFixture(fixtures.nestedRow), input_submission_count: 0, purpose: "helper_review"};
-        return new Response(JSON.stringify({members: [{kind: "transcript", transcript: {session}}],page:1,limit:20,total:1}), {status:200});
+        return new Response(JSON.stringify({members: [{kind: "transcript", transcript: {owner: fixtures.owner, session}}],page:1,limit:20,total:1}), {status:200});
       }
       if (status !== 200) return new Response(JSON.stringify({ code: "group_scope_expired", error: "refresh the originating list; no members returned" }), { status });
       const session = { ...makeTranscriptFixture(fixtures.row), input_submission_count: 0, purpose: fixture.kind === "members" ? "helper_review" : "interaction" };
       const response = fixture.kind === "list"
-        ? { items: [{ kind: "transcript", transcript: { session } }], page: 1, limit: 20, totalItems: 1, ordinarySessionTotal: 1, helperThreadTotal: 0 }
-        : { members: [{ kind: "transcript", transcript: { session }, ...(fixture.nestedStatus ? {helperGroups: [fixtures.nestedGroup]} : {}) }], page: 1, limit: 20, total: 1 };
+        ? { items: [{ kind: "transcript", transcript: { owner: fixtures.owner, session } }], page: 1, limit: PageSize.P25, totalItems: 1, ordinarySessionTotal: 1, helperThreadTotal: 0 }
+        : { members: [{ kind: "transcript", transcript: { owner: fixtures.owner, session }, ...(fixture.nestedStatus ? {helperGroups: [fixtures.nestedGroup]} : {}) }], page: 1, limit: 20, total: 1 };
       return new Response(JSON.stringify(response), { status: 200 });
     }));
     const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}><AuthProvider>{children}</AuthProvider></QueryClientProvider>;
@@ -54,7 +55,7 @@ for (const fixture of fixtures.cases) {
           expect(view.result.current.members.data?.members[0].kind).toBe("transcript");
           expect(view.result.current.members.data?.members[0].transcript?.session.id).toBe(fixtures.row.id);
           expect(view.result.current.members.data?.members[0].transcript?.session.input_submission_count).toBe(0);
-          expect(view.result.current.members.data?.members[0].transcript?.session.turn_count).toBe(5);
+          expect(view.result.current.members.data?.members[0].transcript?.session.displayed_turn_count).toBe(5);
         }
       }
       if (fixture.refetchStatus) {

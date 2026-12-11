@@ -1,24 +1,13 @@
 import type { adaptTranscript } from '@peasant-labs/fairtrade/ui';
-import { EXPLORE_SECTION } from '@/lib/nav/sections';
+import { HOME_SECTION } from '@/lib/nav/sections';
+import type { TranscriptContext } from '@/lib/transcriptContext';
+import { publicProfile, type PublicOwner } from '@/lib/publicOwner';
 
 /** Same label the explore card (`TranscriptCard.tsx`) shows for a transcript
  *  with no stored title. The hero must show this — never the composite's own
  *  fallback chain, which derives a heading from the first `role: user` turn
  *  and can surface raw harness preamble (village#32). */
 export const UNTITLED_TRANSCRIPT_LABEL = 'Untitled transcript';
-
-/** Breadcrumb crumbs share one line in a fixed-height trail. A stored title
- *  is frequently a whole sentence, so bound it the way fairtrade bounds the
- *  hero title (`TranscriptViewer.jsx`'s `rawTitle`/`cut` guard), at a
- *  shorter, breadcrumb-appropriate length. The `codePointAt` check keeps the
- *  cut from landing inside a surrogate pair (no mojibake before the
- *  ellipsis). */
-export function truncateCrumbLabel(raw: string): string {
-  const MAX = 60;
-  if (raw.length <= MAX) return raw;
-  const cut = (raw.codePointAt(MAX - 2) ?? 0) > 0xffff ? MAX - 2 : MAX - 1;
-  return raw.slice(0, cut).trimEnd() + '…';
-}
 
 type TranscriptViewModel = ReturnType<typeof adaptTranscript>;
 
@@ -47,41 +36,52 @@ export function overlayStoredTitle(
     ...adapted,
     session: {
       ...adapted.session,
-      title: storedTitle?.trim() || UNTITLED_TRANSCRIPT_LABEL,
+      title: shownTranscriptTitle(storedTitle),
     },
   };
 }
 
 /**
+ * The title the transcript page shows for a stored title: the stored title,
+ * or the explore card's empty-title label when it is blank. The page hero and
+ * the link preview both call this, so a link unfurls with the page's title.
+ */
+export function shownTranscriptTitle(storedTitle: string | null | undefined): string {
+  return storedTitle?.trim() || UNTITLED_TRANSCRIPT_LABEL;
+}
+
+/**
  * Builds the project page href `/users/{username}/projects/{projectHash}`
- * or `null` when either input is missing so a caller with an
+ * or `null` when there is no profile or no hash, so a caller with an
  * incomplete transcript record degrades to a label-only crumb instead of
- * emitting a broken link.
+ * emitting a broken link. An anonymous owner (or one of a kind this app does
+ * not know) has no username to put in a link, so it never gets one.
  */
 export function buildProjectHref(
-  ownerUsername: string | null | undefined,
+  owner: PublicOwner | null | undefined,
   projectHash: string | null | undefined,
 ): string | null {
-  if (!ownerUsername || !projectHash) return null;
-  return `/users/${encodeURIComponent(ownerUsername)}/projects/${encodeURIComponent(projectHash)}`;
+  const profile = publicProfile(owner);
+  if (!profile || !projectHash) return null;
+  return `/users/${encodeURIComponent(profile.username)}/projects/${encodeURIComponent(projectHash)}`;
 }
 
 export interface TranscriptBreadcrumbInput {
+  /** A signed-out reader gets the same trail with no links: every place it
+   *  names (home, collectives, pull requests, the project page) needs a session. */
+  isLoggedIn?: boolean;
   /** The one server-resolved project display name (`Transcript.project_display_name`)
-   *  — never a locally re-derived name. */
-  project: string;
+   *  — never a locally re-derived name. `null` when the server withheld it
+   *  (an anonymous owner): the trail then names no project at all. */
+  project: string | null;
   /** Href to the project page (`/users/{username}/projects/{projectHash}`),
    *  or `null` when the caller cannot build one (missing owner username or
-   *  project hash). When `null` the crumb renders as a label with no link,
-   *  the same degraded-but-visible behavior the crumb already had before a
-   *  project route existed. */
+   *  project hash). When `null` the crumb renders as a label with no link. */
   projectHref: string | null;
-  /** The transcript's raw stored title (untrimmed is fine; trimmed here). */
-  storedTitle: string | null | undefined;
-  /** The real village transcript id — the id in this page's own
-   *  `/transcripts/<id>` URL — used for the short-id fallback. Never
-   *  Peasant's local session id. */
-  transcriptId: string;
+  /** Where the transcript was opened from; home when absent. */
+  context?: TranscriptContext | null;
+  /** The collective's name, for a collective context. */
+  collectiveName?: string | null;
 }
 
 export interface TranscriptBreadcrumbCrumb {
@@ -91,12 +91,13 @@ export interface TranscriptBreadcrumbCrumb {
 
 /**
  * Builds the detail page's host trail through the app router (lowercase
- * chrome): (1) the nav registry's home crumb; (2) the resolved project name,
- * linking to `/users/{username}/projects/{projectHash}` when `projectHref`
- * is available; (3) the last crumb, reading the RAW stored title (trimmed,
- * truncated) — not the hero's overlaid "Untitled transcript" placeholder —
- * so an untitled transcript shows the short VILLAGE transcript id instead
- * of repeating "Untitled transcript" three words wide in a breadcrumb.
+ * chrome): the place the transcript was opened from, never the transcript's
+ * own title, which the heading under the trail already shows.
+ *
+ *   home          home, then the project (linking to its page when known);
+ *                 no project crumb when the project is withheld
+ *   a collective  collectives, then the collective
+ *   a pull        pull requests, then owner/repo#n
  *
  * The single call site both `SessionDetailV2` and the dev-only visual
  * harness use, so the two surfaces cannot drift onto independently
@@ -105,15 +106,35 @@ export interface TranscriptBreadcrumbCrumb {
 export function buildTranscriptBreadcrumb({
   project,
   projectHref,
-  storedTitle,
-  transcriptId,
+  isLoggedIn = true,
+  context,
+  collectiveName,
 }: TranscriptBreadcrumbInput): TranscriptBreadcrumbCrumb[] {
-  const trimmedTitle = storedTitle?.trim() ?? '';
-  const shortVillageId = transcriptId.slice(0, 8);
-  const crumbTitle = trimmedTitle ? truncateCrumbLabel(trimmedTitle) : shortVillageId;
+  const trail = placeTrail({ project, projectHref, context, collectiveName });
+  return isLoggedIn ? trail : trail.map(({ label }) => ({ label }));
+}
+
+function placeTrail({
+  project,
+  projectHref,
+  context,
+  collectiveName,
+}: TranscriptBreadcrumbInput): TranscriptBreadcrumbCrumb[] {
+  if (context?.kind === "collective") {
+    return [
+      { label: "collectives", href: "/collectives" },
+      { label: collectiveName?.trim() || "collective", href: `/collectives/${encodeURIComponent(context.id)}` },
+    ];
+  }
+  if (context?.kind === "pull") {
+    const path = [context.owner, context.name, String(context.number)].map(encodeURIComponent).join("/");
+    return [
+      { label: "pull requests", href: "/pulls" },
+      { label: `${context.owner}/${context.name}#${context.number}`, href: `/pulls/${path}` },
+    ];
+  }
   return [
-    { label: EXPLORE_SECTION.label, href: EXPLORE_SECTION.href },
-    { label: project, ...(projectHref ? { href: projectHref } : {}) },
-    { label: crumbTitle },
+    { label: HOME_SECTION.label, href: HOME_SECTION.href },
+    ...(project == null ? [] : [{ label: project, ...(projectHref ? { href: projectHref } : {}) }]),
   ];
 }

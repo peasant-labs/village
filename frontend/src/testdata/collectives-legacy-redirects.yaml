@@ -1,0 +1,66 @@
+requiredNames:
+  - list
+  - detail
+  - settings
+  - contribute
+  - review
+cases:
+  - name: list
+    suffix: ""
+    query: "q=Acme+Platform&tag=first&tag=second&empty=&return=%2Fhome%3Fx%3D1"
+    body: collectives you belong to
+    role: table
+    # The sidebar's sections entry for this route, and the collective's own
+    # entry for the routes below: the app marks the person's collective on its
+    # pages, not the list above it.
+    navCurrent: collectives
+    assertions:
+      - { role: table, name: collectives you belong to, text: Acme Platform }
+      - { role: button, name: new collective }
+  - name: detail
+    suffix: /c011ec71-0000-4000-8000-000000000001
+    query: "view=grouped&page=2&tag=a&tag=b"
+    body: Acme Platform
+    role: heading
+    navCurrent: Acme Platform
+    assertions:
+      - { role: table, name: transcripts 248, text: Fix flaky ingest test }
+      - { role: link, name: settings }
+      - { role: tab, name: transcripts 248 }
+    back: { name: collectives, href: /collectives, role: table, body: collectives you belong to }
+  - name: settings
+    suffix: /c011ec71-0000-4000-8000-000000000001/settings
+    query: "tab=members&next=%2Fhome"
+    body: general
+    role: heading
+    navCurrent: Acme Platform
+    nameEdits:
+      - { name: save-published-contract-name, value: Acme Platform Published }
+      - { name: restore-original-collective-name, value: Acme Platform }
+    assertions:
+      - { role: button, name: edit name }
+      - { role: navigation, name: settings sections }
+      - { role: link, name: danger zone }
+    back: { name: Acme Platform, href: /collectives/c011ec71-0000-4000-8000-000000000001, role: heading, body: Acme Platform }
+  - name: contribute
+    suffix: /c011ec71-0000-4000-8000-000000000001/contribute
+    query: "q=private+session&tag=one&tag=two"
+    body: contribute
+    role: heading
+    navCurrent: Acme Platform
+    assertions:
+      - { testId: contribute-member-panel, text: "every transcript you have published is already contributed to this collective, or you have not published one yet." }
+      - { role: button, name: select transcripts to contribute, disabled: true }
+    back: { name: Acme Platform, href: /collectives/c011ec71-0000-4000-8000-000000000001, role: heading, body: Acme Platform }
+  - name: review
+    suffix: /c011ec71-0000-4000-8000-000000000001/review
+    query: "page=2&limit=20&empty="
+    body: review
+    role: heading
+    navCurrent: Acme Platform
+    assertions:
+      - { testId: review-empty-queue, text: nothing is waiting for review in this collective. }
+      - { role: button, name: reject selected, visible: false }
+      - { role: button, name: approve selected, visible: false }
+      - { testId: review-selection-count, visible: false }
+    back: { name: Acme Platform, href: /collectives/c011ec71-0000-4000-8000-000000000001, role: heading, body: Acme Platform }

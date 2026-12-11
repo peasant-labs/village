@@ -70,6 +70,19 @@ var migrations = []migration{
 	{version: 41, file: "migrations/041_attachment_collective.up.sql"},
 	{version: 42, file: "migrations/042_attachment_transcript_reverse_index.up.sql"},
 	{version: 43, file: "migrations/043_attachment_repo_name_lookup_index.up.sql"},
+	{version: 44, file: "migrations/044_auto_attach_pull_requests.up.sql"},
+	{version: 45, file: "migrations/045_github_org_sync_generation.up.sql"},
+	{version: 46, file: "migrations/046_auto_attach_pull_requests_default.up.sql"},
+	{version: 47, file: "migrations/047_collective_invitations.up.sql"},
+	{version: 48, file: "migrations/048_transcript_publish_evidence.up.sql"},
+	{version: 49, file: "migrations/049_transcript_integrity.up.sql"},
+	{version: 50, file: "migrations/050_conversation_turn_count.up.sql"},
+	{version: 51, file: "migrations/051_transcript_content_revision.up.sql"},
+	{version: 52, file: "migrations/052_transcript_content_repair.up.sql"},
+	{version: 53, file: "migrations/053_transcript_absentee_state.up.sql"},
+	{version: 54, file: "migrations/054_transcript_revision_guard.up.sql"},
+	{version: 55, file: "migrations/055_contribution_family_index.up.sql"},
+	{version: 56, file: "migrations/056_contribution_activity_index.up.sql"},
 }
 
 func RunMigrations(pool *pgxpool.Pool) error {

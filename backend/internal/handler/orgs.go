@@ -1,19 +1,25 @@
 package handler
 
 import (
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/peasant-labs/schema"
 
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 )
 
 // ListUserPublicOrgs returns the visible GitHub orgs for a user by username.
 // GET /users/{username}/orgs (AuthOptional)
+//
+// It applies the SAME visibility boundary as GetUserPublicProfile: a person who
+// has turned discoverability off answers 404 to everyone but themselves, and an
+// unknown handle answers 404 too. An empty list instead would confirm that the
+// account exists while the profile read denies it, so the two routes would
+// disagree about the same person.
 func (h *Handler) ListUserPublicOrgs(w http.ResponseWriter, r *http.Request) {
 	username := chi.URLParam(r, "username")
 	if username == "" {
@@ -21,15 +27,37 @@ func (h *Handler) ListUserPublicOrgs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	target, err := h.queries.GetUserByUsername(r.Context(), username)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "User not found")
+		return
+	}
+
+	if !target.IsDiscoverable {
+		viewer := GetUser(r.Context())
+		if viewer == nil || viewer.PgID() != target.ID {
+			writeError(w, http.StatusNotFound, "User not found")
+			return
+		}
+	}
+
 	orgs, err := h.queries.GetUserVisibleOrgsByUsername(r.Context(), username)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Failed to fetch orgs")
 		return
 	}
-	writeJSON(w, http.StatusOK, orgs)
+	out := make([]schema.VillageListUserOrganization, 0, len(orgs))
+	for _, org := range orgs {
+		out = append(out, schema.VillageListUserOrganization{
+			OrgLogin: org.OrgLogin, AvatarURL: pgTextToStringPtr(org.AvatarUrl),
+		})
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
-// GetUserPublicProfile returns a user's public profile by username.
+// GetUserPublicProfile returns a user's public profile by username, in the
+// contract's public-person shape (kind profile: id, username, display name,
+// avatar).
 // Hidden (is_discoverable=false) users return 404 to non-owners so their
 // existence isn't confirmed via direct URL lookup.
 // GET /users/{username} (AuthOptional)
@@ -54,7 +82,9 @@ func (h *Handler) GetUserPublicProfile(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	writeJSON(w, http.StatusOK, target)
+	// Only the public profile fields, never the account row: the row carries
+	// sign-in identity, account dates, and personal settings.
+	writeJSON(w, http.StatusOK, publicProfileOfUser(target))
 }
 
 // ListMyOrgs returns all GitHub orgs for the authenticated user (settings page).
@@ -82,8 +112,7 @@ func (h *Handler) SetOrgVisibility(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Visible bool `json:"visible"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid request body")
+	if !h.decodeContractBody(w, r, opSetOrgVisibility, &req) {
 		return
 	}
 
@@ -97,10 +126,7 @@ func (h *Handler) SetOrgVisibility(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"status":  "updated",
-		"visible": req.Visible,
-	})
+	writeJSON(w, http.StatusOK, schema.VillageOrganizationVisibilityResponse{Status: "updated", Visible: req.Visible})
 }
 
 // SearchOrgs returns organizations whose login matches the query, with aggregate
@@ -109,7 +135,7 @@ func (h *Handler) SetOrgVisibility(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) SearchOrgs(w http.ResponseWriter, r *http.Request) {
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	if query == "" {
-		writeJSON(w, http.StatusOK, map[string]any{"organizations": []any{}})
+		writeJSON(w, http.StatusOK, schema.VillageOrganizationSearchResponse{Organizations: []schema.VillageOrganizationSearchResult{}})
 		return
 	}
 
@@ -132,7 +158,23 @@ func (h *Handler) SearchOrgs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{"organizations": orgs})
+	out := make([]schema.VillageOrganizationSearchResult, 0, len(orgs))
+	for _, org := range orgs {
+		var avatar *string
+		if org.AvatarUrl != nil {
+			value, ok := org.AvatarUrl.(string)
+			if !ok {
+				writeError(w, http.StatusInternalServerError, "Failed to read organization avatar")
+				return
+			}
+			avatar = &value
+		}
+		out = append(out, schema.VillageOrganizationSearchResult{
+			OrgLogin: org.OrgLogin, AvatarURL: avatar,
+			MemberCount: org.MemberCount, TranscriptCount: org.TranscriptCount,
+		})
+	}
+	writeJSON(w, http.StatusOK, schema.VillageOrganizationSearchResponse{Organizations: out})
 }
 
 // orgCollectiveSummary is the per-collective shape returned in GetOrg's
@@ -164,10 +206,29 @@ func (h *Handler) GetOrg(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	members, err := h.queries.ListOrgMembers(r.Context(), login)
+	allMembers, err := h.queries.ListOrgMembers(r.Context(), login)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Failed to fetch organization members")
 		return
+	}
+	// Only the members this viewer may see as a profile are listed: an
+	// organization's roster would otherwise name a person who is anonymous to
+	// the viewer. A hidden person still sees themselves. member_count stays the
+	// organization's aggregate.
+	memberIDs := make([]pgtype.UUID, 0, len(allMembers))
+	for _, row := range allMembers {
+		memberIDs = append(memberIDs, row.ID)
+	}
+	people, err := h.resolvePublicOwners(r.Context(), user, memberIDs)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Failed to resolve the organization's members")
+		return
+	}
+	members := make([]sqlc.ListOrgMembersRow, 0, len(allMembers))
+	for _, row := range allMembers {
+		if people.of(row.ID).IsProfile() {
+			members = append(members, row)
+		}
 	}
 
 	// Collectives linked to this org, filtered to those the caller can see.
@@ -175,10 +236,14 @@ func (h *Handler) GetOrg(w http.ResponseWriter, r *http.Request) {
 	if user != nil {
 		callerID = user.PgID()
 	}
-	rows, _ := h.queries.ListCollectivesByGitHubOrg(r.Context(), sqlc.ListCollectivesByGitHubOrgParams{
+	rows, err := h.queries.ListCollectivesByGitHubOrg(r.Context(), sqlc.ListCollectivesByGitHubOrgParams{
 		Lower:  login,
 		UserID: callerID,
 	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Cannot read this organization's linked collectives because the database lookup failed. No complete organization result was returned; retry the organization lookup.")
+		return
+	}
 	collectives := make([]orgCollectiveSummary, 0, len(rows))
 	for _, row := range rows {
 		collectives = append(collectives, orgCollectiveSummary{

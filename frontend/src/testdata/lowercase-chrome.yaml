@@ -1,0 +1,183 @@
+# Case corpus for `src/lowercaseChrome.test.tsx` — UI chrome is lowercase, and
+# user content keeps its case.
+#
+# Every case mounts one REAL surface in one state and reads everything a person
+# can see or hear as chrome there: each element's own text, and its `title`,
+# `placeholder` and `aria-label`. After the case's user content is set aside,
+# no capital letter may remain. The user content itself must still be on
+# screen exactly as written, so a surface that "passes" by lowercasing a
+# collective's name fails instead.
+#
+# Three more things are not village chrome and are set aside too, each by an
+# exact match and never by a pattern: a person's initial on an avatar tile
+# (the first letter of a user-content name below, capitalized the way
+# fairtrade's Avatar draws it), a provider's display name in the brand case
+# fairtrade owns ("Claude Code", from `providerDisplayName`), and a formatted
+# date such as "Jan 2, 2026", data in the form the design system formats it.
+#
+# A command line (`code`) is set aside too: a command is data, written the way
+# the terminal needs it, never chrome.
+#
+# Text inside an element with the `uppercase` class is read as it renders,
+# capitalized, so chrome styled into capitals fails like chrome typed in them.
+#
+# Deletion protection is the required-NAME manifest in
+# `src/test/lowercaseChromeFixtures.ts`, which also requires one case per
+# surface.
+
+# The user content every surface is mounted with, written with capitals on
+# purpose so that lowercasing it would be caught.
+content:
+  collective: Acme Platform
+  transcript: Fix Flaky Ingest Test
+  repository: Acme-Labs/Platform-API
+  viewer: alice-dev
+  githubUser: Octo-Cat
+
+cases:
+  - name: the-sidebar-with-the-persons-collectives
+    surface: chrome
+    state: sidebar
+    expectContent: [viewer, collective]
+
+  - name: the-sidebar-with-the-account-menu-open
+    surface: chrome
+    state: account-menu-open
+    expectContent: [viewer, collective]
+
+  - name: the-public-bar-for-a-signed-out-reader
+    surface: chrome
+    state: public-bar
+    expectContent: []
+
+  - name: the-sign-in-page
+    surface: sign-in-page
+    state: sign-in
+    expectContent: []
+
+  - name: the-home-page-with-rows
+    surface: home-page
+    state: rows
+    expectContent: [transcript, collective]
+
+  - name: the-home-page-with-nothing-published
+    surface: home-page
+    state: empty
+    expectContent: []
+
+  - name: linked-repositories-for-an-owner
+    surface: linked-repositories
+    state: owner-with-repositories
+    expectContent: [repository]
+
+  - name: linked-repositories-when-github-is-not-set-up
+    surface: linked-repositories
+    state: not-configured
+    expectContent: []
+
+  - name: a-collective-page-for-its-owner
+    surface: group-page
+    state: owner
+    expectContent: [collective, transcript]
+
+  - name: a-collective-page-for-a-signed-in-visitor
+    surface: group-page
+    state: visitor
+    expectContent: [collective]
+
+  - name: a-collective-that-does-not-exist
+    surface: group-page
+    state: not-found
+    expectContent: []
+
+  - name: a-collective-page-confirming-a-removal
+    surface: group-page
+    state: confirm-remove
+    expectContent: [collective, transcript]
+
+  - name: a-collective-page-searching-for-someone-to-invite
+    surface: group-page
+    state: invite-search
+    expectContent: [collective, githubUser]
+
+  - name: a-collective-page-for-a-signed-out-reader
+    surface: group-page
+    state: signed-out
+    expectContent: [collective]
+
+  - name: collective-settings-general
+    surface: collective-settings
+    state: general
+    expectContent: [collective]
+
+  - name: collective-settings-access
+    surface: collective-settings
+    state: access
+    expectContent: [collective]
+
+  - name: collective-settings-members
+    surface: collective-settings
+    state: members
+    expectContent: [collective, viewer]
+
+  - name: collective-settings-github
+    surface: collective-settings
+    state: github
+    expectContent: [collective]
+
+  - name: collective-settings-pull-requests
+    surface: collective-settings
+    state: pull-requests
+    expectContent: [collective]
+
+  - name: collective-settings-confirming-a-delete
+    surface: collective-settings
+    state: delete-confirm
+    expectContent: [collective]
+
+  - name: collective-settings-for-somebody-who-is-not-the-owner
+    surface: collective-settings
+    state: not-owner
+    expectContent: [collective]
+
+  - name: the-contribute-picker-open
+    surface: contribute-picker
+    state: open
+    expectContent: [collective]
+
+  - name: the-contribute-picker-with-no-collectives
+    surface: contribute-picker
+    state: no-collectives
+    expectContent: []
+
+  - name: the-contribute-picker-after-contributing
+    surface: contribute-picker
+    state: contributed
+    expectContent: [collective]
+
+  - name: the-pending-approval-bar
+    surface: pending-approval-bar
+    state: pending
+    expectContent: [collective]
+
+  - name: a-profile-its-owner-reads
+    surface: profile-page
+    state: own
+    expectContent: [viewer]
+
+  - name: a-profile-a-visitor-reads
+    surface: profile-page
+    state: visitor
+    expectContent: [viewer]
+
+  - name: a-profile-that-does-not-exist
+    surface: profile-page
+    state: not-found
+    expectContent: [viewer]
+
+  - name: the-account-settings-with-its-danger-zone
+    # Every section's card, the danger zone's words included: the settings
+    # descriptions are chrome, lowercase like the rest.
+    surface: account-settings
+    state: own
+    expectContent: []

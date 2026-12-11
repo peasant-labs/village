@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -28,19 +29,29 @@ import (
 // ----------------------------------------------------------------------------
 
 type mockQuerier struct {
+	issueGitHubOrgSyncGeneration        func(context.Context, pgtype.UUID) (int64, error)
+	getGitHubOrgSyncGenerationForUpdate func(context.Context, pgtype.UUID) (int64, error)
+	deleteUserOrgsOutsideSnapshot       func(context.Context, sqlc.DeleteUserOrgsOutsideSnapshotParams) error
 	// CLI session stubs
 	insertCLISession         func(ctx context.Context, arg sqlc.InsertCLISessionParams) (pgtype.UUID, error)
 	getCLISessionByState     func(ctx context.Context, oauthState string) (sqlc.CliAuthSession, error)
 	updateCLISessionWithCode func(ctx context.Context, arg sqlc.UpdateCLISessionWithCodeParams) error
 	exchangeCLISession       func(ctx context.Context, arg sqlc.ExchangeCLISessionParams) (sqlc.CliAuthSession, error)
 
+	listAttachmentsBindingTranscript func(context.Context, pgtype.UUID) ([]sqlc.PullRequestAttachment, error)
+
 	// User stubs
-	upsertUser           func(ctx context.Context, arg sqlc.UpsertUserParams) (sqlc.User, error)
-	upsertUserByProvider func(ctx context.Context, arg sqlc.UpsertUserByProviderParams) (sqlc.User, error)
-	getUserByID          func(ctx context.Context, id pgtype.UUID) (sqlc.User, error)
-	getUserByUsername    func(ctx context.Context, githubUsername string) (sqlc.User, error)
-	setUsername          func(ctx context.Context, arg sqlc.SetUsernameParams) (sqlc.User, error)
-	deleteUser           func(ctx context.Context, id pgtype.UUID) error
+	upsertUser                   func(ctx context.Context, arg sqlc.UpsertUserParams) (sqlc.User, error)
+	upsertUserByProvider         func(ctx context.Context, arg sqlc.UpsertUserByProviderParams) (sqlc.User, error)
+	getUserByID                  func(ctx context.Context, id pgtype.UUID) (sqlc.User, error)
+	listPublicOwnersForViewer    func(ctx context.Context, arg sqlc.ListPublicOwnersForViewerParams) ([]sqlc.ListPublicOwnersForViewerRow, error)
+	getUserByProviderIdentity    func(ctx context.Context, arg sqlc.GetUserByProviderIdentityParams) (sqlc.User, error)
+	getUserByUsername            func(ctx context.Context, githubUsername string) (sqlc.User, error)
+	getUserVisibleOrgsByUsername func(ctx context.Context, githubUsername string) ([]sqlc.GetUserVisibleOrgsByUsernameRow, error)
+	listUserAllOrgs              func(ctx context.Context, userID pgtype.UUID) ([]sqlc.ListUserAllOrgsRow, error)
+	setUsername                  func(ctx context.Context, arg sqlc.SetUsernameParams) (sqlc.User, error)
+	confirmOwnHandle             func(ctx context.Context, arg sqlc.ConfirmOwnHandleParams) (sqlc.User, error)
+	deleteUser                   func(ctx context.Context, id pgtype.UUID) error
 
 	// API key stubs
 	createAPIKey        func(ctx context.Context, arg sqlc.CreateAPIKeyParams) (sqlc.ApiKey, error)
@@ -76,12 +87,30 @@ type mockQuerier struct {
 	getTranscriptTags                      func(ctx context.Context, transcriptID pgtype.UUID) ([]sqlc.Tag, error)
 	linkTranscriptTag                      func(ctx context.Context, arg sqlc.LinkTranscriptTagParams) error
 	unlinkTranscriptTags                   func(ctx context.Context, transcriptID pgtype.UUID) error
+	listTags                               func(ctx context.Context) ([]sqlc.ListTagsRow, error)
+	listPopularTags                        func(ctx context.Context, limit int32) ([]sqlc.ListPopularTagsRow, error)
+	listAllGroups                          func(ctx context.Context) ([]sqlc.ListAllGroupsRow, error)
 	getTranscriptContentHash               func(ctx context.Context, id pgtype.UUID) (pgtype.Text, error)
 	listPullableTranscripts                func(ctx context.Context, arg sqlc.ListPullableTranscriptsParams) ([]sqlc.ListPullableTranscriptsRow, error)
+	listPullableTranscriptsInCollective    func(ctx context.Context, arg sqlc.ListPullableTranscriptsInCollectiveParams) ([]sqlc.ListPullableTranscriptsInCollectiveRow, error)
 	listPullableTranscriptsByIDs           func(ctx context.Context, arg sqlc.ListPullableTranscriptsByIDsParams) ([]sqlc.ListPullableTranscriptsByIDsRow, error)
 	countPullableTranscripts               func(ctx context.Context, userID pgtype.UUID) (int64, error)
+	countPullableTranscriptsInCollective   func(ctx context.Context, arg sqlc.CountPullableTranscriptsInCollectiveParams) (int64, error)
 	countTranscriptAnnotations             func(ctx context.Context, transcriptID pgtype.UUID) (int64, error)
 	compareAndSwapTranscriptBlob           func(ctx context.Context, arg sqlc.CompareAndSwapTranscriptBlobParams) (sqlc.Transcript, error)
+	setTranscriptPublishMetadataObject     func(ctx context.Context, arg sqlc.SetTranscriptPublishMetadataObjectParams) error
+	replaceTranscriptPublishMetadataObject func(ctx context.Context, arg sqlc.ReplaceTranscriptPublishMetadataObjectParams) (int64, error)
+	recordTranscriptContentRewrite         func(ctx context.Context, arg sqlc.RecordTranscriptContentRewriteParams) error
+	insertIntegrityResult                  func(ctx context.Context, arg sqlc.InsertIntegrityResultParams) error
+	servedIntegrityForContent              func(ctx context.Context, arg sqlc.ServedIntegrityForContentParams) (sqlc.ServedIntegrityForContentRow, error)
+	hasOpenIntegrityFlag                   func(ctx context.Context, transcriptID pgtype.UUID) (bool, error)
+	recordIntegrityTombstone               func(ctx context.Context, transcriptID pgtype.UUID) error
+	inheritIntegrityTombstone              func(ctx context.Context, arg sqlc.InheritIntegrityTombstoneParams) error
+	listIntegrityCandidates                func(ctx context.Context, arg sqlc.ListIntegrityCandidatesParams) ([]sqlc.Transcript, error)
+	isInIntegrityCheckedSet                func(ctx context.Context, id pgtype.UUID) (bool, error)
+	claimIntegrityAttempt                  func(ctx context.Context, arg sqlc.ClaimIntegrityAttemptParams) (int32, error)
+	completeIntegrityAttempt               func(ctx context.Context, arg sqlc.CompleteIntegrityAttemptParams) error
+	deleteTranscriptReturningDescriptor    func(ctx context.Context, id pgtype.UUID) (sqlc.DeleteTranscriptReturningDescriptorRow, error)
 	listApprovedTranscriptShareGroups      func(ctx context.Context, transcriptID pgtype.UUID) ([]pgtype.UUID, error)
 
 	// Project identity stubs. listOwnerProjectIdentities also counts its calls,
@@ -116,7 +145,9 @@ type mockQuerier struct {
 	getGroupByID func(ctx context.Context, id pgtype.UUID) (sqlc.Group, error)
 	// listUserGroups stubs the caller's collectives (used by the install
 	// callback to find the one bound to the installation's account).
-	listUserGroups func(ctx context.Context, userID pgtype.UUID) ([]sqlc.ListUserGroupsRow, error)
+	listUserGroups         func(ctx context.Context, userID pgtype.UUID) ([]sqlc.ListUserGroupsRow, error)
+	listVisibleGroups      func(ctx context.Context, userID pgtype.UUID) ([]sqlc.ListVisibleGroupsRow, error)
+	updateUserDiscoverable func(ctx context.Context, arg sqlc.UpdateUserDiscoverableParams) (sqlc.User, error)
 
 	// Collectives stubs. They are overridable func fields (rather than the
 	// constant-nil shorthand used by the older group stubs) so a test can count
@@ -127,7 +158,13 @@ type mockQuerier struct {
 	listProjectCollectiveRollup        func(ctx context.Context, arg sqlc.ListProjectCollectiveRollupParams) ([]sqlc.ListProjectCollectiveRollupRow, error)
 	listTranscriptCollectivesForViewer func(ctx context.Context, arg sqlc.ListTranscriptCollectivesForViewerParams) ([]sqlc.ListTranscriptCollectivesForViewerRow, error)
 
+	// Selection write stubs. Unset, the share-state read panics and the ledger
+	// insert succeeds, as before they were overridable.
+	listOwnerSelectionShareStates func(ctx context.Context, arg sqlc.ListOwnerSelectionShareStatesParams) ([]sqlc.ListOwnerSelectionShareStatesRow, error)
+	shareTranscriptWithStatus     func(ctx context.Context, arg sqlc.ShareTranscriptWithStatusParams) error
+
 	// Collective repository / GitHub App stubs
+	setGroupLinkedGitHubOrg        func(ctx context.Context, arg sqlc.SetGroupLinkedGitHubOrgParams) error
 	upsertGitHubAppInstallation    func(ctx context.Context, arg sqlc.UpsertGitHubAppInstallationParams) error
 	getGitHubAppInstallation       func(ctx context.Context, installationID int64) (sqlc.GithubAppInstallation, error)
 	linkCollectiveRepository       func(ctx context.Context, arg sqlc.LinkCollectiveRepositoryParams) (sqlc.CollectiveRepository, error)
@@ -140,6 +177,47 @@ type mockQuerier struct {
 	countRepositoryCommits         func(ctx context.Context, arg sqlc.CountRepositoryCommitsParams) (int64, error)
 	recordGitHubWebhookDelivery    func(ctx context.Context, arg sqlc.RecordGitHubWebhookDeliveryParams) (sqlc.RecordGitHubWebhookDeliveryRow, error)
 	completeGitHubWebhookDelivery  func(ctx context.Context, arg sqlc.CompleteGitHubWebhookDeliveryParams) error
+
+	// Pull request reads. The list reads answer an empty result when unstubbed,
+	// because the collective and list surfaces that other tests drive now ask
+	// them too; the personal totals, asked only by the route that serves them,
+	// panic.
+	listPullRequestCandidatesByTranscripts   func(ctx context.Context, arg sqlc.ListPullRequestCandidatesByTranscriptsParams) ([]sqlc.ListPullRequestCandidatesByTranscriptsRow, error)
+	listAttachedPullRequestCandidatesByOwner func(ctx context.Context, arg sqlc.ListAttachedPullRequestCandidatesByOwnerParams) ([]sqlc.ListAttachedPullRequestCandidatesByOwnerRow, error)
+	listAttachedPullRequestCandidatesByGroup func(ctx context.Context, arg sqlc.ListAttachedPullRequestCandidatesByGroupParams) ([]sqlc.ListAttachedPullRequestCandidatesByGroupRow, error)
+	listCollectiveSharedRemotes              func(ctx context.Context, groupID pgtype.UUID) ([]sqlc.ListCollectiveSharedRemotesRow, error)
+	getOwnerTranscriptTotals                 func(ctx context.Context, ownerID pgtype.UUID) (sqlc.GetOwnerTranscriptTotalsRow, error)
+	listUsersByIDs                           func(ctx context.Context, ids []pgtype.UUID) ([]sqlc.User, error)
+	listTagsByTranscriptIDs                  func(ctx context.Context, transcriptIds []pgtype.UUID) ([]sqlc.ListTagsByTranscriptIDsRow, error)
+
+	// Writes a test drives directly. Unset, updateUserAttachSettings returns a
+	// zero user, and createGroup, updateGroup and addGroupCreator panic as not
+	// stubbed.
+	updateUserAttachSettings func(ctx context.Context, arg sqlc.UpdateUserAttachSettingsParams) (sqlc.User, error)
+	createGroup              func(ctx context.Context, arg sqlc.CreateGroupParams) (sqlc.Group, error)
+	updateGroup              func(ctx context.Context, arg sqlc.UpdateGroupParams) (sqlc.Group, error)
+	addGroupCreator          func(ctx context.Context, arg sqlc.AddGroupCreatorParams) error
+	getNotificationEmail     func(ctx context.Context, userID pgtype.UUID) (sqlc.UserNotificationEmail, error)
+	setEmailInvitations      func(ctx context.Context, arg sqlc.SetEmailInvitationsParams) (sqlc.UserNotificationEmail, error)
+}
+
+func (m *mockQuerier) IssueGitHubOrgSyncGeneration(ctx context.Context, id pgtype.UUID) (int64, error) {
+	if m.issueGitHubOrgSyncGeneration != nil {
+		return m.issueGitHubOrgSyncGeneration(ctx, id)
+	}
+	return 1, nil
+}
+func (m *mockQuerier) GetGitHubOrgSyncGenerationForUpdate(ctx context.Context, id pgtype.UUID) (int64, error) {
+	if m.getGitHubOrgSyncGenerationForUpdate != nil {
+		return m.getGitHubOrgSyncGenerationForUpdate(ctx, id)
+	}
+	return 1, nil
+}
+func (m *mockQuerier) DeleteUserOrgsOutsideSnapshot(ctx context.Context, arg sqlc.DeleteUserOrgsOutsideSnapshotParams) error {
+	if m.deleteUserOrgsOutsideSnapshot != nil {
+		return m.deleteUserOrgsOutsideSnapshot(ctx, arg)
+	}
+	return nil
 }
 
 // ---- CLI session ---------------------------------------------------------
@@ -209,6 +287,13 @@ func (m *mockQuerier) SetUsername(ctx context.Context, arg sqlc.SetUsernameParam
 	panic("SetUsername: not stubbed")
 }
 
+func (m *mockQuerier) ConfirmOwnHandle(ctx context.Context, arg sqlc.ConfirmOwnHandleParams) (sqlc.User, error) {
+	if m.confirmOwnHandle != nil {
+		return m.confirmOwnHandle(ctx, arg)
+	}
+	panic("ConfirmOwnHandle: not stubbed")
+}
+
 func (m *mockQuerier) DeleteUser(ctx context.Context, id pgtype.UUID) error {
 	if m.deleteUser != nil {
 		return m.deleteUser(ctx, id)
@@ -217,6 +302,9 @@ func (m *mockQuerier) DeleteUser(ctx context.Context, id pgtype.UUID) error {
 }
 
 func (m *mockQuerier) UpdateUserDiscoverable(ctx context.Context, arg sqlc.UpdateUserDiscoverableParams) (sqlc.User, error) {
+	if m.updateUserDiscoverable != nil {
+		return m.updateUserDiscoverable(ctx, arg)
+	}
 	return sqlc.User{}, nil
 }
 
@@ -272,9 +360,25 @@ func (m *mockQuerier) CreateTranscript(ctx context.Context, arg sqlc.CreateTrans
 
 func (m *mockQuerier) GetTranscriptByID(ctx context.Context, id pgtype.UUID) (sqlc.Transcript, error) {
 	if m.getTranscriptByID != nil {
-		return m.getTranscriptByID(ctx, id)
+		row, err := m.getTranscriptByID(ctx, id)
+		// PostgreSQL supplies this constant default even for historical rows;
+		// test rows created before the column existed model that same default.
+		if err == nil && row.ContentRevision == 0 {
+			row.ContentRevision = 1
+		}
+		return row, err
 	}
 	return sqlc.Transcript{}, nil
+}
+
+func (m *mockQuerier) GetTranscriptByIDForUpdate(ctx context.Context, id pgtype.UUID) (sqlc.Transcript, error) {
+	return m.GetTranscriptByID(ctx, id)
+}
+func (m *mockQuerier) GetLatestRetractionVisibility(context.Context, pgtype.UUID) (string, error) {
+	return "", pgx.ErrNoRows
+}
+func (m *mockQuerier) ListRetractionAudiences(context.Context, pgtype.UUID) ([]pgtype.UUID, error) {
+	return nil, nil
 }
 func (m *mockQuerier) GetTranscriptGovernanceForUpdate(ctx context.Context, id pgtype.UUID) (sqlc.GetTranscriptGovernanceForUpdateRow, error) {
 	if m.getTranscriptGovernanceForUpdate != nil {
@@ -437,6 +541,18 @@ func (m *mockQuerier) ListPullableTranscriptsByIDs(ctx context.Context, arg sqlc
 	}
 	return nil, nil
 }
+func (m *mockQuerier) ListPullableTranscriptsInCollective(ctx context.Context, arg sqlc.ListPullableTranscriptsInCollectiveParams) ([]sqlc.ListPullableTranscriptsInCollectiveRow, error) {
+	if m.listPullableTranscriptsInCollective != nil {
+		return m.listPullableTranscriptsInCollective(ctx, arg)
+	}
+	return nil, nil
+}
+func (m *mockQuerier) CountPullableTranscriptsInCollective(ctx context.Context, arg sqlc.CountPullableTranscriptsInCollectiveParams) (int64, error) {
+	if m.countPullableTranscriptsInCollective != nil {
+		return m.countPullableTranscriptsInCollective(ctx, arg)
+	}
+	return 0, nil
+}
 func (m *mockQuerier) CountPullableTranscripts(ctx context.Context, userID pgtype.UUID) (int64, error) {
 	if m.countPullableTranscripts != nil {
 		return m.countPullableTranscripts(ctx, userID)
@@ -451,7 +567,7 @@ func (m *mockQuerier) CountTranscriptAnnotations(ctx context.Context, transcript
 }
 
 func (m *mockQuerier) CompareAndSwapContentIdentity(context.Context, sqlc.CompareAndSwapContentIdentityParams) (int64, error) {
-	return 0, nil
+	return 1, nil
 }
 
 func (m *mockQuerier) CompareAndSwapTranscriptBlob(ctx context.Context, arg sqlc.CompareAndSwapTranscriptBlobParams) (sqlc.Transcript, error) {
@@ -463,8 +579,92 @@ func (m *mockQuerier) CompareAndSwapTranscriptBlob(ctx context.Context, arg sqlc
 func (m *mockQuerier) CompareAndSwapWrappedDataKey(context.Context, sqlc.CompareAndSwapWrappedDataKeyParams) (int64, error) {
 	return 0, nil
 }
-func (m *mockQuerier) DeleteTranscriptReturningDescriptor(context.Context, pgtype.UUID) (sqlc.DeleteTranscriptReturningDescriptorRow, error) {
+func (m *mockQuerier) DeleteTranscriptReturningDescriptor(ctx context.Context, id pgtype.UUID) (sqlc.DeleteTranscriptReturningDescriptorRow, error) {
+	if m.deleteTranscriptReturningDescriptor != nil {
+		return m.deleteTranscriptReturningDescriptor(ctx, id)
+	}
 	return sqlc.DeleteTranscriptReturningDescriptorRow{}, nil
+}
+func (m *mockQuerier) SetTranscriptPublishMetadataObject(ctx context.Context, arg sqlc.SetTranscriptPublishMetadataObjectParams) error {
+	if m.setTranscriptPublishMetadataObject != nil {
+		return m.setTranscriptPublishMetadataObject(ctx, arg)
+	}
+	return nil
+}
+
+// ReplaceTranscriptPublishMetadataObject defaults to one row, the answer for a
+// row whose metadata key is still the expected one.
+func (m *mockQuerier) ReplaceTranscriptPublishMetadataObject(ctx context.Context, arg sqlc.ReplaceTranscriptPublishMetadataObjectParams) (int64, error) {
+	if m.replaceTranscriptPublishMetadataObject != nil {
+		return m.replaceTranscriptPublishMetadataObject(ctx, arg)
+	}
+	return 1, nil
+}
+func (m *mockQuerier) RecordTranscriptContentRewrite(ctx context.Context, arg sqlc.RecordTranscriptContentRewriteParams) error {
+	if m.recordTranscriptContentRewrite != nil {
+		return m.recordTranscriptContentRewrite(ctx, arg)
+	}
+	return nil
+}
+func (m *mockQuerier) InsertIntegrityResult(ctx context.Context, arg sqlc.InsertIntegrityResultParams) error {
+	if m.insertIntegrityResult != nil {
+		return m.insertIntegrityResult(ctx, arg)
+	}
+	return nil
+}
+func (m *mockQuerier) ServedIntegrityForContent(ctx context.Context, arg sqlc.ServedIntegrityForContentParams) (sqlc.ServedIntegrityForContentRow, error) {
+	if m.servedIntegrityForContent != nil {
+		return m.servedIntegrityForContent(ctx, arg)
+	}
+	return sqlc.ServedIntegrityForContentRow{}, nil
+}
+func (m *mockQuerier) HasOpenIntegrityFlag(ctx context.Context, transcriptID pgtype.UUID) (bool, error) {
+	if m.hasOpenIntegrityFlag != nil {
+		return m.hasOpenIntegrityFlag(ctx, transcriptID)
+	}
+	return false, nil
+}
+func (m *mockQuerier) RecordIntegrityTombstone(ctx context.Context, transcriptID pgtype.UUID) error {
+	if m.recordIntegrityTombstone != nil {
+		return m.recordIntegrityTombstone(ctx, transcriptID)
+	}
+	return nil
+}
+func (m *mockQuerier) InheritIntegrityTombstone(ctx context.Context, arg sqlc.InheritIntegrityTombstoneParams) error {
+	if m.inheritIntegrityTombstone != nil {
+		return m.inheritIntegrityTombstone(ctx, arg)
+	}
+	return nil
+}
+func (m *mockQuerier) ListIntegrityCandidates(ctx context.Context, arg sqlc.ListIntegrityCandidatesParams) ([]sqlc.Transcript, error) {
+	if m.listIntegrityCandidates != nil {
+		return m.listIntegrityCandidates(ctx, arg)
+	}
+	return nil, nil
+}
+func (m *mockQuerier) IsInIntegrityCheckedSet(ctx context.Context, id pgtype.UUID) (bool, error) {
+	if m.isInIntegrityCheckedSet != nil {
+		return m.isInIntegrityCheckedSet(ctx, id)
+	}
+	return false, nil
+}
+func (m *mockQuerier) ClaimIntegrityAttempt(ctx context.Context, arg sqlc.ClaimIntegrityAttemptParams) (int32, error) {
+	if m.claimIntegrityAttempt != nil {
+		return m.claimIntegrityAttempt(ctx, arg)
+	}
+	return 0, pgx.ErrNoRows
+}
+func (m *mockQuerier) CompleteIntegrityAttempt(ctx context.Context, arg sqlc.CompleteIntegrityAttemptParams) error {
+	if m.completeIntegrityAttempt != nil {
+		return m.completeIntegrityAttempt(ctx, arg)
+	}
+	return nil
+}
+func (m *mockQuerier) ReleaseIntegrityAttempt(context.Context, sqlc.ReleaseIntegrityAttemptParams) error {
+	return nil
+}
+func (m *mockQuerier) IsLegacyLineageContent(context.Context, sqlc.IsLegacyLineageContentParams) (bool, error) {
+	return false, nil
 }
 func (m *mockQuerier) ListTranscriptDescriptorsForRewrap(context.Context, sqlc.ListTranscriptDescriptorsForRewrapParams) ([]sqlc.ListTranscriptDescriptorsForRewrapRow, error) {
 	return nil, nil
@@ -500,12 +700,21 @@ func (m *mockQuerier) UnlinkTranscriptTags(ctx context.Context, transcriptID pgt
 	return nil
 }
 func (m *mockQuerier) ListTags(ctx context.Context) ([]sqlc.ListTagsRow, error) {
+	if m.listTags != nil {
+		return m.listTags(ctx)
+	}
 	return nil, nil
 }
 func (m *mockQuerier) ListPopularTags(ctx context.Context, limit int32) ([]sqlc.ListPopularTagsRow, error) {
+	if m.listPopularTags != nil {
+		return m.listPopularTags(ctx, limit)
+	}
 	return nil, nil
 }
 func (m *mockQuerier) CreateGroup(ctx context.Context, arg sqlc.CreateGroupParams) (sqlc.Group, error) {
+	if m.createGroup != nil {
+		return m.createGroup(ctx, arg)
+	}
 	panic("CreateGroup: not stubbed")
 }
 func (m *mockQuerier) GetGroupByID(ctx context.Context, id pgtype.UUID) (sqlc.Group, error) {
@@ -515,6 +724,9 @@ func (m *mockQuerier) GetGroupByID(ctx context.Context, id pgtype.UUID) (sqlc.Gr
 	return sqlc.Group{}, nil
 }
 func (m *mockQuerier) UpdateGroup(ctx context.Context, arg sqlc.UpdateGroupParams) (sqlc.Group, error) {
+	if m.updateGroup != nil {
+		return m.updateGroup(ctx, arg)
+	}
 	panic("UpdateGroup: not stubbed")
 }
 func (m *mockQuerier) DeleteGroup(ctx context.Context, id pgtype.UUID) error {
@@ -527,10 +739,91 @@ func (m *mockQuerier) ListUserGroups(ctx context.Context, userID pgtype.UUID) ([
 	return nil, nil
 }
 func (m *mockQuerier) ListVisibleGroups(ctx context.Context, userID pgtype.UUID) ([]sqlc.ListVisibleGroupsRow, error) {
+	if m.listVisibleGroups != nil {
+		return m.listVisibleGroups(ctx, userID)
+	}
 	panic("ListVisibleGroups: not stubbed")
 }
-func (m *mockQuerier) AddGroupMember(ctx context.Context, arg sqlc.AddGroupMemberParams) error {
-	panic("AddGroupMember: not stubbed")
+func (m *mockQuerier) AddGroupCreator(ctx context.Context, arg sqlc.AddGroupCreatorParams) error {
+	if m.addGroupCreator != nil {
+		return m.addGroupCreator(ctx, arg)
+	}
+	panic("AddGroupCreator: not stubbed")
+}
+func (m *mockQuerier) JoinGroupSelf(ctx context.Context, arg sqlc.JoinGroupSelfParams) error {
+	panic("JoinGroupSelf: not stubbed")
+}
+func (m *mockQuerier) AcceptInvitationMembership(ctx context.Context, arg sqlc.AcceptInvitationMembershipParams) (string, error) {
+	panic("AcceptInvitationMembership: not stubbed")
+}
+func (m *mockQuerier) GetOpenGroupInvitationByUsername(ctx context.Context, arg sqlc.GetOpenGroupInvitationByUsernameParams) (sqlc.CollectiveInvitation, error) {
+	panic("GetOpenGroupInvitationByUsername: not stubbed")
+}
+func (m *mockQuerier) DeleteExpiredGroupInvitationByUsername(ctx context.Context, arg sqlc.DeleteExpiredGroupInvitationByUsernameParams) error {
+	panic("DeleteExpiredGroupInvitationByUsername: not stubbed")
+}
+func (m *mockQuerier) RelinkGroupInvitation(ctx context.Context, arg sqlc.RelinkGroupInvitationParams) error {
+	panic("RelinkGroupInvitation: not stubbed")
+}
+func (m *mockQuerier) CountOpenGroupInvitations(ctx context.Context, groupID pgtype.UUID) (int32, error) {
+	panic("CountOpenGroupInvitations: not stubbed")
+}
+func (m *mockQuerier) CreateGroupInvitation(ctx context.Context, arg sqlc.CreateGroupInvitationParams) (sqlc.CollectiveInvitation, error) {
+	panic("CreateGroupInvitation: not stubbed")
+}
+func (m *mockQuerier) ListGroupInvitations(ctx context.Context, groupID pgtype.UUID) ([]sqlc.ListGroupInvitationsRow, error) {
+	panic("ListGroupInvitations: not stubbed")
+}
+func (m *mockQuerier) RevokeGroupInvitation(ctx context.Context, arg sqlc.RevokeGroupInvitationParams) (int64, error) {
+	panic("RevokeGroupInvitation: not stubbed")
+}
+func (m *mockQuerier) ListMyInvitations(ctx context.Context, inviteeID pgtype.UUID) ([]sqlc.ListMyInvitationsRow, error) {
+	panic("ListMyInvitations: not stubbed")
+}
+func (m *mockQuerier) GetMyPendingInvitation(ctx context.Context, arg sqlc.GetMyPendingInvitationParams) (sqlc.CollectiveInvitation, error) {
+	panic("GetMyPendingInvitation: not stubbed")
+}
+func (m *mockQuerier) GetMyPendingInvitationForUpdate(ctx context.Context, arg sqlc.GetMyPendingInvitationForUpdateParams) (sqlc.CollectiveInvitation, error) {
+	panic("GetMyPendingInvitationForUpdate: not stubbed")
+}
+func (m *mockQuerier) DeleteInvitation(ctx context.Context, id pgtype.UUID) error {
+	panic("DeleteInvitation: not stubbed")
+}
+func (m *mockQuerier) DeclineMyInvitation(ctx context.Context, arg sqlc.DeclineMyInvitationParams) (int64, error) {
+	panic("DeclineMyInvitation: not stubbed")
+}
+func (m *mockQuerier) TakeDailyQuota(ctx context.Context, arg sqlc.TakeDailyQuotaParams) (int32, error) {
+	panic("TakeDailyQuota: not stubbed")
+}
+func (m *mockQuerier) DeleteStaleDailyQuotas(ctx context.Context) error {
+	panic("DeleteStaleDailyQuotas: not stubbed")
+}
+func (m *mockQuerier) GetNotificationEmail(ctx context.Context, userID pgtype.UUID) (sqlc.UserNotificationEmail, error) {
+	if m.getNotificationEmail != nil {
+		return m.getNotificationEmail(ctx, userID)
+	}
+	return sqlc.UserNotificationEmail{}, pgx.ErrNoRows
+}
+func (m *mockQuerier) SetNotificationEmail(ctx context.Context, arg sqlc.SetNotificationEmailParams) (sqlc.UserNotificationEmail, error) {
+	panic("SetNotificationEmail: not stubbed")
+}
+func (m *mockQuerier) VerifyNotificationEmail(ctx context.Context, arg sqlc.VerifyNotificationEmailParams) (sqlc.UserNotificationEmail, error) {
+	panic("VerifyNotificationEmail: not stubbed")
+}
+func (m *mockQuerier) RemoveNotificationEmail(ctx context.Context, userID pgtype.UUID) error {
+	panic("RemoveNotificationEmail: not stubbed")
+}
+func (m *mockQuerier) SetEmailInvitations(ctx context.Context, arg sqlc.SetEmailInvitationsParams) (sqlc.UserNotificationEmail, error) {
+	if m.setEmailInvitations != nil {
+		return m.setEmailInvitations(ctx, arg)
+	}
+	panic("SetEmailInvitations: not stubbed")
+}
+func (m *mockQuerier) UnsubscribeInvitationEmails(ctx context.Context, userID pgtype.UUID) error {
+	panic("UnsubscribeInvitationEmails: not stubbed")
+}
+func (m *mockQuerier) GetInvitationEmailRecipient(ctx context.Context, userID pgtype.UUID) (string, error) {
+	panic("GetInvitationEmailRecipient: not stubbed")
 }
 func (m *mockQuerier) RemoveGroupMember(ctx context.Context, arg sqlc.RemoveGroupMemberParams) error {
 	panic("RemoveGroupMember: not stubbed")
@@ -540,6 +833,12 @@ func (m *mockQuerier) GetGroupMember(ctx context.Context, arg sqlc.GetGroupMembe
 		return m.getGroupMember(ctx, arg)
 	}
 	panic("GetGroupMember: not stubbed")
+}
+func (m *mockQuerier) GetGroupMemberForShare(ctx context.Context, arg sqlc.GetGroupMemberForShareParams) (sqlc.GroupMember, error) {
+	return m.GetGroupMember(ctx, sqlc.GetGroupMemberParams{GroupID: arg.GroupID, UserID: arg.UserID})
+}
+func (m *mockQuerier) GetGroupByIDForShare(ctx context.Context, id pgtype.UUID) (sqlc.Group, error) {
+	return m.GetGroupByID(ctx, id)
 }
 func (m *mockQuerier) ListGroupMembers(ctx context.Context, arg sqlc.ListGroupMembersParams) ([]sqlc.ListGroupMembersRow, error) {
 	panic("ListGroupMembers: not stubbed")
@@ -571,8 +870,17 @@ func (m *mockQuerier) GetLatestShareAttempt(ctx context.Context, arg sqlc.GetLat
 func (m *mockQuerier) ListShareAttempts(ctx context.Context, arg sqlc.ListShareAttemptsParams) ([]sqlc.TranscriptShareAttempt, error) {
 	panic("ListShareAttempts: not stubbed")
 }
+func (m *mockQuerier) ListOwnerSelectionShareStates(ctx context.Context, arg sqlc.ListOwnerSelectionShareStatesParams) ([]sqlc.ListOwnerSelectionShareStatesRow, error) {
+	if m.listOwnerSelectionShareStates != nil {
+		return m.listOwnerSelectionShareStates(ctx, arg)
+	}
+	panic("ListOwnerSelectionShareStates: not stubbed")
+}
 func (m *mockQuerier) UnshareTranscript(ctx context.Context, arg sqlc.UnshareTranscriptParams) error {
 	panic("UnshareTranscript: not stubbed")
+}
+func (m *mockQuerier) TranscriptHasLiveShareAttempt(ctx context.Context, transcriptID pgtype.UUID) (bool, error) {
+	panic("TranscriptHasLiveShareAttempt: not stubbed")
 }
 func (m *mockQuerier) ListTranscriptShares(ctx context.Context, transcriptID pgtype.UUID) ([]sqlc.ListTranscriptSharesRow, error) {
 	panic("ListTranscriptShares: not stubbed")
@@ -587,6 +895,9 @@ func (m *mockQuerier) RemoveGroupTranscript(ctx context.Context, arg sqlc.Remove
 // ---- Share extended methods (signalling layer) ---------------------------
 
 func (m *mockQuerier) ShareTranscriptWithStatus(ctx context.Context, arg sqlc.ShareTranscriptWithStatusParams) error {
+	if m.shareTranscriptWithStatus != nil {
+		return m.shareTranscriptWithStatus(ctx, arg)
+	}
 	return nil
 }
 func (m *mockQuerier) ListSharesByTranscriptIDs(ctx context.Context, transcriptIds []pgtype.UUID) ([]sqlc.ListSharesByTranscriptIDsRow, error) {
@@ -617,12 +928,18 @@ func (m *mockQuerier) ListUserVisibleOrgs(ctx context.Context, userID pgtype.UUI
 	return nil, nil
 }
 func (m *mockQuerier) ListUserAllOrgs(ctx context.Context, userID pgtype.UUID) ([]sqlc.ListUserAllOrgsRow, error) {
+	if m.listUserAllOrgs != nil {
+		return m.listUserAllOrgs(ctx, userID)
+	}
 	return nil, nil
 }
 func (m *mockQuerier) SetOrgVisibility(ctx context.Context, arg sqlc.SetOrgVisibilityParams) error {
 	return nil
 }
 func (m *mockQuerier) GetUserVisibleOrgsByUsername(ctx context.Context, githubUsername string) ([]sqlc.GetUserVisibleOrgsByUsernameRow, error) {
+	if m.getUserVisibleOrgsByUsername != nil {
+		return m.getUserVisibleOrgsByUsername(ctx, githubUsername)
+	}
 	return nil, nil
 }
 func (m *mockQuerier) ListVisibleOrgsByUserIDs(ctx context.Context, userIds []pgtype.UUID) ([]sqlc.ListVisibleOrgsByUserIDsRow, error) {
@@ -656,6 +973,9 @@ func (m *mockQuerier) GetGroupTranscriptStats(ctx context.Context, groupID pgtyp
 	return sqlc.GetGroupTranscriptStatsRow{}, nil
 }
 func (m *mockQuerier) ListAllGroups(ctx context.Context) ([]sqlc.ListAllGroupsRow, error) {
+	if m.listAllGroups != nil {
+		return m.listAllGroups(ctx)
+	}
 	return nil, nil
 }
 func (m *mockQuerier) SearchCollectives(ctx context.Context, arg sqlc.SearchCollectivesParams) ([]sqlc.SearchCollectivesRow, error) {
@@ -748,9 +1068,18 @@ func (m *mockQuerier) RetractUserSharesInGroup(ctx context.Context, arg sqlc.Ret
 func (m *mockQuerier) ListGroupOwnersForTranscript(ctx context.Context, transcriptID pgtype.UUID) ([]pgtype.UUID, error) {
 	return nil, nil
 }
+func (m *mockQuerier) ListSubmittedCollectiveOwnersForTranscript(ctx context.Context, transcriptID pgtype.UUID) ([]pgtype.UUID, error) {
+	return nil, nil
+}
 
 // ---- Collective repository / GitHub App methods --------------------------
 
+func (m *mockQuerier) SetGroupLinkedGitHubOrg(ctx context.Context, arg sqlc.SetGroupLinkedGitHubOrgParams) error {
+	if m.setGroupLinkedGitHubOrg != nil {
+		return m.setGroupLinkedGitHubOrg(ctx, arg)
+	}
+	return nil
+}
 func (m *mockQuerier) UpsertGitHubAppInstallation(ctx context.Context, arg sqlc.UpsertGitHubAppInstallationParams) error {
 	if m.upsertGitHubAppInstallation != nil {
 		return m.upsertGitHubAppInstallation(ctx, arg)
@@ -831,10 +1160,67 @@ func (m *mockQuerier) CompleteGitHubWebhookDelivery(ctx context.Context, arg sql
 // ----------------------------------------------------------------------------
 
 type mockTranscriptBlobStore struct {
+	mu           sync.Mutex
+	objects      map[storage.ObjectKey][]byte
 	uploadedKeys []string
 	uploadErr    error
 	deletedKeys  []string
 	deleteErr    error
+	metadata     fakeMetadataStore
+}
+
+func (m *mockTranscriptBlobStore) seedBody(key string, body []byte) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.objects == nil {
+		m.objects = make(map[storage.ObjectKey][]byte)
+	}
+	m.objects[storage.ObjectKey(key)] = append([]byte(nil), body...)
+}
+
+// fakeMetadataStore keeps publish metadata objects for a test blob store, so
+// an authoritative publish through a fake keeps its metadata the way the
+// encrypted store does.
+type fakeMetadataStore struct {
+	mu      sync.Mutex
+	objects map[storage.ObjectKey][]byte
+}
+
+// writeGeneration writes the body through write, the fake's own Write, so a
+// wrapper that overrides Write keeps its hooks, then keeps the metadata.
+func (f *fakeMetadataStore) writeGeneration(ctx context.Context, id uuid.UUID, body, metadata []byte, write func(context.Context, uuid.UUID, []byte) (storage.BlobDescriptor, storage.ContentIdentity, error)) (storage.BlobDescriptor, storage.ContentIdentity, *storage.MetadataObject, error) {
+	d, identity, err := write(ctx, id, body)
+	if err != nil || metadata == nil {
+		return d, identity, nil, err
+	}
+	key := storage.ObjectKey("transcripts/" + uuid.NewString() + ".bin")
+	m, err := storage.NewMetadataObject(key, schema.ComputeTranscriptHash(metadata), int64(len(metadata)))
+	if err != nil {
+		return storage.BlobDescriptor{}, storage.ContentIdentity{}, nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.objects == nil {
+		f.objects = make(map[storage.ObjectKey][]byte)
+	}
+	f.objects[key] = append([]byte(nil), metadata...)
+	return d, identity, &m, nil
+}
+
+func (f *fakeMetadataStore) read(m storage.MetadataObject) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	stored, ok := f.objects[m.Key()]
+	if !ok {
+		return nil, storage.ErrObjectAbsentProvider
+	}
+	return append([]byte(nil), stored...), nil
+}
+
+func (f *fakeMetadataStore) delete(m storage.MetadataObject) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.objects, m.Key())
 }
 
 func (m *mockTranscriptBlobStore) Write(_ context.Context, _ uuid.UUID, content []byte) (storage.BlobDescriptor, storage.ContentIdentity, error) {
@@ -842,7 +1228,13 @@ func (m *mockTranscriptBlobStore) Write(_ context.Context, _ uuid.UUID, content 
 		return storage.BlobDescriptor{}, storage.ContentIdentity{}, m.uploadErr
 	}
 	key := "transcripts/" + uuid.NewString() + ".bin"
+	m.mu.Lock()
 	m.uploadedKeys = append(m.uploadedKeys, key)
+	if m.objects == nil {
+		m.objects = make(map[storage.ObjectKey][]byte)
+	}
+	m.objects[storage.ObjectKey(key)] = append([]byte(nil), content...)
+	m.mu.Unlock()
 	descriptor, err := storage.NewBlobDescriptor(storage.ObjectKey(key), []byte("test-wrapped-key"), storage.EncryptionAES256GCMRandomNonceV1, 1)
 	if err != nil {
 		return storage.BlobDescriptor{}, storage.ContentIdentity{}, err
@@ -851,15 +1243,69 @@ func (m *mockTranscriptBlobStore) Write(_ context.Context, _ uuid.UUID, content 
 	return descriptor, identity, err
 }
 
-func (*mockTranscriptBlobStore) Read(context.Context, uuid.UUID, storage.BlobDescriptor, storage.LoadedContentIdentity) ([]byte, storage.ContentIdentity, error) {
-	return nil, storage.ContentIdentity{}, errors.New("mock transcript blob read not configured")
+func (m *mockTranscriptBlobStore) Read(_ context.Context, _ uuid.UUID, descriptor storage.BlobDescriptor, loaded storage.LoadedContentIdentity) ([]byte, storage.ContentIdentity, error) {
+	m.mu.Lock()
+	body, ok := m.objects[descriptor.ObjectKey()]
+	body = append([]byte(nil), body...)
+	m.mu.Unlock()
+	if !ok {
+		return nil, storage.ContentIdentity{}, errors.New("mock transcript blob read not configured")
+	}
+	actual, err := storage.NewContentIdentity(schema.ComputeTranscriptHash(body), int64(len(body)))
+	if err != nil {
+		return nil, storage.ContentIdentity{}, err
+	}
+	if expected, known := loaded.Known(); known && expected != actual {
+		return nil, storage.ContentIdentity{}, storage.ErrObjectIntegrityUncertain
+	}
+	return body, actual, nil
 }
+func (m *mockTranscriptBlobStore) ReadBounded(ctx context.Context, id uuid.UUID, d storage.BlobDescriptor, loaded storage.LoadedContentIdentity, limit int64) ([]byte, storage.ContentIdentity, error) {
+	return boundedFakeRead(ctx, id, d, loaded, limit, m.Read)
+}
+
+func boundedFakeRead(ctx context.Context, id uuid.UUID, d storage.BlobDescriptor, loaded storage.LoadedContentIdentity, limit int64, read func(context.Context, uuid.UUID, storage.BlobDescriptor, storage.LoadedContentIdentity) ([]byte, storage.ContentIdentity, error)) ([]byte, storage.ContentIdentity, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, storage.ContentIdentity{}, err
+	}
+	body, identity, err := read(ctx, id, d, loaded)
+	if err != nil {
+		return nil, storage.ContentIdentity{}, err
+	}
+	if limit < storage.CiphertextOverheadBytes || int64(len(body)) > limit-storage.CiphertextOverheadBytes {
+		return nil, storage.ContentIdentity{}, storage.ErrObjectLookupUncertain
+	}
+	return body, identity, nil
+}
+
 func (*mockTranscriptBlobStore) Rewrap(context.Context, uuid.UUID, storage.BlobDescriptor) (storage.BlobDescriptor, error) {
 	return storage.BlobDescriptor{}, errors.New("mock transcript blob rewrap not configured")
 }
 func (m *mockTranscriptBlobStore) Delete(_ context.Context, descriptor storage.BlobDescriptor) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.deletedKeys = append(m.deletedKeys, string(descriptor.ObjectKey()))
+	if m.deleteErr == nil {
+		delete(m.objects, descriptor.ObjectKey())
+	}
 	return m.deleteErr
+}
+
+// errFakeStoresNoMetadata is what a test blob store that keeps no metadata
+// returns from ReadMetadata. It is deliberately not a typed absence,
+// so such a fake can never be mistaken for a row whose metadata object is
+// missing.
+var errFakeStoresNoMetadata = errors.New("test blob store stores no publish metadata")
+
+func (s *mockTranscriptBlobStore) WriteGeneration(ctx context.Context, id uuid.UUID, body []byte, metadata []byte) (storage.BlobDescriptor, storage.ContentIdentity, *storage.MetadataObject, error) {
+	return s.metadata.writeGeneration(ctx, id, body, metadata, s.Write)
+}
+func (s *mockTranscriptBlobStore) ReadMetadata(_ context.Context, _ uuid.UUID, _ storage.BlobDescriptor, m storage.MetadataObject) ([]byte, error) {
+	return s.metadata.read(m)
+}
+func (s *mockTranscriptBlobStore) DeleteMetadata(_ context.Context, m storage.MetadataObject) error {
+	s.metadata.delete(m)
+	return nil
 }
 
 // Compile-time assertion: mockQuerier must satisfy Querier.
@@ -1388,6 +1834,9 @@ func (m *mockQuerier) ListPullRequestAttachmentTranscripts(ctx context.Context, 
 }
 
 func (m *mockQuerier) ListAttachmentsBindingTranscript(ctx context.Context, transcriptID pgtype.UUID) ([]sqlc.PullRequestAttachment, error) {
+	if m.listAttachmentsBindingTranscript != nil {
+		return m.listAttachmentsBindingTranscript(ctx, transcriptID)
+	}
 	return nil, nil
 }
 
@@ -1399,10 +1848,6 @@ func (m *mockQuerier) DeletePullRequestAttachmentTranscripts(ctx context.Context
 	return nil
 }
 
-func (m *mockQuerier) SetPullRequestAttachmentDigest(ctx context.Context, arg sqlc.SetPullRequestAttachmentDigestParams) error {
-	return nil
-}
-
 func (m *mockQuerier) SetPullRequestAttachmentArtifacts(ctx context.Context, arg sqlc.SetPullRequestAttachmentArtifactsParams) error {
 	return nil
 }
@@ -1411,7 +1856,10 @@ func (m *mockQuerier) ListAuthorWaitingPromptRequests(ctx context.Context, autho
 	return nil, nil
 }
 
-func (m *mockQuerier) SetUserPreviewBeforeAttach(ctx context.Context, arg sqlc.SetUserPreviewBeforeAttachParams) (sqlc.User, error) {
+func (m *mockQuerier) UpdateUserAttachSettings(ctx context.Context, arg sqlc.UpdateUserAttachSettingsParams) (sqlc.User, error) {
+	if m.updateUserAttachSettings != nil {
+		return m.updateUserAttachSettings(ctx, arg)
+	}
 	return sqlc.User{}, nil
 }
 
@@ -1436,5 +1884,129 @@ func (m *mockQuerier) SetPullRequestAttachmentRequester(ctx context.Context, arg
 }
 
 func (m *mockQuerier) GetUserByProviderIdentity(ctx context.Context, arg sqlc.GetUserByProviderIdentityParams) (sqlc.User, error) {
+	if m.getUserByProviderIdentity != nil {
+		return m.getUserByProviderIdentity(ctx, arg)
+	}
 	return sqlc.User{}, nil
+}
+
+func (m *mockQuerier) ListPullRequestCandidatesByTranscripts(ctx context.Context, arg sqlc.ListPullRequestCandidatesByTranscriptsParams) ([]sqlc.ListPullRequestCandidatesByTranscriptsRow, error) {
+	if m.listPullRequestCandidatesByTranscripts != nil {
+		return m.listPullRequestCandidatesByTranscripts(ctx, arg)
+	}
+	return []sqlc.ListPullRequestCandidatesByTranscriptsRow{}, nil
+}
+
+func (m *mockQuerier) ListAttachedPullRequestCandidatesByOwner(ctx context.Context, arg sqlc.ListAttachedPullRequestCandidatesByOwnerParams) ([]sqlc.ListAttachedPullRequestCandidatesByOwnerRow, error) {
+	if m.listAttachedPullRequestCandidatesByOwner != nil {
+		return m.listAttachedPullRequestCandidatesByOwner(ctx, arg)
+	}
+	return []sqlc.ListAttachedPullRequestCandidatesByOwnerRow{}, nil
+}
+
+func (m *mockQuerier) ListAttachedPullRequestCandidatesByGroup(ctx context.Context, arg sqlc.ListAttachedPullRequestCandidatesByGroupParams) ([]sqlc.ListAttachedPullRequestCandidatesByGroupRow, error) {
+	if m.listAttachedPullRequestCandidatesByGroup != nil {
+		return m.listAttachedPullRequestCandidatesByGroup(ctx, arg)
+	}
+	return []sqlc.ListAttachedPullRequestCandidatesByGroupRow{}, nil
+}
+
+func (m *mockQuerier) ListCollectiveSharedRemotes(ctx context.Context, groupID pgtype.UUID) ([]sqlc.ListCollectiveSharedRemotesRow, error) {
+	if m.listCollectiveSharedRemotes != nil {
+		return m.listCollectiveSharedRemotes(ctx, groupID)
+	}
+	return []sqlc.ListCollectiveSharedRemotesRow{}, nil
+}
+
+func (m *mockQuerier) GetOwnerTranscriptTotals(ctx context.Context, ownerID pgtype.UUID) (sqlc.GetOwnerTranscriptTotalsRow, error) {
+	if m.getOwnerTranscriptTotals != nil {
+		return m.getOwnerTranscriptTotals(ctx, ownerID)
+	}
+	panic("GetOwnerTranscriptTotals: not stubbed")
+}
+
+func (m *mockQuerier) ListTranscriptsByOwnerLocalIDs(ctx context.Context, arg sqlc.ListTranscriptsByOwnerLocalIDsParams) ([]sqlc.ListTranscriptsByOwnerLocalIDsRow, error) {
+	return []sqlc.ListTranscriptsByOwnerLocalIDsRow{}, nil
+}
+
+func (m *mockQuerier) ListReadableTranscriptIDs(ctx context.Context, arg sqlc.ListReadableTranscriptIDsParams) ([]pgtype.UUID, error) {
+	return []pgtype.UUID{}, nil
+}
+
+func (m *mockQuerier) ListTranscriptsCollectivesForViewer(ctx context.Context, arg sqlc.ListTranscriptsCollectivesForViewerParams) ([]sqlc.ListTranscriptsCollectivesForViewerRow, error) {
+	return []sqlc.ListTranscriptsCollectivesForViewerRow{}, nil
+}
+
+func (m *mockQuerier) ListOwnersMatchingRepositoryFilter(ctx context.Context, arg sqlc.ListOwnersMatchingRepositoryFilterParams) ([]pgtype.UUID, error) {
+	return []pgtype.UUID{}, nil
+}
+
+func (m *mockQuerier) ListUserIDsWithVisibleOrg(ctx context.Context, orgLogin string) ([]pgtype.UUID, error) {
+	return []pgtype.UUID{}, nil
+}
+
+// ListPublicOwnersForViewer answers from the user stubs a test already set:
+// a stubbed person is visible when discoverable or when they are the viewer.
+// The collective-owner arm of the rule is SQL and is proven by integration
+// tests against PostgreSQL, not by this mock.
+func (m *mockQuerier) ListPublicOwnersForViewer(ctx context.Context, arg sqlc.ListPublicOwnersForViewerParams) ([]sqlc.ListPublicOwnersForViewerRow, error) {
+	if m.listPublicOwnersForViewer != nil {
+		return m.listPublicOwnersForViewer(ctx, arg)
+	}
+	var users []sqlc.User
+	switch {
+	case m.listUsersByIDs != nil:
+		found, err := m.listUsersByIDs(ctx, arg.PersonIds)
+		if err != nil {
+			return nil, err
+		}
+		users = found
+	case m.getUserByID != nil:
+		for _, id := range arg.PersonIds {
+			user, err := m.getUserByID(ctx, id)
+			if err != nil {
+				continue
+			}
+			users = append(users, user)
+		}
+	}
+	if users == nil && arg.ViewerID.Valid {
+		// With no user stubs, the viewer's own account still exists, as it
+		// does for any signed-in caller, and the viewer always sees it.
+		for _, id := range arg.PersonIds {
+			if id == arg.ViewerID {
+				users = append(users, sqlc.User{ID: id, GithubUsername: "mock-viewer"})
+			}
+		}
+	}
+	rows := []sqlc.ListPublicOwnersForViewerRow{}
+	for _, user := range users {
+		rows = append(rows, sqlc.ListPublicOwnersForViewerRow{
+			ID: user.ID, GithubUsername: user.GithubUsername, DisplayName: user.DisplayName, AvatarUrl: user.AvatarUrl,
+			ProfileVisible: user.IsDiscoverable || (arg.ViewerID.Valid && user.ID == arg.ViewerID),
+		})
+	}
+	return rows, nil
+}
+
+func (m *mockQuerier) ListTagsByTranscriptIDs(ctx context.Context, transcriptIds []pgtype.UUID) ([]sqlc.ListTagsByTranscriptIDsRow, error) {
+	if m.listTagsByTranscriptIDs != nil {
+		return m.listTagsByTranscriptIDs(ctx, transcriptIds)
+	}
+	return []sqlc.ListTagsByTranscriptIDsRow{}, nil
+}
+
+func (m *mockQuerier) ListAttachmentsForCollectiveGrants(ctx context.Context, groupID pgtype.UUID) ([]sqlc.PullRequestAttachment, error) {
+	return nil, nil
+}
+
+func (m *mockQuerier) ListAttachmentsContainingTranscript(ctx context.Context, arg sqlc.ListAttachmentsContainingTranscriptParams) ([]sqlc.PullRequestAttachment, error) {
+	return nil, nil
+}
+
+func (m *mockQuerier) LockPullRequestAttachmentArtifacts(ctx context.Context, id pgtype.UUID) (sqlc.PullRequestAttachment, error) {
+	return m.GetPullRequestAttachment(ctx, id)
+}
+func (m *mockQuerier) ListLiveOwnedDigestTranscripts(context.Context, sqlc.ListLiveOwnedDigestTranscriptsParams) ([]pgtype.UUID, error) {
+	return nil, nil
 }

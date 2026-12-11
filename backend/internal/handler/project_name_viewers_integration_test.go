@@ -21,12 +21,10 @@ package handler
 // of the three.
 
 import (
-	"bytes"
 	"context"
 	_ "embed"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -37,7 +35,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"gopkg.in/yaml.v3"
 
 	"github.com/peasant-labs/redact"
 	"github.com/peasant-labs/schema"
@@ -118,15 +115,9 @@ var (
 
 func loadProjectNameViewersFixture(t *testing.T) projectNameViewersFixture {
 	t.Helper()
-	decoder := yaml.NewDecoder(bytes.NewReader(projectNameViewersYAML))
-	decoder.KnownFields(true)
-	var fixture projectNameViewersFixture
-	if err := decoder.Decode(&fixture); err != nil {
+	fixture, err := decodeFixtureDocument[projectNameViewersFixture](projectNameViewersYAML)
+	if err != nil {
 		t.Fatalf("decode the strict project-name-viewers fixture: %v", err)
-	}
-	var trailing any
-	if err := decoder.Decode(&trailing); err != io.EOF {
-		t.Fatalf("the project-name-viewers fixture must contain exactly one YAML document: %v", err)
 	}
 
 	viewers := map[string]struct{}{}
@@ -424,10 +415,10 @@ func (w *projectNameWorld) renderSurface(t *testing.T, h *Handler, surface, view
 		r := httptest.NewRequest(http.MethodGet, "/api/v1/users/"+w.ownerName+"/projects/"+w.projectHash, nil)
 		r = withProjectPageURLParams(r, w.ownerName, w.projectHash)
 		var page struct {
-			Project resolvedProject `json:"project"`
+			Project schema.VillageResolvedProject `json:"project"`
 		}
 		decodeSurface(t, h.GetUserProject, w.asViewer(r, viewer), surface, &page)
-		return renderedProject{DisplayName: page.Project.DisplayName, NameSource: page.Project.NameSource}
+		return renderedProject{DisplayName: page.Project.ProjectDisplayName, NameSource: projectname.NameSource(page.Project.ProjectNameSource)}
 
 	case "profile":
 		return w.renderListSurface(t, h, surface, viewer, "?owner="+w.ownerName)
@@ -445,8 +436,8 @@ func (w *projectNameWorld) renderSurface(t *testing.T, h *Handler, surface, view
 		}
 		decodeSurface(t, h.GetTranscript, w.asViewer(r, viewer), surface, &detail)
 		return renderedProject{
-			DisplayName: detail.Transcript.ProjectDisplayName,
-			NameSource:  detail.Transcript.ProjectNameSource,
+			DisplayName: derefOr(detail.Transcript.ProjectDisplayName),
+			NameSource:  derefOr(detail.Transcript.ProjectNameSource),
 		}
 
 	case "override_response":
@@ -474,8 +465,8 @@ func (w *projectNameWorld) renderListSurface(t *testing.T, h *Handler, surface, 
 	for _, item := range list.Transcripts {
 		if item.Transcript.ID == w.transcript {
 			return renderedProject{
-				DisplayName: item.Transcript.ProjectDisplayName,
-				NameSource:  item.Transcript.ProjectNameSource,
+				DisplayName: derefOr(item.Transcript.ProjectDisplayName),
+				NameSource:  derefOr(item.Transcript.ProjectNameSource),
 			}
 		}
 	}
@@ -510,17 +501,17 @@ func (w *projectNameWorld) renderOverrideSurface(t *testing.T, h *Handler) rende
 	patch := httptest.NewRequest(http.MethodPatch, "/api/v1/users/me/projects/"+w.projectHash,
 		strings.NewReader(fmt.Sprintf(`{"display_name":%q}`, name)))
 	patch = withChiURLParam(patch, "projectHash", w.projectHash)
-	var patched resolvedProject
+	var patched schema.VillageResolvedProject
 	decodeSurface(t, h.SetProjectDisplayName, w.asViewer(patch, "owner"), "override_response (rename)", &patched)
 	if existing != "" {
-		return renderedProject{DisplayName: patched.DisplayName, NameSource: patched.NameSource}
+		return renderedProject{DisplayName: patched.ProjectDisplayName, NameSource: projectname.NameSource(patched.ProjectNameSource)}
 	}
 
 	clear := httptest.NewRequest(http.MethodDelete, "/api/v1/users/me/projects/"+w.projectHash+"/display-name", nil)
 	clear = withChiURLParam(clear, "projectHash", w.projectHash)
-	var cleared resolvedProject
+	var cleared schema.VillageResolvedProject
 	decodeSurface(t, h.ClearProjectDisplayName, w.asViewer(clear, "owner"), "override_response (reset)", &cleared)
-	return renderedProject{DisplayName: cleared.DisplayName, NameSource: cleared.NameSource}
+	return renderedProject{DisplayName: cleared.ProjectDisplayName, NameSource: projectname.NameSource(cleared.ProjectNameSource)}
 }
 
 // decodeSurface runs one handler and decodes a 200 body, failing with the

@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { Eye, Users, UserCheck } from "lucide-react";
 import { ConsentDialog } from "@/lib/ft-ui";
 
@@ -9,6 +10,11 @@ interface JoinConsentDialogProps {
   onConfirm: () => void | Promise<void>;
   collectiveName: string;
   isSubmitting?: boolean;
+  /**
+   * Who invited the person, when they are joining by accepting an invitation:
+   * the line opens the dialog. Self-join leaves it out.
+   */
+  invitedLine?: ReactNode;
 }
 
 export default function JoinConsentDialog({
@@ -17,6 +23,7 @@ export default function JoinConsentDialog({
   onConfirm,
   collectiveName,
   isSubmitting = false,
+  invitedLine,
 }: JoinConsentDialogProps) {
   return (
     <ConsentDialog
@@ -29,14 +36,15 @@ export default function JoinConsentDialog({
       }
       intro={
         <>
+          {invitedLine ? <p>{invitedLine}</p> : null}
           <p>
             you&apos;re currently <span className="cns-em">not discoverable</span>, so your
             handle is hidden across the commons.
           </p>
           <p>
-            joining reveals your profile to the collective&apos;s{" "}
-            <span className="cns-em">owners</span>. they need it to review your membership and
-            contributions. other members still see you as anon.
+            joining shows your profile to the collective&apos;s{" "}
+            <span className="cns-em">owners</span> in its member list. submitting a transcript
+            there shows them it&apos;s yours. other members still see you as anon.
           </p>
         </>
       }
@@ -51,7 +59,7 @@ export default function JoinConsentDialog({
               visible
             </>
           ),
-          scope: "to owners only, to review membership",
+          scope: "to owners only, in the member list and on what you submit",
         },
         {
           icon: Users,

@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	schemaRoute "github.com/peasant-labs/schema/route"
 	"golang.org/x/oauth2"
 
 	"github.com/peasant-labs/village/backend/internal/auth"
@@ -64,13 +65,28 @@ func (h *Handler) providerOAuthConfig(provider, callbackURL string) (*oauth2.Con
 	return nil, false
 }
 
+func providerCallbackRoute(provider string) schemaRoute.Route {
+	switch provider {
+	case "gitlab":
+		return schemaRoute.VillageCompleteGitLabSignIn
+	case "huggingface":
+		return schemaRoute.VillageCompleteHuggingFaceSignIn
+	case "codeberg":
+		return schemaRoute.VillageCompleteCodebergSignIn
+	case "sourcehut":
+		return schemaRoute.VillageCompleteSourceHutSignIn
+	default:
+		return schemaRoute.Route{}
+	}
+}
+
 // providerLogin is the entry point for non-GitHub OAuth flows. The provider
 // is hard-coded per-route so an arbitrary value can't be smuggled through.
 func (h *Handler) providerLogin(w http.ResponseWriter, r *http.Request, provider string) {
-	callbackURL := fmt.Sprintf("%s/api/v1/auth/%s/callback", h.cfg.BaseURL, provider)
+	callbackURL := h.cfg.BaseURL + providerCallbackRoute(provider).Pattern()
 	cfg, ok := h.providerOAuthConfig(provider, callbackURL)
 	if !ok {
-		writeError(w, http.StatusServiceUnavailable, fmt.Sprintf("%s sign-in is not configured", provider))
+		h.failBrowser(w, r, http.StatusServiceUnavailable, fmt.Sprintf("%s sign-in is not configured", provider), h.signInFailed(providerUnavailable(provider)))
 		return
 	}
 	state := generateState()
@@ -87,33 +103,33 @@ func (h *Handler) providerLogin(w http.ResponseWriter, r *http.Request, provider
 }
 
 func (h *Handler) providerCallback(w http.ResponseWriter, r *http.Request, provider string) {
-	callbackURL := fmt.Sprintf("%s/api/v1/auth/%s/callback", h.cfg.BaseURL, provider)
+	callbackURL := h.cfg.BaseURL + providerCallbackRoute(provider).Pattern()
 	cfg, ok := h.providerOAuthConfig(provider, callbackURL)
 	if !ok {
-		writeError(w, http.StatusServiceUnavailable, fmt.Sprintf("%s sign-in is not configured", provider))
+		h.failBrowser(w, r, http.StatusServiceUnavailable, fmt.Sprintf("%s sign-in is not configured", provider), h.signInFailed(providerUnavailable(provider)))
 		return
 	}
 
 	stateCookie, err := r.Cookie("oauth_state")
 	if err != nil || stateCookie.Value != r.URL.Query().Get("state") {
-		writeError(w, http.StatusBadRequest, "Invalid OAuth state")
+		h.failBrowser(w, r, http.StatusBadRequest, "Invalid OAuth state", h.signInFailed(detailSignInStateLost))
 		return
 	}
 
 	code := r.URL.Query().Get("code")
 	token, err := cfg.Exchange(r.Context(), code)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "OAuth exchange failed")
+		h.failBrowser(w, r, http.StatusInternalServerError, "OAuth exchange failed", h.signInFailed(providerDidNotFinish(r, provider)))
 		return
 	}
 
 	profile, err := fetchProviderProfile(r.Context(), provider, cfg, token)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		h.failBrowser(w, r, http.StatusInternalServerError, err.Error(), h.signInFailed(providerDidNotFinish(r, provider)))
 		return
 	}
 	if profile.Username == "" || profile.ID == "" {
-		writeError(w, http.StatusInternalServerError, "Provider returned an empty profile")
+		h.failBrowser(w, r, http.StatusInternalServerError, "Provider returned an empty profile", h.signInFailed(providerDidNotFinish(r, provider)))
 		return
 	}
 
@@ -131,14 +147,14 @@ func (h *Handler) providerCallback(w http.ResponseWriter, r *http.Request, provi
 		ProviderUserID:   profile.ID,
 	})
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to create user")
+		h.failBrowser(w, r, http.StatusInternalServerError, "Failed to create user", h.signInFailed(detailSignInSessionFail))
 		return
 	}
 
 	userID, _ := uuid.FromBytes(user.ID.Bytes[:])
 	jwtToken, err := auth.CreateToken(h.cfg.JWTSecret, userID, user.GithubUsername)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to create session")
+		h.failBrowser(w, r, http.StatusInternalServerError, "Failed to create session", h.signInFailed(detailSignInSessionFail))
 		return
 	}
 	redirectURL := fmt.Sprintf("%s/auth/callback?token=%s", h.cfg.FrontendURL, url.QueryEscape(jwtToken))

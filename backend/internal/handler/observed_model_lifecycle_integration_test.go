@@ -5,7 +5,6 @@ package handler
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,7 +17,7 @@ import (
 	"github.com/peasant-labs/village/backend/internal/storage"
 )
 
-func TestObservedModelRealPostgresMinIOLifecycle(t *testing.T) {
+func TestObservedModelRealPostgresRustFSLifecycle(t *testing.T) {
 	ctx := context.Background()
 	pool := govTestPool(t)
 	defer pool.Close()
@@ -78,7 +77,7 @@ func TestObservedModelRealPostgresMinIOLifecycle(t *testing.T) {
 			t.Errorf("delete current observed-model transcript object during integration cleanup: %v", deleteErr)
 			return
 		}
-		if _, _, getErr := objects.Get(ctx, descriptor.ObjectKey()); !errors.Is(getErr, storage.ErrObjectNotFound) {
+		if _, _, getErr := objects.Get(ctx, descriptor.ObjectKey()); !rustfsTestKeyAbsent(getErr) {
 			t.Errorf("current observed-model transcript object remains after integration cleanup: %v", getErr)
 		}
 	}()

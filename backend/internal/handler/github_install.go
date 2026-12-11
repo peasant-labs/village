@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -20,12 +22,12 @@ import (
 // GET /api/v1/integrations/github/install (AuthRequired)
 func (h *Handler) GitHubInstall(w http.ResponseWriter, r *http.Request) {
 	if h.gh == nil || strings.TrimSpace(h.cfg.GitHubAppSlug) == "" {
-		writeError(w, http.StatusNotImplemented, "GitHub App installation is not configured on this server")
+		h.failBrowser(w, r, http.StatusNotImplemented, "GitHub App installation is not configured on this server", h.installFailed(detailInstallUnavailable))
 		return
 	}
 	gid, err := uuid.Parse(strings.TrimSpace(r.URL.Query().Get("group_id")))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "group_id is required")
+		h.failBrowser(w, r, http.StatusBadRequest, "group_id is required", h.installFailed(detailInstallNoCollective))
 		return
 	}
 	groupID := pgtype.UUID{Bytes: gid, Valid: true}
@@ -36,7 +38,7 @@ func (h *Handler) GitHubInstall(w http.ResponseWriter, r *http.Request) {
 	user := GetUser(r.Context())
 	state, err := auth.CreateInstallState(h.cfg.JWTSecret, user.ID.String(), gid.String())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Could not start the GitHub App installation")
+		h.failBrowser(w, r, http.StatusInternalServerError, "Could not start the GitHub App installation", h.installFailed(detailInstallTryAgain))
 		return
 	}
 
@@ -52,32 +54,35 @@ func (h *Handler) GitHubInstall(w http.ResponseWriter, r *http.Request) {
 // It does not trust the redirect's parameters alone. GitHub warns the
 // installation_id can be spoofed and does not reliably forward the install URL's
 // state to the setup URL, so the callback requires a session and reads the
-// installation with the App JWT. The collective is the signed-in owner's
-// collective bound to the installation's account; the signed state, when present,
-// only selects among those. Nothing is exposed by a spoofed id: the account is
-// read from GitHub, never taken from the request.
+// installation with the App JWT. The account is read from GitHub, never taken
+// from the request, and it is recorded on a collective only when the caller's
+// own account belongs to it, so a handshake reached by a link someone else sent
+// cannot bind a collective to an installation its owner has no part in. The
+// signed state, when present, selects which collective to bind; otherwise a
+// collective already bound to the account, or the only owned collective with no
+// org, is used.
 //
 // GET /api/v1/integrations/github/callback (AuthRequired)
 func (h *Handler) GitHubInstallCallback(w http.ResponseWriter, r *http.Request) {
 	if h.gh == nil {
-		writeError(w, http.StatusNotImplemented, "GitHub App installation is not configured on this server")
+		h.failBrowser(w, r, http.StatusNotImplemented, "GitHub App installation is not configured on this server", h.installFailed(detailInstallUnavailable))
 		return
 	}
 	user := GetUser(r.Context())
 	if user == nil {
-		writeError(w, http.StatusUnauthorized, "Authentication required")
+		h.failBrowser(w, r, http.StatusUnauthorized, "Authentication required", h.installFailed(detailInstallSignedOut))
 		return
 	}
 
 	installationID, err := strconv.ParseInt(strings.TrimSpace(r.URL.Query().Get("installation_id")), 10, 64)
 	if err != nil || installationID <= 0 {
-		writeError(w, http.StatusBadRequest, "installation_id is required")
+		h.failBrowser(w, r, http.StatusBadRequest, "installation_id is required", h.installFailed(detailInstallUnread))
 		return
 	}
 
 	inst, err := h.gh.GetInstallation(r.Context(), installationID)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "Could not read the GitHub App installation")
+		h.failBrowser(w, r, http.StatusBadRequest, "Could not read the GitHub App installation", h.installFailed(detailInstallUnread))
 		return
 	}
 	if err := h.queries.UpsertGitHubAppInstallation(r.Context(), sqlc.UpsertGitHubAppInstallationParams{
@@ -86,43 +91,116 @@ func (h *Handler) GitHubInstallCallback(w http.ResponseWriter, r *http.Request) 
 		AccountID:      inst.AccountID,
 		AccountType:    pgtype.Text{String: inst.AccountType, Valid: inst.AccountType != ""},
 	}); err != nil {
-		writeError(w, http.StatusInternalServerError, "Could not record the GitHub App installation")
+		h.failBrowser(w, r, http.StatusInternalServerError, "Could not record the GitHub App installation", h.installFailed(detailInstallTryAgain))
 		return
 	}
 
-	// Target collective: one the caller owns and that is bound to the
-	// installation's account. The signed state selects among them when forwarded.
+	// Target collective: an owned collective the caller may bind, chosen by the
+	// rules below rather than by a field the owner had to set first.
 	groups, err := h.queries.ListUserGroups(r.Context(), user.PgID())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Could not resolve the collective")
+		h.failBrowser(w, r, http.StatusInternalServerError, "Could not resolve the collective", h.installFailed(detailInstallTryAgain))
 		return
 	}
 	preferred := ""
 	if claims, err := auth.ValidateInstallState(h.cfg.JWTSecret, strings.TrimSpace(r.URL.Query().Get("state"))); err == nil && claims.UserID == user.ID.String() {
 		preferred = claims.GroupID
 	}
+
+	// The linked org is a fact of the installation, so the callback records it
+	// rather than requiring the owner to have set a matching field by hand
+	// first. The signed state names the collective the handshake was started
+	// from and is consulted first, because it is the owner's explicit choice.
+	// Failing that, a collective already bound to this account is refreshed,
+	// and failing that the only owned collective that carries no org yet. With
+	// several unlinked collectives and no state, the account does not say which
+	// one the owner meant, so nothing is bound and they are sent to their
+	// collectives to start from the one they want.
+	account := strings.TrimSpace(inst.AccountLogin)
+	var bound *sqlc.ListUserGroupsRow
+	if account != "" {
+		if preferred != "" {
+			for i := range groups {
+				g := &groups[i]
+				if g.Role == "owner" && uuid.UUID(g.ID.Bytes).String() == preferred {
+					bound = g
+					break
+				}
+			}
+		}
+		if bound == nil {
+			for i := range groups {
+				g := &groups[i]
+				if g.Role == "owner" && g.LinkedGithubOrg.Valid && strings.EqualFold(strings.TrimSpace(g.LinkedGithubOrg.String), account) {
+					bound = g
+					break
+				}
+			}
+		}
+		if bound == nil {
+			unlinked := make([]*sqlc.ListUserGroupsRow, 0, 1)
+			for i := range groups {
+				g := &groups[i]
+				if g.Role == "owner" && !g.LinkedGithubOrg.Valid {
+					unlinked = append(unlinked, g)
+				}
+			}
+			if len(unlinked) == 1 {
+				bound = unlinked[0]
+			}
+		}
+	}
+
 	target := ""
-	for _, g := range groups {
-		if g.Role != "owner" || !g.LinkedGithubOrg.Valid {
-			continue
+	if bound != nil {
+		alreadyBound := bound.LinkedGithubOrg.Valid && strings.EqualFold(strings.TrimSpace(bound.LinkedGithubOrg.String), account)
+		if !alreadyBound {
+			// The account is read from GitHub, never from the request, but the
+			// handshake can be reached by a link someone else sent. Recording
+			// only an account the caller controls keeps such a link from binding
+			// a collective to an installation its owner has no part in.
+			identity, err := h.loadViewerIdentity(r.Context(), user)
+			if err != nil {
+				h.failBrowser(w, r, http.StatusInternalServerError, "Could not resolve the GitHub account", h.installFailed(detailInstallTryAgain))
+				return
+			}
+			if !identity.controlsAccount(inst.AccountID) {
+				bound = nil
+			}
 		}
-		if !strings.EqualFold(strings.TrimSpace(g.LinkedGithubOrg.String), strings.TrimSpace(inst.AccountLogin)) {
-			continue
-		}
-		id := uuid.UUID(g.ID.Bytes).String()
-		if target == "" {
-			target = id
-		}
-		if preferred != "" && id == preferred {
-			target = id
-			break
+		if bound != nil {
+			target = uuid.UUID(bound.ID.Bytes).String()
+			if !alreadyBound {
+				if err := h.inCollectiveAuthorityTx(r.Context(), nil, user.PgID(), []pgtype.UUID{bound.ID}, func(ctx context.Context, q Querier) error {
+					member, err := q.GetGroupMemberForShare(ctx, sqlc.GetGroupMemberForShareParams{GroupID: bound.ID, UserID: user.PgID()})
+					if err != nil || member.Role != "owner" {
+						return fmt.Errorf("collective installation binding refused because current ownership could not be verified; reload your collectives and retry")
+					}
+					identity, err := loadViewerIdentity(ctx, q, user)
+					if err != nil {
+						return err
+					}
+					if !identity.controlsAccount(inst.AccountID) {
+						return fmt.Errorf("installation binding refused because current account control was lost; sign in again and retry from an organization you currently control")
+					}
+					return q.SetGroupLinkedGitHubOrg(ctx, sqlc.SetGroupLinkedGitHubOrgParams{
+						ID:              bound.ID,
+						LinkedGithubOrg: pgtype.Text{String: account, Valid: true},
+					})
+				}); err != nil {
+					h.failBrowser(w, r, http.StatusInternalServerError, "Could not bind the collective to the installation", h.installFailed(detailInstallTryAgain))
+					return
+				}
+			}
 		}
 	}
 
 	frontend := strings.TrimRight(h.cfg.FrontendURL, "/")
 	if target == "" {
-		// Installed, but no owned collective is bound to that account yet. The
-		// installation is recorded; send the caller to their collectives.
+		// Installed, but nothing was bound: the account may not be one the
+		// caller controls, no owned collective may be an unambiguous choice, or
+		// the binding may have been refused. The installation is recorded; send
+		// the caller to their collectives.
 		http.Redirect(w, r, frontend+"/groups?github_installed=1", http.StatusFound)
 		return
 	}

@@ -16,7 +16,11 @@
 
    env: MOCK_REST_PORT (default 8788), MOCK_TRANSCRIPT_ID (default `demo`), MOCK_TITLE_HERO_DIAGNOSTIC
    (default off; set `1` for the title-hero + breadcrumb evidence case — see below), MOCK_ROLE
-   (`owner` | `member`, default `owner`). Runs until killed.
+   (`owner` | `member`, default `owner`), MOCK_SELECTION_ANSWER (`approved` | `mixed`, default
+   `approved`: how the contribute page's selection write answers, see its handler). `mixed` answers
+   the first selection write the process receives; POST /__mock/selection-reset re-arms it, so a
+   second capture in the same process (another theme, a retry) shows the mixed outcome again.
+   Runs until killed.
 
    MOCK_ROLE decides what the signed-in viewer is IN THE COLLECTIVE, so a capture can show either
    header-action path. It rewrites every role-derived field of the group payload together — the
@@ -26,6 +30,8 @@
      MOCK_ROLE=member MOCK_REST_PORT=8788 node scripts/visual/mock-rest.mjs &
    An unknown value is refused at startup rather than silently captured as the default. */
 import { createServer } from 'node:http'
+import { VillagePullRequestAttachmentState } from '@peasant-labs/schema'
+import { HttpMethod } from './httpMethod.mjs'
 import { readFileSync } from 'node:fs'
 import { parse } from 'yaml'
 
@@ -69,12 +75,27 @@ const user = {
   provider_username: 'alice-dev',
 }
 
-const groupId = process.env.MOCK_GROUP_ID || 'demo-group'
+/** A person as the server names them to another viewer: their public profile. */
+const profile = (id, username, display_name = null) => ({ kind: 'profile', id, username, display_name, avatar_url: null })
+const viewerProfile = profile(user.id, user.github_username, user.display_name)
+
+// A UUID, because the contribute page's paged reads carry the collective id
+// under the contract's uuid format and the page checks it against its route.
+const groupId = process.env.MOCK_GROUP_ID || '9a11e000-0000-4000-8000-000000000001'
 
 // The viewer's role in the collective. Closed set: an unrecognised value is a
 // typo that would otherwise be captured as a silently different surface.
 const VIEWER_ROLES = ['owner', 'member']
 const viewerRole = process.env.MOCK_ROLE || 'owner'
+// How the selection write answers: every session contributed and approved, or
+// the first request answered with one of each outcome. Closed.
+const SelectionAnswer = Object.freeze({ Approved: 'approved', Mixed: 'mixed' })
+const SELECTION_ANSWER = process.env.MOCK_SELECTION_ANSWER || SelectionAnswer.Approved
+let selectionAnswered = false
+if (!Object.values(SelectionAnswer).includes(SELECTION_ANSWER)) {
+  console.error(`ERROR [mock-rest.mjs] MOCK_SELECTION_ANSWER must be one of ${Object.values(SelectionAnswer).join(', ')}, got "${SELECTION_ANSWER}".`)
+  process.exit(1)
+}
 if (!VIEWER_ROLES.includes(viewerRole)) {
   console.error(
     `ERROR [mock-rest.mjs] MOCK_ROLE="${viewerRole}" is not a role this mock can serve. ` +
@@ -93,7 +114,7 @@ const groupDetail = {
     linked_github_org: 'anthropic-labs',
     display_members: true,
     transcript_deletion_policy: 'user_choice',
-    created_by: user.id,
+    creator: viewerProfile,
     created_at: '2026-06-01T12:00:00Z',
     updated_at: '2026-06-28T12:00:00Z',
     acceptance_mode: 'open',
@@ -105,28 +126,21 @@ const groupDetail = {
   },
   members: [
     {
-      id: 'member-1',
       role: viewerRole,
       joined_at: '2026-06-01T12:00:00Z',
-      github_username: 'alice-dev',
-      display_name: 'Alice Developer',
-      avatar_url: null,
+      member: profile('member-1', 'alice-dev', 'Alice Developer'),
       github_orgs: ['anthropic-labs'],
     },
     {
-      id: 'member-2',
       role: 'member',
       joined_at: '2026-06-10T12:00:00Z',
-      github_username: 'bob-ai',
-      display_name: 'Bob AI',
-      avatar_url: null,
+      member: profile('member-2', 'bob-ai', 'Bob AI'),
       github_orgs: ['anthropic-labs'],
     },
   ],
   transcripts: [
     {
       id: 'gt-1',
-      owner_id: 'member-1',
       local_id: 'sess_demo_0001',
       title: 'Port the transcript canvas into the shared package',
       description: 'Boot fixture transcript.',
@@ -137,6 +151,8 @@ const groupDetail = {
       session_start: '2026-06-17T09:12:00Z',
       session_end: '2026-06-17T09:20:00Z',
       turn_count: 5,
+      conversation_turn_count: null,
+      displayed_turn_count: 5,
       token_count: 500,
       blob_key: 'blob-1',
       blob_size_bytes: 4096,
@@ -144,6 +160,7 @@ const groupDetail = {
       published_at: '2026-06-17T09:21:00Z',
       updated_at: '2026-06-17T09:21:00Z',
       parent_session_id: null,
+      parent_transcript_id: null,
       ingested_at: '2026-06-17T09:22:00Z',
       source_file_path: null,
       source_format: 'json',
@@ -161,13 +178,11 @@ const groupDetail = {
       subagents: [],
       diagnostics_warnings: [],
       diagnostics_partial: false,
-      owner_username: 'alice-dev',
-      owner_avatar_url: null,
-      owner_is_discoverable: true,
+      owner: profile('member-1', 'alice-dev', 'Alice Developer'),
+      pull_requests: { count: 0, recent: [] },
     },
     {
       id: 'gt-2',
-      owner_id: 'member-2',
       local_id: 'sess_demo_0002',
       title: 'Lift the manage surface into the shared package',
       description: 'Boot fixture transcript.',
@@ -178,6 +193,8 @@ const groupDetail = {
       session_start: '2026-06-18T09:12:00Z',
       session_end: '2026-06-18T09:19:00Z',
       turn_count: 2,
+      conversation_turn_count: null,
+      displayed_turn_count: 2,
       token_count: 3100,
       blob_key: 'blob-2',
       blob_size_bytes: 2048,
@@ -185,6 +202,7 @@ const groupDetail = {
       published_at: '2026-06-18T09:20:00Z',
       updated_at: '2026-06-18T09:20:00Z',
       parent_session_id: null,
+      parent_transcript_id: null,
       ingested_at: '2026-06-18T09:21:00Z',
       source_file_path: null,
       source_format: 'json',
@@ -202,9 +220,8 @@ const groupDetail = {
       subagents: [],
       diagnostics_warnings: [],
       diagnostics_partial: false,
-      owner_username: 'bob-ai',
-      owner_avatar_url: null,
-      owner_is_discoverable: true,
+      owner: profile('member-2', 'bob-ai', 'Bob AI'),
+      pull_requests: { count: 0, recent: [] },
     },
   ],
   stats: {
@@ -229,7 +246,7 @@ const groupDetail = {
 
 const groupsList = [groupDetail.group]
 
-// The four kinds of row the collectives page (`GET /groups/visible`) can show,
+// The four kinds of row the collectives page (`GET /collectives/visible`) can show,
 // so a capture of that surface carries every combination of the two badges
 // rather than only the membership rows the old list could produce.
 const visibleCollectives = [
@@ -316,7 +333,6 @@ const shareableTranscriptListResponse = {
     {
       transcript: {
         id: 'gt-3',
-        owner_id: 'member-1',
         local_id: 'sess_demo_0003',
         title: 'Draft the contribute route shell',
         description: null,
@@ -327,12 +343,15 @@ const shareableTranscriptListResponse = {
         session_start: '2026-06-19T09:12:00Z',
         session_end: '2026-06-19T09:18:00Z',
         turn_count: 3,
+        conversation_turn_count: null,
+        displayed_turn_count: 3,
         token_count: 800,
         blob_size_bytes: 2048,
         schema_version: '0.13.0',
         published_at: '2026-06-19T09:20:00Z',
         updated_at: '2026-06-19T09:20:00Z',
         parent_session_id: null,
+        parent_transcript_id: null,
         ingested_at: '2026-06-19T09:21:00Z',
         source_format: 'json',
         git_branch: 'main',
@@ -353,14 +372,15 @@ const shareableTranscriptListResponse = {
         session_origin: 'user',
       },
       tags: [],
-      owner: user,
+      owner: viewerProfile,
       shares: [],
     },
   ],
   total: 1,
   agent_total: 0,
   page: 1,
-  limit: 100,
+  per_page: 100,
+  next_items: [],
 }
 
 // The tree-based contribute page's own corpus (village#66): two projects (one
@@ -370,14 +390,16 @@ const shareableTranscriptListResponse = {
 // The one submission the batch endpoint reports as already decided, so a
 // capture shows the stale mark and the disabled row rather than only the
 // happy path.
-const ALREADY_DECIDED_ID = 'ct-village-1'
+const ALREADY_DECIDED_ID = 'c0de0000-0000-4000-8000-000000000005'
 
+// Transcript ids are UUIDs and local ids follow the session-id pattern: the
+// paged and snapshot reads are validated against the contract before they render.
 const contributableResponse = {
   group_id: groupId,
   transcripts: [
     {
-      id: 'ct-main-1',
-      local_id: 'sess_ct_0001',
+      id: 'c0de0000-0000-4000-8000-000000000001',
+      local_id: 'sess_ct0001',
       title: 'fix the redaction rule ordering',
       visibility: 'public',
       project_hash: 'b'.repeat(64),
@@ -391,8 +413,8 @@ const contributableResponse = {
       already_shared: false,
     },
     {
-      id: 'ct-feature-1',
-      local_id: 'sess_ct_0002',
+      id: 'c0de0000-0000-4000-8000-000000000002',
+      local_id: 'sess_ct0002',
       title: 'draft the contribute tree page',
       visibility: 'private',
       project_hash: 'b'.repeat(64),
@@ -406,23 +428,23 @@ const contributableResponse = {
       already_shared: false,
     },
     {
-      id: 'ct-orphan-1',
-      local_id: 'sess_ct_0003',
+      id: 'c0de0000-0000-4000-8000-000000000003',
+      local_id: 'sess_ct0003',
       title: 'a session whose parent was never fetched',
       visibility: 'public',
       project_hash: 'b'.repeat(64),
       project_display_name: 'peasant',
       project_name_source: 'consented',
       git_branch: 'main',
-      parent_session_id: 'sess_ct_missing',
+      parent_session_id: 'sess_ctMissing',
       session_origin: 'user',
       model_provider: 'codex',
       published_at: '2026-06-22T09:00:00Z',
       already_shared: false,
     },
     {
-      id: 'ct-shared-1',
-      local_id: 'sess_ct_0004',
+      id: 'c0de0000-0000-4000-8000-000000000004',
+      local_id: 'sess_ct0004',
       title: 'already shared with this collective',
       visibility: 'shared',
       project_hash: 'c'.repeat(64),
@@ -456,12 +478,12 @@ const previewTranscriptDetail = (id) => ({
     description: 'A small worked example for the visual capture.',
     project_name: 'peasant',
   },
-  owner: { id: 'owner-demo' },
+  owner: profile('owner-demo', 'owner-demo'),
   enriched_shares: [],
 })
 
 const previewTranscriptContent = {
-  id: 'sess_ct_preview',
+  id: 'sess_ctPreview',
   harness: 'gemini-cli',
   startTime: ts(10),
   endTime: ts(16),
@@ -497,10 +519,10 @@ const previewTranscriptContent = {
         {
           id: 'tool-1',
           name: 'Read',
-          arguments: '{"path":"src/app/groups/[id]/contribute/page.tsx"}',
+          arguments: '{"path":"src/app/collectives/[id]/contribute/page.tsx"}',
           result: 'read 344 lines',
           durationMs: 40,
-          filePath: 'src/app/groups/[id]/contribute/page.tsx',
+          filePath: 'src/app/collectives/[id]/contribute/page.tsx',
           isError: false,
           toolKind: 'read',
         },
@@ -701,7 +723,7 @@ if (CONTEXT_NAV) {
       project_name: 'native-provenance',
       content_hash: CONTEXT_ANCHOR_REVISION,
     },
-    owner: { id: 'owner-demo' },
+    owner: profile('owner-demo', 'owner-demo'),
     enriched_shares: [],
     relationshipNavigation: [],
   }
@@ -715,7 +737,7 @@ const detail = {
     description: 'Host-integration boot fixture.',
     project_name: 'observed-model-contract',
   },
-  owner: { id: 'owner-demo' },
+  owner: profile('owner-demo', 'owner-demo'),
   enriched_shares: [],
 }
 if (contextNavigation) detail.relationshipNavigation = contextNavigation
@@ -730,6 +752,18 @@ const send = (res, code, body) => {
   res.end(body == null ? '' : JSON.stringify(body))
 }
 
+/** Whether a contributable row matches the page's search (q, on the title, case-insensitive). */
+function matchesSearch(row, url) {
+  const q = (url.searchParams.get('q') || '').toLowerCase()
+  return !q || row.title.toLowerCase().includes(q)
+}
+
+/** Whether a contributable row matches the page's provider filter, when one is set. */
+function matchesProvider(row, url) {
+  const provider = url.searchParams.get('provider')
+  return !provider || row.model_provider === provider
+}
+
 // Attestations created via the mock POST below, held in-memory for the life of the process —
 // The review page's own corpus: the pending queue a curated collective's owner
 // decides. Two projects, two publishers, and one submission started by another
@@ -737,59 +771,55 @@ const send = (res, code, body) => {
 // disclosure, and a queue that is not one person's work.
 const pendingShares = [
   {
-    transcript_id: 'ct-main-1',
+    transcript_id: 'c0de0000-0000-4000-8000-000000000001',
     title: 'fix the redaction rule ordering',
     model_provider: 'claude-code',
-    owner_id: 'user-pat',
-    local_id: 'sess_ct_0001',
+    owner: profile('user-pat', 'pat-reviewer'),
+    local_id: 'sess_ct0001',
     parent_session_id: null,
+    parent_transcript_id: null,
     project_hash: 'b'.repeat(64),
     project_name: 'peasant',
     branch: 'main',
-    owner_username: 'pat-reviewer',
-    owner_is_discoverable: true,
     shared_at: '2026-06-22T09:00:00Z',
   },
   {
-    transcript_id: 'ct-main-child',
+    transcript_id: 'c0de0000-0000-4000-8000-000000000006',
     title: 'run the redaction fixtures again',
     model_provider: 'claude-code',
-    owner_id: 'user-pat',
-    local_id: 'sess_ct_0001_child',
-    parent_session_id: 'sess_ct_0001',
+    owner: profile('user-pat', 'pat-reviewer'),
+    local_id: 'sess_ct0001Child',
+    parent_session_id: 'sess_ct0001',
+    parent_transcript_id: 'c0de0000-0000-4000-8000-000000000001',
     project_hash: 'b'.repeat(64),
     project_name: 'peasant',
     branch: 'main',
-    owner_username: 'pat-reviewer',
-    owner_is_discoverable: true,
     shared_at: '2026-06-22T10:00:00Z',
   },
   {
-    transcript_id: 'ct-feature-1',
+    transcript_id: 'c0de0000-0000-4000-8000-000000000002',
     title: 'draft the contribute tree page',
     model_provider: 'gemini-cli',
-    owner_id: 'user-pat',
-    local_id: 'sess_ct_0002',
+    owner: profile('user-pat', 'pat-reviewer'),
+    local_id: 'sess_ct0002',
     parent_session_id: null,
+    parent_transcript_id: null,
     project_hash: 'b'.repeat(64),
     project_name: 'peasant',
     branch: 'feature/contribute-tree',
-    owner_username: 'pat-reviewer',
-    owner_is_discoverable: true,
     shared_at: '2026-06-23T09:00:00Z',
   },
   {
-    transcript_id: 'ct-village-1',
+    transcript_id: 'c0de0000-0000-4000-8000-000000000005',
     title: 'widen the pending queue wire',
     model_provider: 'claude-code',
-    owner_id: 'user-sam',
-    local_id: 'sess_ct_0003',
+    owner: profile('user-sam', 'sam-contributor'),
+    local_id: 'sess_ct0003',
     parent_session_id: null,
+    parent_transcript_id: null,
     project_hash: 'c'.repeat(64),
     project_name: 'village',
     branch: 'main',
-    owner_username: 'sam-contributor',
-    owner_is_discoverable: true,
     shared_at: '2026-06-24T09:00:00Z',
   },
 ]
@@ -800,29 +830,33 @@ const attestations = []
 const server = createServer((req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`)
   const p = url.pathname.replace(/^\/api\/v1/, '')
-  if (req.method === 'OPTIONS') return send(res, 204, null)
+  if (req.method === HttpMethod.Options) return send(res, 204, null)
   console.log(`${req.method} ${url.pathname}`)
-  if (req.method === 'GET' && p === `/transcripts/${ID}`) return send(res, 200, detail)
-  if (req.method === 'GET' && p === `/transcripts/${ID}/content`) return send(res, 200, content)
-  if (req.method === 'GET' && p === `/transcripts/${ID}/annotations`) return send(res, 200, { annotations: [] })
-  if (req.method === 'GET' && p === `/transcripts/${ID}/attestations`) return send(res, 200, attestations)
+  if (req.method === HttpMethod.Get && p === `/transcripts/${ID}`) return send(res, 200, detail)
+  if (req.method === HttpMethod.Get && p === `/transcripts/${ID}/content`) return send(res, 200, content)
+  if (req.method === HttpMethod.Get && p === `/transcripts/${ID}/annotations`) return send(res, 200, { annotations: [] })
+  // Bound to no pull request: the page shows no pull request list for it.
+  if (req.method === HttpMethod.Get && p === `/transcripts/${ID}/pulls`) return send(res, 200, { pull_requests: [] })
+  if (req.method === HttpMethod.Get && p === `/transcripts/${ID}/attestations`) return send(res, 200, attestations)
   // The context target behind the child's exact branch-point link, so a capture
   // can click the real link and land on the CURRENT target at the anchored turn.
-  if (CONTEXT_NAV && req.method === 'GET' && p === `/transcripts/${CONTEXT_TARGET_ID}`) return send(res, 200, contextTargetDetail)
-  if (CONTEXT_NAV && req.method === 'GET' && p === `/transcripts/${CONTEXT_TARGET_ID}/content`) return send(res, 200, contextTargetContent)
-  if (CONTEXT_NAV && req.method === 'GET' && p === `/transcripts/${CONTEXT_TARGET_ID}/annotations`) return send(res, 200, { annotations: [] })
-  if (CONTEXT_NAV && req.method === 'GET' && p === `/transcripts/${CONTEXT_TARGET_ID}/collectives`) return send(res, 200, { collectives: [] })
+  if (CONTEXT_NAV && req.method === HttpMethod.Get && p === `/transcripts/${CONTEXT_TARGET_ID}`) return send(res, 200, contextTargetDetail)
+  if (CONTEXT_NAV && req.method === HttpMethod.Get && p === `/transcripts/${CONTEXT_TARGET_ID}/content`) return send(res, 200, contextTargetContent)
+  if (CONTEXT_NAV && req.method === HttpMethod.Get && p === `/transcripts/${CONTEXT_TARGET_ID}/annotations`) return send(res, 200, { annotations: [] })
+  if (CONTEXT_NAV && req.method === HttpMethod.Get && p === `/transcripts/${CONTEXT_TARGET_ID}/collectives`) return send(res, 200, { collectives: [] })
   // The contribute tree's own fixture ids (contributableResponse, above):
   // real turns + a tool call + a saved label, so the preview column's
-  // capture shows actual content instead of a loading/not-found state.
-  const ctMatch = /^\/transcripts\/(ct-[a-z0-9-]+)(\/content|\/annotations)?$/.exec(p)
-  if (req.method === 'GET' && ctMatch) {
+  // capture shows actual content instead of a loading/not-found state. The
+  // journey's home and project fixtures still name their transcripts `ct-*`
+  // and open them through this mock, so both id forms are served.
+  const ctMatch = /^\/transcripts\/(c0de0000-[0-9a-f-]+|ct-[a-z0-9-]+)(\/content|\/annotations)?$/.exec(p)
+  if (req.method === HttpMethod.Get && ctMatch) {
     const [, ctId, suffix] = ctMatch
     if (suffix === '/content') return send(res, 200, previewTranscriptContent)
     if (suffix === '/annotations') return send(res, 200, previewAnnotations)
     return send(res, 200, previewTranscriptDetail(ctId))
   }
-  if (req.method === 'POST' && p === `/transcripts/${ID}/attestations`) {
+  if (req.method === HttpMethod.Post && p === `/transcripts/${ID}/attestations`) {
     let body = ''
     req.on('data', (chunk) => { body += chunk })
     req.on('end', () => {
@@ -834,8 +868,7 @@ const server = createServer((req, res) => {
         attestation_type,
         note: note ?? null,
         created_at: new Date().toISOString(),
-        attester_username: user.github_username,
-        attester_avatar: user.avatar_url,
+        attester: viewerProfile,
       }
       attestations.push(created)
       send(res, 201, created)
@@ -845,10 +878,10 @@ const server = createServer((req, res) => {
   // The pull request page (#113): one attached attachment with a digest, plus
   // the caller's own attachment preference. The digest is the shape the backend
   // builds, so a capture shows real session/prompt/skill/commit rows.
-  if (req.method === 'GET' && /^\/users\/me\/settings$/.test(p)) {
+  if (req.method === HttpMethod.Get && /^\/users\/me\/settings$/.test(p)) {
     return send(res, 200, { preview_before_attach: process.env.MOCK_PREVIEW_BEFORE_ATTACH === '0' ? false : true })
   }
-  if (req.method === 'PATCH' && p === '/users/me/settings') {
+  if (req.method === HttpMethod.Patch && p === '/users/me/settings') {
     let body = ''
     req.on('data', (chunk) => { body += chunk })
     req.on('end', () => {
@@ -860,11 +893,11 @@ const server = createServer((req, res) => {
   const pullMatch = /^\/pulls\/([^/]+)\/([^/]+)\/(\d+)(\/confirm)?$/.exec(p)
   if (pullMatch) {
     const [, owner, name, number, confirm] = pullMatch
-    const attached = req.method !== 'DELETE' && confirm !== undefined
+    const attached = req.method !== HttpMethod.Delete && confirm !== undefined
     // An empty digest only exists once the attachment is attached: a preview
     // always has at least one accepted transcript, so EMPTY_DIGEST serves the
     // state that can actually produce it.
-    const state = req.method === 'DELETE' ? 'detached' : attached || process.env.EMPTY_DIGEST === '1' ? 'attached' : 'preview'
+    const state = req.method === HttpMethod.Delete ? 'detached' : attached || process.env.EMPTY_DIGEST === '1' ? 'attached' : 'preview'
     return send(res, 200, {
       attachment: {
         id: '7f3c1a2b-4d5e-4f60-8a9b-0c1d2e3f4a5b',
@@ -876,14 +909,14 @@ const server = createServer((req, res) => {
         // statement can be captured naming the collective instead of everyone.
         is_private_repository: process.env.PULL_PRIVATE === '1',
         state,
-        author_user_id: user.id,
-        requested_by_github_id: null,
-        comment_id: state === 'attached' ? 4242 : null,
-        check_run_id: state === 'attached' ? 77 : null,
+        author: viewerProfile,
+        requested_by: null,
+        comment_id: state === VillagePullRequestAttachmentState.Attached ? 4242 : null,
+        check_run_id: state === VillagePullRequestAttachmentState.Attached ? 77 : null,
         created_at: '2026-06-28T12:00:00Z',
         updated_at: '2026-06-28T12:00:00Z',
-        confirmed_at: state === 'attached' ? '2026-06-28T12:05:00Z' : null,
-        detached_at: state === 'detached' ? '2026-06-28T12:10:00Z' : null,
+        confirmed_at: state === VillagePullRequestAttachmentState.Attached ? '2026-06-28T12:05:00Z' : null,
+        detached_at: state === VillagePullRequestAttachmentState.Detached ? '2026-06-28T12:10:00Z' : null,
       },
       digest: {
         header: {
@@ -923,15 +956,19 @@ const server = createServer((req, res) => {
       viewer_is_author: true,
     })
   }
-  if (req.method === 'GET' && p === '/auth/me') return send(res, 200, user)
-  if (req.method === 'GET' && p === '/auth/orgs') return send(res, 200, [{ org_id: 1, org_login: 'anthropic-labs', avatar_url: null, visible: true, fetched_at: '2026-06-28T12:00:00Z' }])
-  if (req.method === 'GET' && p === '/groups') return send(res, 200, groupsList)
-  if (req.method === 'GET' && p === '/groups/visible') return send(res, 200, visibleCollectives)
-  if (req.method === 'GET' && p === '/users/me/collectives/contributions') return send(res, 200, { collectives: myCollectiveContributions })
-  if (req.method === 'GET' && p === `/groups/${groupId}`) return send(res, 200, groupDetail)
-  if (req.method === 'GET' && p === `/groups/${groupId}/my-shares`) return send(res, 200, [])
-  if (req.method === 'GET' && p === `/groups/${groupId}/repositories`) return send(res, 200, { repositories: [] })
-  if (req.method === 'GET' && p === `/groups/${groupId}/repositories/available`) {
+  if (req.method === HttpMethod.Get && p === '/auth/me') return send(res, 200, user)
+  if (req.method === HttpMethod.Get && p === '/auth/orgs') return send(res, 200, [{ org_id: 1, org_login: 'anthropic-labs', avatar_url: null, visible: true, fetched_at: '2026-06-28T12:00:00Z' }])
+  if (req.method === HttpMethod.Get && p === '/collectives') return send(res, 200, groupsList)
+  if (req.method === HttpMethod.Get && p === '/collectives/visible') return send(res, 200, visibleCollectives)
+  if (req.method === HttpMethod.Get && p === '/users/me/collectives/contributions') return send(res, 200, { collectives: myCollectiveContributions })
+  if (req.method === HttpMethod.Get && p === `/collectives/${groupId}`) return send(res, 200, groupDetail)
+  if (req.method === HttpMethod.Get && p === `/collectives/${groupId}/my-shares`) {
+    // The flat read sends no query and gets the share array; the paged read gets the list envelope.
+    if (!url.searchParams.has('limit')) return send(res, 200, [])
+    return send(res, 200, { items: [], page: 1, limit: Number(url.searchParams.get('limit')), totalItems: 0, ordinarySessionTotal: 0, helperThreadTotal: 0 })
+  }
+  if (req.method === HttpMethod.Get && p === `/collectives/${groupId}/repositories`) return send(res, 200, { repositories: [] })
+  if (req.method === HttpMethod.Get && p === `/collectives/${groupId}/repositories/available`) {
     return send(res, 200, {
       repositories: [
         { owner: 'peasant-labs', name: 'village', is_private: false },
@@ -940,11 +977,11 @@ const server = createServer((req, res) => {
       ],
     })
   }
-  if (req.method === 'GET' && p === `/groups/${groupId}/pending`) return send(res, 200, pendingShares)
+  if (req.method === HttpMethod.Get && p === `/collectives/${groupId}/pending`) return send(res, 200, pendingShares)
   // The batch review decision. Every id is decided except a designated one,
   // so a capture can show BOTH outcomes the page has to render: rows that
   // leave the queue, and a row another reviewer already decided.
-  if (req.method === 'PATCH' && p === `/groups/${groupId}/shares`) {
+  if (req.method === HttpMethod.Patch && p === `/collectives/${groupId}/shares`) {
     let body = ''
     req.on('data', (chunk) => { body += chunk })
     req.on('end', () => {
@@ -957,10 +994,66 @@ const server = createServer((req, res) => {
     })
     return
   }
-  if (req.method === 'GET' && p === `/groups/${groupId}/transcripts`) return send(res, 200, { transcripts: groupDetail.transcripts })
-  if (req.method === 'GET' && p === `/groups/${groupId}/settings`) return send(res, 200, groupDetail)
-  if (req.method === 'GET' && p === `/groups/${groupId}/contributable`) return send(res, 200, contributableResponse)
-  if (req.method === 'POST' && p === `/groups/${groupId}/shares`) {
+  if (req.method === HttpMethod.Get && p === `/collectives/${groupId}/transcripts`) return send(res, 200, { transcripts: groupDetail.transcripts })
+  if (req.method === HttpMethod.Get && p === `/collectives/${groupId}/settings`) return send(res, 200, groupDetail)
+  if (req.method === HttpMethod.Post && p === '/__mock/selection-reset') {
+    selectionAnswered = false
+    return send(res, 200, { selection_answer: SELECTION_ANSWER })
+  }
+  // The contribute page's paged reads, all derived from contributableResponse:
+  // the project list, one project's families (every row a root here), and
+  // the "select all" snapshot of a project's selectable rows. All three apply
+  // the page's search (q, on the title) and provider filter the same way, so a
+  // select-all after a search selects only the rows the page shows.
+  if (req.method === HttpMethod.Get && p === `/collectives/${groupId}/contributable/projects`) {
+    const searched = contributableResponse.transcripts.filter((t) => matchesSearch(t, url))
+    const rows = searched.filter((t) => matchesProvider(t, url))
+    const byProject = new Map()
+    for (const t of rows) {
+      const entry = byProject.get(t.project_hash) ?? {
+        project_hash: t.project_hash,
+        project_display_name: t.project_display_name,
+        project_name_source: t.project_name_source,
+        matching_count: 0,
+        selectable_count: 0,
+      }
+      entry.matching_count += 1
+      if (!t.already_shared) entry.selectable_count += 1
+      byProject.set(t.project_hash, entry)
+    }
+    const providers = new Map()
+    // The provider facet counts the searched rows before the provider filter,
+    // so choosing one provider still lists the others to switch to.
+    for (const t of searched) providers.set(t.model_provider, (providers.get(t.model_provider) ?? 0) + 1)
+    const projects = [...byProject.values()]
+    return send(res, 200, {
+      has_more: false,
+      matching_total: rows.length,
+      selectable_total: projects.reduce((sum, entry) => sum + entry.selectable_count, 0),
+      providers: [...providers].map(([provider, count]) => ({ provider, count })),
+      projects,
+    })
+  }
+  if (req.method === HttpMethod.Get && p === `/collectives/${groupId}/contributable` && url.searchParams.get('view') === 'paged') {
+    const projectHash = url.searchParams.get('project_hash')
+    const rows = contributableResponse.transcripts.filter(
+      (t) => t.project_hash === projectHash && matchesSearch(t, url) && matchesProvider(t, url),
+    )
+    return send(res, 200, {
+      group_id: groupId,
+      has_more: false,
+      items: rows.map((t) => ({ root: { transcript: t }, helpers: [] })),
+    })
+  }
+  if (req.method === HttpMethod.Get && p === `/collectives/${groupId}/contributable` && url.searchParams.get('view') === 'snapshot') {
+    const projectHash = url.searchParams.get('project_hash')
+    const records = contributableResponse.transcripts
+      .filter((t) => t.project_hash === projectHash && !t.already_shared && matchesSearch(t, url) && matchesProvider(t, url))
+      .map(({ id, title, project_hash, visibility }) => ({ id, title, project_hash, visibility }))
+    return send(res, 200, { group_id: groupId, project_hash: projectHash, count: records.length, records })
+  }
+  if (req.method === HttpMethod.Get && p === `/collectives/${groupId}/contributable`) return send(res, 200, contributableResponse)
+  if (req.method === HttpMethod.Post && p === `/collectives/${groupId}/shares`) {
     let body = ''
     req.on('data', (chunk) => { body += chunk })
     req.on('end', () => {
@@ -979,7 +1072,37 @@ const server = createServer((req, res) => {
     })
     return
   }
-  if (req.method === 'GET' && p === '/transcripts') return send(res, 200, shareableTranscriptListResponse)
+  if (req.method === HttpMethod.Post && p === `/collectives/${groupId}/shares/selection`) {
+    let body = ''
+    req.on('data', (chunk) => { body += chunk })
+    req.on('end', () => {
+      const { project_hash, transcript_ids = [] } = JSON.parse(body || '{}')
+      // The same in-flight window as the project write above, so the
+      // progress bar and its stop control can be captured mid-run.
+      setTimeout(() => {
+        // MOCK_SELECTION_ANSWER=mixed answers the run's first request with one
+        // of each outcome: the first session contributed and awaiting
+        // approval, the second already contributed, the rest left unnamed (so
+        // the page reports them unconfirmed and offers a retry). Every later
+        // request, the retry included, contributes everything it sends.
+        if (SELECTION_ANSWER === SelectionAnswer.Mixed && !selectionAnswered) {
+          selectionAnswered = true
+          return send(res, 200, {
+            project_hash,
+            shared: transcript_ids.slice(0, 1).map((id) => ({ transcript_id: id, status: 'pending' })),
+            already_shared: transcript_ids.slice(1, 2),
+          })
+        }
+        send(res, 200, {
+          project_hash,
+          shared: transcript_ids.map((id) => ({ transcript_id: id, status: 'approved' })),
+          already_shared: [],
+        })
+      }, 1200)
+    })
+    return
+  }
+  if (req.method === HttpMethod.Get && p === '/transcripts') return send(res, 200, shareableTranscriptListResponse)
   // /me (and anything else) → 401: an unauthenticated viewer still renders the transcript (auth only
   // gates the per-turn ACTIONS, not the render).
   return send(res, 401, { error: 'unauthenticated (mock)' })

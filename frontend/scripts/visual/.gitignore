@@ -22,6 +22,7 @@
 !manage-boot-village.mjs
 !boot-explore.mjs
 !mock-rest.mjs
+!httpMethod.mjs
 !mock-rest-explore.mjs
 !mock-rest-pagination.mjs
 !explore-pagination-shoot.mjs
@@ -34,6 +35,9 @@
 !project-page-shoot.mjs
 !pull-request-shoot.mjs
 !profile-prompt-settings-shoot.mjs
+!mock-rest-invitations.mjs
+!invitations-shoot.mjs
+!account-orgs-shoot.mjs
 !mock-rest-home.mjs
 !home-shoot.mjs
 !grouped-helper-shoot.mjs
@@ -47,9 +51,12 @@
 !png-diff.mjs
 !determinism.mjs
 !probe-contribute-narrow.mjs
-!probe-collectives-standing.mjs
 !review-shoot.mjs
 !parent-navigation-shoot.mjs
 !manage-README.md
 !baseline/
 !baseline/**
+!mock-rest-integrity.mjs
+!integrity-shoot.mjs
+!mock-rest-positioned.mjs
+!positioned-transcript-shoot.mjs

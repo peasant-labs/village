@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/go-chi/chi/v5"
 	"io"
 	"net/http"
 	"regexp"
@@ -15,6 +16,7 @@ import (
 	jsonschema "github.com/santhosh-tekuri/jsonschema/v5"
 
 	"github.com/peasant-labs/schema"
+	schemaRoute "github.com/peasant-labs/schema/route"
 )
 
 // maxContractBodyBytes caps a JSON request body on the enforced operations.
@@ -46,6 +48,7 @@ type contractBody struct {
 // same fail-closed answer as a missing validator, so no internal text reaches
 // a client.
 func (h *Handler) readContractBody(w http.ResponseWriter, r *http.Request, op ContractOperation) (contractBody, bool) {
+	op = requestContractOperation(r, op)
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxContractBodyBytes))
 	if err != nil {
 		var tooLarge *http.MaxBytesError
@@ -55,6 +58,13 @@ func (h *Handler) readContractBody(w http.ResponseWriter, r *http.Request, op Co
 		}
 		writeError(w, http.StatusBadRequest, "Invalid request body")
 		return contractBody{}, false
+	}
+	// A body the served document leaves optional may be absent; it is read as
+	// an empty object, the same as before the operation was validated.
+	if len(bytes.TrimSpace(raw)) == 0 {
+		if optional, err := contractBodyOptional(op.Method, op.Path); err == nil && optional {
+			raw = []byte("{}")
+		}
 	}
 	if !json.Valid(raw) {
 		writeError(w, http.StatusBadRequest, "Invalid request body")
@@ -115,35 +125,99 @@ type ContractOperation struct {
 func (op ContractOperation) String() string { return op.Method + " " + op.Path }
 
 var (
-	opCreateGroup           = ContractOperation{Method: "POST", Path: "/api/v1/groups"}
-	opUpdateGroup           = ContractOperation{Method: "PATCH", Path: "/api/v1/groups/{id}"}
-	opAddGroupMember        = ContractOperation{Method: "POST", Path: "/api/v1/groups/{id}/members"}
-	opUpdateGroupMemberRole = ContractOperation{Method: "PATCH", Path: "/api/v1/groups/{id}/members/{userID}/role"}
-	opLinkGroupRepository   = ContractOperation{Method: "POST", Path: "/api/v1/groups/{id}/repositories"}
-	opBatchShareProject     = ContractOperation{Method: "POST", Path: "/api/v1/groups/{id}/shares"}
-	opBatchReviewShares     = ContractOperation{Method: "PATCH", Path: "/api/v1/groups/{id}/shares"}
-	opReviewShare           = ContractOperation{Method: "PATCH", Path: "/api/v1/groups/{id}/shares/{transcriptID}"}
-	opShareTranscript       = ContractOperation{Method: "POST", Path: "/api/v1/transcripts/{id}/share"}
-	opUpdateUserSettings    = ContractOperation{Method: "PATCH", Path: "/api/v1/users/me/settings"}
+	opCreateGroup             = contractOperation(schemaRoute.VillageCreateGroupDeprecated)
+	opUpdateGroup             = contractOperation(schemaRoute.VillageUpdateGroupDeprecated)
+	opCreateGroupInvitation   = contractOperation(schemaRoute.VillageCreateGroupInvitationDeprecated)
+	opUpdateGroupMemberRole   = contractOperation(schemaRoute.VillageUpdateGroupMemberRoleDeprecated)
+	opLinkGroupRepository     = contractOperation(schemaRoute.VillageLinkGroupRepositoryDeprecated)
+	opBatchShareProject       = contractOperation(schemaRoute.VillageBatchShareProjectDeprecated)
+	opBatchShareSelection     = contractOperation(schemaRoute.VillageBatchShareSelectionDeprecated)
+	opBatchReviewShares       = contractOperation(schemaRoute.VillageBatchReviewSharesDeprecated)
+	opReviewShare             = contractOperation(schemaRoute.VillageReviewShareDeprecated)
+	opShareTranscript         = contractOperation(schemaRoute.VillageShareTranscriptWithGroups)
+	opLocateTranscriptEntry   = contractOperation(schemaRoute.VillageLocateTranscriptEntry)
+	opUpdateUserSettings      = contractOperation(schemaRoute.VillageUpdateMySettings)
+	opSetNotificationEmail    = contractOperation(schemaRoute.VillageSetMyNotificationEmail)
+	opVerifyNotificationEmail = contractOperation(schemaRoute.VillageVerifyMyNotificationEmail)
+
+	opCreateAPIKey               = contractOperation(schemaRoute.VillageCreateMyAPIKey)
+	opCLIExchange                = contractOperation(schemaRoute.VillageCliExchangeCode)
+	opSetMyDiscoverability       = contractOperation(schemaRoute.VillageSetMyDiscoverability)
+	opSetMyUsername              = contractOperation(schemaRoute.VillageSetMyUsername)
+	opSetOrgVisibility           = contractOperation(schemaRoute.VillageSetMyOrganizationVisibility)
+	opCreateTranscriptAnnotation = contractOperation(schemaRoute.VillageCreateTranscriptAnnotation)
+	opCreateAttestation          = contractOperation(schemaRoute.VillageCreateTranscriptAttestation)
+	opSetProjectDisplayName      = contractOperation(schemaRoute.VillageSetMyProjectDisplayName)
 )
+
+// contractOperation reads an operation's method and path from the contract's
+// route table, so the handler names the operation the served document declares.
+func contractOperation(route schemaRoute.Route) ContractOperation {
+	return ContractOperation{Method: route.Method().String(), Path: route.Pattern()}
+}
 
 // ContractEnforcedOperations lists every operation whose request body the
 // handlers validate against the served contract. The router drift gate
 // asserts each is mounted at exactly this method and path; the handler tests
 // assert each has a compiled body schema and a fixture row.
 func ContractEnforcedOperations() []ContractOperation {
-	return []ContractOperation{
+	operations := []ContractOperation{
 		opCreateGroup,
 		opUpdateGroup,
-		opAddGroupMember,
+		opCreateGroupInvitation,
 		opUpdateGroupMemberRole,
 		opLinkGroupRepository,
 		opBatchShareProject,
+		opBatchShareSelection,
 		opBatchReviewShares,
 		opReviewShare,
 		opShareTranscript,
+		opLocateTranscriptEntry,
 		opUpdateUserSettings,
+		opSetNotificationEmail,
+		opVerifyNotificationEmail,
+		opCreateAPIKey,
+		opCLIExchange,
+		opSetMyDiscoverability,
+		opSetMyUsername,
+		opSetOrgVisibility,
+		opCreateTranscriptAnnotation,
+		opCreateAttestation,
+		opSetProjectDisplayName,
 	}
+	for _, op := range operations {
+		if strings.HasPrefix(op.Path, "/api/v1/groups") {
+			operations = append(operations, canonicalCollectiveOperation(op))
+		}
+	}
+	return operations
+}
+
+func canonicalCollectiveOperation(op ContractOperation) ContractOperation {
+	op.Path = "/api/v1/collectives" + strings.TrimPrefix(op.Path, "/api/v1/groups")
+	return op
+}
+
+// Direct handler callers retain their explicit operation. On a mounted canonical
+// resource request, enforce that resource's OWN declared request schema from the
+// same module whose bytes are served, not the deprecated operation's body.
+func requestContractOperation(r *http.Request, op ContractOperation) ContractOperation {
+	if strings.HasPrefix(op.Path, "/api/v1/groups") && canonicalCollectiveResource(r) {
+		return canonicalCollectiveOperation(op)
+	}
+	return op
+}
+
+// Mounted resource identity selects its declared wire contract. A query value,
+// collective name or UUID containing similar text never selects another family.
+// Direct handler callers without a completed route pattern use the same exact
+// root-segment boundary on their request path.
+func canonicalCollectiveResource(r *http.Request) bool {
+	path := r.URL.Path
+	if route := chi.RouteContext(r.Context()); route != nil && route.RoutePattern() != "" {
+		path = route.RoutePattern()
+	}
+	return path == "/api/v1/collectives" || strings.HasPrefix(path, "/api/v1/collectives/") || path == "/collectives" || strings.HasPrefix(path, "/collectives/")
 }
 
 // ErrContractBodyUndeclared reports a lookup for an operation the served
@@ -166,7 +240,10 @@ func contractOperationKey(method, path string) string {
 
 type contractBodySchemas struct {
 	byOperation map[string]*jsonschema.Schema
-	err         error
+	// optional holds the operations whose request body the served document
+	// does not mark required.
+	optional map[string]bool
+	err      error
 }
 
 var (
@@ -179,15 +256,13 @@ var (
 // contract module's canonical compiler. Served and enforced are one byte
 // source. Multipart bodies (publish) have no JSON schema here.
 func loadContractBodySchemas() contractBodySchemas {
-	raw := schema.VillageAPISpecJSON()
+	return parseContractBodySchemas(schema.VillageAPISpecJSON())
+}
+
+// parseContractBodySchemas ignores Path Item metadata before decoding operations.
+func parseContractBodySchemas(raw []byte) contractBodySchemas {
 	var doc struct {
-		Paths map[string]map[string]struct {
-			RequestBody *struct {
-				Content map[string]struct {
-					Schema json.RawMessage `json:"schema"`
-				} `json:"content"`
-			} `json:"requestBody"`
-		} `json:"paths"`
+		Paths map[string]map[string]json.RawMessage `json:"paths"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return contractBodySchemas{err: fmt.Errorf("parse the served contract: %w", err)}
@@ -197,8 +272,25 @@ func loadContractBodySchemas() contractBodySchemas {
 		return contractBodySchemas{err: fmt.Errorf("register the served contract with the compiler: %w", err)}
 	}
 	table := map[string]*jsonschema.Schema{}
+	optional := map[string]bool{}
 	for path, operations := range doc.Paths {
-		for method, operation := range operations {
+		for method, rawOperation := range operations {
+			switch strings.ToUpper(method) {
+			case http.MethodGet, http.MethodPut, http.MethodPost, http.MethodDelete, http.MethodOptions, http.MethodHead, http.MethodPatch, http.MethodTrace:
+			default:
+				continue
+			}
+			var operation struct {
+				RequestBody *struct {
+					Required bool `json:"required"`
+					Content  map[string]struct {
+						Schema json.RawMessage `json:"schema"`
+					} `json:"content"`
+				} `json:"requestBody"`
+			}
+			if err := json.Unmarshal(rawOperation, &operation); err != nil {
+				return contractBodySchemas{err: fmt.Errorf("parse the %s %s operation: %w", strings.ToUpper(method), path, err)}
+			}
 			if operation.RequestBody == nil {
 				continue
 			}
@@ -215,9 +307,12 @@ func loadContractBodySchemas() contractBodySchemas {
 				return contractBodySchemas{err: fmt.Errorf("compile the %s %s request body schema: %w", strings.ToUpper(method), path, err)}
 			}
 			table[contractOperationKey(method, path)] = compiled
+			if !operation.RequestBody.Required {
+				optional[contractOperationKey(method, path)] = true
+			}
 		}
 	}
-	return contractBodySchemas{byOperation: table}
+	return contractBodySchemas{byOperation: table, optional: optional}
 }
 
 func jsonPointerEscape(segment string) string {
@@ -236,6 +331,16 @@ func compiledContractBody(method, path string) (*jsonschema.Schema, error) {
 		return nil, fmt.Errorf("%w: %s %s", ErrContractBodyUndeclared, strings.ToUpper(method), path)
 	}
 	return compiled, nil
+}
+
+// contractBodyOptional reports whether the served document leaves the
+// operation's request body optional.
+func contractBodyOptional(method, path string) (bool, error) {
+	contractBodiesOnce.Do(func() { contractBodies = loadContractBodySchemas() })
+	if contractBodies.err != nil {
+		return false, contractBodies.err
+	}
+	return contractBodies.optional[contractOperationKey(method, path)], nil
 }
 
 // parseContractJSON parses one JSON value the way the validator and the

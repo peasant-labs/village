@@ -17,16 +17,11 @@ import (
 // evidence is proven safe through Village's typed storage paths.
 const minPushContractVersion schema.PushContractVersion = "0.1.0"
 
-// pullContractVersion / minPullContractVersion advertise the PULL ENVELOPE
-// negotiation window [Min, Current]. They mirror peasant's
-// defaults.PullContractVersion / MinPullContractVersion ("0.1.0"). The pull
-// window is DISTINCT from the push window above: a client may pull a contract it
-// could not push, and vice versa, so they negotiate independently. Today both
-// sides sit at the single 0.1.0 envelope, so the window is [0.1.0, 0.1.0].
-const (
-	pullContractVersion    schema.PushContractVersion = "0.1.0"
-	minPullContractVersion schema.PushContractVersion = "0.1.0"
-)
+// The pull window [minPullContractVersion, maxPullContractVersion] and the
+// default pullContractVersion are defined beside the negotiation in
+// pull_contract.go. The pull window is DISTINCT from the push window above: a
+// client may pull a contract it could not push, and vice versa, so they
+// negotiate independently.
 
 // GetSchemaVersion returns the annotation schema version and supported types,
 // and advertises the push-contract negotiation WINDOW [Min, Current] so the CLI
@@ -53,12 +48,17 @@ func (h *Handler) GetSchemaVersion(w http.ResponseWriter, r *http.Request) {
 		// push-acceptance floor.
 		PushContractVersion:    currentContractVersion,
 		MinPushContractVersion: minPushContractVersion,
-		// Pull-envelope negotiation window [Min, Current] — DISTINCT
-		// from the push window; the CLI preflights pulls against this.
-		PullContractVersion:    pullContractVersion,
-		MinPullContractVersion: minPullContractVersion,
+		// Pull-envelope window — DISTINCT from the push window. The
+		// default is what a request without the Peasant-Pull-Contract header
+		// receives, so released CLIs preflight against the envelope they get;
+		// the max is the newest envelope a client may ask for.
+		PullContractVersion:     pullContractVersion,
+		MinPullContractVersion:  minPullContractVersion,
+		MaxPullContractVersion:  maxPullContractVersion,
+		SegmentedReadVersion:    schema.SegmentedReadAPIVersion,
+		MinSegmentedReadVersion: schema.SegmentedReadMinVersion,
 	}
-	resp.ContentCapabilities = advertisedContentCapabilitiesWithEvaluators(h.preservationProof(), h.provenanceProof())
+	resp.ContentCapabilities = advertisedContentCapabilitiesWithEvaluators(h.preservationProof(), h.provenanceProof(), h.thinkingLevelProof())
 	if err := schema.ValidateContentCapabilityAdvertisements(resp.ContentCapabilities); err != nil {
 		writeError(w, http.StatusServiceUnavailable, err.Error())
 		return

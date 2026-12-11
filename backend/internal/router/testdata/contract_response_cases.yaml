@@ -1,0 +1,30 @@
+known_contract_gaps: []
+self_tests:
+  - name: undeclared-status
+    mutation: status
+    want: undeclared status
+  - name: missing-required-header
+    mutation: header
+    want: required header
+  - name: invalid-body
+    mutation: body
+    want: validate body
+  - name: undeclared-operation
+    mutation: unknown-path
+    want: undeclared operation
+  - name: undeclared-media
+    mutation: wrong-media
+    want: undeclared media
+  - name: undeclared-content-type
+    mutation: undeclared-content-type
+    want: undeclared media
+  - name: invalid-json
+    mutation: malformed-json
+    want: decode body
+  - name: unexpected-body
+    mutation: unexpected-body
+    want: unexpected body
+# No text/plain or text/html invalid-body self-test exists because every served
+# text/plain and text/html response either omits a schema or declares
+# {"type": "string"} with no constraints, which rec.Body.String() always
+# satisfies (guarded by TestContractResponseTextSchemasAreUnconstrainedStrings).

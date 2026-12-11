@@ -1,6 +1,5 @@
 allowed_fields:
   - id
-  - owner_id
   - local_id
   - title
   - description
@@ -61,6 +60,11 @@ allowed_fields:
   - content_hash
   - license_id
   - session_origin
+  # The published conversation turn count and the number a reader is shown.
+  # The source row states a displayed count that differs from turn_count, so a
+  # route that served turn_count in its place is caught.
+  - conversation_turn_count
+  - displayed_turn_count
 # Resolved project identity. These three are layered OVER the raw project_name /
 # project_hash / git_remote in allowed_fields, which stay exactly as published;
 # they carry the ONE display name every surface renders, the tier that name came
@@ -73,6 +77,9 @@ resolved_project_fields:
   project_name_source: override
   project_remote_label: github.com:peasant-labs/fixture
 denied_fields:
+  # The owning account never rides on the transcript projection: every
+  # envelope carries its owner beside it, resolved for the viewer.
+  - owner_id
   - blob_key
   - source_file_path
   - project_path
@@ -101,14 +108,30 @@ mounted_paths:
   - name: public_group
     shape: flat_group
     resolves_project: false
+# The fields only the collective row carries. Its pull request summary starts
+# empty here; GET /groups/{id} fills it for the page it serves with one query.
+# Fields a route resolves per viewer at read time rather than projecting from
+# the row: the parent transcript id (resolveParentTranscripts).
+read_time_fields:
+  - parent_transcript_id
+# The owner is the public owner shape the handler resolved for the viewer.
+# json_column_fields are stored as JSON bytes. The source row carries them in
+# the base64 form a []byte column takes in JSON; the response must serve the
+# decoded JSON document itself, never that base64 string.
+json_column_fields:
+  - subagents
+  - diagnostics_warnings
 owner_fields:
-  - owner_username
-  - owner_avatar_url
-  - owner_is_discoverable
+  - owner
+  - pull_requests
 owner_values:
-  owner_username: route-owner
-  owner_avatar_url: https://example.test/avatar.png
-  owner_is_discoverable: true
+  owner:
+    kind: profile
+    id: 20000000-0000-4000-8000-000000000002
+    username: route-owner
+    display_name: null
+    avatar_url: https://example.test/avatar.png
+  pull_requests: {count: 0, recent: []}
 source_row:
   id: 10000000-0000-4000-8000-000000000001
   owner_id: 20000000-0000-4000-8000-000000000002
@@ -176,6 +199,8 @@ source_row:
   content_hash: source-content-hash-64
   license_id: CC-BY-4.0
   session_origin: agent
+  conversation_turn_count: 7
+  displayed_turn_count: 7
   wrapped_data_key: AQIDBA==
   encryption_algorithm: aes-256-gcm-random-nonce-v1
   key_version: 7

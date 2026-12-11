@@ -9,8 +9,9 @@ import ExplorePage from "@/app/explore/ExplorePage";
 import { AuthProvider } from "@/providers/AuthProvider";
 import { renderProfileRoute } from "@/test/mountedProfileRoute";
 import { renderProjectRoute } from "@/test/mountedProjectRoute";
-import { makeTranscriptFixture } from "@/test/transcriptRowFixture";
+import { asTranscriptListRow, makeTranscriptFixture } from "@/test/transcriptRowFixture";
 import { memberUUID } from "@/test/groupedHelperMountFixtures";
+import { transcriptLinkSelector } from "@/test/childSessionDom";
 import {
   exploreGroupedPayload,
   groupedSurfacePage,
@@ -21,6 +22,8 @@ import {
   type ExploreSurfaceCase,
 } from "@/test/groupedHelperSurfaceFixtures";
 import type { TranscriptListItem, User, UserProjectPageResponse } from "@/lib/types";
+import type { ProjectHash } from "@peasant-labs/schema";
+import { profileOwner } from "@/test/publicOwnerFixture";
 
 /**
  * Mounted evidence for the grouped-helper surfaces, driven by
@@ -93,11 +96,21 @@ async function renderDiscovery(testCase: ExploreSurfaceCase): Promise<string[]> 
       calls.push(url);
       if (url.includes("/auth/me")) return json({ error: "signed out" }, 401);
       if (url.includes("/tags/popular")) return json([]);
-      if (url.includes("/groups/search")) return json({ collectives: [] });
+      if (url.includes("/collectives/search")) return json({ collectives: [] });
       if (url.includes("/transcript-groups/")) return json(surfaceMemberPayload(testCase.member));
       if (url.includes("/transcripts")) {
-        if (url.includes("view=grouped")) return json(exploreGroupedPayload(testCase));
-        return json({ transcripts: [], total: 0, agent_total: 0, page: 1, limit: 24 });
+        if (url.includes("view=grouped")) {
+          // The grouped reader holds the server to the page and page size the
+          // request named, so the answer echoes them.
+          const requested = new URL(url).searchParams;
+          const payload = exploreGroupedPayload(testCase) as Record<string, unknown>;
+          return json({
+            ...payload,
+            page: Number(requested.get("page") ?? 1),
+            limit: Number(requested.get("limit") ?? 20),
+          });
+        }
+        return json({ transcripts: [], total: 0, agent_total: 0, page: 1, per_page: 25, next_items: [] });
       }
       return json({});
     }),
@@ -124,26 +137,25 @@ function flatRow(testCase: ContinuationCase, index: number): TranscriptListItem 
     transcript: makeTranscriptFixture({
       id: ordinaryOwnerUUID(index),
       local_id: `ses_flat_${index}`,
-      owner_id: `user-${testCase.owner}`,
       title: `flat session ${index}`,
       project_hash: testCase.projectHash ?? "0".repeat(64),
       project_name: "village",
       project_display_name: "village",
     }),
     tags: [],
-    owner: userFixture(testCase.owner),
+    owner: profileOwner(userFixture(testCase.owner)),
   };
 }
 
 function projectPayload(testCase: ContinuationCase): UserProjectPageResponse {
   return {
     project: {
-      project_hash: testCase.projectHash ?? "0".repeat(64),
+      project_hash: (testCase.projectHash ?? "0".repeat(64)) as ProjectHash,
       project_display_name: "village",
       project_name_source: "consented",
       project_remote_label: "github.com:peasant-labs/village",
     },
-    owner: userFixture(testCase.owner),
+    owner: profileOwner(userFixture(testCase.owner)),
     transcripts: Array.from({ length: testCase.flatTranscripts }, (_, index) =>
       flatRow(testCase, index).transcript,
     ),
@@ -158,7 +170,11 @@ function installContinuationREST(testCase: ContinuationCase): string[] {
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       calls.push(url);
-      if (url.includes("/auth/me")) return json({ error: "signed out" }, 401);
+      if (url.includes("/auth/me")) return testCase.route === "home"
+        ? json(userFixture(testCase.owner)) : json({ error: "signed out" }, 401);
+      if (url.includes("/users/me/stats")) return json({ total_transcripts: 1, total_turns: 0, total_duration_ms: 0, total_tokens: 0, pull_request_count: 0 });
+      if (url.includes("/users/me/collectives/contributions")) return json({ collectives: [] });
+      if (/\/collectives(?:\?|$)/.test(url)) return json([]);
       if (url.includes("/transcript-groups/")) return json(surfaceMemberPayload(testCase.laterMember));
       if (url.includes("/transcripts")) {
         const params = new URL(url).searchParams;
@@ -167,12 +183,13 @@ function installContinuationREST(testCase: ContinuationCase): string[] {
         }
         return json({
           transcripts: Array.from({ length: testCase.flatTranscripts }, (_, index) =>
-            flatRow(testCase, index),
+            asTranscriptListRow(flatRow(testCase, index)),
           ),
           total: testCase.flatTranscripts,
           agent_total: 0,
           page: 1,
-          limit: 24,
+          per_page: Number(params.get("per_page") ?? 25),
+          next_items: [],
         });
       }
       if (url.includes("/projects/")) return json(projectPayload(testCase));
@@ -198,12 +215,12 @@ it(fixtures.explore.name, async () => {
   expect(document.querySelectorAll(".helper-group-item")).toHaveLength(1);
   expect(section.querySelectorAll("[data-testid='helper-group-label']")).toHaveLength(1);
   expect((section.textContent ?? "").split("owner is unavailable").length - 1).toBe(1);
-  expect(section.querySelector("button.helper-group-trigger")?.textContent).toContain(
+  expect(section.querySelector("button.sgd-trigger")?.textContent).toContain(
     `${testCase.group.helperThreadCount} helper thread`,
   );
 
   // Expanding the single control mounts exactly one individually linked member.
-  fireEvent.click(roots[0].querySelector<HTMLButtonElement>("button.helper-group-trigger")!);
+  fireEvent.click(roots[0].querySelector<HTMLButtonElement>("button.sgd-trigger")!);
   await waitFor(() =>
     expect(document.querySelectorAll("a.helper-thread-open")).toHaveLength(1),
   );
@@ -225,7 +242,7 @@ for (const testCase of fixtures.continuationCases) {
     // The route's own list still renders its row; the grouped read supplements
     // it and removes nothing.
     await waitFor(() =>
-      expect(document.querySelector(`a[href="/transcripts/${ordinaryOwnerUUID(0)}"]`)).not.toBeNull(),
+      expect(document.querySelector(transcriptLinkSelector(ordinaryOwnerUUID(0)))).not.toBeNull(),
     );
 
     // One grouped page was read, on the stated page size, for this owner.
@@ -266,7 +283,7 @@ for (const testCase of fixtures.continuationCases) {
     expect(document.querySelectorAll(".helper-group-item")).toHaveLength(1);
     expect(screen.queryByTestId("grouped-helper-continuation")).toBeNull();
 
-    fireEvent.click(laterRoot!.querySelector<HTMLButtonElement>("button.helper-group-trigger")!);
+    fireEvent.click(laterRoot!.querySelector<HTMLButtonElement>("button.sgd-trigger")!);
     await waitFor(() => expect(document.querySelectorAll("a.helper-thread-open")).toHaveLength(1));
     expect(document.querySelector("a.helper-thread-open")?.getAttribute("href")).toBe(
       `/transcripts/${memberUUID(testCase.laterMember.id)}`,

@@ -59,6 +59,14 @@ function installFixture(transcriptID: string, detail: SessionDetailPayload) {
   return installRESTFixture(transcriptID, metadata, detail, "mounted observed-model route");
 }
 
+/** An element's text as assistive technology reads it: hidden parts left out, spaces collapsed. */
+function spokenText(element: Element | null): string | null {
+  if (!element) return null;
+  const copy = element.cloneNode(true) as Element;
+  for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
+  return (copy.textContent ?? "").replace(/\s+/g, " ").trim();
+}
+
 installMountedRouteTeardown();
 
 describe("mounted production transcript route observed-model compatibility", () => {
@@ -72,10 +80,11 @@ describe("mounted production transcript route observed-model compatibility", () 
 
       await waitFor(() => expect(document.querySelectorAll(".txn-turnwrap")).toHaveLength(fixture.turns.length));
       const renderedTurns = [...document.querySelectorAll<HTMLElement>(".txn-turnwrap")];
-      expect(renderedTurns.map((turn) => turn.querySelector(".txn-turnmodel")?.textContent)).toEqual(
-        fixture.turns.map(({ expectedEffectiveModel }) => expectedEffectiveModel),
-      );
-      expect(renderedTurns.map((turn) => turn.querySelector(".txn-modelchange")?.textContent ?? null)).toEqual(
+      expect(document.querySelector(".txn-meta")?.textContent).toContain(fixture.sessionModel);
+      expect(document.querySelectorAll(".txn-turnmodel")).toHaveLength(0);
+      // The transition as a reader hears it: the arrow is drawn for the eye and
+      // spoken as "to".
+      expect(renderedTurns.map((turn) => spokenText(turn.querySelector(".txn-modelchange")))).toEqual(
         fixture.turns.map(({ expectedTransition }) => expectedTransition),
       );
       expect(document.querySelectorAll(".txn-modelchange")).toHaveLength(fixture.expectedTransitionCount);

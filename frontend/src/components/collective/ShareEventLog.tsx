@@ -1,10 +1,12 @@
 "use client";
 
+import { VillageShareStatus } from "@peasant-labs/schema";
+
 import { Ban, Check, CornerUpLeft, Send, X } from "lucide-react";
 import type { ComponentType } from "react";
 import { DataState } from "@/lib/ft-ui";
 import { useShareEventHistory } from "@/lib/queries/collectives";
-import { shareEventLabel } from "@/lib/shareEvents";
+import { shareEventLabel, shareEventTime } from "@/lib/shareEvents";
 import {
   assertShareEventStatusExhaustive,
   type ShareEventStatus,
@@ -18,26 +20,19 @@ import {
  */
 function eventIcon(status: ShareEventStatus): ComponentType<{ className?: string; size?: number }> {
   switch (status) {
-    case "pending":
+    case VillageShareStatus.Pending:
       return Send;
-    case "approved":
+    case VillageShareStatus.Approved:
       return Check;
-    case "rejected":
+    case VillageShareStatus.Rejected:
       return X;
-    case "retracted":
+    case VillageShareStatus.Retracted:
       return CornerUpLeft;
-    case "revoked":
+    case VillageShareStatus.Revoked:
       return Ban;
     default:
       return assertShareEventStatusExhaustive(status);
   }
-}
-
-/** Renders an ISO timestamp as a stable, locale-independent date and time. */
-function formatEventTime(iso: string): string {
-  const at = new Date(iso);
-  if (Number.isNaN(at.getTime())) return iso;
-  return at.toISOString().replace("T", " ").slice(0, 16);
 }
 
 /**
@@ -70,7 +65,7 @@ export default function ShareEventLog({
   // does. Loading and empty still go through DataState.
   if (isError) {
     return (
-      <p className="border border-danger/40 bg-danger-soft px-4 py-3 text-[13px] text-danger">
+      <p className="border border-danger/40 bg-danger-soft px-4 py-3 text-[length:var(--fs-body)] text-danger">
         the event history for this submission could not be loaded:{" "}
         {String((error as Error)?.message ?? "the request failed")}. nothing was changed. retry, or
         reload this page.
@@ -83,40 +78,42 @@ export default function ShareEventLog({
       loading={isLoading}
       empty={events.length === 0}
       emptyState={
-        <p className="px-4 py-3 font-mono text-xs text-ink-3">
+        <p className="px-4 py-3 font-mono text-[length:var(--fs-label)] text-ink-3">
           no events recorded for this submission
         </p>
       }
     >
       <ol
         data-testid="share-event-log"
-        className="divide-y divide-rule border border-rule bg-surface"
+        className="on-history-events"
       >
         {events.map((event) => {
           const Icon = eventIcon(event.status);
+          const time = shareEventTime(event);
           return (
             <li
               key={event.event_num}
               data-testid="share-event"
               data-event-num={event.event_num}
               data-event-status={event.status}
-              className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 leading-relaxed"
+              className="on-history-event"
             >
-              <span className="font-mono text-xs text-ink-4 tabular-nums shrink-0">
+              <span className="font-mono text-[length:var(--fs-label)] text-ink-4 tabular-nums shrink-0">
                 event {event.event_num}
               </span>
               <Icon className="size-3.5 text-ink-3 shrink-0" />
-              <span className="font-mono text-[13px] text-ink whitespace-nowrap">{shareEventLabel(event)}</span>
-              {/* When this event happened: the decision time once decided,
-                  the submission time while still open. Both come from the same
-                  row, and the write paths only ever open a new attempt after
-                  the previous one closed, so reading down the column is
-                  reading forwards in time. */}
+              <span className="font-mono text-[length:var(--fs-label)] text-ink whitespace-nowrap">{shareEventLabel(event)}</span>
+              {/* The time this row may honestly show: the decision time when
+                  the ledger recorded one, the submission time while the
+                  attempt is still open, and an explicit unknown label for a
+                  terminal attempt whose decision time was never captured. The
+                  submission time is never presented as a decision time. */}
               <span
                 data-testid="share-event-time"
-                className="ml-auto font-mono text-xs text-ink-3 tabular-nums shrink-0"
+                data-time-known={time.known ? "true" : "false"}
+                className="ml-auto font-mono text-[length:var(--fs-label)] text-ink-3 tabular-nums shrink-0"
               >
-                {formatEventTime(event.decided_at ?? event.recorded_at)}
+                {time.text}
               </span>
             </li>
           );

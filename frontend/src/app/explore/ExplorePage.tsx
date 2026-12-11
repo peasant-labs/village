@@ -1,16 +1,16 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranscripts } from "@/lib/queries/transcripts";
 import { useSearchCollectives } from "@/lib/queries/groups";
 import { usePopularTags } from "@/lib/queries/tags";
-import { adaptExplore } from "@/lib/adapters/explore";
+import { adaptExplore, exploreProfilePath } from "@/lib/adapters/explore";
 import {
-  TRANSCRIPT_LIST_ENDPOINT,
   TRANSCRIPT_PAGE_SIZE,
   buildTranscriptListParams,
+  transcriptListFailureNote,
   type ExploreFilters,
 } from "@/lib/transcriptPageRequest";
 import type { TranscriptListResponse } from "@/lib/types";
@@ -20,6 +20,12 @@ import ScopedGroupedHelperSection from "@/components/transcript/ScopedGroupedHel
 import { groupChildSessions, visibleTranscriptTotal } from "@/lib/childSessions";
 import RequestFailureState from "@/components/RequestFailureState";
 import RetryButton from "@/components/RetryButton";
+import { useExploreSearchFocus } from "@/lib/exploreSearch";
+import { OnHead, OnPage } from "@/components/online/Page";
+
+/** The page's title: fairtrade's explore surface heads the loaded page with
+ *  it, and the loading and failure states head theirs with the same words. */
+const EXPLORE_TITLE = "explore transcripts";
 
 const DEFAULT_FILTERS: ExploreFilters = {
   query: "",
@@ -29,9 +35,12 @@ const DEFAULT_FILTERS: ExploreFilters = {
   page: 1,
 };
 
-export default function ExplorePage() {
+export default function ExplorePage({ embedded = false }: { embedded?: boolean }) {
   const router = useRouter();
   const [filters, setFilters] = useState<ExploreFilters>(DEFAULT_FILTERS);
+  // The app's search lands here: its box takes the cursor when asked.
+  const resultsRef = useRef<HTMLDivElement>(null);
+  useExploreSearchFocus(resultsRef);
 
   const params = useMemo(() => buildTranscriptListParams(filters), [filters]);
 
@@ -75,7 +84,7 @@ export default function ExplorePage() {
   // and on the project page.
   //
   // The fold is done on the client because the response already carries every
-  // field it needs (`parent_session_id`, `owner_id`, `local_id`), with no second
+  // field it needs (`parent_session_id`, the owner, `local_id`), with no second
   // request and no change to the list contract. It only ever folds a row whose
   // parent is in this same response; a row whose parent is absent keeps its
   // ordinary browse row, so nothing is ever lost from browsing (see
@@ -122,12 +131,15 @@ export default function ExplorePage() {
   // for a loading skeleton the moment the button was pressed, taking the alert,
   // the focus and the control with it. The message is therefore remembered
   // until a request actually succeeds.
+  // Said under the panel's heading ("the transcripts could not be loaded"),
+  // or, with rows still on screen, beside them: never the heading again, and
+  // a reason only when the person can act on it.
+  const failureNote = isError ? transcriptListFailureNote(error) : null;
   const reportedFailure: string | null = isError
-    ? `Failed to load page ${requestedPage} of the session list from ` +
-      `${TRANSCRIPT_LIST_ENDPOINT}. ` +
-      `${displayData != null ? "The previously confirmed rows are kept. " : ""}` +
-      `${error instanceof Error ? error.message : "Unknown error."} ` +
-      `Retry the same page to reload it.`
+    ? displayData != null
+      ? `this page could not be loaded; the transcripts below are the last ones loaded.` +
+        `${failureNote ? ` ${failureNote}.` : ""}`
+      : `${failureNote ? `${failureNote}. ` : ""}retry to load them again.`
     : null;
   // Remembered WITH the request it belongs to. Asking for a different page is
   // not a retry of the one that failed, so the old message must not follow the
@@ -171,7 +183,7 @@ export default function ExplorePage() {
   // is owned by the alert surface, so a failure is announced exactly once.
   let statusMessage: string;
   if (retrying) {
-    statusMessage = `retrying page ${requestedPage}`;
+    statusMessage = "retrying";
   } else if (isLoading) {
     statusMessage = "loading session list";
   } else if (busy) {
@@ -189,9 +201,7 @@ export default function ExplorePage() {
   // One label for both ways the same failure is offered: the full surface and
   // the notice above retained rows. Written out in two places, it would drift
   // the moment one of them is reworded.
-  const retryLabel = retrying
-    ? `retrying page ${requestedPage}`
-    : `retry page ${requestedPage}`;
+  const retryLabel = retrying ? "retrying" : "retry";
 
   const retryButton = (
     <RetryButton label={retryLabel} busy={retrying} onRetry={() => refetch()} />
@@ -205,21 +215,22 @@ export default function ExplorePage() {
     // SHARED panel, so the home page cannot describe the same failure in
     // different words.
     content = (
-      <RequestFailureState
-        title="Failed to load transcripts"
-        message={failureMessage}
-        onRetry={() => refetch()}
-        retryLabel={retryLabel}
-        retryDisabled={retrying}
-      />
+      <>
+        {embedded ? <h2 className="on-h2">transcripts</h2> : <OnHead title={EXPLORE_TITLE} />}
+        <RequestFailureState
+          title="the transcripts could not be loaded"
+          message={failureMessage}
+          onRetry={() => refetch()}
+          retryLabel={retryLabel}
+          retryDisabled={retrying}
+        />
+      </>
     );
   } else if ((isLoading && failureMessage == null) || !payload) {
     content = (
       <div className="flex flex-col gap-6 animate-fade-up">
-        <div className="flex flex-col gap-1">
-          <div className="h-8 w-72 animate-shimmer" />
-          <div className="h-4 w-96 animate-shimmer" />
-        </div>
+        {embedded ? <h2 className="on-h2">transcripts</h2> : <OnHead title={EXPLORE_TITLE} />}
+        <div className="h-4 w-96 max-w-full animate-shimmer" aria-hidden="true" />
         <div className="grid grid-cols-1 lg:grid-cols-[16rem_minmax(0,1fr)] gap-6">
           <div className="h-[420px] animate-shimmer" />
           <div className="flex flex-col gap-4">
@@ -243,7 +254,7 @@ export default function ExplorePage() {
                 because its label changes while a retry is in flight, and an
                 alert is atomic: wrapping the button would re-announce the whole
                 failure assertively on every press. */}
-            <p role="alert" className="text-[13px] text-ink-3">{failureMessage}</p>
+            <p role="alert" className="text-[length:var(--fs-body)] text-ink-3">{failureMessage}</p>
             {retryButton}
           </div>
         )}
@@ -258,38 +269,36 @@ export default function ExplorePage() {
           <div
             aria-hidden="true"
             data-testid="session-list-loading"
-            className="flex items-center gap-2 px-4 py-2 mb-4 border border-rule bg-surface text-[13px] text-ink-3"
+            className="flex items-center gap-2 px-4 py-2 mb-4 border border-rule bg-surface text-[length:var(--fs-body)] text-ink-3"
           >
             <Loader2 size={14} className="text-ink-3 motion-safe:animate-spin" aria-hidden="true" />
             <span className="mono tnum">{busyMessage}</span>
           </div>
         )}
-        <div aria-busy={busy} data-testid="session-list-results">
+        <div ref={resultsRef} aria-busy={busy} data-testid="session-list-results">
           <Explore
+            headingLevel={embedded ? 2 : 1}
+            title={embedded ? null : undefined}
+            defaultLayout={embedded ? "list" : "grid"}
+            resultsFooter={
+              <>
+                <AgentSessionGroup agentTotal={agentTotal} baseParams={params} />
+                <ScopedGroupedHelperSection params={params} />
+              </>
+            }
             data={payload}
             onFiltersChange={setFilters}
             transcriptHref={(transcript) => `/transcripts/${transcript.id}`}
-            profileHref={(owner) => `/users/${owner.githubUsername}`}
-            collectiveHref={(collective) => `/groups/${collective.id}`}
+            profileHref={(owner) => exploreProfilePath(owner) ?? "/explore"}
+            collectiveHref={(collective) => `/collectives/${collective.id}`}
             onOpenTranscript={(transcript) => router.push(`/transcripts/${transcript.id}`)}
-            onOpenProfile={(owner) => router.push(`/users/${owner.githubUsername}`)}
-            onOpenCollective={(collective) => router.push(`/groups/${collective.id}`)}
+            onOpenProfile={(owner) => {
+              // An anonymous owner has no profile to open.
+              const path = exploreProfilePath(owner);
+              if (path) router.push(path);
+            }}
+            onOpenCollective={(collective) => router.push(`/collectives/${collective.id}`)}
           />
-          {/* Agent-driven sessions are excluded from the rows above by the
-              server, which reports how many the same filters matched. The
-              group sits at the end of the list so the browse results stay the
-              sessions people wrote, with the rest one click away. */}
-          {/* The group reuses the Explore surface's own body grid and results
-              column rather than a copied width, so it lines up with the cards
-              above it at every breakpoint and follows that layout if it ever
-              changes. The first cell is the empty facet rail. */}
-          <div className="cex-explore-body mt-4">
-            <div aria-hidden="true" />
-            <div className="cex-results">
-              <AgentSessionGroup agentTotal={agentTotal} baseParams={params} />
-              <ScopedGroupedHelperSection params={params} />
-            </div>
-          </div>
         </div>
       </>
     );
@@ -298,8 +307,9 @@ export default function ExplorePage() {
   // The polite status region is mounted persistently across every render branch
   // (loading, error, and results) so a live region always exists before its
   // content changes, which reliable announcement requires.
+  const Frame = embedded ? "div" : OnPage;
   return (
-    <div className="max-w-[1600px] mx-auto px-6 pt-6 pb-12">
+    <Frame>
       <p
         role="status"
         aria-live="polite"
@@ -309,6 +319,6 @@ export default function ExplorePage() {
         {statusMessage}
       </p>
       {content}
-    </div>
+    </Frame>
   );
 }

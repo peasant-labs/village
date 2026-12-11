@@ -14,25 +14,34 @@ import (
 const compareAndSwapContentIdentity = `-- name: CompareAndSwapContentIdentity :execrows
 UPDATE transcripts
 SET content_hash = $1,
-    blob_size_bytes = $2
+    blob_size_bytes = $2,
+    segmented_identity_hash = NULL,
+    segmented_identity_size = NULL
 WHERE id = $3
   AND blob_key = $4
   AND wrapped_data_key = $5
   AND encryption_algorithm = $6
   AND key_version = $7
-  AND content_hash IS NULL
-  AND blob_size_bytes IS NOT DISTINCT FROM $8
+  AND content_hash IS NOT DISTINCT FROM $8::text
+  AND blob_size_bytes IS NOT DISTINCT FROM $9::bigint
+  AND segmented_identity_hash IS NOT DISTINCT FROM $10::text
+  AND segmented_identity_size IS NOT DISTINCT FROM $11::bigint
+  AND content_revision = $12
 `
 
 type CompareAndSwapContentIdentityParams struct {
-	ContentHash                 pgtype.Text `db:"content_hash" json:"content_hash"`
-	PlaintextSize               pgtype.Int8 `db:"plaintext_size" json:"plaintext_size"`
-	ID                          pgtype.UUID `db:"id" json:"id"`
-	ExpectedBlobKey             string      `db:"expected_blob_key" json:"expected_blob_key"`
-	ExpectedWrappedDataKey      []byte      `db:"expected_wrapped_data_key" json:"expected_wrapped_data_key"`
-	ExpectedEncryptionAlgorithm string      `db:"expected_encryption_algorithm" json:"expected_encryption_algorithm"`
-	ExpectedKeyVersion          int32       `db:"expected_key_version" json:"expected_key_version"`
-	ExpectedPriorBlobSizeBytes  pgtype.Int8 `db:"expected_prior_blob_size_bytes" json:"expected_prior_blob_size_bytes"`
+	ContentHash                   pgtype.Text `db:"content_hash" json:"content_hash"`
+	PlaintextSize                 pgtype.Int8 `db:"plaintext_size" json:"plaintext_size"`
+	ID                            pgtype.UUID `db:"id" json:"id"`
+	ExpectedBlobKey               string      `db:"expected_blob_key" json:"expected_blob_key"`
+	ExpectedWrappedDataKey        []byte      `db:"expected_wrapped_data_key" json:"expected_wrapped_data_key"`
+	ExpectedEncryptionAlgorithm   string      `db:"expected_encryption_algorithm" json:"expected_encryption_algorithm"`
+	ExpectedKeyVersion            int32       `db:"expected_key_version" json:"expected_key_version"`
+	ExpectedPriorContentHash      pgtype.Text `db:"expected_prior_content_hash" json:"expected_prior_content_hash"`
+	ExpectedPriorBlobSizeBytes    pgtype.Int8 `db:"expected_prior_blob_size_bytes" json:"expected_prior_blob_size_bytes"`
+	ExpectedSegmentedIdentityHash pgtype.Text `db:"expected_segmented_identity_hash" json:"expected_segmented_identity_hash"`
+	ExpectedSegmentedIdentitySize pgtype.Int8 `db:"expected_segmented_identity_size" json:"expected_segmented_identity_size"`
+	ExpectedContentRevision       int64       `db:"content_revision" json:"-"`
 }
 
 func (q *Queries) CompareAndSwapContentIdentity(ctx context.Context, arg CompareAndSwapContentIdentityParams) (int64, error) {
@@ -44,7 +53,11 @@ func (q *Queries) CompareAndSwapContentIdentity(ctx context.Context, arg Compare
 		arg.ExpectedWrappedDataKey,
 		arg.ExpectedEncryptionAlgorithm,
 		arg.ExpectedKeyVersion,
+		arg.ExpectedPriorContentHash,
 		arg.ExpectedPriorBlobSizeBytes,
+		arg.ExpectedSegmentedIdentityHash,
+		arg.ExpectedSegmentedIdentitySize,
+		arg.ExpectedContentRevision,
 	)
 	if err != nil {
 		return 0, err
@@ -60,12 +73,20 @@ SET blob_key = $1,
     key_version = $4,
     content_hash = $5,
     blob_size_bytes = $6,
+    content_revision = $7,
+    segmented_identity_hash = NULL,
+    segmented_identity_size = NULL,
     updated_at = now()
-WHERE id = $7
-  AND blob_key = $8
-  AND wrapped_data_key = $9
-  AND encryption_algorithm = $10
-  AND key_version = $11
+WHERE id = $8
+  AND blob_key = $9
+  AND wrapped_data_key = $10
+  AND encryption_algorithm = $11
+  AND key_version = $12
+  AND content_revision = $13
+  AND content_hash IS NOT DISTINCT FROM $14::text
+  AND blob_size_bytes IS NOT DISTINCT FROM $15::bigint
+  AND segmented_identity_hash IS NOT DISTINCT FROM $16::text
+  AND segmented_identity_size IS NOT DISTINCT FROM $17::bigint
 RETURNING id, owner_id, local_id, title, description, visibility, model_provider,
     model_name, harness_version, session_start, session_end, turn_count, token_count,
     blob_key, blob_size_bytes, schema_version, published_at, updated_at, parent_session_id,
@@ -80,21 +101,30 @@ RETURNING id, owner_id, local_id, title, description, visibility, model_provider
     m6_lines_survived, m6_lines_total, m7_spec_word_count, m7_spec_has_examples,
     m7_spec_has_constraints, computed_at, compute_version, content_hash, license_id,
     wrapped_data_key, encryption_algorithm, key_version, accepted_request_operation_fingerprint, session_origin,
-    input_submission_count, root_session_id, session_purpose, session_relationships
+    input_submission_count, root_session_id, session_purpose, session_relationships,
+    publish_metadata_key, publish_metadata_hash, publish_metadata_size,
+    conversation_turn_count, displayed_turn_count,
+    content_revision, segmented_identity_hash, segmented_identity_size, content_state
 `
 
 type CompareAndSwapTranscriptBlobParams struct {
-	BlobKey                     string      `db:"blob_key" json:"blob_key"`
-	WrappedDataKey              []byte      `db:"wrapped_data_key" json:"wrapped_data_key"`
-	EncryptionAlgorithm         string      `db:"encryption_algorithm" json:"encryption_algorithm"`
-	KeyVersion                  int32       `db:"key_version" json:"key_version"`
-	ContentHash                 pgtype.Text `db:"content_hash" json:"content_hash"`
-	PlaintextSize               pgtype.Int8 `db:"plaintext_size" json:"plaintext_size"`
-	ID                          pgtype.UUID `db:"id" json:"id"`
-	ExpectedBlobKey             string      `db:"expected_blob_key" json:"expected_blob_key"`
-	ExpectedWrappedDataKey      []byte      `db:"expected_wrapped_data_key" json:"expected_wrapped_data_key"`
-	ExpectedEncryptionAlgorithm string      `db:"expected_encryption_algorithm" json:"expected_encryption_algorithm"`
-	ExpectedKeyVersion          int32       `db:"expected_key_version" json:"expected_key_version"`
+	BlobKey                       string      `db:"blob_key" json:"blob_key"`
+	WrappedDataKey                []byte      `db:"wrapped_data_key" json:"wrapped_data_key"`
+	EncryptionAlgorithm           string      `db:"encryption_algorithm" json:"encryption_algorithm"`
+	KeyVersion                    int32       `db:"key_version" json:"key_version"`
+	ContentHash                   pgtype.Text `db:"content_hash" json:"content_hash"`
+	PlaintextSize                 pgtype.Int8 `db:"plaintext_size" json:"plaintext_size"`
+	ContentRevision               int64       `db:"content_revision" json:"-"`
+	ID                            pgtype.UUID `db:"id" json:"id"`
+	ExpectedBlobKey               string      `db:"expected_blob_key" json:"expected_blob_key"`
+	ExpectedWrappedDataKey        []byte      `db:"expected_wrapped_data_key" json:"expected_wrapped_data_key"`
+	ExpectedEncryptionAlgorithm   string      `db:"expected_encryption_algorithm" json:"expected_encryption_algorithm"`
+	ExpectedKeyVersion            int32       `db:"expected_key_version" json:"expected_key_version"`
+	ExpectedContentRevision       int64       `db:"content_revision" json:"-"`
+	ExpectedContentHash           pgtype.Text `db:"expected_content_hash" json:"expected_content_hash"`
+	ExpectedBlobSizeBytes         pgtype.Int8 `db:"expected_blob_size_bytes" json:"expected_blob_size_bytes"`
+	ExpectedSegmentedIdentityHash pgtype.Text `db:"expected_segmented_identity_hash" json:"expected_segmented_identity_hash"`
+	ExpectedSegmentedIdentitySize pgtype.Int8 `db:"expected_segmented_identity_size" json:"expected_segmented_identity_size"`
 }
 
 func (q *Queries) CompareAndSwapTranscriptBlob(ctx context.Context, arg CompareAndSwapTranscriptBlobParams) (Transcript, error) {
@@ -105,11 +135,17 @@ func (q *Queries) CompareAndSwapTranscriptBlob(ctx context.Context, arg CompareA
 		arg.KeyVersion,
 		arg.ContentHash,
 		arg.PlaintextSize,
+		arg.ContentRevision,
 		arg.ID,
 		arg.ExpectedBlobKey,
 		arg.ExpectedWrappedDataKey,
 		arg.ExpectedEncryptionAlgorithm,
 		arg.ExpectedKeyVersion,
+		arg.ExpectedContentRevision,
+		arg.ExpectedContentHash,
+		arg.ExpectedBlobSizeBytes,
+		arg.ExpectedSegmentedIdentityHash,
+		arg.ExpectedSegmentedIdentitySize,
 	)
 	var i Transcript
 	err := row.Scan(
@@ -187,6 +223,15 @@ func (q *Queries) CompareAndSwapTranscriptBlob(ctx context.Context, arg CompareA
 		&i.RootSessionID,
 		&i.SessionPurpose,
 		&i.SessionRelationships,
+		&i.PublishMetadataKey,
+		&i.PublishMetadataHash,
+		&i.PublishMetadataSize,
+		&i.ConversationTurnCount,
+		&i.DisplayedTurnCount,
+		&i.ContentRevision,
+		&i.SegmentedIdentityHash,
+		&i.SegmentedIdentitySize,
+		&i.ContentState,
 	)
 	return i, err
 }
@@ -235,13 +280,38 @@ FROM transcripts t
 LEFT JOIN transcript_shares ts
     ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
 LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
-WHERE t.owner_id = $1 OR gm.user_id = $1
+WHERE (t.owner_id = $1 OR gm.user_id = $1)
+  AND t.content_state <> 'unavailable'
 `
 
 // Returns PullListResponse.Total, mirroring
 // ListPullableTranscripts's predicate exactly.
 func (q *Queries) CountPullableTranscripts(ctx context.Context, userID pgtype.UUID) (int64, error) {
 	row := q.db.QueryRow(ctx, countPullableTranscripts, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countPullableTranscriptsInCollective = `-- name: CountPullableTranscriptsInCollective :one
+SELECT COUNT(DISTINCT t.id)
+FROM transcripts t
+JOIN transcript_shares ts
+    ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
+JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
+WHERE ts.group_id = ANY($2::uuid[])
+  AND t.content_state <> 'unavailable'
+`
+
+type CountPullableTranscriptsInCollectiveParams struct {
+	UserID      pgtype.UUID   `db:"user_id" json:"user_id"`
+	Collectives []pgtype.UUID `db:"collectives" json:"collectives"`
+}
+
+// Returns PullListResponse.Total for the collectives filter, mirroring
+// ListPullableTranscriptsInCollective's predicate exactly.
+func (q *Queries) CountPullableTranscriptsInCollective(ctx context.Context, arg CountPullableTranscriptsInCollectiveParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countPullableTranscriptsInCollective, arg.UserID, arg.Collectives)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -281,14 +351,21 @@ func (q *Queries) CountTranscriptAnnotations(ctx context.Context, transcriptID p
 const deleteTranscriptReturningDescriptor = `-- name: DeleteTranscriptReturningDescriptor :one
 DELETE FROM transcripts
 WHERE id = $1
-RETURNING blob_key, wrapped_data_key, encryption_algorithm, key_version
+RETURNING blob_key, wrapped_data_key, encryption_algorithm, key_version,
+    publish_metadata_key, publish_metadata_hash, publish_metadata_size,
+    conversation_turn_count, displayed_turn_count
 `
 
 type DeleteTranscriptReturningDescriptorRow struct {
-	BlobKey             string `db:"blob_key" json:"blob_key"`
-	WrappedDataKey      []byte `db:"wrapped_data_key" json:"wrapped_data_key"`
-	EncryptionAlgorithm string `db:"encryption_algorithm" json:"encryption_algorithm"`
-	KeyVersion          int32  `db:"key_version" json:"key_version"`
+	BlobKey               string      `db:"blob_key" json:"blob_key"`
+	WrappedDataKey        []byte      `db:"wrapped_data_key" json:"wrapped_data_key"`
+	EncryptionAlgorithm   string      `db:"encryption_algorithm" json:"encryption_algorithm"`
+	KeyVersion            int32       `db:"key_version" json:"key_version"`
+	PublishMetadataKey    pgtype.Text `db:"publish_metadata_key" json:"publish_metadata_key"`
+	PublishMetadataHash   pgtype.Text `db:"publish_metadata_hash" json:"publish_metadata_hash"`
+	PublishMetadataSize   pgtype.Int8 `db:"publish_metadata_size" json:"publish_metadata_size"`
+	ConversationTurnCount pgtype.Int8 `db:"conversation_turn_count" json:"conversation_turn_count"`
+	DisplayedTurnCount    pgtype.Int8 `db:"displayed_turn_count" json:"displayed_turn_count"`
 }
 
 func (q *Queries) DeleteTranscriptReturningDescriptor(ctx context.Context, id pgtype.UUID) (DeleteTranscriptReturningDescriptorRow, error) {
@@ -299,12 +376,17 @@ func (q *Queries) DeleteTranscriptReturningDescriptor(ctx context.Context, id pg
 		&i.WrappedDataKey,
 		&i.EncryptionAlgorithm,
 		&i.KeyVersion,
+		&i.PublishMetadataKey,
+		&i.PublishMetadataHash,
+		&i.PublishMetadataSize,
+		&i.ConversationTurnCount,
+		&i.DisplayedTurnCount,
 	)
 	return i, err
 }
 
 const listPullableTranscripts = `-- name: ListPullableTranscripts :many
-SELECT DISTINCT t.id, t.local_id, t.owner_id, u.github_username AS owner_username,
+SELECT DISTINCT t.id, t.local_id, t.owner_id,
        t.title, t.model_provider, t.project_name, t.visibility, t.schema_version,
        t.published_at, t.updated_at, t.content_hash, t.license_id,
         (SELECT COUNT(*) FROM annotations a
@@ -320,11 +402,11 @@ SELECT DISTINCT t.id, t.local_id, t.owner_id, u.github_username AS owner_usernam
                     AND ta.transcript_id = t.id
               )) AS annotation_count
 FROM transcripts t
-JOIN users u ON u.id = t.owner_id
 LEFT JOIN transcript_shares ts
     ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
 LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
-WHERE t.owner_id = $1 OR gm.user_id = $1
+WHERE (t.owner_id = $1 OR gm.user_id = $1)
+  AND t.content_state <> 'unavailable'
 ORDER BY t.published_at DESC, t.id
 LIMIT $2 OFFSET $3
 `
@@ -339,7 +421,6 @@ type ListPullableTranscriptsRow struct {
 	ID              pgtype.UUID        `db:"id" json:"id"`
 	LocalID         string             `db:"local_id" json:"local_id"`
 	OwnerID         pgtype.UUID        `db:"owner_id" json:"owner_id"`
-	OwnerUsername   string             `db:"owner_username" json:"owner_username"`
 	Title           pgtype.Text        `db:"title" json:"title"`
 	ModelProvider   string             `db:"model_provider" json:"model_provider"`
 	ProjectName     pgtype.Text        `db:"project_name" json:"project_name"`
@@ -352,17 +433,21 @@ type ListPullableTranscriptsRow struct {
 	AnnotationCount int64              `db:"annotation_count" json:"annotation_count"`
 }
 
+// A transcript whose stored content is unavailable is not listed: every pull
+// read of it answers 404, so listing it would offer a row that cannot be
+// fetched. The count and the collective queries below apply the same filter.
 // Returns the full rows the requester may pull, encoding the
 // canPullTranscript policy's two surviving clauses (owner OR group-shared with an
 // APPROVED share to a group the requester is a member of). Public visibility and
 // collective-owner preview are DELIBERATELY excluded (pull policy is narrower than
 // canViewTranscript). This projects every column pullTranscriptInfo needs —
-// including content_hash, the owner's github_username (users join), and a
-// per-row annotation count (correlated subquery keyed on transcript UUID, matching
-// CountTranscriptAnnotations) — in ONE query per page, so the list handler does
-// not issue separate per-row transcript, content-hash, annotation-count, or owner
-// lookups. Together with the count query, listing takes two database round trips
-// instead of scaling with page size. Offset pagination (MVP). Newest-first by
+// including content_hash and a per-row annotation count (correlated subquery
+// keyed on transcript UUID, matching CountTranscriptAnnotations) — in ONE query
+// per page, so the list handler does not issue separate per-row transcript,
+// content-hash, or annotation-count lookups. The owner is owner_id only; the
+// handler resolves every owner on the page in one ListPublicOwnersForViewer
+// read. Together with the count query and that read, listing takes three
+// database round trips instead of scaling with page size. Offset pagination (MVP). Newest-first by
 // published_at for stable listing.
 func (q *Queries) ListPullableTranscripts(ctx context.Context, arg ListPullableTranscriptsParams) ([]ListPullableTranscriptsRow, error) {
 	rows, err := q.db.Query(ctx, listPullableTranscripts, arg.UserID, arg.Limit, arg.Offset)
@@ -377,7 +462,6 @@ func (q *Queries) ListPullableTranscripts(ctx context.Context, arg ListPullableT
 			&i.ID,
 			&i.LocalID,
 			&i.OwnerID,
-			&i.OwnerUsername,
 			&i.Title,
 			&i.ModelProvider,
 			&i.ProjectName,
@@ -446,8 +530,106 @@ func (q *Queries) ListPullableTranscriptsByIDs(ctx context.Context, arg ListPull
 	return items, nil
 }
 
+const listPullableTranscriptsInCollective = `-- name: ListPullableTranscriptsInCollective :many
+SELECT DISTINCT t.id, t.local_id, t.owner_id,
+       t.title, t.model_provider, t.project_name, t.visibility, t.schema_version,
+       t.published_at, t.updated_at, t.content_hash, t.license_id,
+        (SELECT COUNT(*) FROM annotations a
+            WHERE a.target_transcript_id = t.id
+               OR (a.owner_id = t.owner_id AND (
+                   a.session_id = t.local_id
+                   OR a.entry_session_id = t.local_id
+                 ))
+               OR EXISTS (
+                   SELECT 1 FROM transcript_associations ta
+                   WHERE ta.owner_id = a.owner_id
+                     AND ta.association_id = a.target_association_id
+                     AND ta.transcript_id = t.id
+               )) AS annotation_count
+FROM transcripts t
+JOIN transcript_shares ts
+    ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
+JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
+WHERE ts.group_id = ANY($2::uuid[])
+  AND t.content_state <> 'unavailable'
+ORDER BY t.published_at DESC, t.id
+LIMIT $4 OFFSET $3
+`
+
+type ListPullableTranscriptsInCollectiveParams struct {
+	UserID      pgtype.UUID   `db:"user_id" json:"user_id"`
+	Collectives []pgtype.UUID `db:"collectives" json:"collectives"`
+	PageOffset  int32         `db:"page_offset" json:"page_offset"`
+	PageLimit   int32         `db:"page_limit" json:"page_limit"`
+}
+
+type ListPullableTranscriptsInCollectiveRow struct {
+	ID              pgtype.UUID        `db:"id" json:"id"`
+	LocalID         string             `db:"local_id" json:"local_id"`
+	OwnerID         pgtype.UUID        `db:"owner_id" json:"owner_id"`
+	Title           pgtype.Text        `db:"title" json:"title"`
+	ModelProvider   string             `db:"model_provider" json:"model_provider"`
+	ProjectName     pgtype.Text        `db:"project_name" json:"project_name"`
+	Visibility      string             `db:"visibility" json:"visibility"`
+	SchemaVersion   string             `db:"schema_version" json:"schema_version"`
+	PublishedAt     pgtype.Timestamptz `db:"published_at" json:"published_at"`
+	UpdatedAt       pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
+	ContentHash     pgtype.Text        `db:"content_hash" json:"content_hash"`
+	LicenseID       pgtype.Text        `db:"license_id" json:"license_id"`
+	AnnotationCount int64              `db:"annotation_count" json:"annotation_count"`
+}
+
+// Returns the rows the requester may pull FROM ONE OR MORE COLLECTIVES: a
+// transcript with an approved share into any listed collective where the
+// requester is a member. Narrower than ListPullableTranscripts: the owner clause
+// is deliberately absent, so a transcript the requester owns but never shared
+// with a listed collective is NOT returned. Public visibility and
+// collective-owner preview stay excluded, matching the pull policy. The
+// group_members inner join enforces membership, so a collective the requester is
+// not in contributes no rows and no error (no membership or existence oracle).
+// Projects the same columns as ListPullableTranscripts, including the per-row
+// annotation count, newest-first, offset pagination.
+func (q *Queries) ListPullableTranscriptsInCollective(ctx context.Context, arg ListPullableTranscriptsInCollectiveParams) ([]ListPullableTranscriptsInCollectiveRow, error) {
+	rows, err := q.db.Query(ctx, listPullableTranscriptsInCollective,
+		arg.UserID,
+		arg.Collectives,
+		arg.PageOffset,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPullableTranscriptsInCollectiveRow{}
+	for rows.Next() {
+		var i ListPullableTranscriptsInCollectiveRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.LocalID,
+			&i.OwnerID,
+			&i.Title,
+			&i.ModelProvider,
+			&i.ProjectName,
+			&i.Visibility,
+			&i.SchemaVersion,
+			&i.PublishedAt,
+			&i.UpdatedAt,
+			&i.ContentHash,
+			&i.LicenseID,
+			&i.AnnotationCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTranscriptDescriptorsForRewrap = `-- name: ListTranscriptDescriptorsForRewrap :many
-SELECT id, blob_key, wrapped_data_key, encryption_algorithm, key_version
+SELECT id, owner_id, local_id, blob_key, wrapped_data_key, encryption_algorithm, key_version
 FROM transcripts
 WHERE key_version < $1
   AND (key_version > $2
@@ -465,6 +647,8 @@ type ListTranscriptDescriptorsForRewrapParams struct {
 
 type ListTranscriptDescriptorsForRewrapRow struct {
 	ID                  pgtype.UUID `db:"id" json:"id"`
+	OwnerID             pgtype.UUID `db:"owner_id" json:"owner_id"`
+	LocalID             string      `db:"local_id" json:"local_id"`
 	BlobKey             string      `db:"blob_key" json:"blob_key"`
 	WrappedDataKey      []byte      `db:"wrapped_data_key" json:"wrapped_data_key"`
 	EncryptionAlgorithm string      `db:"encryption_algorithm" json:"encryption_algorithm"`
@@ -487,6 +671,8 @@ func (q *Queries) ListTranscriptDescriptorsForRewrap(ctx context.Context, arg Li
 		var i ListTranscriptDescriptorsForRewrapRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.OwnerID,
+			&i.LocalID,
 			&i.BlobKey,
 			&i.WrappedDataKey,
 			&i.EncryptionAlgorithm,
@@ -503,19 +689,27 @@ func (q *Queries) ListTranscriptDescriptorsForRewrap(ctx context.Context, arg Li
 }
 
 const listTranscriptsMissingContentHash = `-- name: ListTranscriptsMissingContentHash :many
-SELECT id, blob_key, wrapped_data_key, encryption_algorithm, key_version, blob_size_bytes
+SELECT id, owner_id, local_id, blob_key, wrapped_data_key, encryption_algorithm,
+       key_version, blob_size_bytes, content_hash, content_revision,
+       segmented_identity_hash, segmented_identity_size
 FROM transcripts
 WHERE content_hash IS NULL
 ORDER BY published_at ASC, id
 `
 
 type ListTranscriptsMissingContentHashRow struct {
-	ID                  pgtype.UUID `db:"id" json:"id"`
-	BlobKey             string      `db:"blob_key" json:"blob_key"`
-	WrappedDataKey      []byte      `db:"wrapped_data_key" json:"wrapped_data_key"`
-	EncryptionAlgorithm string      `db:"encryption_algorithm" json:"encryption_algorithm"`
-	KeyVersion          int32       `db:"key_version" json:"key_version"`
-	BlobSizeBytes       pgtype.Int8 `db:"blob_size_bytes" json:"blob_size_bytes"`
+	ID                    pgtype.UUID `db:"id" json:"id"`
+	OwnerID               pgtype.UUID `db:"owner_id" json:"owner_id"`
+	LocalID               string      `db:"local_id" json:"local_id"`
+	BlobKey               string      `db:"blob_key" json:"blob_key"`
+	WrappedDataKey        []byte      `db:"wrapped_data_key" json:"wrapped_data_key"`
+	EncryptionAlgorithm   string      `db:"encryption_algorithm" json:"encryption_algorithm"`
+	KeyVersion            int32       `db:"key_version" json:"key_version"`
+	BlobSizeBytes         pgtype.Int8 `db:"blob_size_bytes" json:"blob_size_bytes"`
+	ContentHash           pgtype.Text `db:"content_hash" json:"content_hash"`
+	ContentRevision       int64       `db:"content_revision" json:"-"`
+	SegmentedIdentityHash pgtype.Text `db:"segmented_identity_hash" json:"-"`
+	SegmentedIdentitySize pgtype.Int8 `db:"segmented_identity_size" json:"-"`
 }
 
 // Returns the complete immutable descriptor and nullable prior plaintext size
@@ -531,11 +725,17 @@ func (q *Queries) ListTranscriptsMissingContentHash(ctx context.Context) ([]List
 		var i ListTranscriptsMissingContentHashRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.OwnerID,
+			&i.LocalID,
 			&i.BlobKey,
 			&i.WrappedDataKey,
 			&i.EncryptionAlgorithm,
 			&i.KeyVersion,
 			&i.BlobSizeBytes,
+			&i.ContentHash,
+			&i.ContentRevision,
+			&i.SegmentedIdentityHash,
+			&i.SegmentedIdentitySize,
 		); err != nil {
 			return nil, err
 		}

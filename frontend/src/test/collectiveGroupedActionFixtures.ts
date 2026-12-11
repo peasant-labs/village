@@ -7,8 +7,8 @@ import { assertExactKeys, assertNamesMatch } from "@/test/fixtureAssertions";
 import { memberUUID } from "@/test/groupedHelperMountFixtures";
 import { ordinaryOwnerUUID } from "@/test/groupedHelperSurfaceFixtures";
 import { GROUPED_TOP_LEVEL_PAGE_SIZE } from "@/lib/queries/helperGroups";
-import type { ContributableTranscript } from "@/lib/contribute/types";
 import type { PendingShare } from "@/lib/review/types";
+import { profileOwner } from "@/test/publicOwnerFixture";
 
 /**
  * Typed loader for `src/testdata/collective-grouped-actions.yaml`.
@@ -23,7 +23,7 @@ import type { PendingShare } from "@/lib/review/types";
 
 export const GROUP_KEYS = ["owner", "other", "context"] as const;
 export type GroupKey = (typeof GROUP_KEYS)[number];
-export type ActionSurface = "browse" | "contribute" | "review";
+export type ActionSurface = "browse" | "review";
 
 export interface MemberSpec {
   name: string;
@@ -109,14 +109,11 @@ export interface CollectiveGroupedActionFixtures {
 
 const REQUIRED_CASES = [
   "browse-renders-the-group-under-its-owner-row",
-  "contribute-selects-one-helper-only",
-  "contribute-context-container-is-not-selectable",
   "review-selects-one-helper-only",
   "review-other-owner-group-remains-independent",
 ];
 
 const REQUIRED_OVERLAP_CASES = [
-  "contribute-overlapping-identity-counts-once",
   "review-overlapping-identity-counts-once",
 ];
 
@@ -124,9 +121,6 @@ const REQUIRED_FALLBACK_CASES = [
   "browse-empty-flat-mounts-helper-only-context",
   "browse-grouped-owner-absent-from-flat-mounts-its-group",
   "browse-grouped-owner-in-flat-mounts-its-group-once",
-  "contribute-empty-flat-mounts-helper-only-context",
-  "contribute-grouped-owner-absent-from-flat-mounts-its-group",
-  "contribute-grouped-owner-in-tree-mounts-its-group-once",
   "review-empty-flat-mounts-helper-only-context",
   "review-grouped-owner-absent-from-flat-mounts-its-group",
   "review-grouped-owner-in-tree-mounts-its-group-once",
@@ -134,12 +128,10 @@ const REQUIRED_FALLBACK_CASES = [
 
 const REQUIRED_CONTINUATION_CASES = [
   "browse-continuation-reaches-later-owner-group",
-  "contribute-continuation-reaches-later-owner-group",
   "review-continuation-reaches-later-owner-group",
 ];
 
 const REQUIRED_CONNECTOR_CASES = [
-  "contribute-disclosure-mounts-the-canonical-tree",
   "review-disclosure-mounts-the-canonical-tree",
 ];
 
@@ -228,7 +220,7 @@ export function loadCollectiveGroupedActionFixtures(): CollectiveGroupedActionFi
     for (const field of Object.keys(value)) {
       if (!allowedFields.has(field)) fail(`${where} "${name}"`, `states an unknown field "${field}"`);
     }
-    if (value.surface !== "contribute" && value.surface !== "review" && value.surface !== "browse") {
+    if (value.surface !== "review" && value.surface !== "browse") {
       fail(`${where} "${name}"`, `states an unknown surface "${String(value.surface)}"`);
     }
     if (!value.why?.trim()) fail(`${where} "${name}"`, "states no reason it exists");
@@ -279,7 +271,7 @@ export function loadCollectiveGroupedActionFixtures(): CollectiveGroupedActionFi
     for (const field of Object.keys(value)) {
       if (!FALLBACK_FIELDS.has(field)) fail(`fallback case "${name}"`, `states an unknown field "${field}"`);
     }
-    if (value.surface !== "contribute" && value.surface !== "review" && value.surface !== "browse") {
+    if (value.surface !== "review" && value.surface !== "browse") {
       fail(`fallback case "${name}"`, `states an unknown surface "${String(value.surface)}"`);
     }
     if (!value.why?.trim()) fail(`fallback case "${name}"`, "states no reason it exists");
@@ -316,7 +308,7 @@ export function loadCollectiveGroupedActionFixtures(): CollectiveGroupedActionFi
     for (const field of Object.keys(value)) {
       if (!CONTINUATION_FIELDS.has(field)) fail(`continuation case "${name}"`, `states an unknown field "${field}"`);
     }
-    if (value.surface !== "contribute" && value.surface !== "review" && value.surface !== "browse") {
+    if (value.surface !== "review" && value.surface !== "browse") {
       fail(`continuation case "${name}"`, `states an unknown surface "${String(value.surface)}"`);
     }
     if (!value.why?.trim()) fail(`continuation case "${name}"`, "states no reason it exists");
@@ -420,6 +412,9 @@ export function loadCollectiveGroupedActionFixtures(): CollectiveGroupedActionFi
   };
 }
 
+/** The owner of every declared row, as the server names them to the viewer. */
+const ROW_OWNER = profileOwner({ id: "30000000-0000-4000-8000-000000000010", github_username: "member-owner" });
+
 /** The published display row for one declared member. */
 export function memberItem(label: string, title: string, surface: ActionSurface, groupKey: GroupKey): VillageSessionListItem {
   const id = memberUUID(label);
@@ -427,56 +422,37 @@ export function memberItem(label: string, title: string, surface: ActionSurface,
   const session = makeTranscriptFixture({
     id,
     local_id: localID,
-    owner_id: `30000000-0000-4000-8000-${String(GROUP_KEYS.indexOf(groupKey) + 1).padStart(12, "0")}`,
     title,
     project_hash: "a".repeat(64),
     project_name: "peasant",
     project_display_name: "peasant",
     parent_session_id: null,
+    parent_transcript_id: null,
     session_origin: "user",
   });
+  const owner = profileOwner({
+    id: `30000000-0000-4000-8000-${String(GROUP_KEYS.indexOf(groupKey) + 1).padStart(12, "0")}`,
+    github_username: "member-owner",
+  });
   if (surface === "browse") {
-    return { kind: "transcript", transcript: { session } } as VillageSessionListItem;
-  }
-  if (surface === "contribute") {
-    return {
-      kind: "transcript",
-      transcript: {
-        session,
-        contributable: {
-          id,
-          local_id: localID,
-          title,
-          visibility: session.visibility,
-          project_hash: session.project_hash,
-          project_display_name: session.project_display_name,
-          project_name_source: session.project_name_source,
-          git_branch: session.git_branch,
-          parent_session_id: session.parent_session_id,
-          session_origin: session.session_origin,
-          model_provider: session.model_provider,
-          published_at: session.published_at,
-          already_shared: false,
-        },
-      },
-    } as VillageSessionListItem;
+    return { kind: "transcript", transcript: { owner, session } } as VillageSessionListItem;
   }
   return {
     kind: "transcript",
     transcript: {
+      owner,
       session,
       pending: {
         transcript_id: id,
         title,
         model_provider: session.model_provider,
-        owner_id: session.owner_id,
+        owner,
         local_id: localID,
         parent_session_id: session.parent_session_id,
+        parent_transcript_id: null,
         project_hash: session.project_hash,
         project_name: session.project_name,
         branch: session.git_branch,
-        owner_username: "member-owner",
-        owner_is_discoverable: true,
         shared_at: "2026-09-01T10:00:00Z",
       },
     },
@@ -498,62 +474,22 @@ function rowSpec(fixtures: CollectiveGroupedActionFixtures, name: string): RowSp
   return row;
 }
 
-/** One flat contributable row for a declared row identity. */
-function contributableRow(
-  fixtures: CollectiveGroupedActionFixtures,
-  row: RowSpec,
-): ContributableTranscript {
-  return {
-    id: row.id,
-    local_id: row.local_id,
-    title: row.title,
-    visibility: "public",
-    project_hash: fixtures.projectHash,
-    project_display_name: fixtures.projectName,
-    project_name_source: "consented",
-    git_branch: "main",
-    parent_session_id: null,
-    session_origin: "user",
-    model_provider: "claude-code",
-    published_at: "2026-09-01T10:00:00Z",
-    already_shared: false,
-  };
-}
-
-/** The flat tree rows the route renders under its project/branch fold.
- *
- * The flat route is the SAME submission set the grouped view nests, so the
- * helper members appear here too — as ordinary rows, exactly as they did before
- * the grouping existed. The grouped read only adds the disclosure that hangs
- * them off their owner. */
-export function flatContributeRows(fixtures: CollectiveGroupedActionFixtures): ContributableTranscript[] {
-  const owned = fixtures.rows.map((row) => contributableRow(fixtures, row));
-  const members = GROUP_KEYS.flatMap((key) =>
-    fixtures.members[key].map((member) => {
-      const item = memberItem(member.name, member.title, "contribute", key);
-      return item.transcript!.contributable as ContributableTranscript;
-    }),
-  );
-  return [...owned, ...members];
-}
-
 /** One flat collective browse row for a declared row identity. */
 function collectiveBrowseRow(fixtures: CollectiveGroupedActionFixtures, row: RowSpec) {
   return {
     ...makeTranscriptFixture({
       id: row.id,
       local_id: row.local_id,
-      owner_id: "30000000-0000-4000-8000-000000000010",
       title: row.title,
       project_hash: fixtures.projectHash,
       project_name: fixtures.projectName,
       project_display_name: fixtures.projectName,
       parent_session_id: null,
+      parent_transcript_id: null,
       visibility: "shared",
     }),
-    owner_username: "member-owner",
-    owner_avatar_url: null,
-    owner_is_discoverable: true,
+    pull_requests: { count: 0, recent: [] },
+    owner: ROW_OWNER,
   };
 }
 
@@ -572,14 +508,13 @@ function pendingShareRow(
     transcript_id: row.id,
     title: row.title,
     model_provider: "claude-code",
-    owner_id: "30000000-0000-4000-8000-000000000010",
+    owner: ROW_OWNER,
     local_id: row.local_id,
     parent_session_id: null,
+    parent_transcript_id: null,
     project_hash: fixtures.projectHash,
     project_name: fixtures.projectName,
     branch: "main",
-    owner_username: "member-owner",
-    owner_is_discoverable: true,
     shared_at: "2026-09-01T10:00:00Z",
   };
 }
@@ -601,13 +536,6 @@ export function flatPendingRows(fixtures: CollectiveGroupedActionFixtures): Pend
  * is what decides whether the grouped content has a row to hang under, so a case
  * states exactly which of the two it is.
  */
-export function fallbackFlatContributeRows(
-  fixtures: CollectiveGroupedActionFixtures,
-  testCase: CollectiveFallbackCase,
-): ContributableTranscript[] {
-  return testCase.flat === "empty" ? [] : [contributableRow(fixtures, rowSpec(fixtures, testCase.row))];
-}
-
 export function fallbackFlatPendingRows(
   fixtures: CollectiveGroupedActionFixtures,
   testCase: CollectiveFallbackCase,
@@ -631,15 +559,16 @@ export function groupedOwnerItem(
   return {
     kind: "transcript",
     transcript: {
+      owner: ROW_OWNER,
       session: makeTranscriptFixture({
         id: row.id,
         local_id: row.local_id,
-        owner_id: "30000000-0000-4000-8000-000000000010",
         title: row.title,
         project_hash: fixtures.projectHash,
         project_name: fixtures.projectName,
         project_display_name: fixtures.projectName,
         parent_session_id: null,
+        parent_transcript_id: null,
       }),
     },
     helperGroups: groups.length > 0 ? [...groups] : undefined,
@@ -687,7 +616,7 @@ export interface GroupedPageShape {
   helperThreadTotal: number;
 }
 
-/** The `GET /groups/{id}?view=grouped` body carrying an explicit page. */
+/** The `GET /collectives/{id}?view=grouped` body carrying an explicit page. */
 export function groupedDetailPage(
   fixtures: CollectiveGroupedActionFixtures,
   page: GroupedPageShape,
@@ -697,7 +626,7 @@ export function groupedDetailPage(
       id: fixtures.groupId,
       name: "grouped actions collective",
       description: null,
-      created_by: "30000000-0000-4000-8000-000000000099",
+      creator: profileOwner({ id: "30000000-0000-4000-8000-000000000099", github_username: "collective-owner" }),
       created_at: "2026-01-01T00:00:00Z",
       updated_at: "2026-01-01T00:00:00Z",
       acceptance_mode: "curated",
@@ -713,6 +642,7 @@ export function groupedDetailPage(
       total_turns: 0,
       total_duration_ms: 0,
       total_tokens: 0,
+      pull_request_count: 0,
     },
     models: [],
     contributors: [],
@@ -723,7 +653,7 @@ export function groupedDetailPage(
   };
 }
 
-/** The `GET /groups/{id}?view=grouped` body: the flat collective metadata with
+/** The `GET /collectives/{id}?view=grouped` body: the flat collective metadata with
  *  only its transcript collection replaced by the grouped page. */
 export function groupedDetailPayload(
   fixtures: CollectiveGroupedActionFixtures,
@@ -782,15 +712,16 @@ function ordinaryGroupedOwner(
   return {
     kind: "transcript",
     transcript: {
+      owner: ROW_OWNER,
       session: makeTranscriptFixture({
         id: ordinaryOwnerUUID(index),
         local_id: `ses_ordinarygrouped${index}`,
-        owner_id: "30000000-0000-4000-8000-000000000010",
         title: `ordinary grouped owner ${index}`,
         project_hash: fixtures.projectHash,
         project_name: fixtures.projectName,
         project_display_name: fixtures.projectName,
         parent_session_id: null,
+        parent_transcript_id: null,
       }),
     },
   } as VillageSessionListItem;

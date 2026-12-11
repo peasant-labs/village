@@ -1,9 +1,11 @@
+import { VillageProjectNameSource } from "@peasant-labs/schema";
 import {
   assertNameSourceExhaustive,
   type GroupTranscript,
   type NameSource,
   type TranscriptRow,
 } from "@/lib/types";
+import { publicProfile, type PublicOwner, type PublicProfile } from "@/lib/publicOwner";
 
 /**
  * Format a model identifier into a human-readable name.
@@ -63,15 +65,15 @@ export function formatModelName(
  */
 export function describeNameSource(source: NameSource): string {
   switch (source) {
-    case "override":
+    case VillageProjectNameSource.Override:
       return "Renamed by the project owner";
-    case "consented":
+    case VillageProjectNameSource.Consented:
       return "From the transcript's stored project name";
-    case "remote":
+    case VillageProjectNameSource.Remote:
       return "From the transcript's git remote";
-    case "path":
+    case VillageProjectNameSource.Path:
       return "From the project's redacted local path";
-    case "privacy":
+    case VillageProjectNameSource.Privacy:
       return "Auto-generated from the project's privacy-safe identity";
     default:
       return assertNameSourceExhaustive(source);
@@ -141,8 +143,8 @@ export interface ProjectGroupingResult<T> {
 export function groupByProject<
   T extends {
     transcript: {
-      project_hash: string;
-      project_display_name: string;
+      project_hash: string | null;
+      project_display_name: string | null;
       published_at: string;
     };
   }
@@ -151,18 +153,17 @@ export function groupByProject<
   const malformed: T[] = [];
 
   for (const item of items) {
-    // Runtime data is not guaranteed by the TypeScript type: `project_hash`
-    // is typed `string` because the wire contract guarantees it, but a
-    // malformed or empty value can still arrive over the network if that
-    // guarantee is ever violated server-side. Checked defensively, never
-    // thrown — see this function's doc comment.
+    // A null hash is withheld (an anonymous owner, never on a person's own
+    // library); an empty one is a contract violation. Neither is a project,
+    // so both are reported apart rather than thrown -- see this function's
+    // doc comment.
     const hash = item.transcript.project_hash;
     if (!hash) {
       malformed.push(item);
       continue;
     }
     if (!groups.has(hash)) {
-      groups.set(hash, { displayName: item.transcript.project_display_name, items: [] });
+      groups.set(hash, { displayName: item.transcript.project_display_name ?? hash, items: [] });
     }
     groups.get(hash)!.items.push(item);
   }
@@ -230,26 +231,16 @@ export interface RepoGroup<T> {
   unattributed: boolean;
   transcripts: T[];
   transcriptCount: number;
-  /** Distinct contributor count (by owner id). */
+  /** Distinct contributors the viewer may identify (by profile id). */
   contributorCount: number;
+  /** Sessions whose owner is anonymous to the viewer. They carry no id, so
+   *  they are counted as sessions: how many people they belong to is unknown,
+   *  and merging them into one contributor would claim one person. */
+  anonymousSessionCount: number;
   totalTokens: number;
 }
 
 const UNATTRIBUTED_KEY = "__unattributed__";
-
-/**
- * A count shortened for a place that has room for a few characters, not a
- * number: `1.2K`, `3.4M`, and the plain number below a thousand.
- *
- * One function, because a collective states the same total in more than one
- * place -- a repository's roll-up and the row it rolls up -- and two spellings
- * of one number read as two different numbers.
- */
-export function formatCompact(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, "")}K`;
-  return n.toLocaleString();
-}
 
 /**
  * Total tokens for a transcript, preferring the stored `token_count` and
@@ -275,14 +266,14 @@ export function transcriptTokens(t: {
  */
 export function groupByRepo<
   T extends {
-    owner_id: string;
+    owner: PublicOwner;
     git_remote: string | null;
     project_name: string | null;
     // The remote-derived label ("host:owner/repo"), NOT the resolved
     // project identity — see the label-selection comment below for why
     // this axis must not read project_display_name. "" (never null) when
     // no remote is known — see the field's doc comment in @/lib/types.
-    project_remote_label: string;
+    project_remote_label: string | null;
     published_at: string;
     token_count: number | null;
     tokens_in: number | null;
@@ -312,7 +303,13 @@ export function groupByRepo<
           new Date(a.published_at).getTime()
       );
 
-      const contributors = new Set(groupItems.map((i) => i.owner_id));
+      const contributors = new Set(
+        groupItems.flatMap((i) => {
+          const profile = publicProfile(i.owner);
+          return profile ? [profile.id] : [];
+        }),
+      );
+      const anonymousSessionCount = groupItems.filter((i) => publicProfile(i.owner) === null).length;
       const totalTokens = groupItems.reduce(
         (sum, i) => sum + transcriptTokens(i),
         0
@@ -349,6 +346,7 @@ export function groupByRepo<
         transcripts: groupItems,
         transcriptCount: groupItems.length,
         contributorCount: contributors.size,
+        anonymousSessionCount,
         totalTokens,
       };
     }
@@ -363,46 +361,42 @@ export function groupByRepo<
 }
 
 /**
- * One collective-browse transcript as a transcript list reads it.
- *
- * The `/groups/{id}/transcripts` response carries the author flattened onto the
- * transcript (`owner_username`, `owner_avatar_url`, `owner_is_discoverable`)
- * rather than as a nested account, because a collective's browse page needs a
- * handle and an avatar and nothing else about that person. This lifts those
- * three fields back into the shape every transcript list draws, so the
- * collective's rows are the SAME rows as everywhere else and no account is
- * invented to make them fit.
+ * The heading for a project the server withheld (the owner is anonymous to
+ * the viewer), where a heading needs text. Anywhere a project is optional, a
+ * withheld one is simply not shown.
+ */
+export const HIDDEN_PROJECT_LABEL = "hidden project";
+
+/**
+ * One collective-browse transcript as a transcript list reads it: the
+ * transcript and the owner the server resolved for this viewer.
  */
 export function collectiveTranscriptRow(t: GroupTranscript): TranscriptRow {
-  return {
-    transcript: t,
-    owner: {
-      id: t.owner_id,
-      github_username: t.owner_username,
-      avatar_url: t.owner_avatar_url,
-      is_discoverable: t.owner_is_discoverable,
-    },
-  };
+  return { transcript: t, owner: t.owner };
 }
 
 /**
- * Resolves how a transcript author should be attributed in lists.
- * Returns `{ anonymous: true }` when the author has opted out of being
- * discoverable AND the viewer is not the author themselves; in that case
- * UI should render "anon" with no link or avatar lookup. Otherwise the
- * caller is responsible for rendering the handle/avatar as usual.
+ * How a transcript author is attributed: their username, or "anon".
+ *
+ * The server has already decided what this viewer may see, so this only
+ * renders it. An anonymous owner, an owner of a kind this app does not know,
+ * and a missing owner all read as "anon", with no profile to link or draw.
  */
-export function resolveAttribution(
-  owner: { id: string; github_username: string; is_discoverable?: boolean },
-  viewerId: string | undefined,
-  viewerIsPrivileged = false,
-): { anonymous: boolean; label: string } {
-  const anonymous =
-    owner.is_discoverable === false && owner.id !== viewerId && !viewerIsPrivileged;
-  return {
-    anonymous,
-    label: anonymous ? "anon" : owner.github_username,
-  };
+export function resolveAttribution(owner: PublicOwner | null | undefined): {
+  anonymous: boolean;
+  label: string;
+  profile: PublicProfile | null;
+} {
+  const profile = publicProfile(owner);
+  return profile
+    ? { anonymous: false, label: profile.username, profile }
+    : { anonymous: true, label: "anon", profile: null };
+}
+
+/** An owner as a handle: `@username`, or a bare "anon" that names nobody. */
+export function ownerHandle(owner: PublicOwner | null | undefined): string {
+  const attribution = resolveAttribution(owner);
+  return attribution.anonymous ? attribution.label : `@${attribution.label}`;
 }
 
 /**
@@ -427,4 +421,67 @@ export function visibilityTooltip(
     default:
       return visibility;
   }
+}
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+
+/**
+ * How long ago an ISO timestamp was, in the short words a list column has room
+ * for: `just now`, `12m ago`, `2h ago`, `yesterday`, `3d ago`, `last week`,
+ * `5w ago`, and past eight weeks the date itself.
+ *
+ * `now` is a parameter so a caller that renders a whole list reads one clock
+ * for every row, and so the rule can be tested without faking time. A value
+ * that does not parse states nothing (an empty string) rather than a wrong
+ * age; a timestamp in the future, which only a skewed clock produces, reads as
+ * `just now`.
+ */
+export function formatRelativeTime(iso: string, now: number = Date.now()): string {
+  const at = Date.parse(iso);
+  if (Number.isNaN(at)) return "";
+  const age = now - at;
+  if (age < MINUTE_MS) return "just now";
+  if (age < HOUR_MS) return `${Math.floor(age / MINUTE_MS)}m ago`;
+  if (age < DAY_MS) return `${Math.floor(age / HOUR_MS)}h ago`;
+  if (age < 2 * DAY_MS) return "yesterday";
+  if (age < 7 * DAY_MS) return `${Math.floor(age / DAY_MS)}d ago`;
+  if (age < 14 * DAY_MS) return "last week";
+  if (age < 56 * DAY_MS) return `${Math.floor(age / (7 * DAY_MS))}w ago`;
+  return new Date(at).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+/**
+ * A recorded duration for a summary line: whole hours once there is at least
+ * one (`31h`), whole minutes below that (`45m`), and `0m` for nothing. A total
+ * across many sessions is read at a glance, so it is rounded down rather than
+ * spelled to the second.
+ */
+export function formatRecordedDuration(ms: number): string {
+  if (!Number.isFinite(ms) || ms < MINUTE_MS) return "0m";
+  if (ms < HOUR_MS) return `${Math.floor(ms / MINUTE_MS)}m`;
+  return `${Math.floor(ms / HOUR_MS).toLocaleString("en-US")}h`;
+}
+
+/**
+ * How long an invitation has left, in the words a list column has room for:
+ * `expires today` inside the last day, `expires tomorrow`, then `expires in 12
+ * days`. A time already past reads `expired`, which only a list read just
+ * before the server dropped the row shows. A value that does not parse states
+ * nothing.
+ */
+export function formatExpiresIn(iso: string, now: number = Date.now()): string {
+  const at = Date.parse(iso);
+  if (Number.isNaN(at)) return "";
+  const left = at - now;
+  if (left <= 0) return "expired";
+  if (left < DAY_MS) return "expires today";
+  const days = Math.floor(left / DAY_MS);
+  return days === 1 ? "expires tomorrow" : `expires in ${days} days`;
 }

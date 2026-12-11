@@ -1,13 +1,17 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/peasant-labs/schema"
 
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 	"github.com/peasant-labs/village/backend/internal/promptattach"
@@ -64,19 +68,20 @@ func (h *Handler) CreateGroup(w http.ResponseWriter, r *http.Request) {
 		dataAccess = "members_only"
 	}
 
+	// An omitted, null, or empty linked_github_org all decode to "" and mean no
+	// organization, as on update.
 	linkedOrg := pgtype.Text{Valid: false}
 	if trimmed := strings.TrimSpace(req.LinkedGitHubOrg); trimmed != "" {
-		// Caller must currently have this org marked visible.
-		ok, err := h.queries.HasUserVisibleOrg(r.Context(), sqlc.HasUserVisibleOrgParams{
-			UserID: user.PgID(),
-			Lower:  trimmed,
-		})
+		// Caller must be a member of this org. Publishing it is not required:
+		// the link is a claim about membership, and membership is what the
+		// server holds (see org_membership.go).
+		ok, err := hasOrgMembership(r.Context(), h.queries, user.PgID(), trimmed)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "Failed to verify org membership")
 			return
 		}
 		if !ok {
-			writeError(w, http.StatusBadRequest, "You must have the GitHub organization marked visible to link this collective to it")
+			writeError(w, http.StatusBadRequest, "You must be a member of the GitHub organization to link this collective to it")
 			return
 		}
 		linkedOrg = pgtype.Text{String: trimmed, Valid: true}
@@ -95,14 +100,23 @@ func (h *Handler) CreateGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.queries.AddGroupMember(r.Context(), sqlc.AddGroupMemberParams{
+	if err := h.queries.AddGroupCreator(r.Context(), sqlc.AddGroupCreatorParams{
 		GroupID: group.ID,
 		UserID:  user.PgID(),
-		Role:    "owner",
-	})
+	}); err != nil {
+		writeError(w, http.StatusInternalServerError, "The collective was created, but you could not be recorded as its owner; retry the request")
+		return
+	}
 
-	writeJSON(w, http.StatusCreated, group)
+	response, err := collectiveWithItsCreator(r.Context(), h, user, group, groupCreatedBy)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "The collective was created, but its creator could not be shown; reload the collective")
+		return
+	}
+	writeJSON(w, http.StatusCreated, response)
 }
+
+func groupCreatedBy(g sqlc.Group) pgtype.UUID { return g.CreatedBy }
 
 func (h *Handler) ListGroups(w http.ResponseWriter, r *http.Request) {
 	user := GetUser(r.Context())
@@ -111,7 +125,12 @@ func (h *Handler) ListGroups(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Failed to list groups")
 		return
 	}
-	writeJSON(w, http.StatusOK, groups)
+	response, err := collectivesWithCreators(r.Context(), h, user, groups, func(g sqlc.ListUserGroupsRow) pgtype.UUID { return g.CreatedBy })
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Failed to resolve the creators of your collectives")
+		return
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 // ListVisibleGroups returns every collective the caller may see, whether or not
@@ -141,7 +160,12 @@ func (h *Handler) ListVisibleGroups(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Failed to list groups")
 		return
 	}
-	writeJSON(w, http.StatusOK, groups)
+	response, err := collectivesWithCreators(r.Context(), h, user, groups, func(g sqlc.ListVisibleGroupsRow) pgtype.UUID { return g.CreatedBy })
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Failed to resolve the creators of the visible collectives")
+		return
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 func (h *Handler) ListPublicGroups(w http.ResponseWriter, r *http.Request) {
@@ -149,6 +173,9 @@ func (h *Handler) ListPublicGroups(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Failed to list groups")
 		return
+	}
+	if groups == nil {
+		groups = []sqlc.ListAllGroupsRow{}
 	}
 	writeJSON(w, http.StatusOK, groups)
 }
@@ -247,7 +274,11 @@ func (h *Handler) GetGroup(w http.ResponseWriter, r *http.Request) {
 
 	group, err := h.queries.GetGroupByID(r.Context(), pgID)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Group not found")
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "Group not found")
+		} else {
+			writeError(w, http.StatusInternalServerError, "Collective metadata could not be loaded because its lookup failed. No metadata was returned; retry the request. If the failure persists, ask an operator to check database connectivity.")
+		}
 		return
 	}
 
@@ -265,30 +296,44 @@ func (h *Handler) GetGroup(w http.ResponseWriter, r *http.Request) {
 
 	canRead := canReadData(yourRole, group.DataAccess)
 
-	members, _ := h.queries.ListGroupMembers(r.Context(), sqlc.ListGroupMembersParams{
-		GroupID:       pgID,
-		ViewerIsOwner: yourRole == "owner",
-	})
+	people, err := h.collectivePeopleFor(r.Context(), user, pgID, yourRole == "owner")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Collective members could not be loaded because the roster or profile visibility lookup failed. No collective was returned; retry the request.")
+		return
+	}
 	stats, _ := h.queries.GetGroupTranscriptStats(r.Context(), pgID)
+	pullRequestCount, err := h.collectivePullRequestCountFor(r.Context(), user, pgID, canRead)
+	if err != nil {
+		// Refused rather than served as zero: the page would otherwise say the
+		// collective has no pull requests.
+		writeError(w, http.StatusInternalServerError, "Could not read the collective's pull requests; retry the request")
+		return
+	}
 	models, _ := h.queries.ListGroupModelBreakdown(r.Context(), pgID)
-	contributors, _ := h.queries.ListGroupContributors(r.Context(), sqlc.ListGroupContributorsParams{
-		GroupID:       pgID,
-		ViewerIsOwner: yourRole == "owner",
-	})
 
+	groupStats := schema.VillageCollectiveTranscriptStats{
+		TotalTranscripts: stats.TotalTranscripts, ContributorCount: stats.ContributorCount,
+		TotalTurns: stats.TotalTurns, TotalDurationMs: stats.TotalDurationMs, TotalTokens: stats.TotalTokens,
+		PullRequestCount: pullRequestCount,
+	}
+
+	groupRecord, err := collectiveWithItsCreator(r.Context(), h, user, group, groupCreatedBy)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Collective metadata could not be loaded because its creator could not be resolved. No metadata was returned; retry the request.")
+		return
+	}
 	resp := map[string]any{
-		"group":        group,
-		"members":      members,
-		"stats":        stats,
+		"group":        groupRecord,
+		"members":      people.Members,
+		"stats":        groupStats,
 		"models":       models,
-		"contributors": contributors,
+		"contributors": people.Contributors,
 		"can_read":     canRead,
 		"your_role":    yourRole,
 	}
 
 	if yourRole == "owner" {
-		pendingMembers, _ := h.queries.ListGroupPendingMembers(r.Context(), pgID)
-		resp["pending_members"] = pendingMembers
+		resp["pending_members"] = people.PendingMembers
 	}
 
 	// Only include transcripts if the caller can read data
@@ -306,9 +351,39 @@ func (h *Handler) GetGroup(w http.ResponseWriter, r *http.Request) {
 			Limit:   limit,
 			Offset:  offset,
 		})
+		ids := make([]pgtype.UUID, 0, len(transcriptRows))
+		for _, row := range transcriptRows {
+			ids = append(ids, row.ID)
+		}
+		summaries, err := h.pullRequestSummaries(r.Context(), user, ids)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "Could not read the pull requests of the collective's transcripts; retry the request")
+			return
+		}
+		ownerIDs := make([]pgtype.UUID, 0, len(transcriptRows))
+		for _, row := range transcriptRows {
+			ownerIDs = append(ownerIDs, row.OwnerID)
+		}
+		owners, err := h.resolvePublicOwners(r.Context(), user, ownerIDs)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "Could not read the owners of the collective's transcripts; retry the request")
+			return
+		}
+		stored := make([]sqlc.Transcript, 0, len(transcriptRows))
+		for _, row := range transcriptRows {
+			stored = append(stored, groupTranscriptStoredRow(row))
+		}
+		parents, err := h.resolveParentTranscriptsOf(r.Context(), user, stored)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "Could not resolve the parent sessions of the collective's transcripts; retry the request")
+			return
+		}
 		transcripts := make([]groupTranscriptResponse, 0, len(transcriptRows))
 		for _, row := range transcriptRows {
-			transcripts = append(transcripts, groupTranscriptFromRow(row))
+			transcript := groupTranscriptFromRow(row, owners.of(row.OwnerID))
+			transcript.transcriptResponse = transcript.transcriptResponse.withParent(parents.of(row.ID)).withholdRepository(transcript.Owner)
+			transcript.PullRequests = summaries[row.ID]
+			transcripts = append(transcripts, transcript)
 		}
 		resp["transcripts"] = transcripts
 	} else {
@@ -319,6 +394,10 @@ func (h *Handler) GetGroup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) UpdateGroup(w http.ResponseWriter, r *http.Request) {
+	h.mutateCollective(w, r, (*Handler).updateGroupLocked, false)
+}
+
+func (h *Handler) updateGroupLocked(w http.ResponseWriter, r *http.Request) {
 	user := GetUser(r.Context())
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
@@ -336,9 +415,13 @@ func (h *Handler) UpdateGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Every field is optional and an omitted one keeps its stored value, so the
+	// settings page can save one field at a time. Name and description are
+	// pointers for that reason: a nil pointer is "not sent", while a sent value
+	// is written as before (an empty description clears it).
 	var req struct {
-		Name                     string  `json:"name"`
-		Description              string  `json:"description"`
+		Name                     *string `json:"name"`
+		Description              *string `json:"description"`
 		DataAccess               string  `json:"data_access"`
 		AcceptanceMode           string  `json:"acceptance_mode"`
 		LinkedGitHubOrg          *string `json:"linked_github_org"`
@@ -378,6 +461,14 @@ func (h *Handler) UpdateGroup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "Group not found")
 		return
 	}
+	name := currentGroup.Name
+	if req.Name != nil {
+		name = *req.Name
+	}
+	description := currentGroup.Description
+	if req.Description != nil {
+		description = toPgText(*req.Description)
+	}
 	dataAccess := req.DataAccess
 	if dataAccess == "" {
 		dataAccess = currentGroup.DataAccess
@@ -404,23 +495,20 @@ func (h *Handler) UpdateGroup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// linked_github_org: nil pointer => no change; non-nil empty => clear;
-	// non-nil non-empty => set (after validation against caller's visible orgs).
+	// non-nil non-empty => set (after validation against the caller's membership).
 	linkedOrg := currentGroup.LinkedGithubOrg
 	if req.LinkedGitHubOrg != nil {
 		trimmed := strings.TrimSpace(*req.LinkedGitHubOrg)
 		if trimmed == "" {
 			linkedOrg = pgtype.Text{Valid: false}
 		} else {
-			ok, err := h.queries.HasUserVisibleOrg(r.Context(), sqlc.HasUserVisibleOrgParams{
-				UserID: user.PgID(),
-				Lower:  trimmed,
-			})
+			ok, err := hasOrgMembership(r.Context(), h.queries, user.PgID(), trimmed)
 			if err != nil {
 				writeError(w, http.StatusInternalServerError, "Failed to verify org membership")
 				return
 			}
 			if !ok {
-				writeError(w, http.StatusBadRequest, "You must have the GitHub organization marked visible to link this collective to it")
+				writeError(w, http.StatusBadRequest, "You must be a member of the GitHub organization to link this collective to it")
 				return
 			}
 			linkedOrg = pgtype.Text{String: trimmed, Valid: true}
@@ -429,8 +517,8 @@ func (h *Handler) UpdateGroup(w http.ResponseWriter, r *http.Request) {
 
 	group, err := h.queries.UpdateGroup(r.Context(), sqlc.UpdateGroupParams{
 		ID:                       pgID,
-		Name:                     req.Name,
-		Description:              toPgText(req.Description),
+		Name:                     name,
+		Description:              description,
 		DataAccess:               dataAccess,
 		AcceptanceMode:           acceptanceMode,
 		LinkedGithubOrg:          linkedOrg,
@@ -444,10 +532,19 @@ func (h *Handler) UpdateGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, group)
+	response, err := collectiveWithItsCreator(r.Context(), h, GetUser(r.Context()), group, groupCreatedBy)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "The collective was updated, but its creator could not be shown; reload the collective")
+		return
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 func (h *Handler) DeleteGroup(w http.ResponseWriter, r *http.Request) {
+	h.mutateCollective(w, r, (*Handler).deleteGroupLocked, false)
+}
+
+func (h *Handler) deleteGroupLocked(w http.ResponseWriter, r *http.Request) {
 	user := GetUser(r.Context())
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
@@ -471,50 +568,6 @@ func (h *Handler) DeleteGroup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
-}
-
-func (h *Handler) AddGroupMember(w http.ResponseWriter, r *http.Request) {
-	user := GetUser(r.Context())
-	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid group ID")
-		return
-	}
-
-	pgID := toPgUUID(id)
-	member, err := h.queries.GetGroupMember(r.Context(), sqlc.GetGroupMemberParams{
-		GroupID: pgID,
-		UserID:  user.PgID(),
-	})
-	if err != nil || member.Role != "owner" {
-		writeError(w, http.StatusForbidden, "Owner access required")
-		return
-	}
-
-	var req struct {
-		Username string `json:"username"`
-	}
-	if !h.decodeContractBody(w, r, opAddGroupMember, &req) {
-		return
-	}
-
-	targetUser, err := h.queries.GetUserByUsername(r.Context(), req.Username)
-	if err != nil {
-		writeError(w, http.StatusNotFound, "@"+req.Username+" hasn't joined the platform yet. They need to sign in first.")
-		return
-	}
-
-	err = h.queries.AddGroupMember(r.Context(), sqlc.AddGroupMemberParams{
-		GroupID: pgID,
-		UserID:  targetUser.ID,
-		Role:    "member",
-	})
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to add member")
-		return
-	}
-
-	writeJSON(w, http.StatusOK, map[string]string{"status": "added"})
 }
 
 // ListPendingShares returns pending transcript shares for a curated collective.
@@ -546,12 +599,91 @@ func (h *Handler) ListPendingShares(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Failed to list pending shares")
 		return
 	}
-	writeJSON(w, http.StatusOK, pending)
+	ownerIDs := make([]pgtype.UUID, 0, len(pending))
+	for _, row := range pending {
+		ownerIDs = append(ownerIDs, row.OwnerID)
+	}
+	owners, err := h.resolvePublicOwners(r.Context(), user, ownerIDs)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Failed to resolve the submitters of pending shares")
+		return
+	}
+	lookups := make([]parentLookup, 0, len(pending))
+	for _, row := range pending {
+		lookups = append(lookups, parentLookup{Child: row.TranscriptID, Owner: row.OwnerID, ParentSessionID: row.ParentSessionID})
+	}
+	parents, err := h.resolveParentTranscripts(r.Context(), user, lookups)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Failed to resolve the parent sessions of pending shares")
+		return
+	}
+	response := make([]pendingShareResponse, 0, len(pending))
+	for _, row := range pending {
+		owner := owners.of(row.OwnerID)
+		entry := pendingShareResponse{
+			TranscriptID: row.TranscriptID, Title: row.Title, ModelProvider: row.ModelProvider,
+			Owner: owner, LocalID: row.LocalID, ParentSessionID: row.ParentSessionID,
+			ParentTranscriptID: parents.of(row.TranscriptID),
+			ProjectHash:        pgtype.Text{String: row.ProjectHash, Valid: true}, ProjectName: row.ProjectName, Branch: row.Branch, SharedAt: row.SharedAt,
+		}
+		if !owner.IsProfile() {
+			entry.ProjectHash, entry.ProjectName, entry.Branch = pgtype.Text{}, pgtype.Text{}, pgtype.Text{}
+		}
+		response = append(response, entry)
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
+// pendingShareResponse is one flat review-queue row: the submission and its
+// submitter as the reviewing owner may see them.
+type pendingShareResponse struct {
+	TranscriptID    pgtype.UUID               `json:"transcript_id"`
+	Title           pgtype.Text               `json:"title"`
+	ModelProvider   string                    `json:"model_provider"`
+	Owner           schema.VillagePublicOwner `json:"owner"`
+	LocalID         string                    `json:"local_id"`
+	ParentSessionID pgtype.Text               `json:"parent_session_id"`
+	// ParentTranscriptID: see transcriptResponse.ParentTranscriptID.
+	ParentTranscriptID *schema.TranscriptID `json:"parent_transcript_id"`
+	// The three repository fields are null when the submitter is anonymous
+	// to the reviewer (withholdRepository).
+	ProjectHash pgtype.Text        `json:"project_hash"`
+	ProjectName pgtype.Text        `json:"project_name"`
+	Branch      pgtype.Text        `json:"branch"`
+	SharedAt    pgtype.Timestamptz `json:"shared_at"`
+}
+
+// myShareResponse is one flat row of the caller's own submissions to a
+// collective. Owner is the caller's own profile.
+type myShareResponse struct {
+	ID            pgtype.UUID        `json:"id"`
+	Title         pgtype.Text        `json:"title"`
+	ModelProvider string             `json:"model_provider"`
+	ModelName     pgtype.Text        `json:"model_name"`
+	Visibility    string             `json:"visibility"`
+	PublishedAt   pgtype.Timestamptz `json:"published_at"`
+	TurnCount     pgtype.Int4        `json:"turn_count"`
+	// See transcriptResponse.ConversationTurnCount and DisplayedTurnCount.
+	ConversationTurnCount *int64                    `json:"conversation_turn_count"`
+	DisplayedTurnCount    *int64                    `json:"displayed_turn_count"`
+	TokensIn              pgtype.Int8               `json:"tokens_in"`
+	TokensOut             pgtype.Int8               `json:"tokens_out"`
+	Owner                 schema.VillagePublicOwner `json:"owner"`
+	LocalID               string                    `json:"local_id"`
+	ParentSessionID       pgtype.Text               `json:"parent_session_id"`
+	// ParentTranscriptID: see transcriptResponse.ParentTranscriptID.
+	ParentTranscriptID *schema.TranscriptID `json:"parent_transcript_id"`
+	Status             string               `json:"status"`
+	SharedAt           pgtype.Timestamptz   `json:"shared_at"`
 }
 
 // ReviewShare approves or rejects a pending transcript share.
 // PATCH /groups/{id}/shares/{transcriptID} (AuthRequired, owner only)
 func (h *Handler) ReviewShare(w http.ResponseWriter, r *http.Request) {
+	h.mutateCollective(w, r, (*Handler).reviewShareLocked, true)
+}
+
+func (h *Handler) reviewShareLocked(w http.ResponseWriter, r *http.Request) {
 	user := GetUser(r.Context())
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
@@ -635,6 +767,10 @@ type batchReviewResponse struct {
 // governance-audit axis, needs no actor GUC, and never mutates transcript
 // visibility. The decision is attributed on each attempt row by decided_by.
 func (h *Handler) BatchReviewShares(w http.ResponseWriter, r *http.Request) {
+	h.mutateCollective(w, r, (*Handler).batchReviewSharesLocked, true)
+}
+
+func (h *Handler) batchReviewSharesLocked(w http.ResponseWriter, r *http.Request) {
 	user := GetUser(r.Context())
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
@@ -710,6 +846,10 @@ func (h *Handler) BatchReviewShares(w http.ResponseWriter, r *http.Request) {
 // JoinGroup allows a logged-in user to self-join an open-acceptance collective
 // as a contributor. POST /groups/{id}/join (AuthRequired)
 func (h *Handler) JoinGroup(w http.ResponseWriter, r *http.Request) {
+	h.mutateCollective(w, r, (*Handler).joinGroupLocked, true)
+}
+
+func (h *Handler) joinGroupLocked(w http.ResponseWriter, r *http.Request) {
 	user := GetUser(r.Context())
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
@@ -724,30 +864,31 @@ func (h *Handler) JoinGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	switch group.AcceptanceMode {
-	case "open":
+	switch schema.VillageGroupAcceptanceMode(group.AcceptanceMode) {
+	case schema.VillageGroupAcceptanceOpen:
 		// anyone may join
-	case "verified_only":
+	case schema.VillageGroupAcceptanceVerifiedOnly:
 		// If the collective is linked to a specific GitHub org, require
-		// the user to have THAT org marked visible. Otherwise require any
-		// visible org.
+		// MEMBERSHIP of that org. Otherwise require any org on record.
+		// Publishing the affiliation is not required (see org_membership.go).
 		if group.LinkedGithubOrg.Valid && group.LinkedGithubOrg.String != "" {
-			ok, err := h.queries.HasUserVisibleOrg(r.Context(), sqlc.HasUserVisibleOrgParams{
-				UserID: user.PgID(),
-				Lower:  group.LinkedGithubOrg.String,
-			})
+			ok, err := hasOrgMembership(r.Context(), h.queries, user.PgID(), group.LinkedGithubOrg.String)
 			if err != nil {
 				writeError(w, http.StatusInternalServerError, "Failed to verify org membership")
 				return
 			}
 			if !ok {
-				writeError(w, http.StatusForbidden, "This collective requires verified membership in @"+group.LinkedGithubOrg.String)
+				writeError(w, http.StatusForbidden, "This collective requires membership of @"+group.LinkedGithubOrg.String)
 				return
 			}
 		} else {
-			visOrgs, _ := h.queries.ListUserVisibleOrgs(r.Context(), user.PgID())
-			if len(visOrgs) == 0 {
-				writeError(w, http.StatusForbidden, "This collective requires at least one verified GitHub organization")
+			anyOrg, err := hasAnyOrgMembership(r.Context(), h.queries, user.PgID())
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "Failed to verify org membership")
+				return
+			}
+			if !anyOrg {
+				writeError(w, http.StatusForbidden, "This collective requires a GitHub organization membership")
 				return
 			}
 		}
@@ -766,10 +907,9 @@ func (h *Handler) JoinGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = h.queries.AddGroupMember(r.Context(), sqlc.AddGroupMemberParams{
+	err = h.queries.JoinGroupSelf(r.Context(), sqlc.JoinGroupSelfParams{
 		GroupID: pgID,
 		UserID:  user.PgID(),
-		Role:    "contributor",
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Failed to join group")
@@ -782,6 +922,10 @@ func (h *Handler) JoinGroup(w http.ResponseWriter, r *http.Request) {
 // PromoteMember changes a member's role. Only owners can promote/demote.
 // PATCH /groups/{id}/members/{userID}/role (AuthRequired)
 func (h *Handler) PromoteMember(w http.ResponseWriter, r *http.Request) {
+	h.mutateCollective(w, r, (*Handler).promoteMemberLocked, true)
+}
+
+func (h *Handler) promoteMemberLocked(w http.ResponseWriter, r *http.Request) {
 	user := GetUser(r.Context())
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
@@ -819,12 +963,18 @@ func (h *Handler) PromoteMember(w http.ResponseWriter, r *http.Request) {
 
 	// Verify target is actually a member of the group
 	pgTargetID := toPgUUID(targetID)
-	_, err = h.queries.GetGroupMember(r.Context(), sqlc.GetGroupMemberParams{
+	target, err := h.queries.GetGroupMember(r.Context(), sqlc.GetGroupMemberParams{
 		GroupID: pgID,
 		UserID:  pgTargetID,
 	})
 	if err != nil {
 		writeError(w, http.StatusNotFound, "User is not a member of this group")
+		return
+	}
+	// The creator's membership is recorded as the creator's, which is an
+	// owner's; it is not changed to another role here.
+	if target.Origin == originCreator {
+		writeError(w, http.StatusBadRequest, "The collective's creator stays an owner; their role cannot be changed")
 		return
 	}
 
@@ -846,6 +996,10 @@ func (h *Handler) PromoteMember(w http.ResponseWriter, r *http.Request) {
 // transcript_shares row is deleted. Owner-only.
 // DELETE /groups/{id}/transcripts/{transcriptID} (AuthRequired)
 func (h *Handler) RemoveGroupTranscript(w http.ResponseWriter, r *http.Request) {
+	h.mutateCollective(w, r, (*Handler).removeGroupTranscriptLocked, true)
+}
+
+func (h *Handler) removeGroupTranscriptLocked(w http.ResponseWriter, r *http.Request) {
 	user := GetUser(r.Context())
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
@@ -880,6 +1034,10 @@ func (h *Handler) RemoveGroupTranscript(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *Handler) RemoveGroupMember(w http.ResponseWriter, r *http.Request) {
+	h.mutateCollective(w, r, (*Handler).removeGroupMemberLocked, true)
+}
+
+func (h *Handler) removeGroupMemberLocked(w http.ResponseWriter, r *http.Request) {
 	user := GetUser(r.Context())
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
@@ -904,6 +1062,20 @@ func (h *Handler) RemoveGroupMember(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusForbidden, "Owner access required")
 			return
 		}
+	}
+
+	// The creator's membership is never removed, by another owner or by the
+	// creator: a collective always keeps the owner who made it. The creator
+	// may delete the collective instead. Deleting the collective or the
+	// creator's account still removes the row through the database cascade.
+	target, err := h.queries.GetGroupMember(r.Context(), sqlc.GetGroupMemberParams{GroupID: pgID, UserID: pgTargetID})
+	switch {
+	case err == nil && target.Origin == originCreator:
+		writeError(w, http.StatusBadRequest, creatorStaysMessage(targetID == user.ID))
+		return
+	case err != nil && !errors.Is(err, pgx.ErrNoRows):
+		writeError(w, http.StatusInternalServerError, "Could not read the membership; nobody was removed. Retry the request.")
+		return
 	}
 
 	// Resolve whether the departing user's transcripts should be retracted.
@@ -933,9 +1105,10 @@ func (h *Handler) RemoveGroupMember(w http.ResponseWriter, r *http.Request) {
 			GroupID: pgID,
 			OwnerID: pgTargetID,
 		}); err != nil {
-			writeError(w, http.StatusInternalServerError, "Removed member but failed to retract transcripts")
+			writeError(w, http.StatusInternalServerError, "Could not retract the member's transcripts; the membership operation was rolled back. Retry the removal.")
 			return
 		}
+		h.purgeOwnerContent(pgTargetID, purgeUnshare)
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -968,7 +1141,33 @@ func (h *Handler) ListMyGroupShares(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Failed to list your shares")
 		return
 	}
-	writeJSON(w, http.StatusOK, rows)
+	// Every row is the caller's own, so the owner is the caller as they see
+	// themselves, resolved through the same read as every other owner.
+	owner, err := h.resolvePublicOwner(r.Context(), user, user.PgID())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Failed to resolve your profile for your shares")
+		return
+	}
+	lookups := make([]parentLookup, 0, len(rows))
+	for _, row := range rows {
+		lookups = append(lookups, parentLookup{Child: row.ID, Owner: row.OwnerID, ParentSessionID: row.ParentSessionID})
+	}
+	parents, err := h.resolveParentTranscripts(r.Context(), user, lookups)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Failed to resolve the parent sessions of your shares")
+		return
+	}
+	response := make([]myShareResponse, 0, len(rows))
+	for _, row := range rows {
+		response = append(response, myShareResponse{
+			ID: row.ID, Title: row.Title, ModelProvider: row.ModelProvider, ModelName: row.ModelName,
+			Visibility: row.Visibility, PublishedAt: row.PublishedAt, TurnCount: row.TurnCount,
+			ConversationTurnCount: pgInt8ToInt64Ptr(row.ConversationTurnCount), DisplayedTurnCount: pgInt8ToInt64Ptr(row.DisplayedTurnCount),
+			TokensIn: row.TokensIn, TokensOut: row.TokensOut, Owner: owner, LocalID: row.LocalID,
+			ParentSessionID: row.ParentSessionID, ParentTranscriptID: parents.of(row.ID), Status: row.Status, SharedAt: row.SharedAt,
+		})
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 // contributedCollective is the wire shape of one row of a person's own
@@ -1082,10 +1281,19 @@ func (h *Handler) ListTranscriptCollectives(w http.ResponseWriter, r *http.Reque
 	// One answer for "no such transcript" and "not yours to see", so that asking
 	// cannot be used to discover which transcripts exist.
 	if err != nil {
-		writeError(w, http.StatusNotFound, transcriptCollectivesInvisible)
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, transcriptCollectivesInvisible)
+		} else {
+			writeError(w, http.StatusInternalServerError, "Cannot read the transcript for its collective associations because the database lookup failed. No availability decision was made; retry the lookup.")
+		}
 		return
 	}
-	if allowed, _ := h.canReadTranscript(r.Context(), user, transcript); !allowed {
+	allowed, err := h.transcriptViewAccess(r.Context(), user, transcript)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Cannot determine transcript access for its collective associations because a database grant lookup failed. No availability decision was made; retry the lookup.")
+		return
+	}
+	if !allowed {
 		writeError(w, http.StatusNotFound, transcriptCollectivesInvisible)
 		return
 	}

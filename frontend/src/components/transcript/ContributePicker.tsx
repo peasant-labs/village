@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { cn } from "@/lib/utils";
+import { Button } from "@/lib/ft-ui";
 import { useGroups } from "@/lib/queries/groups";
 import { useBulkShareTranscripts } from "@/lib/queries/transcripts";
 import ConfirmContributeDialog from "@/components/transcript/ConfirmContributeDialog";
@@ -28,7 +29,9 @@ export default function ContributePicker({
   transcriptTitle,
   transcriptVisibility,
 }: ContributePickerProps) {
-  const { data: groups, isLoading } = useGroups();
+  // Asked for when the picker opens, which needs a session; the transcript page
+  // has usually read the same list already.
+  const { data: groups, isLoading } = useGroups({ enabled: open });
   const share = useBulkShareTranscripts();
   const [selected, setSelected] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<string | null>(null);
@@ -43,7 +46,7 @@ export default function ContributePicker({
           const name =
             groups?.find((g) => g.id === selected)?.name ?? "collective";
           setConfirmOpen(false);
-          setConfirmation(`Contributed to ${name}.`);
+          setConfirmation(`contributed to ${name}.`);
           setTimeout(() => {
             setConfirmation(null);
             setSelected(null);
@@ -73,7 +76,7 @@ export default function ContributePicker({
         className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-canvas/70 backdrop-blur-sm"
         role="dialog"
         aria-modal
-        aria-label="Contribute to a collective"
+        aria-label="contribute to a collective"
         onClick={onClose}
       >
         <div
@@ -82,16 +85,16 @@ export default function ContributePicker({
         >
           <header className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-rule">
             <h2 className="font-display text-[14px] font-semibold text-ink">
-              Contribute to a collective
+              contribute to a collective
             </h2>
           </header>
 
           <div className="flex flex-col gap-2 p-4">
             {isLoading ? (
-              <p className="text-[13px] text-ink-3">Loading collectives…</p>
+              <p className="text-[length:var(--fs-body)] text-ink-3">loading collectives…</p>
             ) : !groups || groups.length === 0 ? (
-              <p className="text-[13px] text-ink-3">
-                You haven&apos;t joined any collectives yet.
+              <p className="text-[length:var(--fs-body)] text-ink-3">
+                you haven&apos;t joined any collectives yet.
               </p>
             ) : (
               <div className="border border-rule divide-y divide-rule max-h-72 overflow-y-auto">
@@ -109,7 +112,7 @@ export default function ContributePicker({
                     )}
                     aria-pressed={selected === g.id}
                   >
-                    <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
+                    <span className="min-w-0 flex-1 truncate text-[length:var(--fs-body)] font-medium">
                       {g.name}
                     </span>
                     <span
@@ -126,40 +129,27 @@ export default function ContributePicker({
             )}
 
             {share.isError && (
-              <p className="text-[12px] text-danger">
-                Could not contribute. Try again.
+              <p className="text-[length:var(--fs-body)] text-danger">
+                could not contribute. try again.
               </p>
             )}
             {confirmation && (
-              <p className="text-[12px] text-success">{confirmation}</p>
+              <p className="text-[length:var(--fs-body)] text-success">{confirmation}</p>
             )}
           </div>
 
           <footer className="flex items-center justify-end gap-2 px-4 py-2.5 border-t border-rule">
-            <button
+            <Button type="button" variant="ghost" onClick={onClose}>
+              cancel
+            </Button>
+            <Button
               type="button"
-              onClick={onClose}
-              className={cn(
-                "inline-flex items-center gap-1.5 px-2.5 h-8 text-[13px] font-medium",
-                "border border-rule bg-surface text-ink",
-                "hover:bg-surface-hover focus-mono transition-colors cursor-pointer",
-              )}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
+              variant="primary"
               onClick={submit}
               disabled={!selected || share.isPending || !!confirmation}
-              className={cn(
-                "inline-flex items-center gap-1.5 px-2.5 h-8 text-[13px] font-medium",
-                "bg-mark text-mark-fg border border-mark",
-                "hover:opacity-90 focus-mono transition-opacity cursor-pointer",
-                "disabled:opacity-60 disabled:cursor-not-allowed",
-              )}
             >
-              {share.isPending ? "Contributing…" : "Contribute"}
-            </button>
+              {share.isPending ? "contributing…" : "contribute"}
+            </Button>
           </footer>
         </div>
       </div>
@@ -167,7 +157,7 @@ export default function ContributePicker({
         open={confirmOpen}
         onClose={() => setConfirmOpen(false)}
         onConfirm={runShare}
-        transcripts={[{ id: transcriptId, title: transcriptTitle ?? "Untitled" }]}
+        transcripts={[{ id: transcriptId, title: transcriptTitle ?? "untitled" }]}
         collectives={
           selectedGroup
             ? [{ id: selectedGroup.id, name: selectedGroup.name }]

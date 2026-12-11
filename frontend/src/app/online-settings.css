@@ -1,0 +1,14 @@
+/* ============================================
+   peasant online: your settings.
+
+   The account settings page in fairtrade's settings layout: its section bar
+   inside the page body, beside the sections or above them. Each section is
+   one of fairtrade's setting group cards holding its own setting rows
+   (`srow`), which keep their save-as-you-go behaviour. Every value reads a
+   fairtrade token.
+   ============================================ */
+
+.on-acct-alert {
+  margin: 0;
+  color: var(--ink);
+}

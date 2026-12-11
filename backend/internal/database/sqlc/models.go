@@ -66,6 +66,17 @@ type CliAuthSession struct {
 	ExchangedAt  pgtype.Timestamptz `db:"exchanged_at" json:"exchanged_at"`
 }
 
+type CollectiveInvitation struct {
+	ID              pgtype.UUID        `db:"id" json:"id"`
+	GroupID         pgtype.UUID        `db:"group_id" json:"group_id"`
+	InviteeID       pgtype.UUID        `db:"invitee_id" json:"invitee_id"`
+	InvitedUsername string             `db:"invited_username" json:"invited_username"`
+	InvitedBy       pgtype.UUID        `db:"invited_by" json:"invited_by"`
+	Status          string             `db:"status" json:"status"`
+	CreatedAt       pgtype.Timestamptz `db:"created_at" json:"created_at"`
+	ExpiresAt       pgtype.Timestamptz `db:"expires_at" json:"expires_at"`
+}
+
 type CollectiveRepository struct {
 	ID             pgtype.UUID        `db:"id" json:"id"`
 	GroupID        pgtype.UUID        `db:"group_id" json:"group_id"`
@@ -126,6 +137,14 @@ type GroupMember struct {
 	UserID   pgtype.UUID        `db:"user_id" json:"user_id"`
 	Role     string             `db:"role" json:"role"`
 	JoinedAt pgtype.Timestamptz `db:"joined_at" json:"joined_at"`
+	Origin   string             `db:"origin" json:"origin"`
+}
+
+type IntegrityFlagTombstone struct {
+	OwnerID    pgtype.UUID        `db:"owner_id" json:"owner_id"`
+	LocalID    string             `db:"local_id" json:"local_id"`
+	FlaggedAt  pgtype.Timestamptz `db:"flagged_at" json:"flagged_at"`
+	RecordedAt pgtype.Timestamptz `db:"recorded_at" json:"recorded_at"`
 }
 
 type License struct {
@@ -273,6 +292,15 @@ type Transcript struct {
 	RootSessionID                       pgtype.Text        `db:"root_session_id" json:"root_session_id"`
 	SessionPurpose                      pgtype.Text        `db:"session_purpose" json:"session_purpose"`
 	SessionRelationships                []byte             `db:"session_relationships" json:"session_relationships"`
+	PublishMetadataKey                  pgtype.Text        `db:"publish_metadata_key" json:"publish_metadata_key"`
+	PublishMetadataHash                 pgtype.Text        `db:"publish_metadata_hash" json:"publish_metadata_hash"`
+	PublishMetadataSize                 pgtype.Int8        `db:"publish_metadata_size" json:"publish_metadata_size"`
+	ConversationTurnCount               pgtype.Int8        `db:"conversation_turn_count" json:"conversation_turn_count"`
+	DisplayedTurnCount                  pgtype.Int8        `db:"displayed_turn_count" json:"displayed_turn_count"`
+	ContentRevision                     int64              `db:"content_revision" json:"-"`
+	SegmentedIdentityHash               pgtype.Text        `db:"segmented_identity_hash" json:"-"`
+	SegmentedIdentitySize               pgtype.Int8        `db:"segmented_identity_size" json:"-"`
+	ContentState                        string             `db:"content_state" json:"-"`
 }
 
 type TranscriptAssociation struct {
@@ -298,6 +326,34 @@ type TranscriptCommit struct {
 	CreatedAt    pgtype.Timestamptz `db:"created_at" json:"created_at"`
 }
 
+type TranscriptContentRepair struct {
+	RepairID              pgtype.UUID        `db:"repair_id" json:"repair_id"`
+	Seq                   pgtype.Int8        `db:"seq" json:"seq"`
+	Phase                 string             `db:"phase" json:"phase"`
+	Action                string             `db:"action" json:"action"`
+	TranscriptID          pgtype.UUID        `db:"transcript_id" json:"transcript_id"`
+	OperatorActor         pgtype.UUID        `db:"operator_actor" json:"operator_actor"`
+	AuthorizationRef      string             `db:"authorization_ref" json:"authorization_ref"`
+	Reason                string             `db:"reason" json:"reason"`
+	PriorRevision         int64              `db:"prior_revision" json:"prior_revision"`
+	PriorIdentityHash     pgtype.Text        `db:"prior_identity_hash" json:"prior_identity_hash"`
+	PriorIdentitySize     pgtype.Int8        `db:"prior_identity_size" json:"prior_identity_size"`
+	ResultingRevision     int64              `db:"resulting_revision" json:"resulting_revision"`
+	ResultingIdentityHash pgtype.Text        `db:"resulting_identity_hash" json:"resulting_identity_hash"`
+	ResultingIdentitySize pgtype.Int8        `db:"resulting_identity_size" json:"resulting_identity_size"`
+	FailureClass          pgtype.Text        `db:"failure_class" json:"failure_class"`
+	ReconcilesRepairID    pgtype.UUID        `db:"reconciles_repair_id" json:"reconciles_repair_id"`
+	RecordedAt            pgtype.Timestamptz `db:"recorded_at" json:"recorded_at"`
+}
+
+type TranscriptContentRewrite struct {
+	TranscriptID         pgtype.UUID        `db:"transcript_id" json:"transcript_id"`
+	ReplacedContentHash  string             `db:"replaced_content_hash" json:"replaced_content_hash"`
+	InstalledContentHash string             `db:"installed_content_hash" json:"installed_content_hash"`
+	ReplacedWasLegacy    bool               `db:"replaced_was_legacy" json:"replaced_was_legacy"`
+	RewrittenAt          pgtype.Timestamptz `db:"rewritten_at" json:"rewritten_at"`
+}
+
 type TranscriptGovernanceEventsAudit struct {
 	ID           pgtype.UUID        `db:"id" json:"id"`
 	Seq          pgtype.Int8        `db:"seq" json:"seq"`
@@ -307,6 +363,41 @@ type TranscriptGovernanceEventsAudit struct {
 	Visibility   string             `db:"visibility" json:"visibility"`
 	ChangedBy    pgtype.UUID        `db:"changed_by" json:"changed_by"`
 	EffectiveAt  pgtype.Timestamptz `db:"effective_at" json:"effective_at"`
+}
+
+type TranscriptIntegrityAttempt struct {
+	TranscriptID  pgtype.UUID        `db:"transcript_id" json:"transcript_id"`
+	ContentHash   string             `db:"content_hash" json:"content_hash"`
+	ScryVersion   string             `db:"scry_version" json:"scry_version"`
+	Status        string             `db:"status" json:"status"`
+	Attempts      int32              `db:"attempts" json:"attempts"`
+	LastError     pgtype.Text        `db:"last_error" json:"last_error"`
+	NextAttemptAt pgtype.Timestamptz `db:"next_attempt_at" json:"next_attempt_at"`
+	UpdatedAt     pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
+}
+
+type TranscriptIntegrityInheritedFlag struct {
+	TranscriptID pgtype.UUID        `db:"transcript_id" json:"transcript_id"`
+	FlaggedAt    pgtype.Timestamptz `db:"flagged_at" json:"flagged_at"`
+}
+
+type TranscriptIntegrityOpenFlag struct {
+	TranscriptID pgtype.UUID        `db:"transcript_id" json:"transcript_id"`
+	FlaggedAt    pgtype.Timestamptz `db:"flagged_at" json:"flagged_at"`
+}
+
+type TranscriptIntegrityResult struct {
+	TranscriptID pgtype.UUID        `db:"transcript_id" json:"transcript_id"`
+	ContentHash  string             `db:"content_hash" json:"content_hash"`
+	ScryVersion  string             `db:"scry_version" json:"scry_version"`
+	Verdict      string             `db:"verdict" json:"verdict"`
+	FlaggedTurns []int32            `db:"flagged_turns" json:"flagged_turns"`
+	CheckedAt    pgtype.Timestamptz `db:"checked_at" json:"checked_at"`
+}
+
+type TranscriptRetractionAudience struct {
+	TranscriptID pgtype.UUID `db:"transcript_id" json:"transcript_id"`
+	GroupID      pgtype.UUID `db:"group_id" json:"group_id"`
 }
 
 // DERIVED current-state row, written only by trg_derive_transcript_share from transcript_share_attempts. Application code never writes it. Rebuild with rebuild_transcript_shares(); verify with check_transcript_shares_drift().
@@ -364,19 +455,28 @@ type TranscriptTag struct {
 }
 
 type User struct {
-	ID                  pgtype.UUID        `db:"id" json:"id"`
-	GithubID            int64              `db:"github_id" json:"github_id"`
-	GithubUsername      string             `db:"github_username" json:"github_username"`
-	DisplayName         pgtype.Text        `db:"display_name" json:"display_name"`
-	AvatarUrl           pgtype.Text        `db:"avatar_url" json:"avatar_url"`
-	CreatedAt           pgtype.Timestamptz `db:"created_at" json:"created_at"`
-	UpdatedAt           pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
-	IsDiscoverable      bool               `db:"is_discoverable" json:"is_discoverable"`
-	Provider            string             `db:"provider" json:"provider"`
-	ProviderUserID      string             `db:"provider_user_id" json:"provider_user_id"`
-	UsernameChosen      bool               `db:"username_chosen" json:"username_chosen"`
-	ProviderUsername    pgtype.Text        `db:"provider_username" json:"provider_username"`
-	PreviewBeforeAttach bool               `db:"preview_before_attach" json:"preview_before_attach"`
+	ID                      pgtype.UUID        `db:"id" json:"id"`
+	GithubID                int64              `db:"github_id" json:"github_id"`
+	GithubUsername          string             `db:"github_username" json:"github_username"`
+	DisplayName             pgtype.Text        `db:"display_name" json:"display_name"`
+	AvatarUrl               pgtype.Text        `db:"avatar_url" json:"avatar_url"`
+	CreatedAt               pgtype.Timestamptz `db:"created_at" json:"created_at"`
+	UpdatedAt               pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
+	IsDiscoverable          bool               `db:"is_discoverable" json:"is_discoverable"`
+	Provider                string             `db:"provider" json:"provider"`
+	ProviderUserID          string             `db:"provider_user_id" json:"provider_user_id"`
+	UsernameChosen          bool               `db:"username_chosen" json:"username_chosen"`
+	ProviderUsername        pgtype.Text        `db:"provider_username" json:"provider_username"`
+	PreviewBeforeAttach     bool               `db:"preview_before_attach" json:"preview_before_attach"`
+	AutoAttachPullRequests  bool               `db:"auto_attach_pull_requests" json:"auto_attach_pull_requests"`
+	GithubOrgSyncGeneration int64              `db:"github_org_sync_generation" json:"-"`
+}
+
+type UserDailyQuota struct {
+	UserID pgtype.UUID `db:"user_id" json:"user_id"`
+	Quota  string      `db:"quota" json:"quota"`
+	Day    pgtype.Date `db:"day" json:"day"`
+	Used   int32       `db:"used" json:"used"`
 }
 
 type UserGithubOrg struct {
@@ -386,4 +486,15 @@ type UserGithubOrg struct {
 	AvatarUrl pgtype.Text        `db:"avatar_url" json:"avatar_url"`
 	Visible   bool               `db:"visible" json:"visible"`
 	FetchedAt pgtype.Timestamptz `db:"fetched_at" json:"fetched_at"`
+}
+
+type UserNotificationEmail struct {
+	UserID           pgtype.UUID        `db:"user_id" json:"user_id"`
+	Address          pgtype.Text        `db:"address" json:"address"`
+	VerifiedAt       pgtype.Timestamptz `db:"verified_at" json:"verified_at"`
+	VerifyTokenHash  []byte             `db:"verify_token_hash" json:"verify_token_hash"`
+	VerifyExpiresAt  pgtype.Timestamptz `db:"verify_expires_at" json:"verify_expires_at"`
+	EmailInvitations bool               `db:"email_invitations" json:"email_invitations"`
+	CreatedAt        pgtype.Timestamptz `db:"created_at" json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
 }

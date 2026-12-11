@@ -7,8 +7,8 @@
               the parent card alone. NO control reveals it here: a browse card
               names no parent, so a count hanging off one would ask a visitor to
               guess whose it was. Captures: cex-explore-child-folded.
-     home     `/` signed in. The recent-sessions list hangs an expandable chip
-              off the row that started them.
+     home     `/` signed in. The transcripts table hangs an expandable chip
+              inside the title cell of the row that started them.
               Captures: village-home-child-{collapsed,expanded}.
      project  /users/{username}/projects/{projectHash}. The same chip.
               Captures: village-project-child-{collapsed,expanded}.
@@ -22,7 +22,7 @@
      profile                   /users/{username}. The fold within a project of
                                the person's own library.
                                Captures: village-profile-child-*.
-     collective-data           /groups/{id}. The collective's contributions,
+     collective-data           /collectives/{id}. The collective's contributions,
                                now drawn by the shared transcript list rather
                                than a table of their own: the owner's per-row
                                selection and the "all" select-all are asserted
@@ -40,9 +40,10 @@
      collective-contributions  the same page's "your contributions", where each
                                revealed row keeps its remove action.
                                Captures: village-collective-contributions-child-*.
-     contribute-tree           /groups/{id}/contribute. The label is a bare
+     contribute-tree           /collectives/{id}/contribute. The label is a bare
                                count here now; it read "+ N child sessions"
-                               before.
+                               before. The page lists projects closed, so the
+                               parent's project is opened first.
                                Captures: village-contribute-child-*.
 
    The three collective entries share one route. `collective-data` and
@@ -69,17 +70,18 @@
                          it must keep an ordinary row on every surface, never be
                          folded away (default per surface)
      PROJECT_PATH    the project route to shoot (project surface only)
-     MOCK_GROUP_ID   the collective the fixture mock serves (default demo-group)
+     MOCK_GROUP_ID   the collective the fixture mock serves (default 9a11e000-0000-4000-8000-000000000001)
      MOCK_USERNAME   the profile to shoot (default alice-dev)
    usage: VILLAGE_URL=... CHROME_PATH=... node child-session-shoot.mjs <surface> <theme> <outdir>
 */
 import { mkdirSync, statSync } from 'node:fs'
 import { SurfaceGate } from './surface-gate.mjs'
 import { applyDeterminism } from './determinism.mjs'
+import { ChildSessionDisclosureTestId } from '../../src/components/transcript/childSessionDisclosureTestId.ts'
 const puppeteer = (await import(process.env.PUPPETEER_CORE || 'puppeteer-core')).default
 
 // The collective the fixture mock serves. Every collective surface reads it.
-const GROUP_ID = process.env.MOCK_GROUP_ID || 'demo-group'
+const GROUP_ID = process.env.MOCK_GROUP_ID || '9a11e000-0000-4000-8000-000000000001'
 
 const SURFACES = {
   explore: {
@@ -91,7 +93,7 @@ const SURFACES = {
     path: '/',
     // The home mock's row naming a session it does not carry.
     unmatched: 'a8',
-    listSelector: '[data-testid="home-recent-sessions"]',
+    listSelector: '[data-testid="home-transcripts"]',
     prefix: 'village-home-child',
   },
   project: {
@@ -123,9 +125,9 @@ const SURFACES = {
   },
 
   'collective-data': {
-    path: `/groups/${GROUP_ID}`,
+    path: `/collectives/${GROUP_ID}`,
     prefix: 'village-collective-data-child',
-    mountSelector: '[aria-label="Select every transcript on this page"]',
+    mountSelector: '[aria-label="select every transcript on this page"]',
     parentID: 'gt-parent',
     revealed: ['Read the collapsed-group control', 'Draw the selection box on a folded row'],
     unmatchedText: 'A contribution whose starter this collective does not hold',
@@ -133,9 +135,9 @@ const SURFACES = {
   },
 
   'collective-repos': {
-    path: `/groups/${GROUP_ID}`,
+    path: `/collectives/${GROUP_ID}`,
     prefix: 'village-collective-repos-child',
-    mountSelector: '[aria-label="Select every transcript on this page"]',
+    mountSelector: '[aria-label="select every transcript on this page"]',
     // The repository view is a choice on the same panel, so the capture makes
     // it before asserting anything about what the panel then shows.
     openView: 'repos',
@@ -159,7 +161,7 @@ const SURFACES = {
   // It has no `parentID`/`mountSelector`, so it never enters the generic
   // fold-behind-one-control branch below; it is handled in its own branch.
   'collective-pending': {
-    path: `/groups/${GROUP_ID}`,
+    path: `/collectives/${GROUP_ID}`,
     prefix: 'village-collective-pending-child',
     queueLabel: 'pending review',
     rows: [
@@ -171,7 +173,7 @@ const SURFACES = {
   },
 
   'collective-contributions': {
-    path: `/groups/${GROUP_ID}`,
+    path: `/collectives/${GROUP_ID}`,
     prefix: 'village-collective-contributions-child',
     mountSelector: '[data-parent-transcript-id="ms-parent"]',
     parentID: 'ms-parent',
@@ -181,10 +183,11 @@ const SURFACES = {
   },
 
   'contribute-tree': {
-    path: `/groups/${GROUP_ID}/contribute`,
+    path: `/collectives/${GROUP_ID}/contribute`,
     prefix: 'village-contribute-child',
-    mountSelector: '[data-parent-transcript-id="ct-parent"]',
-    parentID: 'ct-parent',
+    openProject: 'section[aria-label="project peasant"] button[aria-expanded="false"]',
+    mountSelector: '[data-parent-transcript-id="c0de0000-0000-4000-8000-000000000011"]',
+    parentID: 'c0de0000-0000-4000-8000-000000000011',
     revealed: ['Read the tree builder', 'Swap the label onto the shared control'],
     unmatchedText: 'A session whose starter was never fetched',
   },
@@ -539,6 +542,17 @@ if (config.parentID) {
   const chipSelector = `[data-parent-transcript-id="${config.parentID}"]`
   const rowsSelector = `${chipSelector} [data-testid="child-session-disclosure-rows"]`
 
+  if (config.openProject) {
+    const toggle = await waitFor(config.openProject)
+    if (!toggle) {
+      await stop(2, `the ${surface} surface lists no closed project to open (${config.openProject} is absent).`,
+        'the served build does not read the project list, or the mock served no projects.',
+        'the capture would show no sessions at all.',
+        'start mock-rest-child-sessions.mjs, point NEXT_PUBLIC_API_URL at it, rebuild, and retry.')
+    }
+    await toggle.click()
+  }
+
   if (!(await waitFor(config.mountSelector))) {
     await stop(2, `the ${surface} surface never mounted (${config.mountSelector} is absent).`,
       'the route did not render, or the mock served no rows for it.',
@@ -569,7 +583,7 @@ if (config.parentID) {
   }
 
   if (config.openEveryRepository) {
-    const openedRepositories = await page.evaluate(() => {
+    const openedRepositories = await page.evaluate((toggleId) => {
       const heading = [...document.querySelectorAll('span')].find(
         (el) => el.children.length === 0 && (el.textContent || '').trim() === 'Repositories')
       const panel = heading && heading.closest('div.border')
@@ -578,10 +592,10 @@ if (config.parentID) {
       // opened later, by the step that captures the opened state, so it is
       // left alone here.
       const closed = [...panel.querySelectorAll('button[aria-expanded="false"]')]
-        .filter((button) => button.dataset.testid !== 'child-session-disclosure-toggle')
+        .filter((button) => button.dataset.testid !== toggleId)
       closed.forEach((button) => button.click())
       return closed.length
-    })
+    }, ChildSessionDisclosureTestId.Toggle.wire)
     if (openedRepositories === null) {
       await stop(2, 'the repository view never rendered its panel.',
         'the served build does not draw a repository view on this panel.',
@@ -655,7 +669,7 @@ if (config.parentID) {
   // ── What is true of this surface alone ────────────────────────────────────
 
   const readBrowsePanel = () => page.evaluate(() => {
-    const box = document.querySelector('[aria-label="Select every transcript on this page"]')
+    const box = document.querySelector('[aria-label="select every transcript on this page"]')
     const panel = box && box.closest('div.border')
     if (!panel) return null
     const chipEl = panel.querySelector('[data-parent-transcript-id="gt-parent"]')
@@ -684,7 +698,7 @@ if (config.parentID) {
     if (!rows) return null
     return {
       rows: rows.children.length,
-      removeActions: rows.querySelectorAll('button[title="Unshare from this collective"]').length,
+      removeActions: rows.querySelectorAll('button[title="unshare from this collective"]').length,
     }
   }, rowsSelector)
 
@@ -748,12 +762,12 @@ if (config.parentID) {
 
   // ── Opened ────────────────────────────────────────────────────────────────
 
-  const opened = await page.evaluate((sel) => {
-    const toggle = document.querySelector(`${sel} [data-testid="child-session-disclosure-toggle"]`)
+  const opened = await page.evaluate((sel, toggleId) => {
+    const toggle = document.querySelector(`${sel} [data-testid="${toggleId}"]`)
     if (!toggle) return false
     toggle.click()
     return true
-  }, chipSelector)
+  }, chipSelector, ChildSessionDisclosureTestId.Toggle.wire)
   if (!opened) {
     await stop(2, `the control under ${config.parentID} rendered without its button.`,
       'the shared collapsed-group control did not render.',
@@ -841,7 +855,7 @@ if (!chip) {
     'rebuild and restart the app from THIS worktree with MOCK_CHILD_SESSIONS=1, and retry.')
 }
 const parentID = await page.evaluate((el) => el.getAttribute('data-parent-transcript-id'), chip)
-const toggle = await waitFor('[data-testid="child-session-disclosure-toggle"]')
+const toggle = await waitFor(`[data-testid="${ChildSessionDisclosureTestId.Toggle.wire}"]`)
 if (!toggle) {
   await stop(2, `the chip under ${parentID} rendered without its control.`,
     'the shared collapsed-group control did not render.',
@@ -912,7 +926,10 @@ const RHYTHM = {
   detailToLabelGap: { min: 20, max: 23 },
   chipIndent: 20,
 }
-const rhythm = await page.evaluate((el) => {
+// The rhythm is a transcript LIST's: a row that carries a chip closes up above
+// it. The home table has no such row; its chip sits inside the title cell, so
+// the readings below do not apply there and are not taken.
+const rhythm = surface === 'home' ? null : await page.evaluate((el) => {
   const unit = el.parentElement
   const row = unit.firstElementChild
   const label = el.querySelector('[data-testid="child-session-disclosure-label"]')
@@ -931,16 +948,20 @@ const rhythm = await page.evaluate((el) => {
   }
 }, chip)
 const rhythmFaults = []
-if (rhythm.tightRowPaddingTop !== RHYTHM.tightRowPaddingTop) {
+if (rhythm === null) {
+  // home: nothing to read, see above.
+} else if (rhythm.tightRowPaddingTop !== RHYTHM.tightRowPaddingTop) {
   rhythmFaults.push(
     `the row carrying the chip opens ${rhythm.tightRowPaddingTop}px above itself, not ${RHYTHM.tightRowPaddingTop}px, ` +
       'so the step came off the wrong side and the row has closed up against the row above it')
 }
-if (rhythm.tightRowPaddingBottom !== RHYTHM.tightRowPaddingBottom) {
+if (rhythm !== null && rhythm.tightRowPaddingBottom !== RHYTHM.tightRowPaddingBottom) {
   rhythmFaults.push(
     `the row carrying the chip leaves ${rhythm.tightRowPaddingBottom}px under itself, not ${RHYTHM.tightRowPaddingBottom}px`)
 }
-if (rhythm.ordinaryRowPaddingBottom === null) {
+if (rhythm === null) {
+  // home: see above.
+} else if (rhythm.ordinaryRowPaddingBottom === null) {
   rhythmFaults.push('no ordinary row was found in the list to compare against')
 } else if (rhythm.ordinaryRowPaddingBottom !== RHYTHM.ordinaryRowPaddingBottom) {
   rhythmFaults.push(
@@ -948,14 +969,14 @@ if (rhythm.ordinaryRowPaddingBottom === null) {
       'so the tightening leaked out of the rows that carry a chip')
 }
 if (
-  rhythm.detailToLabelGap < RHYTHM.detailToLabelGap.min ||
-  rhythm.detailToLabelGap > RHYTHM.detailToLabelGap.max
+  rhythm !== null && (rhythm.detailToLabelGap < RHYTHM.detailToLabelGap.min ||
+  rhythm.detailToLabelGap > RHYTHM.detailToLabelGap.max)
 ) {
   rhythmFaults.push(
     `${rhythm.detailToLabelGap}px sits between the row's detail line and the chip's label, outside the ` +
       `${RHYTHM.detailToLabelGap.min}px to ${RHYTHM.detailToLabelGap.max}px this surface is held to`)
 }
-if (rhythm.chipIndent !== RHYTHM.chipIndent) {
+if (rhythm !== null && rhythm.chipIndent !== RHYTHM.chipIndent) {
   rhythmFaults.push(`the chip is indented ${rhythm.chipIndent}px, not the ${RHYTHM.chipIndent}px it has always been`)
 }
 if (rhythmFaults.length > 0) {

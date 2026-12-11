@@ -2,24 +2,20 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { act } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { formatCount } from "@/lib/ft-ui";
 import { makeTranscriptFixture } from "@/test/transcriptRowFixture";
 import type { GroupTranscript, UserGroupShare } from "@/lib/types";
-import type { ContributableTranscript } from "@/lib/contribute/types";
 import {
   installGroupRouteREST,
-  renderGroupContributeRoute,
   renderGroupDetailRoute,
-  type PendingShareFixtureRow,
   type RecordedGroupRequest,
 } from "@/test/mountedGroupRoute";
 import {
   assertDisclosures,
-  chippedParentIDs,
   disclosureFor,
   expandDisclosure,
   flush,
   linkedIDs,
-  rowFor,
 } from "@/test/childSessionDom";
 import {
   loadChildSessionGroupingFixtures,
@@ -27,21 +23,22 @@ import {
   type ChildSessionRow,
   type ChildSessionSurface,
 } from "@/test/childSessionGroupingFixtures";
+import { profileOwner } from "@/test/publicOwnerFixture";
+import { resolvedParentTranscriptIDs } from "@/test/parentTranscriptFixture";
+import { CollectiveLibraryTestId } from "@/components/group/collectiveLibraryTestId";
 
 /**
  * Mounted evidence for a session that another session started, on the REAL
  * collective routes, with only HTTP controlled.
  *
- *   /groups/{id}              a collective's contributions, read as a list and
+ *   /collectives/{id}              a collective's contributions, read as a list and
  *                             read by repository; the owner's review queue of a
  *                             curated collective; and a member's own
  *                             contributions to it.
- *   /groups/{id}/contribute   the project > branch > session selection tree.
  *
- * These four lists do not agree on what a row IS -- a transcript list draws an
+ * These lists do not agree on what a row IS -- a transcript list draws an
  * anchor, a review queue draws a queue item with its own approve and reject
- * actions, a person's contributions draw an unshare action, a selection tree
- * draws a checkbox -- so each is read here through its own row reader while the
+ * actions, a person's contributions draw an unshare action -- so each is read here through its own row reader while the
  * expectations, the labels and the fold itself come from the ONE corpus in
  * src/testdata/child-session-grouping.yaml, shared with the discovery, home,
  * project and library surfaces in src/mountedChildSessionGrouping.test.tsx.
@@ -65,6 +62,8 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/",
   useSearchParams: () => new URLSearchParams(),
 }));
+
+function library(): HTMLElement { const element = document.querySelector<HTMLElement>(`[data-testid="${CollectiveLibraryTestId.Library.wire}"]`); if (!element) throw new Error("the real collective page did not mount its transcript library"); return element; }
 
 const fixtures = loadChildSessionGroupingFixtures();
 
@@ -123,8 +122,9 @@ function tokenCount(index: number): number {
 }
 
 /** What {@link tokenCount} reads as once the list has shortened it. */
+/** The tokens as the row states them: fairtrade's shared count formatter. */
 function expectedTokens(index: number): string {
-  return `${(tokenCount(index) / 1000).toFixed(1)}K tok`;
+  return `${formatCount(tokenCount(index))} tok`;
 }
 
 const ROW_TITLE = (row: ChildSessionRow) => `Session ${row.name}`;
@@ -134,17 +134,29 @@ const ROW_MODEL_NAME = "sonnet-4-5";
 const EXPECTED_MODEL = "Sonnet 4.5";
 const ROW_BRANCH = "main";
 
-function groupTranscript(row: ChildSessionRow, index: number): GroupTranscript {
+/** The parent the server resolves for a row, within that row's owner, over
+ *  the rows one response carries. */
+function resolvedParent(row: ChildSessionRow, rows: readonly ChildSessionRow[]): string | null {
+  return (
+    resolvedParentTranscriptIDs(
+      rows.map((r) => ({ id: r.name, ownerID: r.ownerID, localID: r.localID, parentSessionID: r.parentSessionID })),
+    ).get(row.name) ?? null
+  );
+}
+
+function groupTranscript(row: ChildSessionRow, index: number, rows: readonly ChildSessionRow[]): GroupTranscript {
   return {
     ...makeTranscriptFixture({
       id: row.name,
-      owner_id: row.ownerID,
       local_id: row.localID,
       parent_session_id: row.parentSessionID,
+      parent_transcript_id: resolvedParent(row, rows),
       title: ROW_TITLE(row),
       model_provider: ROW_PROVIDER,
       model_name: ROW_MODEL_NAME,
       turn_count: expectedTurns(index),
+      conversation_turn_count: null,
+      displayed_turn_count: expectedTurns(index),
       token_count: tokenCount(index),
       published_at: publishedAt(index),
       git_branch: ROW_BRANCH,
@@ -156,68 +168,30 @@ function groupTranscript(row: ChildSessionRow, index: number): GroupTranscript {
     outcome: null,
     source_format: null,
     subagents: null,
-    owner_username: row.ownerID,
-    owner_avatar_url: null,
-    owner_is_discoverable: true,
+    owner: profileOwner({ id: row.ownerID, github_username: row.ownerID }),
+    pull_requests: { count: 0, recent: [] },
   };
 }
 
-function pendingShare(row: ChildSessionRow, index: number): PendingShareFixtureRow {
-  return {
-    transcript_id: row.name,
-    title: ROW_TITLE(row),
-    model_provider: ROW_PROVIDER,
-    owner_id: row.ownerID,
-    local_id: row.localID,
-    parent_session_id: row.parentSessionID,
-    // Every row of this fixture is one project on one branch: these cases ask
-    // how a STARTED session is read, not how the queue groups by project, so
-    // the grouping columns are held constant rather than left to vary.
-    project_hash: "commons-project",
-    project_name: "commons",
-    branch: ROW_BRANCH,
-    owner_username: row.ownerID,
-    owner_is_discoverable: true,
-    shared_at: publishedAt(index),
-  };
-}
-
-function myShare(row: ChildSessionRow, index: number): UserGroupShare {
+function myShare(row: ChildSessionRow, index: number, rows: readonly ChildSessionRow[]): UserGroupShare {
   return {
     id: row.name,
-    owner_id: row.ownerID,
+    owner: profileOwner({ id: row.ownerID, github_username: row.ownerID }),
     local_id: row.localID,
     parent_session_id: row.parentSessionID,
+    parent_transcript_id: resolvedParent(row, rows),
     title: ROW_TITLE(row),
     model_provider: ROW_PROVIDER,
     model_name: ROW_MODEL_NAME,
     visibility: "shared",
     published_at: publishedAt(index),
     turn_count: expectedTurns(index),
+    conversation_turn_count: null,
+    displayed_turn_count: expectedTurns(index),
     tokens_in: null,
     tokens_out: null,
     status: "approved",
     shared_at: publishedAt(index),
-  };
-}
-
-function contributableRow(row: ChildSessionRow, index: number): ContributableTranscript {
-  return {
-    id: row.name,
-    local_id: row.localID,
-    title: ROW_TITLE(row),
-    visibility: "private",
-    // ONE project across every row: the contribute tree folds per project,
-    // because a session id is a per-project value there.
-    project_hash: "commons-project",
-    project_display_name: "commons",
-    project_name_source: "consented",
-    git_branch: ROW_BRANCH,
-    parent_session_id: row.parentSessionID,
-    session_origin: "user",
-    model_provider: ROW_PROVIDER,
-    published_at: publishedAt(index),
-    already_shared: false,
   };
 }
 
@@ -227,7 +201,7 @@ function contributableRow(row: ChildSessionRow, index: number): ContributableTra
  *  puts over it. */
 function browseRowFor(row: ChildSessionRow): HTMLElement {
   const anchor = document.querySelector<HTMLAnchorElement>(
-    `a[aria-label="Open transcript ${ROW_TITLE(row)}"]`,
+    `a[aria-label="open transcript ${ROW_TITLE(row)}"]`,
   );
   if (anchor == null) throw new Error(`${row.name} is not drawn on the collective's browse list`);
   return anchor.parentElement!;
@@ -236,7 +210,7 @@ function browseRowFor(row: ChildSessionRow): HTMLElement {
 /** The selection box on one row, root or folded. */
 function selectionBoxFor(row: ChildSessionRow): HTMLInputElement {
   return within(browseRowFor(row)).getByRole("checkbox", {
-    name: `Select transcript ${ROW_TITLE(row)}`,
+    name: `select transcript ${ROW_TITLE(row)}`,
   }) as HTMLInputElement;
 }
 
@@ -254,6 +228,7 @@ async function renderCollectiveDetail(
   });
   await renderGroupDetailRoute(GROUP_ID);
   await flush();
+  if (fixtureRows.length > 0) await userEvent.click(await screen.findByTestId(CollectiveLibraryTestId.DisclosureToggle.wire));
   return requests;
 }
 
@@ -261,11 +236,11 @@ describe("a collective's contributions read a started session under the session 
   for (const testCase of casesFor("collective-browse")) {
     it(testCase.name, async () => {
       await renderCollectiveDetail(testCase.rows);
-      await waitFor(() => expect(linkedIDs().length).toBeGreaterThan(0));
+      await waitFor(() => expect(linkedIDs(library()).length).toBeGreaterThan(0));
 
       // The browse list is the only thing on this page that links a transcript,
       // so the whole document is the list's own root here.
-      await assertDisclosures(testCase, document.body, testCase.expectedRootRows, linkedIDs);
+      await assertDisclosures(testCase, library(), testCase.expectedRootRows, linkedIDs);
     });
   }
 
@@ -274,7 +249,7 @@ describe("a collective's contributions read a started session under the session 
       (c) => c.name === "a-collectives-contributions-read-a-started-session-under-its-starter",
     )!;
     await renderCollectiveDetail(testCase.rows);
-    await waitFor(() => expect(linkedIDs().length).toBeGreaterThan(0));
+    await waitFor(() => expect(linkedIDs(library()).length).toBeGreaterThan(0));
 
     // Reveal the folded rows, so a folded row is held to the same columns as a
     // row that kept its place. A row that lost its columns on the way into a
@@ -298,9 +273,9 @@ describe("a collective's contributions read a started session under the session 
       // library -- the app's own way from a collective into a contributor's
       // work.
       expect(
-        rowElement.querySelector('a[aria-label^="Open transcript"]')!.getAttribute("href"),
+        rowElement.querySelector('a[aria-label^="open transcript"]')!.getAttribute("href"),
         `${where} links to the transcript`,
-      ).toBe(`/transcripts/${row.name}`);
+      ).toBe(`/transcripts/${row.name}?in=collective:${GROUP_ID}`);
       expect(
         rowElement.querySelector(`a[href="/users/${row.ownerID}"]`),
         `${where} links the contributor's handle`,
@@ -313,7 +288,7 @@ describe("a collective's contributions read a started session under the session 
       (c) => c.name === "a-collectives-contributions-read-a-started-session-under-its-starter",
     )!;
     await renderCollectiveDetail(testCase.rows);
-    await waitFor(() => expect(linkedIDs().length).toBeGreaterThan(0));
+    await waitFor(() => expect(linkedIDs(library()).length).toBeGreaterThan(0));
 
     const group = testCase.expectedGroups[0];
     const { chip, toggle } = disclosureFor(group.parent);
@@ -332,22 +307,22 @@ describe("a collective's contributions read a started session under the session 
     // The page reports the picked-out rows, which is what the remove action
     // then acts on; a box that ticked without joining the set would remove
     // nothing.
-    expect(document.body.textContent, "the page counts the picked-out row").toContain("1 selected");
+    expect(document.body.textContent, "the page counts the picked-out row").toContain("remove selected (1)");
   });
 
   it("ticks every row on the page with one control, folded rows included", async () => {
     const testCase = fixtures.cases.find(
       (c) => c.name === "a-collectives-contributions-read-a-started-session-under-its-starter",
     )!;
-    await renderCollectiveDetail(testCase.rows);
-    await waitFor(() => expect(linkedIDs().length).toBeGreaterThan(0));
+    const requests = await renderCollectiveDetail(testCase.rows);
+    await waitFor(() => expect(linkedIDs(library()).length).toBeGreaterThan(0));
 
     const group = testCase.expectedGroups[0];
     const { chip, toggle } = disclosureFor(group.parent);
     await expandDisclosure(toggle, chip);
 
     const selectAll = screen.getByRole("checkbox", {
-      name: "Select every transcript on this page",
+      name: "select all",
     });
     await act(async () => {
       await userEvent.click(selectAll);
@@ -364,8 +339,12 @@ describe("a collective's contributions read a started session under the session 
       ).toBe(true);
     }
     expect(document.body.textContent, "the page counts every row on it").toContain(
-      `${testCase.rows.length} selected`,
+      `remove selected (${testCase.rows.length})`,
     );
+    await userEvent.click(screen.getByRole("button", { name: `remove selected (${testCase.rows.length})` }));
+    expect(requests.filter((request) => request.method === "DELETE")).toEqual([]);
+    await userEvent.click(screen.getByRole("button", { name: "yes" }));
+    await waitFor(() => expect(requests.filter((request) => request.method === "DELETE").map((request) => new URL(request.url).pathname)).toEqual(testCase.rows.map((row) => `/api/v1/collectives/${GROUP_ID}/transcripts/${row.name}`)));
   });
 });
 
@@ -383,10 +362,10 @@ describe("a repository's rows read a started session under the session that star
   for (const testCase of casesFor("collective-repos")) {
     it(testCase.name, async () => {
       await renderCollectiveDetail(testCase.rows);
-      await waitFor(() => expect(linkedIDs().length).toBeGreaterThan(0));
+      await waitFor(() => expect(linkedIDs(library()).length).toBeGreaterThan(0));
       await showRepositories();
 
-      await assertDisclosures(testCase, document.body, testCase.expectedRootRows, linkedIDs);
+      await assertDisclosures(testCase, library(), testCase.expectedRootRows, linkedIDs);
     });
   }
 
@@ -395,8 +374,19 @@ describe("a repository's rows read a started session under the session that star
       (c) => c.name === "a-collectives-contributions-read-a-started-session-under-its-starter",
     )!;
     await renderCollectiveDetail(testCase.rows);
-    await waitFor(() => expect(linkedIDs().length).toBeGreaterThan(0));
+    await waitFor(() => expect(linkedIDs(library()).length).toBeGreaterThan(0));
     await showRepositories();
+
+    const repositoryLink = within(library()).getByRole("link", { name: "open repository" });
+    expect(repositoryLink.closest("button, [role='button']")).toBeNull();
+    const repositoryToggle = within(repositoryLink.parentElement!).getByRole("button");
+    expect(repositoryToggle).toHaveAttribute("aria-expanded", "true");
+    repositoryToggle.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(repositoryToggle).toHaveAttribute("aria-expanded", "false");
+    expect(repositoryLink).toHaveAttribute("href", `https://${REPO_REMOTE}`);
+    await userEvent.keyboard(" ");
+    expect(repositoryToggle).toHaveAttribute("aria-expanded", "true");
 
     const group = testCase.expectedGroups[0];
     const { chip, toggle } = disclosureFor(group.parent);
@@ -413,112 +403,6 @@ describe("a repository's rows read a started session under the session that star
   });
 });
 
-// ── the review queue of a curated collective ─────────────────────────────────
-
-/**
- * The review queue this page renders for the owner.
- *
- * The shared governance summary above it renders a queue of its own, so the
- * queue is found by what only this one has: a link to each submission's
- * transcript. Taking "the first queue on the page" would let an assertion pass
- * against the summary while the real queue was wrong.
- */
-function reviewQueue(): HTMLElement {
-  const queue = [...document.querySelectorAll<HTMLElement>("section.mod-queue")].find(
-    (candidate) => candidate.querySelector('a[href^="/transcripts/"]') != null,
-  );
-  if (queue == null) throw new Error("the collective rendered no review queue of its submissions");
-  return queue;
-}
-
-async function renderCuratedQueue(
-  testCase: ChildSessionGroupingCase,
-): Promise<RecordedGroupRequest[]> {
-  const requests = await renderCollectiveDetail([], {
-    acceptanceMode: "curated",
-    transcripts: [],
-    pendingShares: testCase.rows.map(pendingShare),
-  });
-  await waitFor(() => expect(reviewQueue()).toBeTruthy());
-  return requests;
-}
-
-/**
- * The review queue is the ONE list here that does not read a started submission
- * under the submission that started it.
- *
- * That is a decision, not an oversight, so it is asserted rather than left as
- * an absence of assertions. The queue component cannot nest a row, and forcing
- * one made the queue worse to work in: a revealed submission truncated its own
- * title, and a row's approve and reject drifted away from the title they
- * decide. Every row here is an irreversible decision, so a flat list is the
- * better answer until the component gains the affordance
- * (peasant-labs/fairtrade-design-system#75); the review page that replaces this
- * queue folds natively.
- *
- * What must hold is the property the fold could have taken away: every
- * submission is listed, and every one can still be decided.
- */
-describe("a review queue lists every submission side by side, each still decidable", () => {
-  for (const testCase of casesFor("pending-queue")) {
-    it(testCase.name, async () => {
-      await renderCuratedQueue(testCase);
-
-      // Every row, in server order -- including the ones another submission
-      // started. A build that folded them would list fewer.
-      expect(
-        linkedIDs(reviewQueue()),
-        `${testCase.name}: the submissions on screen, in order`,
-      ).toEqual(testCase.rows.map((row) => row.name));
-
-      // And no collapsed control anywhere on the queue. Asserted positively so
-      // a fold arriving here fails, rather than passing unnoticed because
-      // nothing looked for one.
-      expect(
-        chippedParentIDs(reviewQueue()),
-        `${testCase.name}: the review queue draws no collapsed control`,
-      ).toEqual([]);
-    });
-  }
-
-  it("gives every submission its own approve and reject, and sends the decision for the row clicked", async () => {
-    const testCase = fixtures.cases.find(
-      (c) => c.name === "a-review-queue-lists-a-started-submission-beside-its-starter",
-    )!;
-    const requests = await renderCuratedQueue(testCase);
-
-    // The started submission, the one a fold would have moved. It is reachable
-    // where it is, and carries both decisions.
-    const startedID = testCase.rows.find((row) => row.parentSessionID !== null)!.name;
-    const row = rowFor(reviewQueue(), startedID);
-    expect(
-      within(row).getByRole("button", { name: /reject/i }),
-      `${startedID} keeps its reject action`,
-    ).toBeTruthy();
-    const approve = within(row).getByRole("button", { name: /approve/i });
-
-    await act(async () => {
-      await userEvent.click(approve);
-    });
-    await flush();
-
-    // The decision must name the row that was clicked, never its starter.
-    const decisions = requests.filter((request) => request.method === "PATCH");
-    expect(
-      decisions.map((request) => ({
-        path: new URL(request.url, "https://village.test").pathname,
-        body: request.body,
-      })),
-      "the decision a moderator's click sent",
-    ).toEqual([
-      {
-        path: `/api/v1/groups/${GROUP_ID}/shares/${startedID}`,
-        body: { status: "approved" },
-      },
-    ]);
-  });
-});
-
 // ── a member's own contributions to a collective ─────────────────────────────
 
 describe("your contributions read a started contribution under the one that started it", () => {
@@ -529,12 +413,12 @@ describe("your contributions read a started contribution under the one that star
         transcripts: [],
         myShares: testCase.rows.map(myShare),
       });
-      await waitFor(() => expect(linkedIDs().length).toBeGreaterThan(0));
+      await waitFor(() => expect(linkedIDs(library()).length).toBeGreaterThan(0));
 
       // Nothing else on this page links a transcript for this fixture: the
       // collective holds no browsable contributions here, so the whole document
       // is this list's root.
-      await assertDisclosures(testCase, document.body, testCase.expectedRootRows, linkedIDs);
+      await assertDisclosures(testCase, library(), testCase.expectedRootRows, linkedIDs);
     });
   }
 
@@ -542,12 +426,12 @@ describe("your contributions read a started contribution under the one that star
     const testCase = fixtures.cases.find(
       (c) => c.name === "your-contributions-read-a-started-contribution-under-its-starter",
     )!;
-    await renderCollectiveDetail([], {
+    const requests = await renderCollectiveDetail([], {
       role: "member",
       transcripts: [],
       myShares: testCase.rows.map(myShare),
     });
-    await waitFor(() => expect(linkedIDs().length).toBeGreaterThan(0));
+    await waitFor(() => expect(linkedIDs(library()).length).toBeGreaterThan(0));
 
     const group = testCase.expectedGroups[0];
     const { chip, toggle } = disclosureFor(group.parent);
@@ -555,45 +439,40 @@ describe("your contributions read a started contribution under the one that star
 
     expect(linkedIDs(revealed), "the revealed contribution").toEqual(group.children);
     expect(
-      within(revealed).getAllByTitle("Unshare from this collective"),
+      within(revealed).getAllByTitle("withdraw contribution"),
       "a revealed contribution can still be taken back",
     ).toHaveLength(group.children.length);
+    await userEvent.click(within(revealed).getAllByTitle("withdraw contribution")[0]);
+    await waitFor(() => expect(requests.filter((request) => request.method === "DELETE").map((request) => new URL(request.url).pathname)).toEqual([`/api/v1/transcripts/${group.children[0]}/share/${GROUP_ID}`]));
+    await waitFor(() => expect(linkedIDs(library())).not.toContain(group.children[0]));
   });
 });
 
-// ── the contribute selection tree ────────────────────────────────────────────
+// ── the transcript groups' toolbar ───────────────────────────────────────────
 
-/** Every session the tree currently draws, in document order. The tree draws a
- *  checkbox row rather than a link, so its rows are read by the test id each
- *  row carries. */
-function treeRowIDs(root: ParentNode = document): string[] {
-  return [...root.querySelectorAll<HTMLElement>('[data-testid^="contribute-session-row-"]')].map(
-    (row) => row.getAttribute("data-testid")!.replace("contribute-session-row-", ""),
-  );
-}
+describe("the transcript groups' one toolbar", () => {
+  it("lists or groups by repository, filters by contributor, and picks rows out only in the list", async () => {
+    const testCase = casesFor("collective-repos")[0];
+    await renderCollectiveDetail(testCase.rows);
+    await waitFor(() => expect(linkedIDs(library()).length).toBeGreaterThan(0));
 
-describe("the contribute tree nests a started session under the session that started it", () => {
-  for (const testCase of casesFor("contribute")) {
-    it(testCase.name, async () => {
-      installGroupRouteREST({
-        viewer: VIEWER,
-        groupId: GROUP_ID,
-        groupName: "commons",
-        role: "member",
-        contributable: testCase.rows.map(contributableRow),
-      });
-      await renderGroupContributeRoute(GROUP_ID);
-      await flush();
-      await waitFor(() => expect(treeRowIDs().length).toBeGreaterThan(0));
+    const tools = within(library()).getByRole("group", { name: "view and select transcripts" });
+    const views = within(tools).getByRole("group", { name: "show transcripts as" });
+    expect(within(views).getByRole("button", { name: "list" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(views).getByRole("button", { name: "repos" })).toHaveAttribute("aria-pressed", "false");
+    // The contributor filter is fairtrade's select, not a bare native one.
+    const contributor = within(tools).getByRole("combobox", { name: "filter transcripts by contributor" });
+    expect(contributor).toHaveClass("select");
+    expect(contributor.closest(".select-wrap")).not.toBeNull();
+    // The owner picks rows out of the list.
+    expect(within(tools).getByRole("checkbox", { name: "select all" })).toBeInTheDocument();
+    // Every row here is shared with this collective, so no row says so again.
+    expect(library().querySelector(".vc-eye")).toBeNull();
 
-      await assertDisclosures(testCase, document.body, testCase.expectedRootRows, treeRowIDs);
-      // The tree is the one surface here that draws no transcript link, so its
-      // controls are also proven to be the shared ones rather than a second
-      // control of its own.
-      expect(
-        chippedParentIDs(),
-        `${testCase.name}: the controls the tree draws`,
-      ).toEqual(testCase.expectedGroups.map((group) => group.parent).sort());
-    });
-  }
+    await showRepositories();
+    expect(within(views).getByRole("button", { name: "repos" })).toHaveAttribute("aria-pressed", "true");
+    // Grouped by repository, rows carry no boxes, so there is nothing to select.
+    expect(within(tools).queryByRole("checkbox", { name: "select all" })).toBeNull();
+    expect(library().querySelector(".vc-eye")).toBeNull();
+  });
 });

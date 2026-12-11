@@ -40,7 +40,7 @@ func (h *Handler) ListTranscriptAnnotations(w http.ResponseWriter, r *http.Reque
 	}
 
 	user := GetUser(r.Context())
-	if allowed, _ := h.canReadTranscript(r.Context(), user, transcript); !allowed {
+	if !h.canViewTranscript(r.Context(), user, transcript) {
 		writeError(w, http.StatusNotFound, "Transcript not found")
 		return
 	}
@@ -51,12 +51,29 @@ func (h *Handler) ListTranscriptAnnotations(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	annotations := make([]schema.AnnotationSummary, 0, len(rows))
+	// A human annotator's name is that person's handle, so it is shown only to a
+	// viewer who may see the person (resolvePublicOwners), and is otherwise
+	// replaced by the anonymous label.
+	authorIDs := make([]pgtype.UUID, 0, len(rows)+1)
+	authorIDs = append(authorIDs, transcript.OwnerID)
 	for _, row := range rows {
-		annotations = append(annotations, annotationRowToSummary(row))
+		authorIDs = append(authorIDs, row.OwnerID)
+	}
+	authors, err := h.resolvePublicOwners(r.Context(), user, authorIDs)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Failed to resolve annotation authors")
+		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{"annotations": annotations})
+	annotations := make([]schema.AnnotationSummary, 0, len(rows))
+	for _, row := range rows {
+		summary := annotationRowToSummary(row)
+		summary.AnnotatorName = annotatorNameFor(summary, authors.of(row.OwnerID))
+		withholdAnnotationRepository(&summary, authors.of(transcript.OwnerID))
+		annotations = append(annotations, summary)
+	}
+
+	writeJSON(w, http.StatusOK, schema.VillageTranscriptAnnotationsResponse{Annotations: annotations})
 }
 
 // createManualAnnotationRequest is the JSON body for POST .../annotations.
@@ -99,8 +116,7 @@ func (h *Handler) CreateTranscriptAnnotation(w http.ResponseWriter, r *http.Requ
 	}
 
 	var req createManualAnnotationRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid request body")
+	if !h.decodeContractBody(w, r, opCreateTranscriptAnnotation, &req) {
 		return
 	}
 

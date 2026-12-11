@@ -1,0 +1,375 @@
+# Case corpus for `src/collectiveSettings.test.tsx`: a collective's settings,
+# mounted through the real route, one section at a time (`?section=`).
+#
+# Every change is its own write. A text field saves when the owner presses
+# edit, then save; a switch, a select or a choice card saves the moment it
+# changes. A settings change sends exactly the one field it writes with
+# `PATCH /collectives/{id}` (the server keeps every field the body leaves out),
+# and a failed write puts the old value back and says why. A member's role and
+# removal use the member routes; inviting and revoking use the invitation
+# routes. `{id}`, `{member}` and `{invitation}` in a path stand for the
+# collective's, the named member's and the named invitation's ids.
+#
+# Deletion protection is the required-name manifest in
+# `src/test/collectiveSettingsFixtures.ts`.
+
+collective:
+  id: 5b0c9a1e-0000-4000-8000-00000000c011
+  name: Acme Platform
+  description: Transcripts behind the ingest and web services.
+  acceptance_mode: open
+  data_access: members_only
+  linked_github_org: acme
+  transcript_deletion_policy: user_choice
+  post_prompts_check: true
+  prompts_check_mode: required
+
+viewer:
+  id: 5b0c9a1e-0000-4000-8000-0000000000a1
+  username: alice-dev
+
+# The collective's open invitations, as its owners see them: the handle that
+# was typed, and the owner who sent it (a member's username, or `anonymous`
+# for an owner hidden from this viewer).
+invitations:
+  - { id: 5b0c9a1e-0000-4000-8000-0000000001e1, username: carol-ml, by: alice-dev }
+  - { id: 5b0c9a1e-0000-4000-8000-0000000001e2, username: tpyo-name, by: anonymous }
+
+members:
+  - { id: 5b0c9a1e-0000-4000-8000-0000000000a1, username: alice-dev, name: Alice Developer, role: owner }
+  - { id: 5b0c9a1e-0000-4000-8000-0000000000b2, username: bob-ai, name: Bob Ainsley, role: member }
+  - { id: 5b0c9a1e-0000-4000-8000-0000000000d4, username: dan-ops, name: Dan Okafor, role: contributor }
+
+# `search` is the address's query when the page opens. `pressed` names the
+# card that must be pressed afterwards in the group `action.group` names (a
+# `choose` action only). `pushed` is where the page navigated, if anywhere.
+cases:
+  - name: a-text-field-saves-only-after-edit
+    why: >-
+      the name stays read-only until edit; save sends the name and nothing
+      else, and the row shows the new name.
+    search: ""
+    fail: null
+    action: { kind: edit-text, label: name, value: Acme Platform Team }
+    expect:
+      writes:
+        - { method: PATCH, path: "/collectives/{id}", body: { name: Acme Platform Team } }
+      shows: [Acme Platform Team]
+      alert: null
+      switchOn: null
+      pressed: null
+      notice: null
+      replaced: null
+      pushed: null
+
+  - name: the-description-saves-after-edit
+    why: the description is written as the collective's description field, and only that.
+    search: "?section=general"
+    fail: null
+    action: { kind: edit-text, label: description, value: Every session behind the ingest service. }
+    expect:
+      writes:
+        - { method: PATCH, path: "/collectives/{id}", body: { description: Every session behind the ingest service. } }
+      shows: [Every session behind the ingest service.]
+      alert: null
+      switchOn: null
+      pressed: null
+      notice: null
+      replaced: null
+      pushed: null
+
+  - name: a-choice-card-saves-the-moment-it-is-pressed
+    why: >-
+      pressing a card writes that one field straight away, the card stays
+      pressed, and the group says it saved.
+    search: "?section=access"
+    fail: null
+    action: { kind: choose, group: who can publish, label: sessions you approve }
+    expect:
+      writes:
+        - { method: PATCH, path: "/collectives/{id}", body: { acceptance_mode: curated } }
+      shows: [saved]
+      alert: null
+      switchOn: null
+      pressed: sessions you approve
+      notice: null
+      replaced: null
+      pushed: null
+
+  - name: a-refused-choice-puts-the-held-card-back
+    why: >-
+      the server refuses the change; the card the collective still holds is
+      pressed again and the group shows the server's own words.
+    search: "?section=access"
+    fail: { method: PATCH, path: "/collectives/{id}", status: 400, error: the read setting could not be changed }
+    action: { kind: choose, group: who can read, label: members and contributors }
+    expect:
+      writes:
+        - { method: PATCH, path: "/collectives/{id}", body: { data_access: contributors } }
+      shows: [not saved]
+      alert: the read setting could not be changed
+      switchOn: null
+      pressed: members
+      notice: null
+      replaced: null
+      pushed: null
+
+  - name: a-failed-switch-write-puts-the-value-back
+    why: >-
+      the server refuses the switch; the switch returns to on and the row
+      says why.
+    search: "?section=pull-requests"
+    fail: { method: PATCH, path: "/collectives/{id}", status: 500, error: the collective could not be saved }
+    action: { kind: toggle, label: show transcripts on pull requests }
+    expect:
+      writes:
+        - { method: PATCH, path: "/collectives/{id}", body: { post_prompts_check: false } }
+      shows: []
+      alert: the collective could not be saved
+      switchOn: true
+      pressed: null
+      notice: null
+      replaced: null
+      pushed: null
+
+  - name: the-toggle-off-sends-exactly-that-field
+    why: >-
+      turning off "show transcripts on pull requests" sends
+      post_prompts_check false and nothing else: no check mode, no org claim.
+    search: "?section=pull-requests"
+    fail: null
+    action: { kind: toggle, label: show transcripts on pull requests }
+    expect:
+      writes:
+        - { method: PATCH, path: "/collectives/{id}", body: { post_prompts_check: false } }
+      shows: []
+      alert: null
+      switchOn: false
+      pressed: null
+      notice: null
+      replaced: null
+      pushed: null
+
+  - name: when-a-member-leaves-saves-the-moment-it-changes
+    why: the leave policy is a select that writes the deletion policy the moment it changes.
+    search: "?section=members"
+    fail: null
+    action: { kind: select, label: when a member leaves, value: mandatory }
+    expect:
+      writes:
+        - { method: PATCH, path: "/collectives/{id}", body: { transcript_deletion_policy: mandatory } }
+      shows: [saved]
+      alert: null
+      switchOn: null
+      pressed: null
+      notice: null
+      replaced: null
+      pushed: null
+
+  - name: a-role-change-uses-the-member-role-route
+    why: the role select changes one member's role through its own route.
+    search: "?section=members"
+    fail: null
+    action: { kind: role, member: bob-ai, role: contributor }
+    expect:
+      writes:
+        - { method: PATCH, path: "/collectives/{id}/members/{member}/role", body: { role: contributor } }
+      shows: [role changed]
+      alert: null
+      switchOn: null
+      pressed: null
+      notice: null
+      replaced: null
+      pushed: null
+
+  - name: a-member-removal-asks-first-then-uses-the-member-route
+    why: remove opens a confirmation; confirming deletes that one member.
+    search: "?section=members"
+    fail: null
+    action: { kind: remove, member: bob-ai }
+    expect:
+      writes:
+        - { method: DELETE, path: "/collectives/{id}/members/{member}", body: null }
+      shows: [member removed]
+      alert: null
+      switchOn: null
+      pressed: null
+      notice: null
+      replaced: null
+      pushed: null
+
+  - name: an-invite-by-username-sends-an-invitation
+    why: >-
+      the invite field sends the username without its @ to the invitation
+      route, never the removed add-member route; the owner is told it was sent
+      and that the answer does not say whether the account exists.
+    search: "?section=members"
+    fail: null
+    action: { kind: invite, value: "@New-Person" }
+    expect:
+      writes:
+        - { method: POST, path: "/collectives/{id}/invitations", body: { username: New-Person } }
+      shows: [invitation sent, "if @New-Person has a village account they'll see it. we don't say whether they do."]
+      alert: null
+      switchOn: null
+      pressed: null
+      notice: invitation sent
+      replaced: null
+      pushed: null
+
+  - name: the-invited-list-shows-the-typed-handle-and-who-sent-it
+    why: >-
+      under the roster the owner sees each open invitation as the handle that
+      was typed, with the inviting owner as a handle or, when hidden, "an
+      owner"; opening the section writes nothing.
+    search: "?section=members"
+    fail: null
+    action: { kind: none }
+    expect:
+      writes: []
+      shows: ["@carol-ml", "@tpyo-name", "an owner", invited]
+      alert: null
+      switchOn: null
+      pressed: null
+      notice: null
+      replaced: null
+      pushed: null
+
+  - name: revoking-an-invitation-uses-its-own-route
+    why: revoke deletes that one invitation by its id, and the row leaves the list.
+    search: "?section=members"
+    fail: null
+    action: { kind: revoke, invitation: tpyo-name }
+    expect:
+      writes:
+        - { method: DELETE, path: "/collectives/{id}/invitations/{invitation}", body: null }
+      shows: [invitation revoked, "the invitation to @tpyo-name is gone."]
+      alert: null
+      switchOn: null
+      pressed: null
+      notice: invitation revoked
+      replaced: null
+      pushed: null
+
+  - name: the-check-mode-radios-are-absent
+    why: >-
+      the check-mode radios promised a merge gate that does not exist, so they
+      are not drawn; the stored mode is left as it is, and nothing is written
+      by opening the page.
+    search: "?section=pull-requests"
+    fail: null
+    action: { kind: none }
+    expect:
+      writes: []
+      shows: [show transcripts on pull requests]
+      alert: null
+      switchOn: true
+      pressed: null
+      notice: null
+      replaced: null
+      pushed: null
+
+  - name: the-github-section-counts-the-linked-repositories
+    why: >-
+      the github section names the linked org and shows its repository picker
+      inline, with the saved repository already selected.
+    search: "?section=github"
+    fail: null
+    action: { kind: none }
+    expect:
+      writes: []
+      shows: [acme, "acme: 1 of 1 repos linked"]
+      alert: null
+      switchOn: null
+      pressed: null
+      notice: null
+      replaced: null
+      pushed: null
+
+  - name: github-installed-says-so-and-clears-the-parameter
+    why: >-
+      the install handshake returns with ?github_installed=1; the page says
+      github is connected, opens the github section and drops the parameter,
+      so a reload does not say it again.
+    search: "?github_installed=1"
+    fail: null
+    action: { kind: none }
+    expect:
+      writes: []
+      shows: ["acme: 1 of 1 repos linked"]
+      alert: null
+      switchOn: null
+      pressed: null
+      notice: github connected
+      replaced: "/collectives/{id}/settings?section=github"
+      pushed: null
+
+  - name: delete-asks-for-consent-then-deletes-the-collective
+    why: >-
+      delete opens a confirmation whose button waits for "i understand this
+      cannot be undone"; confirming deletes the collective and returns to the
+      collectives list.
+    search: "?section=danger"
+    fail: null
+    action: { kind: delete }
+    expect:
+      writes:
+        - { method: DELETE, path: "/collectives/{id}", body: null }
+      shows: []
+      alert: null
+      switchOn: null
+      pressed: null
+      notice: null
+      replaced: null
+      pushed: /collectives
+
+# Which section an address opens: its title, its one line, the section list's
+# current entry, and the body drawn. `{count}` is the number of members.
+sectionCases:
+  - name: no-section-opens-general
+    why: the settings page opens on the name and description.
+    search: ""
+    expectSection: general
+    expectTitle: general
+
+  - name: the-access-section
+    why: ?section=access opens who can publish and who can read.
+    search: "?section=access"
+    expectSection: access
+    expectTitle: access
+
+  - name: the-members-section
+    why: ?section=members opens the people in the collective.
+    search: "?section=members"
+    expectSection: members
+    expectTitle: members
+
+  - name: the-github-section
+    why: ?section=github opens the org and its repositories.
+    search: "?section=github"
+    expectSection: github
+    expectTitle: github
+
+  - name: the-pull-requests-section
+    why: ?section=pull-requests opens what shows on pull requests.
+    search: "?section=pull-requests"
+    expectSection: pull-requests
+    expectTitle: pull requests
+
+  - name: the-danger-zone
+    why: ?section=danger opens the actions that cannot be undone.
+    search: "?section=danger"
+    expectSection: danger
+    expectTitle: danger zone
+
+  - name: an-unknown-section-opens-general
+    why: a section the page does not have opens general, never an empty page.
+    search: "?section=tabs"
+    expectSection: general
+    expectTitle: general
+
+  - name: the-install-return-opens-github
+    why: the GitHub App install handshake returns to the section where its repositories are picked.
+    search: "?github_installed=1"
+    expectSection: github
+    expectTitle: github

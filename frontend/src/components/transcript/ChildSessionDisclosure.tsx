@@ -2,9 +2,11 @@
 
 import { useId, useState } from "react";
 import TranscriptList from "./TranscriptList";
-import SessionGroupDisclosure from "./SessionGroupDisclosure";
+import { ChildSessionDisclosureTestId } from "./childSessionDisclosureTestId";
+import { SessionGroupDisclosure } from "@/lib/ft-ui";
 import { childSessionGroupSelectionLabel } from "@/lib/childSessions";
 import type { TranscriptRowFact, TranscriptRowSelection } from "./TranscriptList";
+import type { TranscriptContext } from "@/lib/transcriptContext";
 import type { TranscriptRow } from "@/lib/types";
 
 interface ChildSessionDisclosureProps {
@@ -18,6 +20,8 @@ interface ChildSessionDisclosureProps {
   showOwnerActions?: boolean;
   /** Hide the owner pill, on a list where every row is the same person's. */
   hideOwner?: boolean;
+  /** Hide the visibility eye, on a list where every row is shared alike. */
+  hideVisibility?: boolean;
   /** The facts each revealed row states, so a child reads exactly like the row
    *  it hangs under rather than like a row from some other list. */
   facts?: readonly TranscriptRowFact[];
@@ -25,14 +29,13 @@ interface ChildSessionDisclosureProps {
    *  picked out exactly like any other row, so a "select everything" action
    *  cannot silently miss it. */
   selection?: TranscriptRowSelection;
-  /** Carried through so a revealed row attributes its author exactly as the row
-   *  it hangs under does. */
-  viewerIsPrivileged?: boolean;
   /** Carried through so a revealed handle leads where the parent's does. */
   linkOwner?: boolean;
   /** Carried through so a revealed row can disclose the helper groups the
    *  grouped response attached to it, exactly like a top-level row. */
   helperGroupSlot?: (item: TranscriptRow) => React.ReactNode;
+  /** Carried through so a revealed row's link names the same place. */
+  context?: TranscriptContext;
 }
 
 /**
@@ -59,11 +62,12 @@ export default function ChildSessionDisclosure({
   childSessions,
   showOwnerActions = false,
   hideOwner = false,
+  hideVisibility = false,
   facts,
   selection,
-  viewerIsPrivileged = false,
   linkOwner = false,
   helperGroupSlot,
+  context,
 }: ChildSessionDisclosureProps) {
   const [expanded, setExpanded] = useState(false);
   // How many of the rows behind this control the viewer has picked out.
@@ -88,9 +92,10 @@ export default function ChildSessionDisclosure({
   const label = childSessionGroupSelectionLabel(childSessions.length, selectedCount);
 
   return (
-    // Indented, so the chip reads as belonging to the row above it rather than
-    // as another row of the list.
-    <div className="pl-5" data-parent-transcript-id={parentTranscriptID}>
+    // Indented by the control itself, so the chip reads as belonging to the
+    // row above it rather than as another row of the list. The wrapper keeps
+    // only the parent marker the tests observe.
+    <div data-parent-transcript-id={parentTranscriptID}>
       <SessionGroupDisclosure
         label={label}
         // No leading `+`. The chip hangs off its own parent's row, where the
@@ -99,23 +104,25 @@ export default function ChildSessionDisclosure({
         expanded={expanded}
         onToggle={() => setExpanded((open) => !open)}
         rowsID={rowsID}
-        testID="child-session-disclosure"
+        testID={ChildSessionDisclosureTestId.Root.wire}
         bare
+        indent
       >
         <div
           id={rowsID}
-          data-testid="child-session-disclosure-rows"
+          data-testid={ChildSessionDisclosureTestId.Rows.wire}
           className="border-t border-rule"
         >
           <TranscriptList
             items={childSessions}
             showOwnerActions={showOwnerActions}
             hideOwner={hideOwner}
+            hideVisibility={hideVisibility}
             facts={facts}
             selection={selection}
-            viewerIsPrivileged={viewerIsPrivileged}
             linkOwner={linkOwner}
             helperGroupSlot={helperGroupSlot}
+            context={context}
             bare
           />
         </div>

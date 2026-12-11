@@ -1,5 +1,11 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { readContentHashHeader } from "@/lib/contentHashHeader";
 import { ApiError, api, API_URL_BASE, getAuthHeaders } from "../api";
+import type { VillageTranscriptShare } from "@peasant-labs/schema";
 import type {
   ResolvedProject,
   TranscriptDetailResponse,
@@ -10,13 +16,11 @@ import type {
   AnnotationSummary,
   ListAnnotationsResponse,
 } from "../annotations";
-import { TRANSCRIPT_LIST_ENDPOINT } from "../transcriptPageRequest";
-import { parseTranscriptResponseText } from "./transcriptContent";
+import { TRANSCRIPT_LIST_ENDPOINT, TranscriptListQueryErrorCode } from "../transcriptPageRequest";
+import { parseTranscriptRead } from "./transcriptContent";
+import { adaptTranscriptPaging } from "./transcriptPaging";
 
-/** Stable machine-readable category for discovery response trust failures. */
-export enum TranscriptListQueryErrorCode {
-  ResponsePaginationMismatch = "response_pagination_mismatch",
-}
+export { TranscriptListQueryErrorCode };
 
 /**
  * The discovery endpoint described different explicit pagination values than
@@ -30,17 +34,17 @@ export class TranscriptListResponseMismatchError extends Error {
 
   constructor(
     readonly requestedPage: string | undefined,
-    readonly requestedLimit: string | undefined,
+    readonly requestedPerPage: string | undefined,
     readonly receivedPage: number,
-    readonly receivedLimit: number,
+    readonly receivedPerPage: number,
   ) {
     const requestedValues = [
       requestedPage === undefined ? null : `page ${requestedPage}`,
-      requestedLimit === undefined ? null : `limit ${requestedLimit}`,
+      requestedPerPage === undefined ? null : `per_page ${requestedPerPage}`,
     ].filter((value): value is string => value !== null);
     const receivedValues = [
       requestedPage === undefined ? null : `page ${receivedPage}`,
-      requestedLimit === undefined ? null : `limit ${receivedLimit}`,
+      requestedPerPage === undefined ? null : `per_page ${receivedPerPage}`,
     ].filter((value): value is string => value !== null);
     super(
       `Session list response pagination mismatch while loading ${TRANSCRIPT_LIST_ENDPOINT}: ` +
@@ -63,18 +67,18 @@ function assertTranscriptListResponseMatchesRequest(
   response: TranscriptListResponse,
 ): void {
   const requestedPage = params?.page;
-  const requestedLimit = params?.limit;
+  const requestedPerPage = params?.per_page;
   if (
     explicitPaginationMatches(requestedPage, response.page) &&
-    explicitPaginationMatches(requestedLimit, response.limit)
+    explicitPaginationMatches(requestedPerPage, response.per_page)
   ) {
     return;
   }
   throw new TranscriptListResponseMismatchError(
     requestedPage,
-    requestedLimit,
+    requestedPerPage,
     response.page,
-    response.limit,
+    response.per_page,
   );
 }
 
@@ -106,24 +110,38 @@ export function useTranscripts(
   return useQuery({
     queryKey: ["transcripts", params],
     queryFn: async ({ signal }) => {
+      // The response type is derived from the contract
+      // (VillageTranscriptListResponse); its explicit page values are held to
+      // the request before the page can become cached success data.
       const response = await api<TranscriptListResponse>(
         `/transcripts?${searchParams}`,
         { signal },
       );
+      const paging = adaptTranscriptPaging(response);
       assertTranscriptListResponseMatchesRequest(params, response);
-      return response;
+      return { ...response, paging };
     },
     placeholderData: (previousData) => previousData,
     enabled: options?.enabled ?? true,
   });
 }
 
-export function useTranscript(id: string) {
-  return useQuery({
-    queryKey: ["transcript", id],
-    queryFn: ({ signal }) => api<TranscriptDetailResponse>(`/transcripts/${id}`, { signal }),
+/**
+ * The one definition of a transcript read, shared by {@link useTranscript} and
+ * by a page that reads a variable number of transcripts at once (`useQueries`),
+ * so both hit the same cache entry.
+ */
+export function transcriptQueryOptions(id: string) {
+  return {
+    queryKey: ["transcript", id] as const,
+    queryFn: ({ signal }: { signal?: AbortSignal }) =>
+      api<TranscriptDetailResponse>(`/transcripts/${id}`, { signal }),
     enabled: !!id,
-  });
+  };
+}
+
+export function useTranscript(id: string) {
+  return useQuery(transcriptQueryOptions(id));
 }
 
 export function useTranscriptContent(id: string, options: {knownHarness?: string; enabled?: boolean} = {}) {
@@ -147,7 +165,10 @@ export function useTranscriptContent(id: string, options: {knownHarness?: string
         throw new ApiError(res.status, message);
       }
       const text = await res.text();
-      return parseTranscriptResponseText(text, options.knownHarness);
+      // The hash of the bytes just read; the viewer marks flagged turns only
+      // when it equals the detail response's content hash.
+      const contentHash = readContentHashHeader(res.headers.get("Village-Content-Hash"));
+      return { ...parseTranscriptRead(text, options.knownHarness), contentHash };
     },
     enabled: !!id && (options.enabled ?? true),
   });
@@ -299,19 +320,37 @@ export function useClearProjectDisplayName() {
   });
 }
 
-export function useUnshareTranscript() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ transcriptId, groupId }: { transcriptId: string; groupId: string }) =>
-      api(`/transcripts/${transcriptId}/share/${groupId}`, { method: "DELETE" }),
-    onSuccess: (_, vars) => {
-      qc.invalidateQueries({ queryKey: ["transcripts"] });
-      qc.invalidateQueries({ queryKey: ["group", vars.groupId] });
-      qc.invalidateQueries({ queryKey: ["group-my-shares", vars.groupId] });
-    },
-  });
+/**
+ * The query keys a change to one transcript's audience moves: the transcript's
+ * own metadata (its visibility flips between private and shared, and its
+ * title and visibility stay current), the collectives read, the
+ * lists that show it, and the collective's own pages.
+ *
+ * The returned promise resolves once the reads on screen have been fetched
+ * again. A mutation that returns it from `onSettled` stays pending until then,
+ * so a caller reading the lists after the mutation settles reads the server's
+ * answer, never the state from before the request.
+ */
+function invalidateTranscriptAudience(
+  qc: ReturnType<typeof useQueryClient>,
+  transcriptId: string,
+  groupId: string,
+): Promise<unknown> {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: ["transcripts"] }),
+    qc.invalidateQueries({ queryKey: ["transcript", transcriptId] }),
+    qc.invalidateQueries({ queryKey: ["transcript-collectives", transcriptId] }),
+    qc.invalidateQueries({ queryKey: ["group", groupId] }),
+    qc.invalidateQueries({ queryKey: ["group-my-shares", groupId] }),
+    qc.invalidateQueries({ queryKey: ["my-collective-contributions"] }),
+  ]);
 }
 
+/**
+ * Share several owned transcripts to one collective at once, for the
+ * transcript page's contribute picker. Each share settles on its own, so one
+ * refusal does not hide the others' outcomes; the caller reads the results.
+ */
 export function useBulkShareTranscripts() {
   const qc = useQueryClient();
   return useMutation({
@@ -331,5 +370,44 @@ export function useBulkShareTranscripts() {
       qc.invalidateQueries({ queryKey: ["group", vars.groupId] });
       qc.invalidateQueries({ queryKey: ["groups-public"] });
     },
+  });
+}
+
+/**
+ * Withdraw one owned transcript from one collective. The reads refresh when the
+ * request settles, not only when it succeeds: after a failure the lists show
+ * what the server holds, never what the page hoped it would hold.
+ */
+export function useUnshareTranscript() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ transcriptId, groupId }: { transcriptId: string; groupId: string }) =>
+      api(
+        `/transcripts/${encodeURIComponent(transcriptId)}/share/${encodeURIComponent(groupId)}`,
+        { method: "DELETE" },
+      ),
+    onSettled: (_data, _error, vars) => invalidateTranscriptAudience(qc, vars.transcriptId, vars.groupId),
+  });
+}
+
+/**
+ * Offer one owned transcript to one collective (`POST /transcripts/{id}/share`).
+ * A refused request rejects, so the caller can say it failed. The server skips a
+ * collective that does not take this owner's submission and still answers 200,
+ * so the caller compares the returned group IDs to learn whether it was recorded.
+ */
+export function useShareTranscript() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ transcriptId, groupId }: { transcriptId: string; groupId: string }) =>
+      api<VillageTranscriptShare[]>(`/transcripts/${encodeURIComponent(transcriptId)}/share`, {
+        method: "POST",
+        body: JSON.stringify({ group_ids: [groupId] }),
+      }),
+    onSettled: (_data, _error, vars) =>
+      Promise.all([
+        invalidateTranscriptAudience(qc, vars.transcriptId, vars.groupId),
+        qc.invalidateQueries({ queryKey: ["groups-public"] }),
+      ]),
   });
 }

@@ -59,6 +59,18 @@ UPDATE users SET
 WHERE id = $1
 RETURNING *;
 
+-- name: ConfirmOwnHandle :one
+-- Marks the handle chosen at sign-in, when the handle the account holds is its
+-- own login. It writes only the flag, never the handle. The guard confirms
+-- exactly the handle the caller read and approved, and only while the row is
+-- still unchosen; no row means the account changed since it was read (renamed,
+-- or chosen by the person on the handle step), and the caller re-reads it.
+UPDATE users SET
+    username_chosen = true,
+    updated_at = now()
+WHERE id = $1 AND github_username = $2 AND NOT username_chosen
+RETURNING *;
+
 -- name: DeleteUser :exec
 DELETE FROM users WHERE id = $1;
 
@@ -69,10 +81,73 @@ UPDATE users SET
 WHERE id = $1
 RETURNING *;
 
--- name: SetUserPreviewBeforeAttach :one
--- Sets whether this user's own pull request attachments stop at a preview the
--- user confirms, instead of attaching immediately.
+-- name: UpdateUserAttachSettings :one
+-- Sets the attach choices one settings PATCH carries: whether this user's own
+-- pull request attachments stop at a preview the user confirms, and whether
+-- their transcripts are linked automatically when a pull request opens in a
+-- repository one of their collectives links. A NULL leaves that choice as it
+-- is, so a PATCH that carries one field changes that one only, in one
+-- statement.
 UPDATE users
-SET preview_before_attach = $2, updated_at = now()
-WHERE id = $1
+SET preview_before_attach     = COALESCE(sqlc.narg(preview_before_attach), preview_before_attach),
+    auto_attach_pull_requests = COALESCE(sqlc.narg(auto_attach_pull_requests), auto_attach_pull_requests),
+    updated_at                = now()
+WHERE id = sqlc.arg(id)
 RETURNING *;
+
+-- name: ListPublicOwnersForViewer :many
+-- The people one response shows, each with whether this viewer may see their
+-- public profile. It is the single statement behind every owner, member,
+-- contributor, and annotation author Village sends to a viewer, and it is
+-- batched: a page names every person on it once, never one read per row.
+--
+-- A profile is visible when ANY of these holds; otherwise the person is shown
+-- as anonymous:
+--   - the person is discoverable (users.is_discoverable);
+--   - the viewer IS the person;
+--   - the viewer owns a collective (group_members.role = 'owner') where the
+--     person took an act of their own: a membership they consented to
+--     (group_members.origin creator, self_join or invitation: they created
+--     the collective, joined it themselves, or accepted an invitation), a
+--     pending or approved submission of one of their transcripts
+--     (transcript_shares.status, the current-state row the review queue and
+--     the collective library read), or a leftover 'pending' join-request row.
+--     The origins are a positive list, so an origin added later reveals
+--     nothing until it is listed here. A 'legacy' membership never counts: it
+--     predates provenance, and an owner could add anyone by username then, so
+--     it must reveal nothing about a person's transcripts. An invitation the
+--     person has not accepted is never read here. Collective owners still see
+--     their own roster in full (handler collectivePeopleFor).
+-- A NULL viewer (signed out) sees discoverable people only.
+SELECT u.id, u.github_username, u.display_name, u.avatar_url,
+       (
+         u.is_discoverable
+         OR COALESCE(u.id = sqlc.narg(viewer_id)::uuid, FALSE)
+         OR EXISTS (
+             SELECT 1
+             FROM group_members viewer_role
+             WHERE viewer_role.user_id = sqlc.narg(viewer_id)::uuid
+               AND viewer_role.role = 'owner'
+               AND (
+                     EXISTS (
+                         SELECT 1 FROM group_members person_role
+                         WHERE person_role.group_id = viewer_role.group_id
+                           AND person_role.user_id = u.id
+                           AND (
+                                 person_role.origin IN ('creator', 'self_join', 'invitation')
+                                 OR person_role.role = 'pending'
+                               )
+                     )
+                     OR EXISTS (
+                         SELECT 1
+                         FROM transcript_shares ts
+                         JOIN transcripts t ON t.id = ts.transcript_id
+                         WHERE ts.group_id = viewer_role.group_id
+                           AND t.owner_id = u.id
+                           AND ts.status IN ('pending', 'approved')
+                     )
+                   )
+         )
+       )::boolean AS profile_visible
+FROM users u
+WHERE u.id = ANY(@person_ids::uuid[]);

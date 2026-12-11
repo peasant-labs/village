@@ -5,11 +5,15 @@
    reads them together:
 
      profile library        GET /users/{username}, GET /transcripts?owner=...
-     collective data list   GET /groups/{id}
+     collective data list   GET /collectives/{id}
      collective repos view  the same response, read by repository
-     pending-share queue    GET /groups/{id}/pending
-     your contributions     GET /groups/{id}/my-shares
-     contribute tree        GET /groups/{id}/contributable
+     pending-share queue    GET /collectives/{id}/pending
+     your contributions     GET /collectives/{id}/my-shares
+     contribute tree        GET /collectives/{id}/contributable/projects, then
+                            ?view=paged per project (the server's families),
+                            ?view=snapshot for "select all", and
+                            POST /collectives/{id}/shares/selection, which
+                            contributes and approves every session it is sent
 
    EVERY one of those datasets carries the same two cases, because the contrast
    is the evidence:
@@ -25,9 +29,13 @@
      MOCK_REST_PORT=8846 node scripts/visual/mock-rest-child-sessions.mjs
 */
 import { createServer } from 'node:http'
+import { VillageContributableView } from '@peasant-labs/schema'
+import { HttpMethod } from './httpMethod.mjs'
 
 const PORT = Number(process.env.MOCK_REST_PORT || 8846)
-const GROUP_ID = process.env.MOCK_GROUP_ID || 'demo-group'
+// A UUID, because the contribute page's paged reads carry the collective id
+// under the contract's uuid format and the page checks it against its route.
+const GROUP_ID = process.env.MOCK_GROUP_ID || '9a11e000-0000-4000-8000-000000000001'
 
 const OWNER_ID = 'user-demo'
 const OTHER_ID = 'member-2'
@@ -58,6 +66,24 @@ const otherUser = {
   provider_username: 'bob-ai',
 }
 
+/** A person as the server names them to another viewer: their public profile. */
+const profileOf = (account) => ({ kind: 'profile', id: account.id, username: account.github_username, display_name: account.display_name, avatar_url: account.avatar_url })
+const OWNER_PROFILE = profileOf(user)
+const OTHER_PROFILE = profileOf(otherUser)
+
+/* The server resolves each row's parent within the same owner and sends it as
+   `parent_transcript_id`. This mock states that resolution once per list: the
+   row of the same owner whose session id the row names, or null when the list
+   carries none. */
+const ROW_OWNERS = new Map()
+const remember = (row, ownerID) => { ROW_OWNERS.set(row, ownerID); return row }
+const withResolvedParents = (rows, idOf = (row) => row.id) => rows.map((row) => ({
+  ...row,
+  parent_transcript_id: row.parent_session_id == null
+    ? null
+    : idOf(rows.find((other) => ROW_OWNERS.get(other) === ROW_OWNERS.get(row) && other.local_id === row.parent_session_id) ?? {}) ?? null,
+}))
+
 const PEASANT_HASH = 'b'.repeat(64)
 const VILLAGE_HASH = 'c'.repeat(64)
 const PEASANT_REMOTE = 'git@github.com:peasant-labs/peasant.git'
@@ -82,9 +108,8 @@ const transcript = ({
   tokensIn,
   tokensOut,
   published,
-}) => ({
+}) => remember({
   id,
-  owner_id: ownerID,
   local_id: localID,
   title,
   description: null,
@@ -95,6 +120,8 @@ const transcript = ({
   session_start: published,
   session_end: published,
   turn_count: turns,
+  conversation_turn_count: null,
+  displayed_turn_count: turns,
   token_count: tokensIn + tokensOut,
   blob_key: `blob-${id}`,
   blob_size_bytes: 4096,
@@ -132,7 +159,7 @@ const transcript = ({
   within_session_reverts: 0,
   signal_density: 0.6,
   session_origin: 'user',
-})
+}, ownerID)
 
 // ── The profile library ──────────────────────────────────────────────────────
 // Two projects. The first holds a parent, the two sessions it started, and a
@@ -224,23 +251,22 @@ const libraryRows = [
 ]
 
 const libraryResponse = {
-  transcripts: libraryRows.map((t) => ({ transcript: t, tags: [], owner: user, shares: [] })),
+  transcripts: withResolvedParents(libraryRows).map((t) => ({ transcript: t, tags: [], owner: OWNER_PROFILE, shares: [] })),
   total: libraryRows.length,
   agent_total: 0,
   page: 1,
-  limit: 100,
+  per_page: 100,
+  next_items: [],
 }
 
 // ── The collective's own contributions ───────────────────────────────────────
 // Five rows, because the page previews the first five before "browse data" is
 // opened. Three sit on one repository so the repos view has a fold too.
 
-const withOwner = (t, username, discoverable = true) => ({
+const withOwner = (t, username) => remember({
   ...t,
-  owner_username: username,
-  owner_avatar_url: null,
-  owner_is_discoverable: discoverable,
-})
+  owner: username === user.github_username ? OWNER_PROFILE : OTHER_PROFILE,
+}, ROW_OWNERS.get(t))
 
 const groupTranscripts = [
   withOwner(
@@ -348,7 +374,7 @@ const groupDetail = {
     linked_github_org: 'anthropic-labs',
     display_members: true,
     transcript_deletion_policy: 'user_choice',
-    created_by: OWNER_ID,
+    creator: OWNER_PROFILE,
     created_at: '2026-06-01T12:00:00Z',
     updated_at: '2026-06-28T12:00:00Z',
     // Curated, so the review queue this capture needs is served at all.
@@ -361,29 +387,23 @@ const groupDetail = {
   },
   members: [
     {
-      id: OWNER_ID,
       role: 'owner',
       joined_at: '2026-06-01T12:00:00Z',
-      github_username: 'alice-dev',
-      display_name: 'Alice Developer',
-      avatar_url: null,
+      member: OWNER_PROFILE,
       github_orgs: ['anthropic-labs'],
     },
     {
-      id: OTHER_ID,
       role: 'member',
       joined_at: '2026-06-10T12:00:00Z',
-      github_username: 'bob-ai',
-      display_name: 'Bob AI',
-      avatar_url: null,
+      member: OTHER_PROFILE,
       github_orgs: ['anthropic-labs'],
     },
   ],
-  transcripts: groupTranscripts,
+  transcripts: withResolvedParents(groupTranscripts),
   stats: {
     total_transcripts: groupTranscripts.length,
     contributor_count: 2,
-    total_turns: groupTranscripts.reduce((sum, t) => sum + (t.turn_count ?? 0), 0),
+    total_turns: groupTranscripts.reduce((sum, t) => sum + Math.max(t.displayed_turn_count ?? 0, 0), 0),
     total_duration_ms: 2400000,
     total_tokens: groupTranscripts.reduce((sum, t) => sum + (t.token_count ?? 0), 0),
   },
@@ -393,8 +413,8 @@ const groupDetail = {
     { model_provider: 'codex', transcript_count: 1 },
   ],
   contributors: [
-    { id: OWNER_ID, github_username: 'alice-dev', avatar_url: null, transcript_count: 3 },
-    { id: OTHER_ID, github_username: 'bob-ai', avatar_url: null, transcript_count: 2 },
+    { contributor: OWNER_PROFILE, transcript_count: 3 },
+    { contributor: OTHER_PROFILE, transcript_count: 2 },
   ],
   can_read: true,
   your_role: 'owner',
@@ -403,17 +423,15 @@ const groupDetail = {
 
 // ── The review queue ─────────────────────────────────────────────────────────
 
-const pendingShare = ({ id, localID, parent, title, provider, at }) => ({
+const pendingShare = ({ id, localID, parent, title, provider, at }) => remember({
   transcript_id: id,
   title,
   model_provider: provider,
-  owner_id: OTHER_ID,
+  owner: OTHER_PROFILE,
   local_id: localID,
   parent_session_id: parent,
-  owner_username: 'bob-ai',
-  owner_is_discoverable: true,
   shared_at: at,
-})
+}, OTHER_ID)
 
 const pendingShares = [
   pendingShare({
@@ -452,9 +470,9 @@ const pendingShares = [
 
 // ── The caller's own contributions ───────────────────────────────────────────
 
-const myShare = ({ id, localID, parent, title, provider, status, at }) => ({
+const myShare = ({ id, localID, parent, title, provider, status, at }) => remember({
   id,
-  owner_id: OWNER_ID,
+  owner: OWNER_PROFILE,
   local_id: localID,
   parent_session_id: parent,
   title,
@@ -463,11 +481,13 @@ const myShare = ({ id, localID, parent, title, provider, status, at }) => ({
   visibility: 'shared',
   published_at: at,
   turn_count: 12,
+  conversation_turn_count: null,
+  displayed_turn_count: 12,
   tokens_in: 4000,
   tokens_out: 2000,
   status,
   shared_at: at,
-})
+}, OWNER_ID)
 
 const myShares = [
   myShare({
@@ -510,12 +530,14 @@ const myShares = [
 
 // ── The contribute tree ──────────────────────────────────────────────────────
 
+// Transcript ids are UUIDs and local ids follow the session-id pattern: the
+// paged read is validated against the contract before it renders.
 const contributable = {
   group_id: GROUP_ID,
   transcripts: [
     {
-      id: 'ct-parent',
-      local_id: 'sess_ct_parent',
+      id: 'c0de0000-0000-4000-8000-000000000011',
+      local_id: 'sess_ctParent',
       title: 'Carry the fold into the contribute tree',
       visibility: 'private',
       project_hash: PEASANT_HASH,
@@ -529,53 +551,53 @@ const contributable = {
       already_shared: false,
     },
     {
-      id: 'ct-child-1',
-      local_id: 'sess_ct_child_1',
+      id: 'c0de0000-0000-4000-8000-000000000012',
+      local_id: 'sess_ctChild1',
       title: 'Read the tree builder',
       visibility: 'private',
       project_hash: PEASANT_HASH,
       project_display_name: 'peasant',
       project_name_source: 'consented',
       git_branch: 'main',
-      parent_session_id: 'sess_ct_parent',
+      parent_session_id: 'sess_ctParent',
       session_origin: 'user',
       model_provider: 'claude-code',
       published_at: '2026-06-26T09:16:00Z',
       already_shared: false,
     },
     {
-      id: 'ct-child-2',
-      local_id: 'sess_ct_child_2',
+      id: 'c0de0000-0000-4000-8000-000000000013',
+      local_id: 'sess_ctChild2',
       title: 'Swap the label onto the shared control',
       visibility: 'private',
       project_hash: PEASANT_HASH,
       project_display_name: 'peasant',
       project_name_source: 'consented',
       git_branch: 'main',
-      parent_session_id: 'sess_ct_parent',
+      parent_session_id: 'sess_ctParent',
       session_origin: 'user',
       model_provider: 'claude-code',
       published_at: '2026-06-26T09:28:00Z',
       already_shared: false,
     },
     {
-      id: 'ct-unmatched',
-      local_id: 'sess_ct_unmatched',
+      id: 'c0de0000-0000-4000-8000-000000000014',
+      local_id: 'sess_ctUnmatched',
       title: 'A session whose starter was never fetched',
       visibility: 'public',
       project_hash: PEASANT_HASH,
       project_display_name: 'peasant',
       project_name_source: 'consented',
       git_branch: 'main',
-      parent_session_id: 'sess_ct_absent',
+      parent_session_id: 'sess_ctAbsent',
       session_origin: 'user',
       model_provider: 'codex',
       published_at: '2026-06-25T09:00:00Z',
       already_shared: false,
     },
     {
-      id: 'ct-village-1',
-      local_id: 'sess_ct_village_1',
+      id: 'c0de0000-0000-4000-8000-000000000015',
+      local_id: 'sess_ctVillage1',
       title: 'Serve the collective browse list from the shared list',
       visibility: 'private',
       project_hash: VILLAGE_HASH,
@@ -589,6 +611,48 @@ const contributable = {
       already_shared: false,
     },
   ],
+}
+
+/* The contribute page's paged reads, derived from the rows above the way the
+   server files them: a row whose starter is in the same response is a helper
+   of that family, and every other row is a family root of its own -- so the
+   row naming a starter nobody sent keeps its own ordinary place. */
+const contributableFamilies = (() => {
+  const rows = contributable.transcripts
+  const byLocal = new Map(rows.map((row) => [row.local_id, row]))
+  const roots = rows.filter((row) => !row.parent_session_id || !byLocal.has(row.parent_session_id))
+  return roots.map((root) => ({
+    root: { transcript: root },
+    helpers: rows
+      .filter((row) => row.parent_session_id === root.local_id)
+      .map((helper) => ({ transcript: helper, matched: true })),
+  }))
+})()
+
+const contributableProjects = () => {
+  const byProject = new Map()
+  for (const row of contributable.transcripts) {
+    const entry = byProject.get(row.project_hash) ?? {
+      project_hash: row.project_hash,
+      project_display_name: row.project_display_name,
+      project_name_source: row.project_name_source,
+      matching_count: 0,
+      selectable_count: 0,
+    }
+    entry.matching_count += 1
+    if (!row.already_shared) entry.selectable_count += 1
+    byProject.set(row.project_hash, entry)
+  }
+  const providers = new Map()
+  for (const row of contributable.transcripts) providers.set(row.model_provider, (providers.get(row.model_provider) ?? 0) + 1)
+  const projects = [...byProject.values()]
+  return {
+    has_more: false,
+    matching_total: contributable.transcripts.length,
+    selectable_total: projects.reduce((sum, entry) => sum + entry.selectable_count, 0),
+    providers: [...providers].map(([provider, count]) => ({ provider, count })),
+    projects,
+  }
 }
 
 const contributions = [
@@ -616,34 +680,59 @@ const send = (res, code, body) => {
   res.end(body == null ? '' : JSON.stringify(body))
 }
 
-const server = createServer((req, res) => {
+const server = createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`)
   const p = url.pathname.replace(/^\/api\/v1/, '')
-  if (req.method === 'OPTIONS') return send(res, 204, null)
+  if (req.method === HttpMethod.Options) return send(res, 204, null)
   console.log(`${req.method} ${url.pathname}${url.search}`)
 
-  if (req.method === 'GET' && p === '/auth/me') return send(res, 200, user)
-  if (req.method === 'GET' && p === '/auth/orgs') return send(res, 200, [])
-  if (req.method === 'GET' && p === '/users/alice-dev') return send(res, 200, user)
-  if (req.method === 'GET' && p === '/users/bob-ai') return send(res, 200, otherUser)
-  if (req.method === 'GET' && p === '/transcripts') return send(res, 200, libraryResponse)
-  if (req.method === 'GET' && p === '/users/me/collectives/contributions') {
+  if (req.method === HttpMethod.Get && p === '/auth/me') return send(res, 200, user)
+  if (req.method === HttpMethod.Get && p === '/auth/orgs') return send(res, 200, [])
+  if (req.method === HttpMethod.Get && p === '/users/alice-dev') return send(res, 200, OWNER_PROFILE)
+  if (req.method === HttpMethod.Get && p === '/users/bob-ai') return send(res, 200, OTHER_PROFILE)
+  if (req.method === HttpMethod.Get && p === '/transcripts') return send(res, 200, libraryResponse)
+  if (req.method === HttpMethod.Get && p === '/users/me/collectives/contributions') {
     return send(res, 200, { collectives: contributions })
   }
-  if (req.method === 'GET' && p === '/groups') return send(res, 200, [groupDetail.group])
-  if (req.method === 'GET' && p === '/groups/visible') return send(res, 200, [groupDetail.group])
-  if (req.method === 'GET' && p === `/groups/${GROUP_ID}`) return send(res, 200, groupDetail)
-  if (req.method === 'GET' && p === `/groups/${GROUP_ID}/settings`) return send(res, 200, groupDetail)
-  if (req.method === 'GET' && p === `/groups/${GROUP_ID}/pending`) return send(res, 200, pendingShares)
-  if (req.method === 'GET' && p === `/groups/${GROUP_ID}/my-shares`) return send(res, 200, myShares)
-  if (req.method === 'GET' && p === `/groups/${GROUP_ID}/transcripts`) {
-    return send(res, 200, { transcripts: groupTranscripts })
+  if (req.method === HttpMethod.Get && p === '/collectives') return send(res, 200, [groupDetail.group])
+  if (req.method === HttpMethod.Get && p === '/collectives/visible') return send(res, 200, [groupDetail.group])
+  if (req.method === HttpMethod.Get && p === `/collectives/${GROUP_ID}`) return send(res, 200, groupDetail)
+  if (req.method === HttpMethod.Get && p === `/collectives/${GROUP_ID}/settings`) return send(res, 200, groupDetail)
+  if (req.method === HttpMethod.Get && p === `/collectives/${GROUP_ID}/pending`) return send(res, 200, withResolvedParents(pendingShares, (row) => row.transcript_id))
+  if (req.method === HttpMethod.Get && p === `/collectives/${GROUP_ID}/my-shares`) return send(res, 200, withResolvedParents(myShares))
+  if (req.method === HttpMethod.Get && p === `/collectives/${GROUP_ID}/transcripts`) {
+    return send(res, 200, { transcripts: withResolvedParents(groupTranscripts) })
   }
-  if (req.method === 'GET' && p === `/groups/${GROUP_ID}/contributable`) return send(res, 200, contributable)
+  if (req.method === HttpMethod.Get && p === `/collectives/${GROUP_ID}/contributable/projects`) return send(res, 200, contributableProjects())
+  if (req.method === HttpMethod.Get && p === `/collectives/${GROUP_ID}/contributable` && url.searchParams.get('view') === VillageContributableView.Paged) {
+    const projectHash = url.searchParams.get('project_hash')
+    return send(res, 200, {
+      group_id: GROUP_ID,
+      has_more: false,
+      items: contributableFamilies.filter((family) => family.root.transcript.project_hash === projectHash),
+    })
+  }
+  if (req.method === HttpMethod.Get && p === `/collectives/${GROUP_ID}/contributable` && url.searchParams.get('view') === VillageContributableView.Snapshot) {
+    const projectHash = url.searchParams.get('project_hash')
+    const records = contributable.transcripts
+      .filter((row) => row.project_hash === projectHash && !row.already_shared)
+      .map(({ id, title, project_hash, visibility }) => ({ id, title, project_hash, visibility }))
+    return send(res, 200, { group_id: GROUP_ID, project_hash: projectHash, count: records.length, records })
+  }
+  if (req.method === HttpMethod.Post && p === `/collectives/${GROUP_ID}/shares/selection`) {
+    let body = ''
+    for await (const chunk of req) body += chunk
+    const { project_hash, transcript_ids = [] } = JSON.parse(body || '{}')
+    return send(res, 200, {
+      project_hash,
+      shared: transcript_ids.map((id) => ({ transcript_id: id, status: 'approved' })),
+      already_shared: [],
+    })
+  }
   // No repository is linked here. Answered rather than refused, so the panel
   // renders its own empty state instead of a failure the capture would have to
   // explain away.
-  if (req.method === 'GET' && p === `/groups/${GROUP_ID}/repositories`) return send(res, 200, { repositories: [] })
+  if (req.method === HttpMethod.Get && p === `/collectives/${GROUP_ID}/repositories`) return send(res, 200, { repositories: [] })
 
   return send(res, 401, { error: 'unauthenticated (mock)' })
 })

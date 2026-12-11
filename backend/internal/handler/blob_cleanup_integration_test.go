@@ -36,6 +36,10 @@ func (s *cleanupFailureTranscriptBlobStore) Write(ctx context.Context, id uuid.U
 	return descriptor, identity, err
 }
 
+func (s *cleanupFailureTranscriptBlobStore) WriteGeneration(ctx context.Context, id uuid.UUID, body, metadata []byte) (storage.BlobDescriptor, storage.ContentIdentity, *storage.MetadataObject, error) {
+	return s.metadata.writeGeneration(ctx, id, body, metadata, s.Write)
+}
+
 func (s *cleanupFailureTranscriptBlobStore) Delete(ctx context.Context, descriptor storage.BlobDescriptor) error {
 	if s.deleteErr != nil {
 		return s.deleteErr
@@ -101,7 +105,16 @@ func TestMountedBlobCleanupFailuresEmitReconciliationEvidence(t *testing.T) {
 			blobs.deleteErr = errors.New("fixture object store unavailable")
 
 			switch operation {
-			case cleanupCreateCandidate, cleanupRepublishCandidate:
+			case cleanupRepublishCandidate:
+				// A republish's replacement runs detached from the request, so a
+				// hang-up no longer rolls it back; a trigger that refuses the
+				// replacement is what makes this rollback known.
+				installRepublishRollback(t, ctx, pool, row.ID)
+				outcome := mountedCleanupPublish(t, ctx, h, owner, localID, "refused mounted republish fixture")
+				if outcome.status != http.StatusInternalServerError {
+					t.Fatalf("mounted rollback publish status=%d body=%q, want 500", outcome.status, outcome.body)
+				}
+			case cleanupCreateCandidate:
 				requestCtx, cancel := context.WithCancel(ctx)
 				blobs.afterWrite = cancel
 				outcome := mountedCleanupPublish(t, requestCtx, h, owner, localID, "canceled mounted cleanup fixture")
@@ -118,9 +131,11 @@ func TestMountedBlobCleanupFailuresEmitReconciliationEvidence(t *testing.T) {
 				blobs.afterWrite = func() {
 					execAsSystem(t, context.Background(), pool, "DELETE FROM transcripts WHERE id = $1", row.ID)
 				}
-				h.rewriteCanonicalTranscript(ctx, row, []byte(`{"kind":"candidate-race"}`))
+				source := rewriteFixtureSourceIdentity(t, ctx, blobs, row)
+				_, _ = h.rewriteCanonicalTranscript(ctx, row, source, []byte(`{"kind":"candidate-race"}`), ShapeUnknown)
 			case cleanupRewriteSuperseded:
-				h.rewriteCanonicalTranscript(ctx, row, []byte(`{"kind":"committed-rewrite"}`))
+				source := rewriteFixtureSourceIdentity(t, ctx, blobs, row)
+				_, _ = h.rewriteCanonicalTranscript(ctx, row, source, []byte(`{"kind":"committed-rewrite"}`), ShapeUnknown)
 			case cleanupDeleteTarget:
 				request := httptest.NewRequest(http.MethodDelete, "/api/v1/transcripts/"+uuidFromPg(row.ID).String(), nil)
 				request = withChiURLParam(request, "id", uuidFromPg(row.ID).String())

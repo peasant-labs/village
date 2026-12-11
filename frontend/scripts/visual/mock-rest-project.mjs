@@ -61,6 +61,8 @@ const makeUser = (username, displayName) => ({
 })
 
 const owner = makeUser(OWNER_USERNAME, 'Alice Developer')
+/** The owner as the project and profile routes name them: their public profile. */
+const ownerProfile = { kind: 'profile', id: owner.id, username: owner.github_username, display_name: owner.display_name, avatar_url: owner.avatar_url }
 const otherViewer = makeUser('bob-reviewer', 'Bob Reviewer')
 
 // Live identity state. The correction routes mutate it, and the page re-reads
@@ -94,6 +96,10 @@ const sessions = [
   { title: 'Rework the share-attempt history', provider: 'claude-code', turns: 28, published: '2026-08-19T16:30:00Z' },
   { title: 'Collectives roll-up query', provider: 'opencode', turns: 17, published: '2026-08-17T09:05:00Z' },
   { title: 'Breadcrumb routing for project pages', provider: 'gemini-cli', turns: 9, published: '2026-08-14T13:45:00Z' },
+  ...(process.env.MOCK_PROJECT_ORPHANS === '1' ? [
+    { title: 'Recover the unreadable parent chain', provider: 'codex', turns: 12, published: '2026-08-13T11:00:00Z', parent: 'missing-parent', origin: 'agent' },
+    { title: 'Audit the orphan ancestry', provider: 'claude-code', turns: 8, published: '2026-08-12T11:00:00Z', parent: null, origin: 'agent' },
+  ] : []),
 ]
 
 const collectives = [
@@ -115,7 +121,6 @@ const collectives = [
 
 const transcript = (s, i) => ({
   id: `transcript-${i}`,
-  owner_id: owner.id,
   local_id: `local-${i}`,
   title: s.title,
   description: null,
@@ -126,12 +131,17 @@ const transcript = (s, i) => ({
   session_start: s.published,
   session_end: s.published,
   turn_count: s.turns,
+  conversation_turn_count: null,
+  displayed_turn_count: s.turns,
   token_count: 12000,
   blob_size_bytes: null,
   schema_version: '0.13.0',
   published_at: s.published,
   updated_at: s.published,
-  parent_session_id: null,
+  parent_session_id: s.parent ?? null,
+  // The server resolves the parent within this one owner: the served row
+  // published from that session, or null when none is served.
+  parent_transcript_id: s.parent == null ? null : (sessions.findIndex((_, j) => `local-${j}` === s.parent) >= 0 ? `transcript-${sessions.findIndex((_, j) => `local-${j}` === s.parent)}` : null),
   ingested_at: null,
   source_format: null,
   git_branch: null,
@@ -180,7 +190,7 @@ const transcript = (s, i) => ({
   compute_version: null,
   content_hash: null,
   license_id: null,
-  session_origin: 'user',
+  session_origin: s.origin ?? 'user',
 })
 
 const resolvedProject = () => ({
@@ -192,7 +202,7 @@ const resolvedProject = () => ({
 
 const projectPage = () => ({
   project: resolvedProject(),
-  owner,
+  owner: ownerProfile,
   transcripts: sessions.map(transcript),
   collectives: ROLLUP === 'empty' ? [] : collectives,
 })
@@ -202,12 +212,13 @@ const profileTranscripts = () => ({
   transcripts: sessions.map((s, i) => ({
     transcript: transcript(s, i),
     tags: [],
-    owner,
+    owner: ownerProfile,
   })),
   total: sessions.length,
   agent_total: 0,
   page: 1,
-  limit: 20,
+  per_page: 25,
+  next_items: [],
 })
 
 const send = (res, code, body) => {
@@ -246,7 +257,7 @@ const server = createServer(async (req, res) => {
     return send(res, 200, VIEWER === 'other' ? otherViewer : owner)
   }
   if (req.method === 'GET' && path === '/auth/orgs') return send(res, 200, [])
-  if (req.method === 'GET' && path === '/groups') return send(res, 200, [])
+  if (req.method === 'GET' && path === '/collectives') return send(res, 200, [])
 
   if (req.method === 'PATCH' && path === `/users/me/projects/${PROJECT_HASH}`) {
     const body = await readBody(req)
@@ -266,7 +277,7 @@ const server = createServer(async (req, res) => {
   // served from the SAME identity state, so the card heading and the project
   // heading always render the same string.
   if (req.method === 'GET' && path === `/users/${OWNER_USERNAME}`) {
-    return send(res, 200, owner)
+    return send(res, 200, ownerProfile)
   }
   if (req.method === 'GET' && path === '/transcripts') {
     return send(res, 200, profileTranscripts())

@@ -2,10 +2,13 @@ import { Suspense } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
-import type { Harness } from "@peasant-labs/schema";
+import { AuthProvider } from "@/providers/AuthProvider";
+import type { Harness, VillageTranscriptPullRequest } from "@peasant-labs/schema";
 import type { NameSource } from "@/lib/types";
 import type { SessionOrigin } from "@/lib/sessionOrigin";
-import TranscriptDetailPage from "@/app/transcripts/[id]/page";
+import TranscriptDetailPage from "@/app/transcripts/[id]/TranscriptDetailPage";
+import { profileOwner } from "@/test/publicOwnerFixture";
+import type { PublicOwner } from "@/lib/publicOwner";
 
 /**
  * Shared support for tests that mount the REAL production route
@@ -27,7 +30,9 @@ export interface MountedRouteTranscriptMetadata {
     visibility: string;
     title: string | null;
     description: string | null;
-    project_name: string;
+    /** `null` serves a withheld repository: the owner is anonymous to the
+     *  viewer, so every repository field below answers null too. */
+    project_name: string | null;
     /** This transcript's current public representation revision. Callers that
      *  exercise a carried branch-point anchor supply it; others omit it. */
     content_hash?: string | null;
@@ -38,21 +43,27 @@ export interface MountedRouteTranscriptMetadata {
      *  exactly, so existing callers need no changes). A caller that DOES
      *  exercise it (e.g. the mixed-name-same-hash or breadcrumb href cases)
      *  supplies these explicitly. */
-    project_hash?: string;
-    project_display_name?: string;
-    project_name_source?: NameSource;
-    /** `""` when the project has no known git remote — the wire never sends `null` here. */
-    project_remote_label?: string;
+    project_hash?: string | null;
+    project_display_name?: string | null;
+    project_name_source?: NameSource | null;
+    /** `""` when the project has no known git remote; null when withheld. */
+    project_remote_label?: string | null;
+    git_branch?: string | null;
+    git_remote?: string | null;
     /** Who drove the session; omitted by fixtures that do not exercise it. */
     session_origin?: SessionOrigin;
   };
-  owner: {
-    id: string;
-    /** Defaults to `"fixture-owner"` when omitted — see
-     *  `project_hash` above for why callers that don't exercise the
-     *  breadcrumb href need not set this. */
-    github_username?: string;
-  };
+  /** The owner's account fields, served as their public profile, or an
+   *  anonymous owner, served as is. */
+  owner:
+    | {
+        id: string;
+        /** Defaults to `"fixture-owner"` when omitted — see
+         *  `project_hash` above for why callers that don't exercise the
+         *  breadcrumb href need not set this. */
+        github_username?: string;
+      }
+    | PublicOwner;
   enriched_shares: unknown[];
   /** The approved memberships `GET /transcripts/{id}/collectives` serves to
    *  THIS viewer. Defaults to the empty list the server sends whenever the
@@ -60,6 +71,9 @@ export interface MountedRouteTranscriptMetadata {
    *  everything — which is also what a transcript in no collective gets, by
    *  design. Callers that do not exercise the memberships omit it. */
   viewer_collectives?: Array<{ id: string; name: string }>;
+  /** The pull requests `GET /transcripts/{id}/pulls` serves to this viewer.
+   *  Defaults to none; callers that do not exercise the list omit it. */
+  pull_requests?: VillageTranscriptPullRequest[];
   /** The viewer-authorized relationship navigation the metadata read serves.
    *  Omitted when the fixture exercises no source/starter links. */
   relationshipNavigation?: unknown[];
@@ -74,10 +88,22 @@ const DEFAULT_OWNER_USERNAME = "fixture-owner";
  *  predate the resolved-name wire fields keep passing unmodified. */
 function withProjectIdentityDefaults(
   metadata: MountedRouteTranscriptMetadata,
-): MountedRouteTranscriptMetadata {
+): Omit<MountedRouteTranscriptMetadata, "owner"> & { owner: PublicOwner } {
+  const owner = metadata.owner;
+  const withheld = metadata.transcript.project_name === null;
   return {
     ...metadata,
-    transcript: {
+    transcript: withheld
+      ? {
+          ...metadata.transcript,
+          project_hash: null,
+          project_display_name: null,
+          project_name_source: null,
+          project_remote_label: null,
+          git_branch: null,
+          git_remote: null,
+        }
+      : {
       ...metadata.transcript,
       project_hash: metadata.transcript.project_hash ?? DEFAULT_PROJECT_HASH,
       project_display_name:
@@ -85,25 +111,71 @@ function withProjectIdentityDefaults(
       project_name_source: metadata.transcript.project_name_source ?? "consented",
       project_remote_label: metadata.transcript.project_remote_label ?? "",
     },
-    owner: {
-      ...metadata.owner,
-      github_username: metadata.owner.github_username ?? DEFAULT_OWNER_USERNAME,
-    },
+    // The wire's owner: a public profile, or the anonymous owner as given.
+    owner:
+      "kind" in owner
+        ? owner
+        : profileOwner({ id: owner.id, github_username: owner.github_username ?? DEFAULT_OWNER_USERNAME }),
   };
 }
 
+/** A signed-in viewer for a mounted route rendered with `signedIn`: who
+ *  `GET /auth/me` answers as, and the GitHub orgs `GET /auth/orgs` lists. */
+export interface MountedRouteViewer {
+  id: string;
+  github_username: string;
+  orgs: Array<{ org_login: string; org_id: number; avatar_url: string | null; visible: boolean }>;
+}
+
+/** A test's own routes, asked first: it answers a request by returning a
+ *  `Response`, or declines it with `undefined` so the fixture's reads answer.
+ *  Mutations (a share, a withdrawal) and stateful reads live here, next to the
+ *  test that drives them. */
+export type MountedRouteHandler = (
+  url: string,
+  init: RequestInit | undefined,
+) => Response | undefined | Promise<Response | undefined>;
+
 /** Stubs `fetch` to serve exactly the four REST calls `TranscriptDetailPage` makes for one
- *  transcript id: metadata, content, annotations, and the caller's groups. `fixtureLabel` names
+ *  transcript id: metadata, content, annotations, and the caller's groups — plus, with a
+ *  `viewer`, the session and org reads a signed-in viewer's page makes. `fixtureLabel` names
  *  the calling test file in the "unexpected request" error so a failure identifies its source. */
 export function installRESTFixture(
   transcriptID: string,
   metadata: MountedRouteTranscriptMetadata,
   detail: unknown,
   fixtureLabel: string,
+  viewer?: MountedRouteViewer,
+  routes?: MountedRouteHandler,
 ): ReturnType<typeof vi.fn> {
   const resolvedMetadata = withProjectIdentityDefaults(metadata);
-  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    const answered = await routes?.(url, init);
+    if (answered) return answered;
+    if (viewer != null && url.endsWith("/auth/me")) {
+      return new Response(
+        JSON.stringify({
+          id: viewer.id,
+          github_id: 1,
+          github_username: viewer.github_username,
+          display_name: viewer.github_username,
+          avatar_url: null,
+          created_at: "2026-01-01T00:00:00.000Z",
+          updated_at: "2026-01-01T00:00:00.000Z",
+          is_discoverable: true,
+          username_chosen: true,
+          provider_username: viewer.github_username,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+    if (viewer != null && url.endsWith("/auth/orgs")) {
+      return new Response(JSON.stringify(viewer.orgs), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
     if (url.endsWith(`/transcripts/${transcriptID}/content`)) {
       return new Response(JSON.stringify(detail), { status: 200, headers: { "content-type": "application/json" } });
     }
@@ -122,13 +194,19 @@ export function installRESTFixture(
         { status: 200, headers: { "content-type": "application/json" } },
       );
     }
+    if (url.endsWith(`/transcripts/${transcriptID}/pulls`)) {
+      return new Response(JSON.stringify({ pull_requests: resolvedMetadata.pull_requests ?? [] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
     if (url.endsWith(`/transcripts/${transcriptID}/annotations`)) {
       return new Response(JSON.stringify({ annotations: [] }), { status: 200, headers: { "content-type": "application/json" } });
     }
     if (url.endsWith(`/transcripts/${transcriptID}`)) {
       return new Response(JSON.stringify(resolvedMetadata), { status: 200, headers: { "content-type": "application/json" } });
     }
-    if (url.endsWith("/groups")) {
+    if (url.endsWith("/collectives")) {
       return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
     }
     throw new Error(`${fixtureLabel} fixture received an unexpected request to ${url}`);
@@ -142,22 +220,32 @@ export function installRESTFixture(
  *  `search` (e.g. `?entry=…`) is installed on the live jsdom location first, so the
  *  production component's `window.location.search` read sees the same URL a real router
  *  push would leave behind. */
-export async function renderProductionRoute(transcriptID: string, search = ""): Promise<void> {
+export async function renderProductionRoute(
+  transcriptID: string,
+  search = "",
+  options: { signedIn?: boolean; client?: QueryClient } = {},
+): Promise<QueryClient> {
   if (typeof window !== "undefined") {
     window.history.replaceState({}, "", `/transcripts/${transcriptID}${search}`);
   }
-  const client = new QueryClient({
+  const client = options.client ?? new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+  const route = (
+    <Suspense fallback={<div>loading mounted transcript</div>}>
+      <TranscriptDetailPage params={Promise.resolve({ id: transcriptID })} />
+    </Suspense>
+  );
   await act(async () => {
     render(
       <QueryClientProvider client={client}>
-        <Suspense fallback={<div>loading mounted transcript</div>}>
-          <TranscriptDetailPage params={Promise.resolve({ id: transcriptID })} />
-        </Suspense>
+        {/* A signed-in mount sits inside the provider the app shell mounts,
+            so the page reads its viewer from the same `/auth/me` answer. */}
+        {options.signedIn ? <AuthProvider>{route}</AuthProvider> : route}
       </QueryClientProvider>,
     );
   });
+  return client;
 }
 
 /** Registers the shared teardown (call once at module scope in each mounted-route test file):

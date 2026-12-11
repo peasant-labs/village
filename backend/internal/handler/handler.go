@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -34,6 +35,7 @@ type TitlePipeline interface {
 }
 
 type Handler struct {
+	segmentedReadsMounted bool
 	groupedScopes         groupedScopeService
 	cfg                   *config.Config
 	pool                  *pgxpool.Pool
@@ -42,7 +44,14 @@ type Handler struct {
 	titles                TitlePipeline
 	preservationEvaluator observedModelPreservationEvaluator
 	provenanceEvaluator   provenancePreservationEvaluator
-	scanContent           func([]byte) []string
+	// thinkingLevelEvaluator gates thinking_level_v1 advertisement and the
+	// level-bearing publish refusal; nil means the cached production verdict.
+	thinkingLevelEvaluator thinkingLevelPreservationEvaluator
+	scanContent            func([]byte) []string
+
+	// contributionSnapshot holds the concurrency gate and test hooks for the
+	// contribution snapshot read. The zero value is ready to use.
+	contributionSnapshot contributionSnapshotControl
 
 	// discoveryReadBarrier, when non-nil, is invoked exactly once inside the
 	// discovery snapshot transaction after the total-count read and before the
@@ -53,6 +62,23 @@ type Handler struct {
 	// snapshot. It is a synchronization observation point, not an alternate code
 	// path: the same count/page/commit statements run whether or not it is set.
 	discoveryReadBarrier func()
+
+	// onIntegrityNudge, when non-nil, observes every integrity nudge. It is
+	// an observation point for tests, like discoveryReadBarrier: the same
+	// statements run whether or not it is set.
+	onIntegrityNudge func()
+	// onIntegrityCandidates, when non-nil, runs once per background check
+	// pass, after the pass lists its candidates and before it reads any of
+	// them, so a test can change a transcript's audience in between.
+	onIntegrityCandidates func()
+
+	// integrity is the background integrity check, nil when it is off.
+	integrity *integrityService
+
+	// contentCache is the process-local transcript content cache the positioned
+	// reads open generations through. Nil means no caching and no purging, so a
+	// handler built without one behaves as it did before the cache existed.
+	contentCache *transcriptContentCache
 
 	// projectNames resolves the one display name every surface renders for a
 	// project. Its RemoteLabeler seam is filled by the contract module's
@@ -74,6 +100,9 @@ type Handler struct {
 	// constructors below; a handler that never set it refuses to serve the route
 	// at all rather than serving an unbounded response.
 	contributableRowLimit int
+	// Zero selects the 15-second production authority transaction budget.
+	// Tests inject a short bound to prove lock wait cancellation and cleanup.
+	collectiveAuthorityTimeout time.Duration
 
 	// gh is the GitHub App client backing the collective-repository feature.
 	// It is nil when the App is not configured; handlers detect this via
@@ -87,11 +116,26 @@ type Handler struct {
 	repoAccess        repositoryAccessCache
 	repoAccessLimiter repositoryAccessLimiter
 
+	// pullDetails remembers for a short time the title and head branch GitHub
+	// reported for a pull request, so a page viewed again does not ask again.
+	// In-process and zero-value usable, like the two above. pullDetailDeadline
+	// bounds each read and each response's wait; zero means the shipped
+	// pullRequestDetailDeadline, and only a test sets a shorter one.
+	pullDetails        pullRequestDetailCache
+	pullDetailDeadline time.Duration
+
 	// githubDispatcher is the handling point for each subscribed webhook event
 	// type. Production uses noopGitHubDispatcher until the matching, digest, and
 	// posting work fills it in; a test injects a recording dispatcher to prove
 	// which event reached which method.
 	githubDispatcher github.Dispatcher
+
+	// mail is Village's email, nil when the deployment configures none; then
+	// setting an address answers 501 and invitations exist in the app only.
+	// A test injects one with a fake sender (newMailServiceWith).
+	mail *mailService
+	// notices tracks invitation emails still being sent after their response.
+	notices sync.WaitGroup
 }
 
 func (h *Handler) scanTranscriptContent(content []byte) []string {
@@ -114,13 +158,13 @@ func New(cfg *config.Config, pool *pgxpool.Pool, blobs storage.TranscriptBlobSto
 
 func NewWithTitlePipeline(cfg *config.Config, pool *pgxpool.Pool, blobs storage.TranscriptBlobStore, titles TitlePipeline) *Handler {
 	h := &Handler{
-		cfg:                   cfg,
-		pool:                  pool,
-		queries:               sqlc.New(pool),
-		blobs:                 blobs,
-		titles:                titles,
-		preservationEvaluator: productionObservedModelPreservationEvaluator{},
-		provenanceEvaluator:   productionProvenancePreservationEvaluator{},
+		cfg:                    cfg,
+		pool:                   pool,
+		blobs:                  blobs,
+		titles:                 titles,
+		preservationEvaluator:  productionObservedModelPreservationEvaluator{},
+		provenanceEvaluator:    productionProvenancePreservationEvaluator{},
+		thinkingLevelEvaluator: productionThinkingLevelPreservationEvaluator{},
 		// The remote-label rule belongs to the contract module, which both
 		// Village and Peasant import, so the two render one label for one
 		// repository instead of each formatting remotes their own way.
@@ -128,6 +172,14 @@ func NewWithTitlePipeline(cfg *config.Config, pool *pgxpool.Pool, blobs storage.
 		scanContent:           scanner.ScanForSecrets,
 		contributableRowLimit: defaultContributableRowLimit,
 		githubDispatcher:      noopGitHubDispatcher{},
+		contentCache:          newTranscriptContentCache(transcriptContentCacheConfig{}),
+	}
+	// A handler built without a database has no queries rather than queries
+	// over a nil pool. authenticate then refuses to confirm any session
+	// explicitly (auth-required routes answer 503, optional-auth routes serve
+	// the caller anonymously) instead of dereferencing the missing pool.
+	if pool != nil {
+		h.queries = sqlc.New(pool)
 	}
 
 	// The GitHub App is optional. If credentials are absent (or invalid),
@@ -161,6 +213,12 @@ func NewWithTitlePipeline(cfg *config.Config, pool *pgxpool.Pool, blobs storage.
 	if h.gh != nil && cfg.GitHubAppWebhookSecret != "" {
 		log.Println("GitHub webhook receiver configured; POST /api/v1/integrations/github/webhook is enabled")
 	}
+
+	// Email is optional too. Without it invitations still work in the app.
+	h.mail = newMailService(cfg)
+
+	// So is the integrity check. Without it no transcript is checked.
+	h.integrity = newIntegrityService(cfg)
 
 	return h
 }

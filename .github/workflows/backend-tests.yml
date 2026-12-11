@@ -3,36 +3,13 @@ name: Backend Tests
 # Runs the village Go backend's unit AND integration suites on PRs (and pushes
 # to the long-lived branches). The integration suite (`-tags=integration`) needs
 # real PostgreSQL and S3-compatible storage. PostgreSQL runs as a service
-# container; the workflow starts an ephemeral pinned MinIO container explicitly.
+# container; the workflow starts an ephemeral pinned RustFS container explicitly.
 #
-# Jobs run on the organization's self-hosted container pool when a runner is
-# online and on GitHub-hosted ubuntu-24.04 otherwise; both paths are kept
-# green. The routing job is the shared reusable workflow pinned by tag
-# (peasant-labs/infra runner-router-v1); the fallback is ubuntu-24.04 because
-# the integration suite needs real PostgreSQL and S3-compatible storage via
-# stock service containers, which the pinned image provides.
+# The shared router selects the self-hosted pool or GitHub-hosted ubuntu-24.04.
+# Both paths must support real PostgreSQL and S3-compatible storage containers.
 on:
   pull_request:
-    paths:
-      - "backend/**"
-      - "go.work"
-      - "Makefile"
-      - "frontend/**"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
-      - "scripts/verify-production-artifacts.sh"
-      - "scripts/check-artifact-source.sh"
-      - "scripts/test-artifact-source.sh"
-      - "scripts/test-production-artifacts.sh"
-      - "scripts/test-production-revision-guard.sh"
-      - "scripts/testdata/production-artifacts/**"
-      - "scripts/run-integration-gates.sh"
-      - "scripts/test-database-admin.go"
-      - "scripts/check-go-test-events.go"
-      - "scripts/test-go-test-events.sh"
-      - "scripts/testdata/go-test-events/**"
-      - ".github/workflows/backend-tests.yml"
+  merge_group:
   push:
     branches: [main, develop]
     paths:
@@ -43,7 +20,10 @@ on:
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
+      - ".unstring.yaml"
+      - ".unstring-baseline.yaml"
       - "scripts/verify-production-artifacts.sh"
+      - "scripts/production-image-build.sh"
       - "scripts/check-artifact-source.sh"
       - "scripts/test-artifact-source.sh"
       - "scripts/test-production-artifacts.sh"
@@ -54,6 +34,11 @@ on:
       - "scripts/check-go-test-events.go"
       - "scripts/test-go-test-events.sh"
       - "scripts/testdata/go-test-events/**"
+      - "scripts/require-tests.sh"
+      - "scripts/require-tests.go"
+      - "scripts/gate-required-tests.yaml"
+      - "scripts/test-require-tests.sh"
+      - "scripts/testdata/require-tests/**"
       - ".github/workflows/backend-tests.yml"
 
 # Every job only reads repository contents. The workflow does not expose secrets
@@ -61,26 +46,68 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: backend-tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   determine-runner:
-    uses: peasant-labs/infra/.github/workflows/runner-router.yml@runner-router-v1
+    permissions:
+      contents: read
+    uses: peasant-labs/infra/.github/workflows/runner-router.yml@71e687cef7eede9a63659be98ce9adac3c563398
     with:
       fallback: '["ubuntu-24.04"]'
     secrets:
       RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
 
+  changes:
+    name: changes
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.filter.outputs.run }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Decide whether the gated paths moved
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: |
+          set -euo pipefail
+          if [ "${EVENT_NAME}" != "pull_request" ] && [ "${EVENT_NAME}" != "merge_group" ]; then
+            echo "run=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          git diff --name-only "${BASE_SHA}" "${HEAD_SHA}" > changed.txt
+          if grep -Eq '^(backend/|go\.work$|Makefile$|frontend/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|scripts/|\.unstring\.yaml$|\.unstring-baseline\.yaml$|\.github/workflows/)' changed.txt; then
+            echo "run=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "run=false" >> "${GITHUB_OUTPUT}"
+          fi
+
   test:
-    name: Backend, PostgreSQL, and MinIO
-    needs: determine-runner
+    name: Backend, PostgreSQL, and RustFS
+    needs: [determine-runner, changes]
+    if: needs.changes.outputs.run == 'true'
+    permissions:
+      contents: read
     runs-on: ${{ fromJson(needs.determine-runner.outputs.runner) }}
 
     # Ephemeral Postgres for the -tags=integration suite. TEST_DATABASE_URL points
     # the tests at this service; each integration test runs RunMigrations itself,
     # so no migration step is needed here.
     #
-    # Ports and container identity are dynamic: the self-hosted pool shares one
-    # podman socket and host network, so fixed host ports (5432/9000) or a fixed
-    # MinIO container name collide the moment two backend jobs run concurrently.
+    # Dynamic ports and container identity prevent collisions when backend jobs
+    # share a container runtime or host network.
     services:
       postgres:
         # postgres 16.15-alpine3.24 (project mirror), pinned to the linux/amd64 manifest.
@@ -98,8 +125,9 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      MINIO_IMAGE: quay.io/minio/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e
-      MINIO_CONTAINER: minio-${{ github.run_id }}-${{ github.run_attempt }}
+      RUSTFS_IMAGE: ghcr.io/rustfs/rustfs@sha256:8cc9801755448b71a786705ce76692c77e14936cccd87cf2fc31842e58f4d1ff
+      RUSTFS_CONTAINER: rustfs-${{ github.run_id }}-${{ github.run_attempt }}
+      AWS_CLI_IMAGE: public.ecr.aws/aws-cli/aws-cli@sha256:fdd8d1fcbea9c371678dee5a40df8b178c7a781b4586605756ee28114c97ead6
       TEST_S3_BUCKET: peasant-transcripts
       TEST_S3_ACCESS_KEY: minioadmin
       TEST_S3_SECRET_KEY: minioadmin
@@ -110,45 +138,50 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          persist-credentials: false
           fetch-depth: 1
 
-      - name: Start MinIO and create test bucket
+      - name: Start RustFS and create test bucket
         shell: bash
         run: |
           set -euo pipefail
           # Ephemeral host port; the runner picks an unused one.
-          docker run --detach --name "$MINIO_CONTAINER" \
+          docker run --detach --name "$RUSTFS_CONTAINER" \
             --publish 0:9000 \
-            --env MINIO_ROOT_USER="$TEST_S3_ACCESS_KEY" \
-            --env MINIO_ROOT_PASSWORD="$TEST_S3_SECRET_KEY" \
-            "$MINIO_IMAGE" server /data
+            --env RUSTFS_ACCESS_KEY="$TEST_S3_ACCESS_KEY" \
+            --env RUSTFS_SECRET_KEY="$TEST_S3_SECRET_KEY" \
+            "$RUSTFS_IMAGE"
 
-          MINIO_PORT="$(docker port "$MINIO_CONTAINER" 9000/tcp | head -n 1 | sed 's/.*://')"
-          if [[ -z "$MINIO_PORT" ]]; then
-            echo "MinIO port allocation failed; container logs follow." >&2
-            docker logs "$MINIO_CONTAINER" >&2 || true
+          RUSTFS_PORT="$(docker port "$RUSTFS_CONTAINER" 9000/tcp | head -n 1 | sed 's/.*://')"
+          if [[ -z "$RUSTFS_PORT" ]]; then
+            echo "RustFS port allocation failed; container logs follow." >&2
+            docker logs "$RUSTFS_CONTAINER" >&2 || true
             exit 1
           fi
-          echo "TEST_S3_ENDPOINT=http://localhost:${MINIO_PORT}" >> "$GITHUB_ENV"
+          echo "TEST_S3_ENDPOINT=http://localhost:${RUSTFS_PORT}" >> "$GITHUB_ENV"
 
           ready=false
           for attempt in {1..30}; do
-            if docker exec "$MINIO_CONTAINER" \
-              curl --fail --silent --show-error http://127.0.0.1:9000/minio/health/live >/dev/null; then
+            if docker exec "$RUSTFS_CONTAINER" \
+              curl --fail --silent --show-error http://127.0.0.1:9000/health/ready >/dev/null; then
               ready=true
               break
             fi
             sleep 2
           done
           if [[ "$ready" != true ]]; then
-            echo "MinIO did not become ready at http://localhost:${MINIO_PORT} after $attempt/30 attempts; container logs follow." >&2
-            docker logs "$MINIO_CONTAINER" >&2 || true
+            echo "RustFS did not become ready at http://localhost:${RUSTFS_PORT} after $attempt/30 attempts; container logs follow." >&2
+            docker logs "$RUSTFS_CONTAINER" >&2 || true
             exit 1
           fi
 
-          docker exec "$MINIO_CONTAINER" mc alias set local \
-            http://127.0.0.1:9000 "$TEST_S3_ACCESS_KEY" "$TEST_S3_SECRET_KEY"
-          docker exec "$MINIO_CONTAINER" mc mb --ignore-existing "local/$TEST_S3_BUCKET"
+          # The official AWS CLI creates the bucket; the MinIO mc client is no longer published.
+          docker run --rm --network host \
+            --env AWS_ACCESS_KEY_ID="$TEST_S3_ACCESS_KEY" \
+            --env AWS_SECRET_ACCESS_KEY="$TEST_S3_SECRET_KEY" \
+            --env AWS_DEFAULT_REGION=us-east-1 \
+            "$AWS_CLI_IMAGE" --endpoint-url "http://127.0.0.1:${RUSTFS_PORT}" \
+            s3api create-bucket --bucket "$TEST_S3_BUCKET"
 
       # The backend imports the public contract module github.com/peasant-labs/schema,
       # fetched over the standard module proxy; no token, GOPRIVATE, or git rewrite.
@@ -159,15 +192,17 @@ jobs:
           # Pin the toolchain to the module's declared version.
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
+          # Avoid GitHub cache uploads for the self-hosted pool.
+          cache: ${{ needs.determine-runner.outputs.pool != 'true' }}
 
-      - name: Preflight PostgreSQL and MinIO
+      - name: Preflight PostgreSQL and RustFS
         shell: bash
         run: |
           set -euo pipefail
 
           # Bounded readiness probe through the service container's own client.
           # The postgres image ships `pg_isready` and the same docker socket
-          # already runs the MinIO container, so this runs unchanged on the
+          # already runs the RustFS container, so this runs unchanged on the
           # self-hosted pool (no apt / no host package manager) and on the
           # GitHub-hosted fallback. `pg_isready` performs a real protocol-level
           # connection attempt, so it confirms the postmaster is accepting
@@ -186,17 +221,29 @@ jobs:
             exit 1
           fi
 
-          docker exec "$MINIO_CONTAINER" mc stat "local/$TEST_S3_BUCKET" >/dev/null
+          docker run --rm --network host \
+            --env AWS_ACCESS_KEY_ID="$TEST_S3_ACCESS_KEY" \
+            --env AWS_SECRET_ACCESS_KEY="$TEST_S3_SECRET_KEY" \
+            --env AWS_DEFAULT_REGION=us-east-1 \
+            "$AWS_CLI_IMAGE" --endpoint-url "$TEST_S3_ENDPOINT" \
+            s3api head-bucket --bucket "$TEST_S3_BUCKET"
 
       - name: Build
         working-directory: backend
         run: go build ./...
 
-      - name: Unit tests (-race)
+      - name: Unit tests
         working-directory: backend
         env:
-          TEST_DATABASE_URL: postgres://test:test@localhost:${{ job.services.postgres.ports[5432] }}/village_test?sslmode=disable
-        run: go test -race ./...
+          TEST_DATABASE_URL: postgres://test:test@localhost:${{ job.services.postgres.ports['5432'] }}/village_test?sslmode=disable
+          # The race detector is OFF by default (village#387): the handler package
+          # spends ~19.4m under it, most of it serial per-test database setup and
+          # migration re-runs rather than detector work. Restore race coverage with
+          # an explicit RACE=1 once the measurement-and-partition work lands, the
+          # same order peasant followed (peasant#389, #940, #941).
+          RACE: "0"
+        # The budget stays explicit so a slow pool cannot silently kill the step.
+        run: go test -timeout=30m $( [ "$RACE" = "1" ] && echo -race ) ./...
 
       - name: Formatting
         working-directory: backend
@@ -206,24 +253,28 @@ jobs:
         working-directory: backend
         run: go vet ./...
 
-      - name: Isolated integration tests (-tags=integration, -race)
+      - name: Isolated integration tests (-tags=integration)
         env:
-          TEST_DATABASE_URL: postgres://test:test@localhost:${{ job.services.postgres.ports[5432] }}/village_test?sslmode=disable
-          TEST_DATABASE_ADMIN_URL: postgres://test:test@localhost:${{ job.services.postgres.ports[5432] }}/postgres?sslmode=disable
-          TEST_DATABASE_URL_TEMPLATE: postgres://test:test@localhost:${{ job.services.postgres.ports[5432] }}/{database}?sslmode=disable
+          TEST_DATABASE_URL: postgres://test:test@localhost:${{ job.services.postgres.ports['5432'] }}/village_test?sslmode=disable
+          TEST_DATABASE_ADMIN_URL: postgres://test:test@localhost:${{ job.services.postgres.ports['5432'] }}/postgres?sslmode=disable
+          TEST_DATABASE_URL_TEMPLATE: postgres://test:test@localhost:${{ job.services.postgres.ports['5432'] }}/{database}?sslmode=disable
+        # The gate checks the handler package's go test -json stream against
+        # the required-test manifest (scripts/gate-required-tests.yaml); the
+        # checker's own fixtures run first.
         run: |
           scripts/test-go-test-events.sh
+          scripts/test-require-tests.sh
           scripts/run-integration-gates.sh
 
-      - name: Clean up MinIO
+      - name: Clean up RustFS
         if: always()
         shell: bash
         run: |
           if [[ "${{ job.status }}" != "success" ]]; then
-            echo "Backend job failed; MinIO container logs follow." >&2
-            docker logs "$MINIO_CONTAINER" >&2 || true
+            echo "Backend job failed; RustFS container logs follow." >&2
+            docker logs "$RUSTFS_CONTAINER" >&2 || true
           fi
-          docker rm --force "$MINIO_CONTAINER" >/dev/null 2>&1 || true
+          docker rm --force "$RUSTFS_CONTAINER" >/dev/null 2>&1 || true
 
   # Dependency-license gate for the backend binary. Two invariants on the
   # third-party Go modules compiled into ./cmd/server:
@@ -235,13 +286,17 @@ jobs:
   # assertion lives in the production-artifacts job (it builds the image).
   license-notices:
     name: Third-party license notices
-    needs: determine-runner
+    needs: [determine-runner, changes]
+    if: needs.changes.outputs.run == 'true'
+    permissions:
+      contents: read
     runs-on: ${{ fromJson(needs.determine-runner.outputs.runner) }}
     timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          persist-credentials: false
           fetch-depth: 1
 
       - name: Set up Go
@@ -249,17 +304,29 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
+          # Avoid GitHub cache uploads for the self-hosted pool.
+          cache: ${{ needs.determine-runner.outputs.pool != 'true' }}
 
       - name: Notices are fresh + no copyleft dependency
         run: make third-party-notices-check
 
   frontend:
     name: Frontend frozen build
-    needs: determine-runner
+    needs: [determine-runner, changes]
+    if: needs.changes.outputs.run == 'true'
+    permissions:
+      contents: read
     runs-on: ${{ fromJson(needs.determine-runner.outputs.runner) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Isolate pnpm caches
+        run: |
+          echo "PNPM_CONFIG_STORE_DIR=$RUNNER_TEMP/village-pnpm-store" >> "$GITHUB_ENV"
+          echo "PNPM_CONFIG_CACHE_DIR=$RUNNER_TEMP/village-pnpm-metadata" >> "$GITHUB_ENV"
 
       - name: Set up pnpm
         uses: pnpm/action-setup@7088e561eb65bb68695d245aa206f005ef30921d # v4.1.0
@@ -271,9 +338,42 @@ jobs:
         with:
           node-version: 26
           cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Select pnpm metadata cache generation
+        id: pnpm-metadata-generation
+        run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore pnpm metadata
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ env.PNPM_CONFIG_CACHE_DIR }}
+          key: pnpm-metadata-v11-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-${{ steps.pnpm-metadata-generation.outputs.week }}
+          restore-keys: |
+            pnpm-metadata-v11-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-
 
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Set up Go
+        uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+          # Avoid GitHub cache uploads for the self-hosted pool.
+          cache: ${{ needs.determine-runner.outputs.pool != 'true' }}
+
+      - name: Install ast-grep
+        # The pool's tool cache is shared across concurrent VMs; keep this install job-private.
+        run: |
+          set -euo pipefail
+          prefix="$RUNNER_TEMP/ast-grep"
+          npm install --prefix "$prefix" --no-save --no-package-lock @ast-grep/cli@0.51.2
+          echo "$prefix/node_modules/.bin" >> "$GITHUB_PATH"
+          "$prefix/node_modules/.bin/ast-grep" --version
+
+      - name: Static guard (unstring)
+        run: make check-unstring
 
       # Run the complete suite before lint/build. The mutation runner rewrites
       # production files temporarily, so it must remain sequential with every
@@ -298,11 +398,16 @@ jobs:
 
   production-artifacts:
     name: Production artifact provenance
-    needs: determine-runner
+    needs: [determine-runner, changes]
+    if: needs.changes.outputs.run == 'true'
+    permissions:
+      contents: read
     runs-on: ${{ fromJson(needs.determine-runner.outputs.runner) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
 
       - name: Build and verify production images
         env:
@@ -312,3 +417,34 @@ jobs:
           scripts/test-production-artifacts.sh
           scripts/verify-production-artifacts.sh "$GITHUB_SHA"
           scripts/test-production-revision-guard.sh
+
+  merge-gate:
+    # The required queue check. The runner decision and the path filter must
+    # succeed; each heavy job may be success or skipped, because a docs-only PR
+    # legitimately skips them and must still leave the queue green.
+    name: merge-gate
+    needs: [determine-runner, changes, test, license-notices, frontend, production-artifacts]
+    if: always()
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require the gate jobs
+        env:
+          DETERMINE: ${{ needs.determine-runner.result }}
+          CHANGES: ${{ needs.changes.result }}
+          TEST: ${{ needs.test.result }}
+          NOTICES: ${{ needs.license-notices.result }}
+          FRONTEND: ${{ needs.frontend.result }}
+          ARTIFACTS: ${{ needs.production-artifacts.result }}
+        run: |
+          set -euo pipefail
+          test "${DETERMINE}" = success
+          test "${CHANGES}" = success
+          for result in "${TEST}" "${NOTICES}" "${FRONTEND}" "${ARTIFACTS}"; do
+            case "${result}" in
+              success|skipped) ;;
+              *) echo "::error::a gated job failed: ${result}"; exit 1 ;;
+            esac
+          done

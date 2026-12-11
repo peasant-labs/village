@@ -1,23 +1,33 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { closed } from "@peasant-labs/fairtrade/closed-value";
+import { useState } from "react";
 import Link from "next/link";
 import { Pencil, Trash2 } from "lucide-react";
-import { ProviderName, Tag, VisibilityEye } from "@/lib/ft-ui";
+import { Avatar, Button, formatCount, ProviderName, Tag, VisibilityEye } from "@/lib/ft-ui";
 import { isHarness } from "@/lib/harness";
 import TranscriptEditDialog from "./TranscriptEditDialog";
 import ChildSessionDisclosure from "./ChildSessionDisclosure";
 import type { Transcript, TranscriptRow } from "@/lib/types";
 import {
-  formatCompact,
   formatModelName,
   resolveAttribution,
   transcriptTokens,
 } from "@/lib/format";
 import { isAgentSession } from "@/lib/sessionOrigin";
 import { useDeleteTranscript } from "@/lib/queries/transcripts";
+import { isOwnedBy } from "@/lib/publicOwner";
 import { useAuth } from "@/providers/AuthProvider";
 import { cn } from "@/lib/utils";
+import { transcriptHref, type TranscriptContext } from "@/lib/transcriptContext";
+
+/** The test ids this component renders. */
+const TranscriptListTestIdValues = {
+  Turns: closed("transcript-list-turns", "the turn count a list row states"),
+} as const;
+
+export type TranscriptListTestId = (typeof TranscriptListTestIdValues)[keyof typeof TranscriptListTestIdValues];
+export const TranscriptListTestId = TranscriptListTestIdValues;
 
 /**
  * One fact a row can state on the line under its title.
@@ -82,6 +92,9 @@ interface TranscriptListProps {
   /** When true, hide the owner avatar + username pill (e.g. on /publish where
    *  everything is the viewer's own). The visibility eye still renders. */
   hideOwner?: boolean;
+  /** When true, leave the visibility eye out. A collective's list says nothing
+   *  with it: every row there is shared with that collective. */
+  hideVisibility?: boolean;
   /** The sessions each row started, keyed by that row's `transcript.id`.
    *
    *  A row named here renders an expandable chip beneath it holding those
@@ -99,11 +112,6 @@ interface TranscriptListProps {
   /** Draw a selection box on every row and report clicks. Omit on a list the
    *  viewer does not select from. */
   selection?: TranscriptRowSelection;
-  /** The viewer may read the handle of an author who opted out of being
-   *  discoverable. True only where the surface itself grants it -- a
-   *  collective's owner browsing their own collective's contributions -- never
-   *  as a default. */
-  viewerIsPrivileged?: boolean;
   /** Link each handle to that person's profile. A collective's browse list is
    *  the app's way into a contributor's library, so the handle is the way
    *  there; a list of one person's own sessions has nowhere to go. */
@@ -112,6 +120,9 @@ interface TranscriptListProps {
    *  a surface reading the grouped list response; omitted on a flat list, where
    *  there is nothing to disclose and no request is made. */
   helperGroupSlot?: (item: TranscriptRow) => React.ReactNode;
+  /** Where these rows are listed, carried by each row's link so the
+   *  transcript page marks that place in the sidebar and its trail. */
+  context?: TranscriptContext;
 }
 
 export default function TranscriptList({
@@ -122,12 +133,13 @@ export default function TranscriptList({
   emptyState,
   bare = false,
   hideOwner = false,
+  hideVisibility = false,
   childSessions,
   facts = DEFAULT_TRANSCRIPT_ROW_FACTS,
   selection,
-  viewerIsPrivileged = false,
   linkOwner = false,
   helperGroupSlot,
+  context,
 }: TranscriptListProps) {
   const { user } = useAuth();
   const viewerId = user?.id;
@@ -141,13 +153,14 @@ export default function TranscriptList({
           const row = (
             <Row
               item={item}
-              canManage={showOwnerActions && viewerId === item.owner.id}
+              canManage={showOwnerActions && isOwnedBy(item.owner, viewerId)}
               hideOwner={hideOwner}
+              hideVisibility={hideVisibility}
               bottomSpace={carriesChip ? "tight" : "default"}
               facts={facts}
               selection={selection}
-              viewerIsPrivileged={viewerIsPrivileged}
               linkOwner={linkOwner}
+              context={context}
             />
           );
           // A row and the chip of sessions it started are ONE unit of the
@@ -167,11 +180,12 @@ export default function TranscriptList({
                 childSessions={started}
                 showOwnerActions={showOwnerActions}
                 hideOwner={hideOwner}
+                hideVisibility={hideVisibility}
                 facts={facts}
                 selection={selection}
-                viewerIsPrivileged={viewerIsPrivileged}
                 linkOwner={linkOwner}
                 helperGroupSlot={helperGroupSlot}
+                context={context}
               />
             </div>
           );
@@ -241,8 +255,10 @@ function factNode(fact: TranscriptRowFact, t: Transcript): React.ReactNode {
         </span>
       );
     case "turns":
-      return t.turn_count == null ? null : (
-        <span className="font-mono tabular-nums">{t.turn_count} turns</span>
+      return t.displayed_turn_count == null ? null : (
+        <span className="font-mono tabular-nums" data-testid={TranscriptListTestId.Turns.wire}>
+          {t.displayed_turn_count} turns
+        </span>
       );
     case "tokens": {
       // A transcript with no counted tokens at all states nothing rather than
@@ -250,7 +266,7 @@ function factNode(fact: TranscriptRowFact, t: Transcript): React.ReactNode {
       if (t.token_count == null && t.tokens_in == null && t.tokens_out == null) return null;
       return (
         <span className="font-mono tabular-nums">
-          {formatCompact(transcriptTokens(t))} tok
+          {formatCount(transcriptTokens(t))} tok
         </span>
       );
     }
@@ -276,29 +292,31 @@ function Row({
   item,
   canManage,
   hideOwner,
+  hideVisibility = false,
   bottomSpace = "default",
   facts = DEFAULT_TRANSCRIPT_ROW_FACTS,
   selection,
-  viewerIsPrivileged = false,
   linkOwner = false,
+  context,
 }: {
   item: TranscriptRow;
   canManage: boolean;
   hideOwner: boolean;
+  hideVisibility?: boolean;
   bottomSpace?: RowBottomSpace;
   facts?: readonly TranscriptRowFact[];
   selection?: TranscriptRowSelection;
-  viewerIsPrivileged?: boolean;
   linkOwner?: boolean;
+  context?: TranscriptContext;
 }) {
   const { transcript: t, owner, shares } = item;
-  const { user: viewer } = useAuth();
-  const attribution = resolveAttribution(owner, viewer?.id, viewerIsPrivileged);
+  const attribution = resolveAttribution(owner);
+  const profile = attribution.profile;
   const [editOpen, setEditOpen] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const del = useDeleteTranscript();
 
-  const displayTitle = t.title || "Untitled";
+  const displayTitle = t.title || "untitled";
   // Only the facts this row can actually state, paired with the fact that
   // produced each, so the separators fall between the ones that survive rather
   // than before each one.
@@ -312,35 +330,18 @@ function Row({
   const selectable = selection !== undefined;
   const selected = selection?.selectedIDs.has(t.id) ?? false;
 
-  const ownerFace = attribution.anonymous ? (
-    <div className="w-4 h-4 bg-surface-hover border border-rule flex items-center justify-center text-[8px] font-bold text-ink-3">
-      ?
-    </div>
-  ) : owner.avatar_url ? (
-    <img src={owner.avatar_url} alt="" className="w-4 h-4 border border-rule" />
-  ) : (
-    <div className="w-4 h-4 bg-surface-hover border border-rule flex items-center justify-center text-[8px] font-bold text-ink-2">
-      {owner.github_username[0].toUpperCase()}
-    </div>
+  const ownerFace = (
+    <span aria-hidden="true">
+      <Avatar name={attribution.label} initials={attribution.anonymous ? "?" : undefined} src={profile?.avatar_url ?? undefined} />
+    </span>
   );
-  // An anonymous author is never linked, whatever the list asked for: the whole
-  // point of the anonymous pill is that it names nobody, and a link to
-  // /users/<handle> would name them in its href.
-  const ownerPill =
-    linkOwner && !attribution.anonymous ? (
-      <Link
-        href={`/users/${encodeURIComponent(owner.github_username)}`}
-        className="inline-flex items-center gap-2 focus-mono cursor-pointer hover:underline"
-      >
-        {ownerFace}
-        <span className="text-xs text-ink-3">{attribution.label}</span>
-      </Link>
-    ) : (
-      <>
-        {ownerFace}
-        <span className="text-xs text-ink-3">{attribution.label}</span>
-      </>
-    );
+  const ownerLabel = <span className="on-transcript-owner-label" title={attribution.label}>{attribution.label}</span>;
+  // Anonymous attribution stays unlinked: even an href would name its author.
+  const ownerPill = linkOwner && profile ? (
+    <Link href={`/users/${encodeURIComponent(profile.username)}`} className="on-transcript-owner focus-mono hover:underline">
+      {ownerFace}{ownerLabel}
+    </Link>
+  ) : <span className="on-transcript-owner">{ownerFace}{ownerLabel}</span>;
 
   function handleDelete(e: React.MouseEvent) {
     e.preventDefault();
@@ -351,7 +352,8 @@ function Row({
   return (
     <div
       className={cn(
-        "group relative flex items-center gap-3 px-5 transition-colors hover:bg-surface-hover",
+        "group on-transcript-list-row relative flex items-center gap-3 px-5 transition-colors hover:bg-surface-hover",
+        selectable && "is-selectable",
         // One design-system spacing step closer when the row's own chip follows
         // it. The chip's control cannot close the gap from its own side: it
         // carries a 44px minimum for its hit target, which its content does not
@@ -375,9 +377,9 @@ function Row({
           area on the right. The link is absolutely positioned over the row
           and the action cluster sits in front with z-index. */}
       <Link
-        href={`/transcripts/${t.id}`}
+        href={transcriptHref(t.id, context)}
         className="absolute inset-0 focus-mono cursor-pointer"
-        aria-label={`Open transcript ${displayTitle}`}
+        aria-label={`open transcript ${displayTitle}`}
       />
 
       {/* In front of the row-wide link, so picking a row out does not open it.
@@ -386,31 +388,37 @@ function Row({
           reads as nothing. */}
       {selectable && (
         <label
-          className="relative z-10 flex shrink-0 items-center justify-center"
+          className="on-transcript-row-check relative z-10 flex shrink-0 items-center justify-center"
           onClick={(e) => e.stopPropagation()}
         >
           <input
             type="checkbox"
             checked={selected}
             onChange={() => selection?.onToggle(t.id)}
-            aria-label={`Select transcript ${displayTitle}`}
+            aria-label={`select transcript ${displayTitle}`}
             className="size-3.5 cursor-pointer accent-[var(--mark)] focus-mono"
           />
         </label>
       )}
 
-      <div className="min-w-0 flex-1 flex flex-col gap-0.5">
-        <span className="text-sm text-ink font-medium truncate">
+      <div className="on-transcript-row-content min-w-0 flex-1 flex flex-col gap-0.5">
+        <span className="font-[family-name:var(--font-body)] text-[length:var(--fs-body)] text-ink font-medium truncate">
           {displayTitle}
         </span>
-        <span className="text-[12px] text-ink-3 flex items-center gap-1.5 truncate">
+        {/* The facts wrap onto a second line on a narrow row rather than
+            clipping mid-date beside the owner. */}
+        <span className="font-[family-name:var(--font-mono)] text-[length:var(--fs-label)] text-ink-3 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
           {/* The separator falls BETWEEN facts, so a row that cannot state one
-              of them does not open with a stray mark or end with one. */}
+              of them does not open with a stray mark or end with one. It
+              travels with the fact before it, so a wrapped line never starts
+              with one. */}
           {statedFacts.map(({ fact, node }, i) => (
-            <Fragment key={`${fact}-${i}`}>
-              {i > 0 && <span className="text-rule">&middot;</span>}
+            <span key={`${fact}-${i}`} className="inline-flex items-center gap-1.5 whitespace-nowrap">
               {node}
-            </Fragment>
+              {(i < statedFacts.length - 1 || isAgentSession(t.session_origin)) && (
+                <span className="text-rule">&middot;</span>
+              )}
+            </span>
           ))}
           {/* The row says what it is wherever it appears, so a session that
               reached the page through a direct link or a collective list is
@@ -418,73 +426,64 @@ function Row({
               not a chosen fact: what a row IS cannot be turned off by the list
               it happens to sit in. */}
           {isAgentSession(t.session_origin) && (
-            <>
-              {statedFacts.length > 0 && <span className="text-rule">&middot;</span>}
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
               <span
                 data-testid="agent-session-badge"
-                className="font-mono text-[11px] text-ink-3 border border-rule px-1"
+                className="font-mono text-[length:var(--fs-label)] text-ink-3 border border-rule px-1"
               >
                 agent session
               </span>
-            </>
+            </span>
           )}
         </span>
       </div>
 
-      <div className="relative z-10 flex items-center gap-2 shrink-0">
+      {/* The owner keeps to its width: a long handle ends in an ellipsis
+          (named in full on hover) rather than pushing the title and its facts
+          out of the row. */}
+      {(!hideOwner || !hideVisibility) && <div className={cn("relative z-10 on-transcript-attribution", hideOwner && "is-owner-hidden", hideVisibility && "is-visibility-hidden")}>
         {!hideOwner && <>{ownerPill}</>}
-        <VisibilityEye
-          visibility={t.visibility}
-          sharedWith={
-            shares && shares.length > 0
-              ? shares.map((s) => s.group_name).join(", ")
-              : undefined
-          }
-        />
-      </div>
+        {!hideVisibility && (
+          <VisibilityEye
+            visibility={t.visibility}
+            sharedWith={
+              shares && shares.length > 0
+                ? shares.map((s) => s.group_name).join(", ")
+                : undefined
+            }
+          />
+        )}
+      </div>}
 
       {canManage && (
         <div
-          className="relative z-10 flex items-center gap-1"
+          className="on-transcript-row-actions relative z-10 flex items-center gap-1"
           onClick={(e) => e.stopPropagation()}
         >
           {confirmingDelete ? (
             <>
-              <span className="font-mono text-[11px] text-ink-3">Delete?</span>
-              <button
+              <span className="font-mono text-[length:var(--fs-label)] text-ink-3">delete?</span>
+              <Button type="button" variant="danger" size="sm" disabled={del.isPending} onClick={handleDelete}>
+                {del.isPending ? "removing…" : "yes"}
+              </Button>
+              <Button
                 type="button"
-                disabled={del.isPending}
-                onClick={handleDelete}
-                className={cn(
-                  "inline-flex items-center gap-1 h-7 px-2 text-[11.5px] font-medium",
-                  "border border-danger/40 bg-danger-soft text-danger",
-                  "hover:bg-danger hover:text-danger-fg focus-mono transition-colors cursor-pointer",
-                  "disabled:opacity-50 disabled:cursor-not-allowed",
-                )}
-              >
-                {del.isPending ? "Removing…" : "Yes"}
-              </button>
-              <button
-                type="button"
+                variant="ghost"
+                size="sm"
                 onClick={(e) => {
                   e.preventDefault();
                   setConfirmingDelete(false);
                 }}
-                className={cn(
-                  "inline-flex items-center gap-1 h-7 px-2 text-[11.5px] font-medium",
-                  "border border-rule bg-surface text-ink-2",
-                  "hover:bg-surface-hover focus-mono transition-colors cursor-pointer",
-                )}
               >
-                Cancel
-              </button>
+                cancel
+              </Button>
             </>
           ) : (
             <>
               <button
                 type="button"
-                title="Edit"
-                aria-label="Edit transcript"
+                title="edit"
+                aria-label="edit transcript"
                 onClick={(e) => {
                   e.preventDefault();
                   setEditOpen(true);
@@ -499,8 +498,8 @@ function Row({
               </button>
               <button
                 type="button"
-                title="Delete"
-                aria-label="Delete transcript"
+                title="delete"
+                aria-label="delete transcript"
                 onClick={(e) => {
                   e.preventDefault();
                   setConfirmingDelete(true);
