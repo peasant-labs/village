@@ -23,7 +23,7 @@ import type {
   CollectiveSearchResponse,
   TagWithCount,
 } from '@/lib/types';
-import type { ExploreOwnerPayload, ExplorePayload } from '@peasant-labs/fairtrade/commons';
+import type { ExploreHarnessFacetPayload, ExploreOwnerPayload, ExplorePayload } from '@peasant-labs/fairtrade/commons';
 import { isHarness, type Harness } from '@peasant-labs/schema';
 import { resolveAttribution, transcriptTokenTotal } from '@/lib/format';
 import type { PublicOwner } from '@/lib/publicOwner';
@@ -89,8 +89,13 @@ export function adaptExplore(
   transcripts: TranscriptListResponse,
   collectives: CollectiveSearchResponse,
   popularTags: TagWithCount[],
+  harnessFacets?: ExploreHarnessFacetPayload[],
 ): ExplorePayload {
   return {
+    // Present only when the corpus counts were read: fairtrade treats the
+    // field's presence, even an empty list, as authoritative over the rows on
+    // screen, so an absent read must leave the field out entirely.
+    ...(harnessFacets === undefined ? {} : { harnessFacets }),
     transcripts: {
       transcripts: transcripts?.transcripts?.map((item) => ({
         id: item.transcript.id,

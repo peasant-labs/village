@@ -9,7 +9,7 @@ import {
 } from "@/test/sessionPageOrchestrationFixtures";
 
 // Shared mutable holders visible to the hoisted module mocks below. The page
-// consumes useTranscripts, the Explore surface, the two facet queries, the
+// consumes useTranscripts, the Explore surface, the three facet queries, the
 // router, and the explore adapter; we mock exactly those dependencies so the
 // test exercises the real page.tsx orchestration (retained rows, aria-busy,
 // live status, exact-key retry) without the
@@ -39,6 +39,11 @@ vi.mock("@/lib/queries/groups", () => ({
 }));
 vi.mock("@/lib/queries/tags", () => ({
   usePopularTags: () => ({ data: [] }),
+}));
+// The corpus harness counts are not part of the orchestration under test: no
+// read, so Explore keeps counting the rows it shows.
+vi.mock("@/lib/queries/harnessFacets", () => ({
+  useHarnessFacets: () => undefined,
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
