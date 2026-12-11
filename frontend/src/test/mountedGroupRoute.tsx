@@ -48,6 +48,9 @@ export interface ContributeNavFixtures {
 const requiredRowNames = [
   "contribute_page_member_panel",
   "contribute_page_non_member_notice",
+  "contribute_page_waits_for_the_session",
+  "contribute_page_not_found_only_on_a_404",
+  "contribute_page_read_failure_is_not_not_found",
 ] as const;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

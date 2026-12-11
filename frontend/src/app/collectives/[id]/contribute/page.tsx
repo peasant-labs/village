@@ -8,6 +8,8 @@ import { useAuth } from "@/providers/AuthProvider";
 import { loginHref } from "@/lib/signIn";
 import { OnCrumb, OnEmpty, OnHead, OnPage } from "@/components/online/Page";
 import { useGroup } from "@/lib/queries/groups";
+import { isApiErrorStatus } from "@/lib/api";
+import { CollectiveReadError } from "@/components/collective/page/CollectiveStates";
 import { isMemberRole } from "@/lib/adapters/collective";
 import { ContributionRunPhase, useContributionRun } from "@/lib/queries/contributionSubmit";
 import { isRetryableFailure, PrivateApproval, privateRecords, unchangedVisibility } from "@/lib/contribute/chunkedSubmit";
@@ -67,7 +69,8 @@ export default function GroupContributePage({
 }) {
   const { id } = use(params);
   const queryClient = useQueryClient();
-  const { data: group, isLoading: groupLoading } = useGroup(id);
+  const collective = useGroup(id);
+  const group = collective.data;
   const { isLoading: sessionLoading, isLoggedIn } = useAuth();
   const run = useContributionRun(id);
   const running = run.state.phase === ContributionRunPhase.Running;
@@ -138,13 +141,28 @@ export default function GroupContributePage({
 
   const selectedCount = selection.size;
 
-  if (groupLoading) {
+  // Pending covers the wait for the session too: the read is not sent until the
+  // viewer is known, and "not found" must never show before it has answered.
+  if (collective.isPending) {
     return (
-      <OnPage tight>
+      <OnPage tight testId={ContributePageTestId.Loading.wire}>
         <div className="h-4 w-40 bg-surface-hover animate-shimmer" />
         <div className="h-16 w-72 bg-surface-hover animate-shimmer" />
         <div className="h-64 w-full bg-surface-hover animate-shimmer" />
       </OnPage>
+    );
+  }
+
+  // A 404 is the not-found notice below; other failures say what broke.
+  if (collective.isError && !isApiErrorStatus(collective.error, 404)) {
+    return (
+      <CollectiveReadError
+        crumb={[{ label: "collectives", href: "/collectives" }, { label: "contribute" }]}
+        title={null}
+        message={collective.error.message}
+        retrying={collective.isFetching}
+        onRetry={() => void collective.refetch()}
+      />
     );
   }
 

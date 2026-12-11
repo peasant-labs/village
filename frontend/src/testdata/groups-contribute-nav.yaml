@@ -19,3 +19,19 @@ rows:
       /collectives/{id}/contribute route directly sees a notice and a link back
       to the collective, never the selection panel.
     role: null
+  - name: contribute_page_waits_for_the_session
+    why: >
+      While the session is still being read, the collective is not read yet.
+      The page shows its loading state, never the "collective not found" notice,
+      until both have answered.
+    role: null
+  - name: contribute_page_not_found_only_on_a_404
+    why: >
+      A collective the API answers 404 for is "not found", with a link back to
+      the collectives.
+    role: null
+  - name: contribute_page_read_failure_is_not_not_found
+    why: >
+      A read that fails for another reason says what broke and offers to try
+      again; it never claims the collective does not exist.
+    role: null

@@ -14,6 +14,8 @@ import { profileOwner } from "@/test/publicOwnerFixture";
 import { makeTranscriptFixture } from "@/test/transcriptRowFixture";
 import { ContributeRowTestId } from "@/components/contribute/contributeTestId";
 import { ChildSessionDisclosureTestId } from "@/components/transcript/childSessionDisclosureTestId";
+import type { VillageErrorResponse } from "@peasant-labs/schema";
+import { ReviewPageTestId } from "@/app/collectives/[id]/review/reviewTestId";
 
 /**
  * The REAL `/collectives/{id}/review` route, mounted inside the real
@@ -127,6 +129,12 @@ async function mountReviewRoute(
   testCase: ReviewPageCase,
 ): Promise<{ client: QueryClient; requests: RecordedRequest[] }> {
   const requests = installReviewRouteREST(testCase);
+  const client = await mountRoute();
+  return { client, requests };
+}
+
+/** Mounts the real route against whatever `fetch` is installed. */
+async function mountRoute(): Promise<QueryClient> {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -141,7 +149,7 @@ async function mountReviewRoute(
       </QueryClientProvider>,
     );
   });
-  return { client, requests };
+  return client;
 }
 
 /** Ticks the checkbox of each named session row, through the row's own
@@ -361,6 +369,44 @@ describe("/collectives/{id}/review", () => {
     await waitFor(() => expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1));
     expect(screen.queryByTestId("review-panel")).toBeNull();
     expect(screen.queryByRole("button", { name: "approve selected" })).toBeNull();
+  });
+
+  it("waits for the session before it says anything about the collective", async () => {
+    const testCase = reviewCaseByName(cases, "non_owner_sees_the_owner_only_notice");
+    installReviewRouteREST(testCase);
+    // Hold the session read: the collective is not asked for until the viewer is known.
+    const delegate = globalThis.fetch;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith("/auth/me")) await held;
+      return delegate(input, init);
+    }));
+    await mountRoute();
+
+    expect(screen.getByTestId(ReviewPageTestId.Loading.wire)).toBeInTheDocument();
+    expect(screen.queryByTestId(ReviewPageTestId.NonOwnerNotice.wire)).toBeNull();
+    await act(async () => { release(); });
+    // The settled notice names the collective it read: its link goes back to it,
+    // where a "not found" notice links to the list of collectives.
+    const notice = await screen.findByTestId(ReviewPageTestId.NonOwnerNotice.wire);
+    expect(within(notice).getByRole("link")).toHaveAttribute("href", `/collectives/${GROUP_ID}`);
+  });
+
+  it("says what broke when the collective read fails, instead of calling it not found", async () => {
+    const testCase = reviewCaseByName(cases, "non_owner_sees_the_owner_only_notice");
+    installReviewRouteREST(testCase);
+    const failure = { error: "the collective could not be read" } satisfies VillageErrorResponse;
+    const delegate = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (new RegExp(`/collectives/${GROUP_ID}$`).test(String(input))) return json(failure, 500);
+      return delegate(input, init);
+    }));
+    await mountRoute();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(failure.error);
+    expect(screen.queryByTestId(ReviewPageTestId.NonOwnerNotice.wire)).toBeNull();
   });
 
   it("says nothing is waiting when the queue is empty", async () => {
