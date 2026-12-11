@@ -1,0 +1,18 @@
+# Explore's provider rail options, built from one corpus-wide total per
+# harness (the discovery route's `total`, filtered by provider). Only positive
+# counts become options, in the order the reads are given (the contract's
+# harness order). `facets: absent` means the adapter must leave the field out,
+# so fairtrade keeps counting the rows on screen.
+cases:
+  - name: positive-counts-in-order
+    totals: [{ harness: claude-code, total: 24 }, { harness: codex, total: 3 }]
+    facets: [{ harness: claude-code, count: 24 }, { harness: codex, count: 3 }]
+  - name: zero-totals-are-left-out
+    totals: [{ harness: claude-code, total: 0 }, { harness: opencode, total: 5 }, { harness: pi, total: 0 }]
+    facets: [{ harness: opencode, count: 5 }]
+  - name: empty-corpus-gives-an-empty-list
+    totals: [{ harness: claude-code, total: 0 }, { harness: codex, total: 0 }]
+    facets: []
+  - name: failed-read-leaves-the-field-out
+    totals: absent
+    facets: absent

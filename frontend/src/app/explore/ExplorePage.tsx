@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useTranscripts } from "@/lib/queries/transcripts";
 import { useSearchCollectives } from "@/lib/queries/groups";
 import { usePopularTags } from "@/lib/queries/tags";
+import { useHarnessFacets } from "@/lib/queries/harnessFacets";
 import { adaptExplore, exploreProfilePath } from "@/lib/adapters/explore";
 import {
   TRANSCRIPT_PAGE_SIZE,
@@ -55,6 +56,9 @@ export default function ExplorePage({ embedded = false }: { embedded?: boolean }
   } = useTranscripts(params);
   const { data: collData } = useSearchCollectives(filters.query);
   const { data: popularTags } = usePopularTags(15);
+  // Corpus-wide counts for the provider rail; undefined until read or when a
+  // read fails, which keeps the rail counting the rows on screen.
+  const harnessFacets = useHarnessFacets();
 
   // `filters.page` is the requested navigation intent. The query function is the
   // response trust boundary: data reaches TanStack's successful cache only after
@@ -107,9 +111,10 @@ export default function ExplorePage({ embedded = false }: { embedded?: boolean }
     return adaptExplore(
       { ...displayData, transcripts: grouping.rootItems, total: visibleTotal },
       collData ?? { collectives: [] },
-      popularTags ?? []
+      popularTags ?? [],
+      harnessFacets,
     );
-  }, [collData, displayData, grouping, popularTags, visibleTotal]);
+  }, [collData, displayData, grouping, harnessFacets, popularTags, visibleTotal]);
 
   const confirmedPage = displayData?.page ?? null;
   const agentTotal = displayData?.agent_total ?? 0;
