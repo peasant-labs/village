@@ -2,7 +2,7 @@
 # keeps a faded disabled button out of production source.
 #
 # fairtrade builds a disabled button from tokens (its DESIGN.md, Buttons >
-# Disabled): an --ink-4 label, no fade, and the filled primary on a neutral
+# Disabled): an --ink-disabled label, no fade, and the filled primary on a neutral
 # --surface-2 fill. A hand-rolled button carrying a Tailwind fade such as
 # `disabled:opacity-50` never receives that state; it shows its enabled colours
 # at half strength instead, which in the dark theme still reads as available.

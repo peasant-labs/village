@@ -4,7 +4,7 @@ import { loadFairtradeDisabledButtonsFixtures } from "@/test/fairtradeDisabledBu
 import { productionSourceFiles, sourcePath } from "@/test/productionSource";
 
 /**
- * A disabled button takes fairtrade's disabled state (an --ink-4 label, no fade,
+ * A disabled button takes fairtrade's disabled state (an --ink-disabled label, no fade,
  * a neutral fill on the primary) only when it is fairtrade's `Button` or carries
  * its `.btn` classes. A Tailwind fade such as `disabled:opacity-50` on a
  * hand-rolled button keeps the variant's own colours at half strength instead,
