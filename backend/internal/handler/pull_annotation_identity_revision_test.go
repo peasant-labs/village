@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"gopkg.in/yaml.v3"
 
+	"github.com/peasant-labs/schema/route"
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 )
 
@@ -99,9 +100,13 @@ func TestPullAnnotationIdentityRevisionServesAndLegacyOmits(t *testing.T) {
 
 			var r *http.Request
 			if tc.Surface == "list" {
-				r = httptest.NewRequest(http.MethodGet, "/api/v1/pull/transcripts", nil)
+				r = httptest.NewRequest(http.MethodGet, route.VillageListPullableTranscripts.Pattern(), nil)
 			} else {
-				r = httptest.NewRequest(http.MethodGet, "/api/v1/pull/transcripts/"+tid.String(), nil)
+				path, err := route.VillageGetPullTranscriptPath(tid.String())
+				if err != nil {
+					t.Fatal(err)
+				}
+				r = httptest.NewRequest(http.MethodGet, path, nil)
 				r = withChiURLParam(r, "id", tid.String())
 			}
 			if tc.Contract != "" {
