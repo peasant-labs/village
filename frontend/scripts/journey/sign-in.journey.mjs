@@ -142,8 +142,11 @@ test.describe('sign-in', () => {
       await expectTheme(page, theme)
       const bar = page.getByTestId('public-top-bar')
       // The product's home is the marketing site: https, its own host, the root
-      // path, and nothing extra carried in the address.
-      const homeHref = await bar.getByRole('link', { name: 'peasant home' }).getAttribute('href')
+      // path, and nothing extra carried in the address. Until the session check
+      // answers, the bar links the app's own root, so wait for the settled link.
+      const home = bar.getByRole('link', { name: 'peasant home' })
+      await expect(home).toHaveAttribute('href', /^https:/)
+      const homeHref = await home.getAttribute('href')
       const homeUrl = new URL(homeHref)
       expect(homeUrl.protocol).toBe('https:')
       expect(homeUrl.host).toBe('peasantlabs.org')
