@@ -55,12 +55,13 @@ describe("groups contribute navigation", () => {
 
     await renderGroupContributeRoute("grp-nav-4");
 
-    expect(await screen.findByTestId("contribute-non-member-notice")).toBeInTheDocument();
+    // While the session loads, the collective is not read yet and the same
+    // notice says "collective not found"; it is replaced once the collective
+    // loads. The collective's own back link marks the settled page.
+    const back = await screen.findByRole("link", { name: /back to acme collective/ });
+    expect(screen.getByTestId("contribute-non-member-notice")).toBeInTheDocument();
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
-    expect(screen.getByRole("link", { name: /back to acme collective/ })).toHaveAttribute(
-      "href",
-      "/collectives/grp-nav-4",
-    );
+    expect(back).toHaveAttribute("href", "/collectives/grp-nav-4");
     expect(screen.queryByTestId("contribute-member-panel")).not.toBeInTheDocument();
   });
 });
