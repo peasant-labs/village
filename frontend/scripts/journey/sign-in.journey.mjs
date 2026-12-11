@@ -166,8 +166,11 @@ test.describe('sign-in', () => {
   test("the app's own fetch of the root is served, not sent to another origin", async ({ request }) => {
     // What Next sends to prefetch or navigate to `/` inside the app. A redirect
     // here would point a same-origin fetch at the marketing site, which the
-    // browser refuses as a cross-origin fetch.
-    const response = await request.get('/', { headers: { RSC: '1', 'Sec-Fetch-Dest': 'empty', 'Sec-Fetch-Mode': 'cors' }, maxRedirects: 0 })
+    // browser refuses as a cross-origin fetch. Next's client always adds the
+    // `_rsc` cache-busting parameter, and Next redirects an RSC request that
+    // lacks it, so the request carries it as the client does (empty, because
+    // no router-state header is sent).
+    const response = await request.get('/?_rsc=', { headers: { RSC: '1', 'Sec-Fetch-Dest': 'empty', 'Sec-Fetch-Mode': 'cors' }, maxRedirects: 0 })
     expect(response.status()).toBe(200)
     expect(response.headers()['location']).toBeUndefined()
   })
