@@ -27,6 +27,11 @@ import (
 // the one read policy every route calls, so only a real-database read observes
 // it. Shares are written as attempts, the documented fixture path; the
 // collective policy flip goes through the real PATCH handler.
+//
+// The driver mounts the handlers on its own mux and injects the viewer, so it
+// does not prove the session middleware. internal/router
+// TestSegmentedReadJourneyThroughProductionRouter reads a public-collective
+// transcript anonymously through router.New, which proves that wiring.
 
 //go:embed testdata/public-collective-reads.yaml
 var publicCollectiveReadsYAML []byte
@@ -129,6 +134,8 @@ var requiredPublicCollectiveReads = []string{
 	"public-list-anonymous-excludes-pending-row", "members-only-list-anonymous-lists-nothing",
 	"public-list-anonymous-with-attached-pull-request", "public-list-anonymous-private-row-pull-request-not-counted",
 	"public-list-anonymous-lists-shared-row-beside-private-row", "pending-review-collective-owner-keeps-private-row",
+	"public-revoked-anonymous-404", "public-list-flipped-back-revokes-anonymous",
+	"public-list-flipped-back-revokes-nonmember", "contributors-list-anonymous-lists-nothing",
 }
 
 func TestPublicCollectiveReads(t *testing.T) {

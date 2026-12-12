@@ -62,6 +62,8 @@ cases:
   - {name: one-public-of-two-collectives-anonymous-reads, collectives: [{data_access: members_only, share: approved}, {data_access: public, share: approved}], visibility: shared, viewer: anonymous, expect: ok}
   - {name: public-flipped-back-revokes-anonymous, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: anonymous, steps: [patch-data-access-members-only], expect: not_found}
   - {name: public-flipped-back-revokes-nonmember, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: nonmember, steps: [patch-data-access-members-only], expect: not_found}
+  # A share the collective owner revoked grants nothing.
+  - {name: public-revoked-anonymous-404, collectives: [{data_access: public, share: revoked}], visibility: shared, viewer: anonymous, expect: not_found}
   - {name: public-approved-nonmember-pull-404, family: pull, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: nonmember, expect: not_found}
   # collective list surfaces
   - {name: public-list-anonymous-lists-shared-row, family: list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: anonymous, expect_list: {rows: [subject], count: 1}}
@@ -81,3 +83,7 @@ cases:
   - {name: public-list-anonymous-lists-shared-row-beside-private-row, family: list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: anonymous, extra_rows: [{visibility: private}], expect_list: {rows: [subject], count: 1}}
   # The owner's pending review still lists a private submission.
   - {name: pending-review-collective-owner-keeps-private-row, family: pending-list, collectives: [{data_access: public, share: pending}], visibility: private, viewer: collective-owner, expect_list: {rows: [subject]}}
+  # Narrowing the collective also closes its list: stats stay served, rows go.
+  - {name: public-list-flipped-back-revokes-anonymous, family: list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: anonymous, steps: [patch-data-access-members-only], expect_list: {rows: [], count: 1}}
+  - {name: public-list-flipped-back-revokes-nonmember, family: list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: nonmember, steps: [patch-data-access-members-only], expect_list: {rows: [], count: 1}}
+  - {name: contributors-list-anonymous-lists-nothing, family: list, collectives: [{data_access: contributors, share: approved}], visibility: shared, viewer: anonymous, expect_list: {rows: [], count: 1}}
