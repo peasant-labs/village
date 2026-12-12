@@ -362,8 +362,10 @@ tabCases:
 # The list world: what GET /collectives/visible and GET /collectives/search answer.
 # The list's own cases are in collectives-list.yaml; this world serves the read
 # and create recovery cases in collective-recovery.yaml.
-# The collective page read by somebody without a session, inside the app
-# frame's declaration context. The page tells the frame whether the visitor may
+# The collective page read by a visitor the API answers for, inside the app
+# frame's declaration context. `signedIn: true` is a signed-in viewer: the page
+# declares nothing to the frame for them (`expectDeclared: null`) and draws the
+# API's refusal (`expectRestricted`, the heading it shows) in place of rows. The page tells the frame whether the visitor may
 # stay (`useDeclareSignedOutReadable`), from the API's `can_read` answer to the
 # anonymous read: it re-derives nothing. `readStatus` is how the API answers
 # `GET /collectives/{id}` (200, or 404 for a missing collective).
@@ -375,28 +377,47 @@ signedOutCases:
       the API answers can_read for a collective that anyone can read, so the
       page declares itself readable, lists the approved transcripts as links,
       and offers a sign-in for joining.
+    signedIn: false
     group: { acceptance_mode: open, data_access: public }
     canRead: true
     readStatus: 200
     expectDeclared: true
     expectRowLinks: 2
+    expectRestricted: null
   - name: a-signed-out-reader-of-a-members-collective-is-not-declared-readable
     why: >-
       a members-only collective answers can_read false to an anonymous read, so
       the page declares it is not readable and the frame sends the visitor to
       sign in.
+    signedIn: false
     group: { acceptance_mode: open, data_access: members_only }
     canRead: false
     readStatus: 200
     expectDeclared: false
     expectRowLinks: 0
+    expectRestricted: null
   - name: a-missing-collective-is-not-declared-readable-signed-out
     why: a collective the API does not find (404) is not readable, so the visitor is sent to sign in.
+    signedIn: false
     group: { acceptance_mode: open, data_access: public }
     canRead: false
     readStatus: 404
     expectDeclared: false
     expectRowLinks: 0
+    expectRestricted: null
+  - name: a-signed-in-non-member-of-a-members-collective-is-shown-no-transcripts
+    why: >-
+      the API answers can_read false to a signed-in non-member of a
+      members-only collective, so the page lists no transcript and says the
+      data is restricted; it declares nothing, since only a signed-out visitor
+      is sent to sign in.
+    signedIn: true
+    group: { acceptance_mode: open, data_access: members_only }
+    canRead: false
+    readStatus: 200
+    expectDeclared: null
+    expectRowLinks: 0
+    expectRestricted: data access restricted
 
 visible:
   - { id: 1c000000-0000-4000-8000-000000000001, name: Acme Platform, role: owner, org: acme, mode: open }
