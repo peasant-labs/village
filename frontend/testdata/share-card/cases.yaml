@@ -82,6 +82,9 @@ cases:
     metadataFetches: 1
     contentFetches: 0
 
+  # The API serves a shared transcript to an anonymous read when a collective
+  # that anyone can read approved it. The anonymous read passes it on, and the
+  # card refuses it: a link preview stays the generic limited-visibility card.
   - name: shared-body-on-200
     steps:
       - meta: { kind: response, status: 200, visibility: shared, updated_at: *t1 }

@@ -1,13 +1,14 @@
 import "server-only";
 
 import { shareCardFromPayload, type ShareCardData } from "@peasant-labs/fairtrade/share";
+import { VillageTranscriptVisibility } from "@peasant-labs/schema";
 import { unstable_cache } from "next/cache";
 
 import { shownTranscriptTitle } from "@/components/session-detail/v2/transcriptChrome";
 
 import type { Transcript } from "@/lib/types";
 
-import { readPublicContent, readPublicTranscript, type LoadDeps } from "./loadPublicTranscript";
+import { readAnonymousTranscript, readPublicContent, type LoadDeps } from "./loadPublicTranscript";
 
 export interface ShareCardDeps extends Pick<LoadDeps, "fetch"> {
   /**
@@ -92,8 +93,11 @@ export async function loadShareCard(id: string, deps: ShareCardDeps = {}): Promi
 }
 
 async function lookup(id: string, deps: LoadDeps & ShareCardDeps): Promise<ShareCardData | null> {
-  const transcript = deps.readTranscript ? await deps.readTranscript(id) : await readPublicTranscript(id, deps);
-  if (!transcript) return null;
+  const transcript = deps.readTranscript ? await deps.readTranscript(id) : await readAnonymousTranscript(id, deps);
+  // Only a public transcript gets its own card. One an anonymous visitor reads
+  // through a collective that anyone can read unfurls the generic card: the
+  // preview is a broadcast the transcript's author never chose.
+  if (!transcript || transcript.visibility !== VillageTranscriptVisibility.Public) return null;
   const updatedAt: unknown = transcript.updated_at;
   if (typeof updatedAt !== "string" || updatedAt === "") return null;
 

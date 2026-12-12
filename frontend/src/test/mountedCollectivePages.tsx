@@ -5,6 +5,7 @@ import { afterEach, vi } from "vitest";
 import type { VillageCollectiveInvitation, VillageCollectiveInvitationSent, VillageCollectiveSearchResult } from "@peasant-labs/schema";
 import type { PendingShare } from "@/lib/review/types";
 import { AuthProvider } from "@/providers/AuthProvider";
+import { SignedOutDeclarationContext, type SignedOutDeclaration } from "@/components/shell/signedOutDeclaration";
 import GroupsPage from "@/app/collectives/page";
 import GroupDetailPage from "@/app/collectives/[id]/page";
 import GroupSettingsPage from "@/app/collectives/[id]/settings/page";
@@ -392,6 +393,29 @@ export async function mountCollectivePage(world: CollectiveWorld): Promise<void>
       </Providers>,
     );
   });
+}
+
+/**
+ * Renders the real `/collectives/{id}` route inside the app frame's declaration
+ * context and waits for nothing. Returns every declaration the page made to the
+ * frame, in order, as the frame would receive them.
+ */
+export async function mountCollectivePageRecordingDeclarations(world: CollectiveWorld): Promise<SignedOutDeclaration[]> {
+  const declarations: SignedOutDeclaration[] = [];
+  const record = (declaration: SignedOutDeclaration) => {
+    declarations.push(declaration);
+  };
+  arriveAt(`/collectives/${world.group.id}`);
+  await act(async () => {
+    render(
+      <Providers>
+        <SignedOutDeclarationContext.Provider value={record}>
+          <GroupDetailPage params={Promise.resolve({ id: world.group.id })} />
+        </SignedOutDeclarationContext.Provider>
+      </Providers>,
+    );
+  });
+  return declarations;
 }
 
 /** Renders the real `/collectives/{id}/settings` route and waits for nothing: for the states that draw no sections. */
