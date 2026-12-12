@@ -16,6 +16,9 @@ import { setScenario } from './lib/scenario.mjs'
 import { scanAxe, seriousViolations, expectTheme, expectComputedTokens } from './lib/assertions.mjs'
 import { expectFairtradeDisabledButton } from './lib/disabled-button.mjs'
 import { HttpMethod } from '../visual/httpMethod.mjs'
+import { CollectivePolicyLabel } from '../../src/lib/collectivePolicyLabel.ts'
+import { CollectiveHeadLabel, CollectivePageTestId } from '../../src/components/collective/page/collectiveHeadLabel.ts'
+import { AppFrameTestId, PublicTopBarLabel } from '../../src/components/shell/shellNames.ts'
 import { JOURNEY_COLLECTIVES, JOURNEY_PENDING, RETAINED_CONTRIBUTIONS, RETAINED_GROUPED } from './lib/collective-fixtures.mjs'
 
 const OWNER = JOURNEY_COLLECTIVES.owner
@@ -285,30 +288,33 @@ test.describe('collectives', () => {
       )
       await page.goto(`/collectives/${VISITOR.id}`)
       await expectTheme(page, theme)
-      await expect(page.getByTestId('collective-page')).toBeVisible()
+      await expect(page.getByTestId(CollectivePageTestId.Page.wire)).toBeVisible()
       await expect(page.getByRole('heading', { level: 1, name: VISITOR.name })).toBeVisible()
-      await expect(page.getByRole('list', { name: 'how this collective works' })).toContainText('anyone can read')
+      const chips = page.getByRole('list', { name: CollectivePolicyLabel.Chips.wire })
+      await expect(chips).toContainText('anyone can read')
       // The public bar, with its way to sign in; joining asks for an account.
-      await expect(page.getByRole('link', { name: 'sign in', exact: true })).toBeVisible()
-      await expect(page.getByRole('link', { name: 'sign in to join' })).toBeVisible()
-      const rows = page.getByRole('table', { name: /^transcripts/ }).locator('tbody tr a.is-title')
+      const signIn = page.getByRole('link', { name: PublicTopBarLabel.SignIn.wire, exact: true })
+      await expect(signIn).toBeVisible()
+      await expect(page.getByRole('link', { name: CollectiveHeadLabel.SignInToJoin.wire })).toBeVisible()
+      const rows = page.locator('tbody tr a.is-title')
       await expect(rows).toHaveCount(3)
       await expect(page).toHaveURL(new RegExp(`/collectives/${VISITOR.id}$`))
       await still(page, testInfo, 'public-collective-signed-out')
       await record(page, testInfo, page.getByRole('main'), 'public-collective-signed-out')
 
       const title = (await rows.first().textContent()).trim()
+      const leaving = page.getByTestId(AppFrameTestId.LeavingForSignIn.wire)
       await rows.first().click()
       await expect(page).toHaveURL(/\/transcripts\/[^/?]+(\?.*)?$/)
       await expect(page.getByRole('heading', { level: 1 })).toContainText(title)
-      await expect(page.getByTestId('leaving-for-sign-in')).toHaveCount(0)
-      await expect(page.getByRole('link', { name: 'sign in', exact: true })).toBeVisible()
+      await expect(leaving).toHaveCount(0)
+      await expect(signIn).toBeVisible()
       await still(page, testInfo, 'public-collective-transcript-signed-out')
 
       // Loaded fresh, the transcript page is served and stays open too.
       await page.reload()
       await expect(page.getByRole('heading', { level: 1 })).toContainText(title)
-      await expect(page.getByTestId('leaving-for-sign-in')).toHaveCount(0)
+      await expect(leaving).toHaveCount(0)
 
       // The collective's settings stay behind sign-in.
       await page.goto(`/collectives/${VISITOR.id}/settings`)
@@ -325,9 +331,10 @@ test.describe('collectives', () => {
     try {
       await page.goto(`/collectives/${VISITOR.id}`)
       await expectTheme(page, theme)
-      await expect(page.getByRole('list', { name: 'how this collective works' })).toContainText('anyone can read')
-      await expect(page.getByRole('list', { name: 'how this collective works' })).toContainText('you are not a member')
-      const rows = page.getByRole('table', { name: /^transcripts/ }).locator('tbody tr a.is-title')
+      const chips = page.getByRole('list', { name: CollectivePolicyLabel.Chips.wire })
+      await expect(chips).toContainText('anyone can read')
+      await expect(chips).toContainText('you are not a member')
+      const rows = page.locator('tbody tr a.is-title')
       await expect(rows).toHaveCount(3)
       await still(page, testInfo, 'public-collective-nonmember')
       await record(page, testInfo, page.getByRole('main'), 'public-collective-nonmember')

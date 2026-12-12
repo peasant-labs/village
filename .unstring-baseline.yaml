@@ -790,7 +790,6 @@ rules:
     frontend/src/app/collectives/[id]/settings/page.tsx: 1
     frontend/src/app/explore/ExplorePage.tsx: 3
     frontend/src/app/global-error.tsx: 1
-    frontend/src/app/login/LoginPage.tsx: 1
     frontend/src/app/pulls/[owner]/[name]/[number]/page.tsx: 19
     frontend/src/app/pulls/page.tsx: 6
     frontend/src/app/settings/AccountSettingsPage.tsx: 18
@@ -815,7 +814,6 @@ rules:
     frontend/src/components/home/HomeWaiting.tsx: 3
     frontend/src/components/home/PullRequestCell.tsx: 2
     frontend/src/components/session-detail/v2/SessionDetailV2.tsx: 2
-    frontend/src/components/shell/AppFrame.tsx: 1
     frontend/src/components/shell/PublicTopBar.tsx: 1
     frontend/src/components/transcript/AgentSessionGroup.tsx: 1
     frontend/src/components/transcript/ScopedGroupedContinuation.tsx: 1
@@ -828,7 +826,7 @@ rules:
   testid-query-literal:
     frontend/scripts/journey/account-settings.journey.mjs: 17
     frontend/scripts/journey/collective-settings.journey.mjs: 3
-    frontend/scripts/journey/collective.journey.mjs: 17
+    frontend/scripts/journey/collective.journey.mjs: 16
     frontend/scripts/journey/discover.journey.mjs: 1
     frontend/scripts/journey/home.journey.mjs: 21
     frontend/scripts/journey/project.journey.mjs: 4

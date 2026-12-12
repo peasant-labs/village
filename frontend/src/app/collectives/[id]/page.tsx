@@ -9,7 +9,7 @@ import { ClipboardCheck, FileStack, Github, Lock, LogIn, LogOut, MoreHorizontal,
 import { Menu, RepoPicker, Toast } from "@/lib/ft-ui";
 import { ON_HEAD_STACKED, OnCrumb, OnEmpty, OnHead, OnPage } from "@/components/online/Page";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
-import { CollectiveHeadLabel } from "@/components/collective/page/collectiveHeadLabel";
+import { CollectiveHeadLabel, CollectivePageTestId } from "@/components/collective/page/collectiveHeadLabel";
 import { useGroup, useGroupTranscripts, useJoinGroup, useMyGroupShares, useRemoveGroupMember } from "@/lib/queries/groups";
 import { usePendingShares } from "@/lib/queries/groupReview";
 import { githubInstallURL } from "@/lib/githubInstall";
@@ -256,7 +256,7 @@ export default function GroupDetailPage({
     ) : null,
     offerSignIn && joinable ? (
       <Link key="sign-in" href={signInHere} className="btn btn-primary">
-        <LogIn size={16} aria-hidden="true" /> sign in to join
+        <LogIn size={16} aria-hidden="true" /> {CollectiveHeadLabel.SignInToJoin.wire}
       </Link>
     ) : null,
     // A curated collective takes people only by an owner's invitation, which
@@ -371,7 +371,7 @@ export default function GroupDetailPage({
 
   return (
     <>
-    <OnPage tight testId="collective-page">
+    <OnPage tight testId={CollectivePageTestId.Page.wire}>
       <OnCrumb items={[CRUMB_ROOT, { label: group.name }]} />
       <OnHead
         title={<span className="on-keep-case">{group.name}</span>}
