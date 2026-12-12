@@ -1,0 +1,11 @@
+== provenance 2026-12-12T09:41:56-07:00 commit 324bbc2d13d9fde0aeff24b841a1d2eb5759ec6b
+port 3010:
+LISTEN 0      511                         127.0.0.1:3010       0.0.0.0:*    users:(("next-server (v",pid=155993,fd=21))
+pid cwd: /home/minttea/dev/peasant-labs/village/village-493--feat--public-collective-read-ui/frontend/.next/standalone/frontend
+grep served build for strings only this PR adds:
+.next/static/chunks/12trtijudn191.js
+.next/static/chunks/2rbuax12vvuqe.js
+.next/static/chunks/1d9lxz930iss8.js
+served page contains new help text:
+anyone, signed in or not, can read every approved transcript here
+during run: LISTEN 0      511                         127.0.0.1:3010       0.0.0.0:*    users:(("next-server (v",pid=155993,fd=21))
