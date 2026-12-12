@@ -17,6 +17,7 @@ interface GeometryFixture {
     mainSelector: string;
     rules: Array<{ selector: string; properties: Record<string, string> }>;
   };
+  unboundedShells: Array<{ name: string; pathname: string }>;
 }
 
 const fixture = YAML.parse(
@@ -73,4 +74,21 @@ it('mounts transcript pages in the canonical shell with bounded overflow', async
       }
     }
   } finally { style.remove(); }
+});
+
+describe('pages that scroll in a normal main', () => {
+  expect(fixture.unboundedShells.map((c) => c.name)).toEqual(['a-collective-page-scrolls-in-a-normal-main']);
+  for (const c of fixture.unboundedShells) {
+    it(c.name, async () => {
+      installHomeRouteREST({ viewerUsername: 'geometry-owner', transcripts: [] });
+      await renderHeaderAt(c.pathname);
+      const main = await waitFor(() => {
+        const element = document.querySelector<HTMLElement>('main#main');
+        expect(element).not.toBeNull();
+        return element!;
+      });
+      expect(document.querySelector(fixture.boundedShell.selector), `${c.pathname} must not be bound to the viewport`).toBeNull();
+      expect(main.closest(fixture.boundedShell.selector)).toBeNull();
+    });
+  }
 });
