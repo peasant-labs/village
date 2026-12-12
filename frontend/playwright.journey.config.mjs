@@ -77,7 +77,9 @@ export default defineConfig({
       stderr: 'pipe',
     },
     {
-      command: `NEXT_PUBLIC_API_URL=${API_URL} PORT=${APP_PORT} pnpm dev`,
+      // The server half reads transcripts anonymously for a signed-out
+      // visitor (the transcript page's own decision), from the same mock.
+      command: `NEXT_PUBLIC_API_URL=${API_URL} VILLAGE_INTERNAL_API_URL=${API_URL} VILLAGE_PUBLIC_ORIGIN=${APP_URL} PORT=${APP_PORT} pnpm dev`,
       url: `${APP_URL}/explore`,
       reuseExistingServer: !process.env.CI,
       timeout: 180_000,
