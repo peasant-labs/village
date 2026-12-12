@@ -238,9 +238,9 @@ describe("a collective's contributions read a started session under the session 
       await renderCollectiveDetail(testCase.rows);
       await waitFor(() => expect(linkedIDs(library()).length).toBeGreaterThan(0));
 
-      // The browse list is the only thing on this page that links a transcript,
-      // so the whole document is the list's own root here.
-      await assertDisclosures(testCase, library(), testCase.expectedRootRows, linkedIDs);
+      // The visible table draws the same rows with its own controls, so the
+      // controls are counted inside the library only.
+      await assertDisclosures(testCase, library(), testCase.expectedRootRows, linkedIDs, library());
     });
   }
 
@@ -255,7 +255,7 @@ describe("a collective's contributions read a started session under the session 
     // row that kept its place. A row that lost its columns on the way into a
     // group would be a worse row for having been folded.
     const group = testCase.expectedGroups[0];
-    const { chip, toggle } = disclosureFor(group.parent);
+    const { chip, toggle } = disclosureFor(group.parent, library());
     await expandDisclosure(toggle, chip);
 
     for (const [index, row] of testCase.rows.entries()) {
@@ -291,7 +291,7 @@ describe("a collective's contributions read a started session under the session 
     await waitFor(() => expect(linkedIDs(library()).length).toBeGreaterThan(0));
 
     const group = testCase.expectedGroups[0];
-    const { chip, toggle } = disclosureFor(group.parent);
+    const { chip, toggle } = disclosureFor(group.parent, library());
     await expandDisclosure(toggle, chip);
 
     const foldedRow = testCase.rows.find((row) => row.name === group.children[0])!;
@@ -318,7 +318,7 @@ describe("a collective's contributions read a started session under the session 
     await waitFor(() => expect(linkedIDs(library()).length).toBeGreaterThan(0));
 
     const group = testCase.expectedGroups[0];
-    const { chip, toggle } = disclosureFor(group.parent);
+    const { chip, toggle } = disclosureFor(group.parent, library());
     await expandDisclosure(toggle, chip);
 
     const selectAll = screen.getByRole("checkbox", {
@@ -348,6 +348,76 @@ describe("a collective's contributions read a started session under the session 
   });
 });
 
+// ── the collective's transcripts table ───────────────────────────────────────
+
+/** The transcripts table the collective page shows first. */
+function transcriptsTable(): HTMLElement {
+  return screen.getByRole("table", { name: /transcripts/ });
+}
+
+/** The pager's range line under the transcripts table. */
+function pagerStatus(): string {
+  const status = transcriptsTable().closest(".on-section")?.querySelector('[role="status"]');
+  if (status == null) throw new Error("the transcripts table has no pager status");
+  return status.textContent ?? "";
+}
+
+describe("the collective's transcripts table reads a started session under the session that started it", () => {
+  for (const testCase of casesFor("collective-table")) {
+    it(testCase.name, async () => {
+      await renderCollectiveDetail(testCase.rows);
+      await waitFor(() => expect(linkedIDs(transcriptsTable()).length).toBeGreaterThan(0));
+
+      // Scoped to the table: the library below it draws the same rows with its
+      // own controls.
+      const table = transcriptsTable();
+      await assertDisclosures(testCase, table, testCase.expectedRootRows, linkedIDs, table);
+    });
+  }
+
+  it("counts the folded rows in the pager's range, not only the rows drawn", async () => {
+    const testCase = fixtures.cases.find(
+      (c) => c.name === "a-collectives-contributions-read-a-started-session-under-its-starter",
+    )!;
+    await renderCollectiveDetail(testCase.rows);
+    await waitFor(() => expect(linkedIDs(transcriptsTable()).length).toBeGreaterThan(0));
+
+    expect(linkedIDs(transcriptsTable())).toEqual(testCase.expectedRootRows);
+    const n = testCase.rows.length;
+    expect(pagerStatus()).toBe(`showing 1 to ${n} of ${n}`);
+  });
+
+  it("states the page's range against a collective larger than the page", async () => {
+    const testCase = fixtures.cases.find(
+      (c) => c.name === "a-collectives-contributions-read-a-started-session-under-its-starter",
+    )!;
+    await renderCollectiveDetail(testCase.rows, { totalTranscripts: 30 });
+    await waitFor(() => expect(linkedIDs(transcriptsTable()).length).toBeGreaterThan(0));
+
+    expect(pagerStatus()).toBe(`showing 1 to ${testCase.rows.length} of 30`);
+  });
+
+  it("opens a revealed session from the collective", async () => {
+    const testCase = fixtures.cases.find(
+      (c) => c.name === "a-collectives-contributions-read-a-started-session-under-its-starter",
+    )!;
+    await renderCollectiveDetail(testCase.rows);
+    await waitFor(() => expect(linkedIDs(transcriptsTable()).length).toBeGreaterThan(0));
+
+    const group = testCase.expectedGroups[0];
+    const { chip, toggle } = disclosureFor(group.parent, transcriptsTable());
+    const revealed = await expandDisclosure(toggle, chip);
+    for (const child of group.children) {
+      expect(
+        revealed.querySelector(`a[href="/transcripts/${child}?in=collective:${GROUP_ID}"]`),
+        `${child} opens in the collective`,
+      ).not.toBeNull();
+      const owner = testCase.rows.find((row) => row.name === child)!.ownerID;
+      expect(revealed.querySelector(`a[href="/users/${owner}"]`), `${child} names its contributor`).not.toBeNull();
+    }
+  });
+});
+
 // ── the same contributions, read by repository ───────────────────────────────
 
 /** Switches the collective's browse panel to its repository view. */
@@ -365,7 +435,7 @@ describe("a repository's rows read a started session under the session that star
       await waitFor(() => expect(linkedIDs(library()).length).toBeGreaterThan(0));
       await showRepositories();
 
-      await assertDisclosures(testCase, library(), testCase.expectedRootRows, linkedIDs);
+      await assertDisclosures(testCase, library(), testCase.expectedRootRows, linkedIDs, library());
     });
   }
 
@@ -389,7 +459,7 @@ describe("a repository's rows read a started session under the session that star
     expect(repositoryToggle).toHaveAttribute("aria-expanded", "true");
 
     const group = testCase.expectedGroups[0];
-    const { chip, toggle } = disclosureFor(group.parent);
+    const { chip, toggle } = disclosureFor(group.parent, library());
     await expandDisclosure(toggle, chip);
 
     for (const [index, row] of testCase.rows.entries()) {
@@ -415,10 +485,9 @@ describe("your contributions read a started contribution under the one that star
       });
       await waitFor(() => expect(linkedIDs(library()).length).toBeGreaterThan(0));
 
-      // Nothing else on this page links a transcript for this fixture: the
-      // collective holds no browsable contributions here, so the whole document
-      // is this list's root.
-      await assertDisclosures(testCase, library(), testCase.expectedRootRows, linkedIDs);
+      // The collective holds no browsable contributions here; the controls
+      // are still read inside the library, the list under test.
+      await assertDisclosures(testCase, library(), testCase.expectedRootRows, linkedIDs, library());
     });
   }
 
@@ -434,7 +503,7 @@ describe("your contributions read a started contribution under the one that star
     await waitFor(() => expect(linkedIDs(library()).length).toBeGreaterThan(0));
 
     const group = testCase.expectedGroups[0];
-    const { chip, toggle } = disclosureFor(group.parent);
+    const { chip, toggle } = disclosureFor(group.parent, library());
     const revealed = await expandDisclosure(toggle, chip);
 
     expect(linkedIDs(revealed), "the revealed contribution").toEqual(group.children);

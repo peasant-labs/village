@@ -6,6 +6,9 @@ import RetryButton from "@/components/RetryButton";
 import { isHarness } from "@/lib/harness";
 import type { CollectiveTranscriptRow } from "@/lib/adapters/collective";
 import { transcriptHref } from "@/lib/transcriptContext";
+import type { TranscriptRow } from "@/lib/types";
+import ChildSessionDisclosure from "@/components/transcript/ChildSessionDisclosure";
+import { COLLECTIVE_BROWSE_FACTS } from "@/components/group/CollectiveTranscriptLibrary";
 
 /** The agent that recorded a session: its brand mark and name, or the raw value when it has no mark. */
 export function AgentCell({ provider }: { provider: string | null | undefined }) {
@@ -19,10 +22,15 @@ export function AgentCell({ provider }: { provider: string | null | undefined })
  * and when. There is no status column: the server lists only approved
  * transcripts, so every row would say the same thing; the ones still waiting
  * are the waiting tab's.
+ *
+ * A session another session started is not its own row: it sits behind a
+ * control under the row that started it, as on home and in the library.
  */
 export default function CollectiveTranscriptsTable({
   collectiveId,
   rows,
+  childSessions,
+  pageRowCount,
   pullRequestHref,
   total,
   page,
@@ -35,7 +43,13 @@ export default function CollectiveTranscriptsTable({
 }: {
   /** The collective listing them: each title opens its transcript from here. */
   collectiveId: string;
+  /** The rows that kept their place, in server order. */
   rows: CollectiveTranscriptRow[];
+  /** The sessions each row started, folded out of this page, keyed by the row's id. */
+  childSessions: Map<string, TranscriptRow[]>;
+  /** How many transcripts the server returned for this page, folded ones
+   *  included. The range in the pager counts these, not the rows drawn. */
+  pageRowCount: number;
   /** Where a pull request label leads. */
   pullRequestHref: (label: string) => string | undefined;
   total: number;
@@ -48,8 +62,8 @@ export default function CollectiveTranscriptsTable({
   retrying?: boolean;
   onRetry?: () => void;
 }) {
-  const first = rows.length ? (page - 1) * pageSize + 1 : 0;
-  const last = rows.length ? first + rows.length - 1 : 0;
+  const first = pageRowCount ? (page - 1) * pageSize + 1 : 0;
+  const last = pageRowCount ? first + pageRowCount - 1 : 0;
   return (
     <div className="on-section">
       <div className="on-tbl" aria-busy={loading}>
@@ -118,6 +132,16 @@ export default function CollectiveTranscriptsTable({
                       </span>
                     )}
                   </span>
+                  {(childSessions.get(row.id)?.length ?? 0) > 0 && (
+                    <ChildSessionDisclosure
+                      parentTranscriptID={row.id}
+                      childSessions={childSessions.get(row.id) ?? []}
+                      facts={COLLECTIVE_BROWSE_FACTS}
+                      hideVisibility
+                      linkOwner
+                      context={{ kind: "collective", id: collectiveId }}
+                    />
+                  )}
                 </td>
                 <td className="on-handle-cell is-wide">{row.author}</td>
                 <td className="is-wide">
