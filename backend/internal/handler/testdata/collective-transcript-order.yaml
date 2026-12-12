@@ -1,0 +1,59 @@
+# The order of a collective's transcript list (ListGroupTranscripts, served by
+# GET /collectives/{id}). Rows are newest SUBMISSION to the collective first:
+# transcript_shares.shared_at, which the share-attempt derivation sets to the
+# recorded_at of the latest attempt. Ties break on the transcript id,
+# descending, so offset pages never overlap.
+#
+# Each transcript lists its attempts in event order. `daysAgo` is measured from
+# one fixed instant the test picks, so the relative order is exact.
+#
+# expectedOrder: the transcript names in the exact served order.
+# orderedByIDDesc: the case has equal submission times, so the expected order
+#   is the ids descending (the ids are random per run); expectedOrder is unused.
+# pageSize: when set, the list is read page by page with this limit; the pages
+#   must be disjoint and their union is compared to the expected order.
+- name: shared-late-outranks-published-late
+  why: A transcript published long ago but approved today is the newest submission; publish time must not rank it.
+  checkGetGroup: true
+  transcripts:
+    - name: old-publish-recent-approval
+      publishedDaysAgo: 400
+      attempts:
+        - {status: pending, daysAgo: 2}
+        - {status: approved, daysAgo: 0}
+    - name: recent-publish-older-approval
+      publishedDaysAgo: 1
+      attempts:
+        - {status: approved, daysAgo: 7}
+  expectedOrder: [old-publish-recent-approval, recent-publish-older-approval]
+
+- name: equal-shared-at-orders-by-id-desc-across-pages
+  why: Equal submission times break on the id, so offset pages are disjoint and together list every row once.
+  pageSize: 2
+  orderedByIDDesc: true
+  transcripts:
+    - {name: tie-a, publishedDaysAgo: 3, attempts: [{status: approved, daysAgo: 1}]}
+    - {name: tie-b, publishedDaysAgo: 2, attempts: [{status: approved, daysAgo: 1}]}
+    - {name: tie-c, publishedDaysAgo: 1, attempts: [{status: approved, daysAgo: 1}]}
+
+- name: only-approved-rows-are-listed
+  why: Pending, rejected, retracted and revoked contributions are not part of the collective's list.
+  transcripts:
+    - {name: approved, publishedDaysAgo: 10, attempts: [{status: approved, daysAgo: 5}]}
+    - {name: pending, publishedDaysAgo: 10, attempts: [{status: pending, daysAgo: 1}]}
+    - {name: rejected, publishedDaysAgo: 10, attempts: [{status: rejected, daysAgo: 1}]}
+    - {name: retracted, publishedDaysAgo: 10, attempts: [{status: approved, daysAgo: 4}, {status: retracted, daysAgo: 1}]}
+    - {name: revoked, publishedDaysAgo: 10, attempts: [{status: approved, daysAgo: 4}, {status: revoked, daysAgo: 1}]}
+  expectedOrder: [approved]
+
+- name: latest-event-time-ranks-a-reapproval
+  why: A transcript retracted and then approved again ranks by its latest attempt, not its first.
+  transcripts:
+    - name: reapproved
+      publishedDaysAgo: 30
+      attempts:
+        - {status: approved, daysAgo: 20}
+        - {status: retracted, daysAgo: 15}
+        - {status: approved, daysAgo: 1}
+    - {name: steady, publishedDaysAgo: 2, attempts: [{status: approved, daysAgo: 5}]}
+  expectedOrder: [reapproved, steady]

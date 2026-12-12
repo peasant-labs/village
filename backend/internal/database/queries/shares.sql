@@ -67,7 +67,7 @@ SELECT t.id, t.owner_id, t.local_id, t.title, t.description, t.visibility,
 FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
 WHERE ts.group_id = $1 AND ts.status = 'approved'
-ORDER BY t.published_at DESC
+ORDER BY ts.shared_at DESC NULLS LAST, t.id DESC
 LIMIT $2 OFFSET $3;
 
 -- name: RemoveGroupTranscript :exec
