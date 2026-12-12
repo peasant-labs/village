@@ -5,7 +5,7 @@ import { headers } from "next/headers";
 import { signedOutDestination } from "@/lib/marketing";
 import type { Transcript } from "@/lib/types";
 
-import { readPublicTranscript } from "./loadPublicTranscript";
+import { readAnonymousTranscript } from "./loadPublicTranscript";
 import { SHARE_CARD_DEADLINE_MS } from "./loadShareCard";
 
 /** Each request's reads, by transcript id, keyed on that request's headers. */
@@ -14,7 +14,7 @@ const readsByRequest = new WeakMap<object, Map<string, Promise<Transcript | null
 /**
  * This request's anonymous read of a transcript's metadata. The page and its
  * link-preview metadata share one API read per request, and the next request
- * reads again: a transcript made private stops being served at once. Bounded by
+ * reads again: a transcript the API stops serving stops being served at once. Bounded by
  * the share card's deadline; a read that outlasts it is `null`, like any other
  * failure.
  *
@@ -26,13 +26,13 @@ const readsByRequest = new WeakMap<object, Map<string, Promise<Transcript | null
  * that second read again; nothing outlives the request, so no answer is reused
  * across requests.
  */
-export async function readPublicTranscriptForRequest(id: string): Promise<Transcript | null> {
+export async function readAnonymousTranscriptForRequest(id: string): Promise<Transcript | null> {
   const request = await headers();
   let reads = readsByRequest.get(request);
   if (!reads) readsByRequest.set(request, (reads = new Map()));
   let read = reads.get(id);
   if (!read) {
-    read = readPublicTranscript(id, { signal: AbortSignal.timeout(SHARE_CARD_DEADLINE_MS) });
+    read = readAnonymousTranscript(id, { signal: AbortSignal.timeout(SHARE_CARD_DEADLINE_MS) });
     reads.set(id, read);
   }
   return read;
@@ -62,9 +62,11 @@ export type TranscriptPageDecision =
  *
  * - A request with a session cookie is served as before, with no read: the app
  *   reads the transcript as that person.
- * - Without one, the transcript is read as an anonymous visitor. A public
- *   transcript is served and marked open to a signed-out reader.
- * - Anything else (private, shared, missing, an API failure, the server's API
+ * - Without one, the transcript is read as an anonymous visitor. A transcript
+ *   the API serves to that read (public, or approved into a collective that
+ *   anyone can read) is served and marked open to a signed-out reader: the
+ *   API's answer is the decision, and the page does not check it again.
+ * - Anything else (refused, missing, an API failure, the server's API
  *   address not configured) is sent to sign in, the same way for every case,
  *   so the answer never says which it was. A client that sends no
  *   `Sec-Fetch-Dest` (a link-preview crawler) is still served the page, unmarked:
@@ -73,7 +75,7 @@ export type TranscriptPageDecision =
  */
 export async function decideTranscriptPage(
   request: TranscriptPageRequest,
-  read: (id: string) => Promise<Transcript | null> = readPublicTranscriptForRequest,
+  read: (id: string) => Promise<Transcript | null> = readAnonymousTranscriptForRequest,
 ): Promise<TranscriptPageDecision> {
   if (request.hasSession) return { serve: true, openSignedOut: false };
   let transcript: Transcript | null = null;
@@ -82,7 +84,7 @@ export async function decideTranscriptPage(
   } catch {
     transcript = null;
   }
-  if (transcript?.visibility === "public") return { serve: true, openSignedOut: true };
+  if (transcript !== null) return { serve: true, openSignedOut: true };
   if (request.fetchDest === null) return { serve: true, openSignedOut: false };
   return {
     serve: false,

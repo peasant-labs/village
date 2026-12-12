@@ -8,7 +8,7 @@ import { useTheme } from "@/hooks/useTheme";
 import OnlineSidebar from "@/components/shell/OnlineSidebar";
 import PublicTopBar from "@/components/shell/PublicTopBar";
 import { SignedOutDeclarationContext, type SignedOutDeclaration } from "@/components/shell/signedOutDeclaration";
-import { LOGIN_PATH, SIGN_IN_START_PATH, isOpenSignedOut, isTranscriptPage, returnAddressFor } from "@/lib/signIn";
+import { LOGIN_PATH, SIGN_IN_START_PATH, isOpenSignedOut, pageDecidesSignedOut, returnAddressFor } from "@/lib/signIn";
 import { MARKETING_URL, leaveForSignIn, reloadPage } from "@/lib/marketing";
 import { clearAuthTokenCookie, hasAuthTokenCookie } from "@/lib/api";
 
@@ -29,8 +29,9 @@ const BARE = new Set([LOGIN_PATH, SIGN_IN_START_PATH, "/auth/callback"]);
  * steps in no chrome at all. `/login` hands the visitor over itself, with the
  * address it was asked to return to.
  *
- * A transcript page decides for itself on the server, and tells this frame
- * (`useDeclareSignedOutReadable`). One the server marked public is drawn for a
+ * A transcript page decides for itself on the server, and a collective page
+ * from the API's `can_read` answer; each tells this frame
+ * (`useDeclareSignedOutReadable`). One the API lets anybody read is drawn for a
  * signed-out visitor in the public bar, with its way to sign in; any other is
  * left for sign-in like every other page. Until the page has said which, the
  * frame waits rather than leave: the server has already refused a signed-out
@@ -60,7 +61,7 @@ export default function AppFrame({ children }: { children: ReactNode }) {
   // it was made on: forgetting it as the page unmounts would bring the page
   // back to say it again.
   const [declared, setDeclared] = useState<SignedOutDeclaration | null>(null);
-  const pageDecides = isTranscriptPage(pathname);
+  const pageDecides = pageDecidesSignedOut(pathname);
   const pageAnswer = pageDecides && declared?.pathname === pathname ? declared.readable : null;
   const leaving =
     !isLoading &&

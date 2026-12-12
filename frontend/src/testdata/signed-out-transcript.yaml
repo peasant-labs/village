@@ -48,8 +48,11 @@ frameCases:
     expectChrome: public
     expectReload: false
   - name: a-public-mark-opens-no-other-page
-    why: only a transcript page decides for itself; anywhere else a declaration is not listened to.
-    pathname: /collectives/abc
+    why: >-
+      only a transcript page and a collective page decide for themselves;
+      anywhere else (here a collective's settings) a declaration is not
+      listened to.
+    pathname: /collectives/abc/settings
     signedIn: false
     cookie: none
     declares: public
@@ -99,12 +102,38 @@ frameCases:
     expectChrome: leaving
     expectReload: false
   - name: a-stale-cookie-elsewhere-leaves-for-sign-in
-    why: only a transcript page decides for a signed-out visitor; anywhere else a stale cookie is sent to sign in.
-    pathname: /collectives/abc
+    why: only a transcript or collective page decides for a signed-out visitor; anywhere else a stale cookie is sent to sign in.
+    pathname: /collectives/abc/settings
     signedIn: false
     cookie: stale
     declares: nothing
     expectChrome: leaving
+    expectReload: false
+  - name: a-public-collective-stays-open-signed-out
+    why: the API answered can_read to the anonymous read, so the frame lets a signed-out reader stay, in the public bar.
+    pathname: /collectives/abc
+    signedIn: false
+    cookie: none
+    declares: public
+    expectChrome: public
+    expectReload: false
+  - name: a-collective-not-readable-is-left-for-sign-in
+    why: a collective the API does not let anybody read (or a missing one) sends a signed-out visitor to sign in.
+    pathname: /collectives/abc
+    signedIn: false
+    cookie: none
+    declares: not-public
+    expectChrome: leaving
+    expectReload: false
+  - name: a-collective-page-that-has-not-said-is-waited-for
+    why: >-
+      the frame waits for the collective page's word (its read is still in
+      flight) rather than leave before the page can give it.
+    pathname: /collectives/abc
+    signedIn: false
+    cookie: none
+    declares: nothing
+    expectChrome: public
     expectReload: false
   - name: a-stale-cookie-on-a-public-transcript-stays
     why: a page the server marked open keeps a visitor whose cookie turned out stale.

@@ -85,8 +85,20 @@ export interface WaitingDecisionCase {
   expectControls: boolean;
 }
 
+/** The collective page read signed out: what it tells the app frame. */
+export interface SignedOutCase {
+  name: string;
+  why: string;
+  group: { acceptance_mode: string; data_access: string };
+  canRead: boolean;
+  readStatus: 200 | 404;
+  expectDeclared: boolean;
+  expectRowLinks: number;
+}
+
 export interface CollectivePageFixtures {
   cases: PageCase[];
+  signedOutCases: SignedOutCase[];
   tabCases: TabCase[];
   /** What waits for the owner's approval, as the queue route answers it. */
   pending: PendingShare[];
@@ -94,6 +106,8 @@ export interface CollectivePageFixtures {
   pullRequestCases: PullRequestCase[];
   /** A fresh world for one page case: every case gets its own copy to change. */
   worldFor(pageCase: PageCase): CollectiveWorld;
+  /** A fresh world for one signed-out case: nobody is signed in. */
+  signedOutWorld(signedOutCase: SignedOutCase): CollectiveWorld;
   /** A fresh world for one tab case. */
   tabWorld(tabCase: TabCase): CollectiveWorld;
   /** A fresh world for the collectives list. */
@@ -110,6 +124,12 @@ const REQUIRED_PAGE_CASES = [
   "a-non-member-of-a-curated-collective-is-offered-no-join",
   "a-signed-out-reader-of-a-public-collective-reads-and-is-asked-to-sign-in-to-join",
   "a-member-of-a-collective-with-a-private-member-list-sees-no-members",
+];
+
+const REQUIRED_SIGNED_OUT_CASES = [
+  "a-signed-out-reader-of-a-public-collective-reads-its-transcripts",
+  "a-signed-out-reader-of-a-members-collective-is-not-declared-readable",
+  "a-missing-collective-is-not-declared-readable-signed-out",
 ];
 
 const REQUIRED_TAB_CASES = [
@@ -148,7 +168,7 @@ export function loadCollectivePageFixtures(): CollectivePageFixtures {
   const root = readYAML("collective-page.yaml") as Record<string, never>;
   assertExactKeys(
     root,
-    ["collective", "viewer", "members", "transcripts", "available", "pending", "cases", "tabCases", "visible", "searchable", "pullRequestCases", "waitingDecisionCases"],
+    ["collective", "viewer", "members", "transcripts", "available", "pending", "cases", "signedOutCases", "tabCases", "visible", "searchable", "pullRequestCases", "waitingDecisionCases"],
     "collective-page root",
   );
   const collective = root.collective as { id: string; name: string; description: string };
@@ -191,6 +211,24 @@ export function loadCollectivePageFixtures(): CollectivePageFixtures {
       fail(`case "${c.name}"`, "hides the members where the collective shows them, or shows them where it does not");
     }
     if (!c.canRead && c.expect.transcriptRows !== 0) fail(`case "${c.name}"`, "expects rows the server does not let the viewer read");
+  }
+
+  const signedOutCases = root.signedOutCases as SignedOutCase[];
+  assertNamesMatch(signedOutCases.map((c) => c.name), REQUIRED_SIGNED_OUT_CASES, "collective page signed out");
+  for (const c of signedOutCases) {
+    assertExactKeys(
+      c,
+      ["name", "why", "group", "canRead", "readStatus", "expectDeclared", "expectRowLinks"],
+      `signed-out case ${c.name}`,
+    );
+    assertExactKeys(c.group, ["acceptance_mode", "data_access"], `signed-out case ${c.name} group`);
+    if (!c.why?.trim()) fail(`signed-out case "${c.name}"`, "states no reason it exists");
+    if (c.readStatus !== 200 && c.readStatus !== 404) fail(`signed-out case "${c.name}"`, `answers ${c.readStatus}, not 200 or 404`);
+    // The page takes the API's word: it declares readable exactly when the
+    // read succeeded with can_read, and draws rows only then.
+    const readable = c.readStatus === 200 && c.canRead;
+    if (c.expectDeclared !== readable) fail(`signed-out case "${c.name}"`, "expects a declaration the API's answer does not give");
+    if (!readable && c.expectRowLinks !== 0) fail(`signed-out case "${c.name}"`, "expects rows the API does not let the visitor read");
   }
 
   const tabCases = root.tabCases as TabCase[];
@@ -281,6 +319,7 @@ export function loadCollectivePageFixtures(): CollectivePageFixtures {
 
   return {
     cases,
+    signedOutCases,
     tabCases,
     pending,
     waitingDecisionCases,
@@ -292,6 +331,17 @@ export function loadCollectivePageFixtures(): CollectivePageFixtures {
       role: c.role,
       canRead: c.canRead,
       linked: [...c.linked],
+    }),
+    signedOutWorld: (c) => ({
+      ...baseWorld(),
+      viewer: null,
+      group: makeGroup({ id: collective.id, name: collective.name, description: collective.description, ...c.group } as never),
+      role: "",
+      canRead: c.canRead,
+      failures:
+        c.readStatus === 404
+          ? [{ method: "GET", path: `/collectives/${collective.id}`, status: 404, error: "collective not found" }]
+          : [],
     }),
     tabWorld: (c) => ({
       ...baseWorld(),
