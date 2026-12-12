@@ -47,18 +47,64 @@ type publicCollectiveListExpect struct {
 	PullRequestCount int32    `yaml:"pull_request_count"`
 }
 
+// The fixture's own closed vocabularies. Each case field decodes into one of
+// these sets, and the driver switches over their members.
+
+// publicCollectiveFamily selects which surfaces a case reads.
+type publicCollectiveFamily string
+
+const (
+	familyRead        publicCollectiveFamily = "read"
+	familyPull        publicCollectiveFamily = "pull"
+	familyList        publicCollectiveFamily = "list"
+	familyPendingList publicCollectiveFamily = "pending-list"
+)
+
+// publicCollectiveRouteSet selects which web read routes a read case reads:
+// all of read_routes, or core_routes when the field is empty.
+type publicCollectiveRouteSet string
+
+const routeSetAll publicCollectiveRouteSet = "all"
+
+// publicCollectiveViewer is who reads in a case.
+type publicCollectiveViewer string
+
+const (
+	viewerAnonymous       publicCollectiveViewer = "anonymous"
+	viewerNonmember       publicCollectiveViewer = "nonmember"
+	viewerPendingMember   publicCollectiveViewer = "pending-member"
+	viewerMember          publicCollectiveViewer = "member"
+	viewerCollectiveOwner publicCollectiveViewer = "collective-owner"
+)
+
+// publicCollectiveOutcome is the answer a read or pull case expects.
+type publicCollectiveOutcome string
+
+const (
+	outcomeOK       publicCollectiveOutcome = "ok"
+	outcomeNotFound publicCollectiveOutcome = "not_found"
+)
+
+// publicCollectiveStep is a change a case makes before it reads.
+type publicCollectiveStep string
+
+const (
+	stepPatchMembersOnly  publicCollectiveStep = "patch-data-access-members-only"
+	stepAttachPullRequest publicCollectiveStep = "attach-pull-request"
+)
+
 type publicCollectiveCase struct {
-	Name        string                 `yaml:"name"`
-	Family      string                 `yaml:"family"`
-	Routes      string                 `yaml:"routes"`
-	Collectives []publicCollectiveSpec `yaml:"collectives"`
-	Visibility  string                 `yaml:"visibility"`
-	Viewer      string                 `yaml:"viewer"`
-	Steps       []string               `yaml:"steps"`
+	Name        string                   `yaml:"name"`
+	Family      publicCollectiveFamily   `yaml:"family"`
+	Routes      publicCollectiveRouteSet `yaml:"routes"`
+	Collectives []publicCollectiveSpec   `yaml:"collectives"`
+	Visibility  string                   `yaml:"visibility"`
+	Viewer      publicCollectiveViewer   `yaml:"viewer"`
+	Steps       []publicCollectiveStep   `yaml:"steps"`
 	ExtraRows   []struct {
 		Visibility string `yaml:"visibility"`
 	} `yaml:"extra_rows"`
-	Expect     string                      `yaml:"expect"`
+	Expect     publicCollectiveOutcome     `yaml:"expect"`
 	ExpectList *publicCollectiveListExpect `yaml:"expect_list"`
 }
 
@@ -195,14 +241,14 @@ func TestPublicCollectiveReads(t *testing.T) {
 			}
 			var viewer *AuthUser
 			switch c.Viewer {
-			case "anonymous":
-			case "nonmember":
+			case viewerAnonymous:
+			case viewerNonmember:
 				viewer = &AuthUser{ID: uuidFromPg(stranger)}
-			case "pending-member":
+			case viewerPendingMember:
 				viewer = &AuthUser{ID: uuidFromPg(pending)}
-			case "member":
+			case viewerMember:
 				viewer = &AuthUser{ID: uuidFromPg(member)}
-			case "collective-owner":
+			case viewerCollectiveOwner:
 				viewer = &AuthUser{ID: uuidFromPg(curator)}
 			default:
 				t.Fatalf("unknown viewer %q", c.Viewer)
@@ -210,7 +256,7 @@ func TestPublicCollectiveReads(t *testing.T) {
 
 			for _, step := range c.Steps {
 				switch step {
-				case "patch-data-access-members-only":
+				case stepPatchMembersOnly:
 					// Read once while public so the flip is a revocation, not a
 					// state the read never saw.
 					if got := serve(http.MethodGet, "/transcripts/"+rowNames["subject"], "", viewer); got.Code != http.StatusOK {
@@ -220,7 +266,7 @@ func TestPublicCollectiveReads(t *testing.T) {
 					if out.Code != http.StatusOK {
 						t.Fatalf("PATCH data_access answered %d: %s", out.Code, out.Body.String())
 					}
-				case "attach-pull-request":
+				case stepAttachPullRequest:
 					attachPublicPullRequest(t, ctx, w, groups[0], curator)
 				default:
 					t.Fatalf("unknown step %q", step)
@@ -241,9 +287,9 @@ func TestPublicCollectiveReads(t *testing.T) {
 				}
 			}
 			switch c.Family {
-			case "", "read":
+			case "", familyRead:
 				routes := fixture.ReadRoutes
-				if c.Routes != "all" {
+				if c.Routes != routeSetAll {
 					routes = nil
 					for _, suffix := range fixture.CoreRoutes {
 						routes = append(routes, readRoutes[suffix])
@@ -251,7 +297,7 @@ func TestPublicCollectiveReads(t *testing.T) {
 				}
 				for _, route := range routes {
 					switch c.Expect {
-					case "ok":
+					case outcomeOK:
 						body := ""
 						if route.Method == http.MethodPost {
 							body = "{}"
@@ -279,17 +325,17 @@ func TestPublicCollectiveReads(t *testing.T) {
 						if route.Suffix == "" {
 							requireSharesListPublicCollective(t, out.Body.Bytes(), c, groups)
 						}
-					case "not_found":
+					case outcomeNotFound:
 						compare404("/transcripts/", route)
 					default:
 						t.Fatalf("unknown expect %q", c.Expect)
 					}
 				}
-			case "pull":
+			case familyPull:
 				for _, route := range fixture.PullRoutes {
 					compare404("/pull/transcripts/", route)
 				}
-			case "list":
+			case familyList:
 				for _, suffix := range fixture.ListRoutes {
 					out := serve(http.MethodGet, "/collectives/"+uuidFromPg(groups[0]).String()+suffix, "", viewer)
 					if out.Code != http.StatusOK {
@@ -297,7 +343,7 @@ func TestPublicCollectiveReads(t *testing.T) {
 					}
 					requireCollectiveList(t, suffix, out.Body.Bytes(), c.ExpectList, rowNames)
 				}
-			case "pending-list":
+			case familyPendingList:
 				out := serve(http.MethodGet, "/collectives/"+uuidFromPg(groups[0]).String()+"/pending?view=grouped", "", viewer)
 				if out.Code != http.StatusOK {
 					t.Fatalf("pending review answered %d: %s", out.Code, out.Body.String())
