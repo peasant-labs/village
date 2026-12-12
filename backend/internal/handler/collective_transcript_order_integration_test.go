@@ -12,7 +12,6 @@ package handler
 // the attempts, exactly as in production.
 
 import (
-	"bytes"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -20,7 +19,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -45,18 +43,18 @@ type collectiveOrderAttempt struct {
 
 type collectiveOrderTranscript struct {
 	Name             string                   `yaml:"name"`
+	IDRank           int                      `yaml:"idRank"`
 	PublishedDaysAgo int                      `yaml:"publishedDaysAgo"`
 	Attempts         []collectiveOrderAttempt `yaml:"attempts"`
 }
 
 type collectiveOrderCase struct {
-	Name            string                      `yaml:"name"`
-	Why             string                      `yaml:"why"`
-	PageSize        int32                       `yaml:"pageSize"`
-	OrderedByIDDesc bool                        `yaml:"orderedByIDDesc"`
-	CheckGetGroup   bool                        `yaml:"checkGetGroup"`
-	Transcripts     []collectiveOrderTranscript `yaml:"transcripts"`
-	ExpectedOrder   []string                    `yaml:"expectedOrder"`
+	Name          string                      `yaml:"name"`
+	Why           string                      `yaml:"why"`
+	PageSize      int32                       `yaml:"pageSize"`
+	CheckGetGroup bool                        `yaml:"checkGetGroup"`
+	Transcripts   []collectiveOrderTranscript `yaml:"transcripts"`
+	ExpectedOrder []string                    `yaml:"expectedOrder"`
 }
 
 // requiredCollectiveOrderCases names every case the fixture must keep.
@@ -82,8 +80,8 @@ func loadCollectiveOrderCases(t *testing.T) []collectiveOrderCase {
 		if c.Name == "" || c.Why == "" || len(c.Transcripts) == 0 || present[c.Name] {
 			t.Fatalf("collective order case %q must carry a unique name, a why and transcripts", c.Name)
 		}
-		if c.OrderedByIDDesc == (len(c.ExpectedOrder) > 0) {
-			t.Fatalf("collective order case %q must set exactly one of expectedOrder and orderedByIDDesc", c.Name)
+		if len(c.ExpectedOrder) == 0 {
+			t.Fatalf("collective order case %q must state its expectedOrder", c.Name)
 		}
 		for _, tr := range c.Transcripts {
 			for _, a := range tr.Attempts {
@@ -133,9 +131,14 @@ func TestCollectiveTranscriptOrder(t *testing.T) {
 			shareAddMember(t, ctx, pool, group, owner, "member")
 
 			nameOf := map[string]string{}
-			idOf := map[string]pgtype.UUID{}
+			prefix := uuid.New()
 			for _, tr := range testCase.Transcripts {
-				id := shareInsertTranscript(t, ctx, pool, owner, tr.Name+"-"+suffix, dbVisibilityShared)
+				var id pgtype.UUID
+				if tr.IDRank > 0 {
+					id = shareInsertTranscriptWithID(t, ctx, pool, collectiveOrderRankedID(prefix, tr.IDRank), owner, tr.Name+"-"+suffix, dbVisibilityShared)
+				} else {
+					id = shareInsertTranscript(t, ctx, pool, owner, tr.Name+"-"+suffix, dbVisibilityShared)
+				}
 				setCollectiveOrderPublishedAt(t, ctx, pool, id, now.AddDate(0, 0, -tr.PublishedDaysAgo))
 				for i, a := range tr.Attempts {
 					if _, err := pool.Exec(ctx, `
@@ -146,13 +149,9 @@ func TestCollectiveTranscriptOrder(t *testing.T) {
 					}
 				}
 				nameOf[uuid.UUID(id.Bytes).String()] = tr.Name
-				idOf[tr.Name] = id
 			}
 
 			expected := testCase.ExpectedOrder
-			if testCase.OrderedByIDDesc {
-				expected = collectiveOrderNamesByIDDesc(testCase.Transcripts, idOf)
-			}
 
 			got := readCollectiveOrder(t, ctx, queries, group, testCase.PageSize, nameOf)
 			if !reflect.DeepEqual(got, expected) {
@@ -190,21 +189,12 @@ func setCollectiveOrderPublishedAt(t *testing.T, ctx context.Context, pool *pgxp
 	}
 }
 
-// collectiveOrderNamesByIDDesc is the expected order of a case whose rows all
-// share one submission time: the listed transcripts by id, descending. Only
-// transcripts whose latest attempt is approved are listed.
-func collectiveOrderNamesByIDDesc(transcripts []collectiveOrderTranscript, idOf map[string]pgtype.UUID) []string {
-	names := []string{}
-	for _, tr := range transcripts {
-		if n := len(tr.Attempts); n > 0 && tr.Attempts[n-1].Status == "approved" {
-			names = append(names, tr.Name)
-		}
-	}
-	sort.Slice(names, func(i, j int) bool {
-		a, b := idOf[names[i]].Bytes, idOf[names[j]].Bytes
-		return bytes.Compare(a[:], b[:]) > 0
-	})
-	return names
+// collectiveOrderRankedID is a per-run id whose order among its siblings is
+// its rank: the shared random prefix, with the rank in the last byte.
+func collectiveOrderRankedID(prefix uuid.UUID, rank int) pgtype.UUID {
+	id := prefix
+	id[15] = byte(rank)
+	return toPgUUID(id)
 }
 
 // readCollectiveOrder reads the whole list, page by page when pageSize is set,

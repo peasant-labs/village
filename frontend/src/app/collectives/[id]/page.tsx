@@ -33,7 +33,6 @@ import {
 } from "@/lib/collectiveSections";
 import { collectiveTranscriptRow as collectiveTranscriptRowFromWire } from "@/lib/format";
 import { childSessionsByParentID, groupChildSessions } from "@/lib/childSessions";
-import type { GroupTranscript } from "@/lib/types";
 import LeaveCollectiveDialog from "@/components/group/LeaveCollectiveDialog";
 import CollectiveTranscriptLibrary from "@/components/group/CollectiveTranscriptLibrary";
 import JoinConsentDialog from "@/components/group/JoinConsentDialog";
@@ -173,11 +172,8 @@ export default function GroupDetailPage({
   // Roots keep the server's order (newest submission first).
   const folded = groupChildSessions(readable.map(collectiveTranscriptRowFromWire));
   const childSessions = childSessionsByParentID(folded);
-  const wireByID = new Map<string, GroupTranscript>(readable.map((t) => [t.id, t]));
-  const rows = folded.rootItems.flatMap((item) => {
-    const wire = wireByID.get(item.transcript.id);
-    return wire ? [collectiveTranscriptRow(wire, cells, now)] : [];
-  });
+  const rootIDs = new Set(folded.rootItems.map((item) => item.transcript.id));
+  const rows = readable.filter((t) => rootIDs.has(t.id)).map((t) => collectiveTranscriptRow(t, cells, now));
   const total = stats?.total_transcripts ?? readable.length;
 
   const policy: PolicyInput = {

@@ -98,7 +98,9 @@ export default function CollectiveTranscriptsTable({
               <tr><td colSpan={5}>loading transcripts</td></tr>
             ) : rows.length === 0 ? (
               <tr><td colSpan={5}>no transcripts on this page</td></tr>
-            ) : rows.map((row) => (
+            ) : rows.map((row) => {
+              const started = childSessions.get(row.id) ?? [];
+              return (
               <tr key={row.id}>
                 <td className="on-ctable-title">
                   <Link className="is-title" href={transcriptHref(row.id, { kind: "collective", id: collectiveId })}>
@@ -132,10 +134,10 @@ export default function CollectiveTranscriptsTable({
                       </span>
                     )}
                   </span>
-                  {(childSessions.get(row.id)?.length ?? 0) > 0 && (
+                  {started.length > 0 && (
                     <ChildSessionDisclosure
                       parentTranscriptID={row.id}
-                      childSessions={childSessions.get(row.id) ?? []}
+                      childSessions={started}
                       facts={COLLECTIVE_BROWSE_FACTS}
                       hideVisibility
                       linkOwner
@@ -152,7 +154,8 @@ export default function CollectiveTranscriptsTable({
                 <td className="is-n is-wide">{row.turns ?? ""}</td>
                 <td className="is-n on-when">{row.when ?? ""}</td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>
