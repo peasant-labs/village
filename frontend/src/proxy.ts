@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { AUTH_COOKIE } from "@/lib/authCookieName";
 import { signedOutDestination } from "@/lib/marketing";
-import { isOpenSignedOut } from "@/lib/signIn";
+import { isCollectivePage, isOpenSignedOut } from "@/lib/signIn";
 
 /**
  * A visitor with no session who opens any page of the app is sent to the
@@ -55,15 +55,13 @@ import { isOpenSignedOut } from "@/lib/signIn";
  */
 /** A transcript page, or one of its two share images. */
 const TRANSCRIPT_ROUTE = /^\/transcripts\/[^/]+(\/(?:opengraph|twitter)-image)?$/;
-/** A collective page; its subpages stay behind sign-in. */
-const COLLECTIVE_ROUTE = /^\/collectives\/[^/]+$/;
 
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   if (isOpenSignedOut(pathname)) return NextResponse.next();
   if (request.cookies.get(AUTH_COOKIE)?.value) return NextResponse.next();
   if (TRANSCRIPT_ROUTE.test(pathname)) return NextResponse.next();
-  if (COLLECTIVE_ROUTE.test(pathname)) return NextResponse.next();
+  if (isCollectivePage(pathname)) return NextResponse.next();
   const destination = request.headers.get("sec-fetch-dest");
   if (destination !== null && destination !== "document") return NextResponse.next();
   return NextResponse.redirect(signedOutDestination(pathname, search), 307);

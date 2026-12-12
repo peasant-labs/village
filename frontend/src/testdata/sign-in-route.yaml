@@ -67,6 +67,14 @@ proxyCases:
     cookie: null
     fetchDest: document
     expect: { status: null, location: null }
+  - name: a-collective-link-with-a-trailing-slash-is-left-to-its-page
+    why: >-
+      the proxy and the app frame share one collective-page rule, which ignores
+      a trailing slash, so both treat the link the same way.
+    path: /collectives/abc/
+    cookie: null
+    fetchDest: document
+    expect: { status: null, location: null }
   - name: a-crawler-on-a-collective-link-is-left-to-its-page
     why: a client that sends no Sec-Fetch-Dest is served the collective page too, which decides itself.
     path: /collectives/abc

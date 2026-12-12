@@ -47,6 +47,7 @@ const requiredProxyCases = [
   "an-in-app-fetch-of-the-root-is-served-the-app",
   "a-signed-out-deep-link-comes-back-to-its-page",
   "a-collective-link-is-left-to-its-page",
+  "a-collective-link-with-a-trailing-slash-is-left-to-its-page",
   "a-crawler-on-a-collective-link-is-left-to-its-page",
   "the-collectives-list-stays-behind-sign-in",
   "a-collective-subpage-stays-behind-sign-in",
