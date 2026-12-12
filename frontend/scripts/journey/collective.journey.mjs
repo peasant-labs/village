@@ -25,6 +25,26 @@ const OWNER = JOURNEY_COLLECTIVES.owner
 const MEMBER = JOURNEY_COLLECTIVES.member
 const VISITOR = JOURNEY_COLLECTIVES.visitor
 
+/**
+ * At a short viewport, the last transcript row must scroll into view: a shell
+ * bound to the viewport would clip the page below the first screen.
+ */
+async function expectLastRowReachable(page, rows) {
+  const size = page.viewportSize()
+  await page.setViewportSize({ width: size.width, height: 400 })
+  try {
+    await rows.last().scrollIntoViewIfNeeded()
+    await expect(rows.last()).toBeInViewport()
+    expect(await page.evaluate(() => window.scrollY), 'the document itself scrolls').toBeGreaterThan(0)
+  } finally {
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await page.setViewportSize(size)
+  }
+}
+
+/** The body of the transcript-detail mock's transcript, which every collective row opens. */
+const DEMO_FIRST_PROMPT = 'Verify sticky model attribution on the mounted Village transcript route.'
+
 /** Opens a tab by its label and returns its panel, which must then be shown. */
 async function openTab(page, label) {
   const tab = page.getByRole('tab', { name: new RegExp(`^${label}`) })
@@ -299,6 +319,7 @@ test.describe('collectives', () => {
       const rows = page.locator('tbody tr a.is-title')
       await expect(rows).toHaveCount(3)
       await expect(page).toHaveURL(new RegExp(`/collectives/${VISITOR.id}$`))
+      await expectLastRowReachable(page, rows)
       await still(page, testInfo, 'public-collective-signed-out')
       await record(page, testInfo, page.getByRole('main'), 'public-collective-signed-out')
 
@@ -307,6 +328,7 @@ test.describe('collectives', () => {
       await rows.first().click()
       await expect(page).toHaveURL(/\/transcripts\/[^/?]+(\?.*)?$/)
       await expect(page.getByRole('heading', { level: 1 })).toContainText(title)
+      await expect(page.getByRole('main')).toContainText(DEMO_FIRST_PROMPT)
       await expect(leaving).toHaveCount(0)
       await expect(signIn).toBeVisible()
       await still(page, testInfo, 'public-collective-transcript-signed-out')
@@ -336,12 +358,14 @@ test.describe('collectives', () => {
       await expect(chips).toContainText('you are not a member')
       const rows = page.locator('tbody tr a.is-title')
       await expect(rows).toHaveCount(3)
+      await expectLastRowReachable(page, rows)
       await still(page, testInfo, 'public-collective-nonmember')
       await record(page, testInfo, page.getByRole('main'), 'public-collective-nonmember')
 
       const title = (await rows.first().textContent()).trim()
       await rows.first().click()
       await expect(page.getByRole('heading', { level: 1 })).toContainText(title)
+      await expect(page.getByRole('main')).toContainText(DEMO_FIRST_PROMPT)
       await still(page, testInfo, 'public-collective-transcript-nonmember')
     } finally {
       await setScenario(request, 'default')
