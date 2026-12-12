@@ -31,6 +31,13 @@
   query: grant-member
   route: dedicated
   visibility: shared
+  # A public collective grants every reader before the member lookup runs,
+  # so the member lookup is reached only through a members-only collective.
+  data_access: members_only
+- name: dedicated-grant-collective-failure-not-known-negative
+  query: grant-collective
+  route: dedicated
+  visibility: shared
 - name: dedicated-review-grant-failure-not-known-negative
   query: grant-owners
   route: dedicated

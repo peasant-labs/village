@@ -46,6 +46,13 @@ func testSharedRetraction(t *testing.T, w *orderingWorld, pool *pgxpool.Pool, mu
 	if name == "read-retracted-shared-owner-account-deleted" {
 		pullAddMember(t, w.ctx, pool, group, w.owner.PgID(), "member")
 	}
+	dataAccess := schema.VillageCollectiveDataAccessMembersOnly
+	if name == "read-retracted-shared-public-collective-anonymous-410" {
+		dataAccess = schema.VillageCollectiveDataAccessPublic
+	}
+	if _, err := pool.Exec(w.ctx, "UPDATE groups SET data_access=$2 WHERE id=$1", group, string(dataAccess)); err != nil {
+		t.Fatal(err)
+	}
 	pullShare(t, w.ctx, pool, w.id, group, "approved")
 	execAsSystem(t, w.ctx, pool, "UPDATE transcripts SET visibility='shared' WHERE id=$1", w.id)
 	member := &AuthUser{ID: uuidFromPg(memberID)}
@@ -91,6 +98,10 @@ func testSharedRetraction(t *testing.T, w *orderingWorld, pool *pgxpool.Pool, mu
 		compare404("/transcripts/", meta, w.owner)
 	case "read-retracted-shared-role-denied-404", "read-retracted-shared-departed-member-404":
 		compare404("/transcripts/", meta, member)
+	case "read-retracted-shared-public-collective-anonymous-410":
+		check410(read("/transcripts/", id, meta, nil), retractedCopy)
+	case "read-retracted-shared-members-only-anonymous-404":
+		compare404("/transcripts/", meta, nil)
 	default:
 		t.Fatalf("unknown case %q", name)
 	}
@@ -105,6 +116,8 @@ var requiredAbsenteeReads = []string{
 	"read-retracted-private-stranger-404", "read-retracted-content-routes-404",
 	"pull-retracted-stays-404", "pull-unavailable-stays-404",
 	"pull-list-omits-unavailable",
+	"read-retracted-shared-public-collective-anonymous-410",
+	"read-retracted-shared-members-only-anonymous-404",
 }
 
 func TestAbsenteeReads(t *testing.T) {

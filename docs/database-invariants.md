@@ -1496,7 +1496,10 @@ The audit triggers (migration 026), the share-derivation triggers
 - **Grouped collective candidates and member replay share one scoped read.**
   `ListCollectiveGroupedCandidates` applies the fixed collective, pending,
   my-shares, or contributable predicate before grouping and paging. Collective
-  browsing requires its current data-access role; pending review requires the
+  browsing requires its current data-access role. Collective browsing, the flat
+  collective list and its stats (including the attached pull-request count)
+  count only public and shared transcripts, for every viewer; pending review,
+  my-shares and contributable keep private rows. Pending review requires the
   current owner role. My-shares stays owner-scoped even after membership ends.
   Grouped contribution requires current membership and the same acceptance-mode
   eligibility check as submission; candidates already live in the attempt ledger
@@ -1678,7 +1681,12 @@ authenticating. Both are custom Postgres parameters read via
   require an accepted member role (`owner`, `member`, or `contributor`). Pending
   join requests and pending or rejected submissions grant no member access.
   The transcript owner keeps access, and collective owners keep the separate
-  review-preview grant for submissions they must decide. This uses existing
+  review-preview grant for submissions they must decide. An approved share of a
+  `shared` transcript to a collective whose `data_access` is `public` grants
+  every reader, signed in or not. Pending, rejected and withdrawn shares, and
+  `members_only` and `contributors` collectives, grant nothing to non-members.
+  The batched read policy `ListReadableTranscriptIDs` applies the same grant.
+  The pull policy is unchanged and excludes this grant. This uses existing
   rows and queries; it adds no stored state or migration.
 - **Transcript association disclosure is separate from content access.** A
   non-owner's detail response filters both `shares` and `enriched_shares` through

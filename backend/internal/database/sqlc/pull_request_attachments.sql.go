@@ -267,6 +267,7 @@ SELECT pt.transcript_id,
        cr.is_private,
        (gm.user_id IS NOT NULL)::boolean AS viewer_is_member
 FROM transcript_shares ts
+JOIN transcripts t ON t.id = ts.transcript_id
 JOIN pull_request_attachment_transcripts pt ON pt.transcript_id = ts.transcript_id
 JOIN pull_request_attachments a ON a.id = pt.attachment_id
 JOIN collective_repositories cr
@@ -279,6 +280,7 @@ LEFT JOIN group_members gm
  AND gm.role <> 'pending'
 WHERE ts.group_id = $2
   AND ts.status = 'approved'
+  AND t.visibility IN ('public', 'shared')
   AND a.state = 'attached'
 ORDER BY a.id, pt.transcript_id
 `
@@ -302,7 +304,8 @@ type ListAttachedPullRequestCandidatesByGroupRow struct {
 
 // The attached pull requests bound to a transcript a collective counts: the
 // transcripts with an approved share to it, which is the set
-// GetGroupTranscriptStats totals.
+// GetGroupTranscriptStats totals: approved shares of public and shared
+// transcripts only.
 func (q *Queries) ListAttachedPullRequestCandidatesByGroup(ctx context.Context, arg ListAttachedPullRequestCandidatesByGroupParams) ([]ListAttachedPullRequestCandidatesByGroupRow, error) {
 	rows, err := q.db.Query(ctx, listAttachedPullRequestCandidatesByGroup, arg.ViewerID, arg.GroupID)
 	if err != nil {

@@ -19,7 +19,8 @@ JOIN groups g ON g.id = @group_id
 LEFT JOIN group_members gm ON gm.group_id = g.id AND gm.user_id = sqlc.narg(viewer_id)
 LEFT JOIN transcript_shares ts ON ts.transcript_id = t.id AND ts.group_id = g.id
 WHERE (
-    (@route_kind::text = 'collective' AND ts.status = 'approved' AND (
+    (@route_kind::text = 'collective' AND ts.status = 'approved'
+        AND t.visibility IN ('public', 'shared') AND (
         g.data_access = 'public'
         OR (g.data_access = 'contributors' AND gm.role IN ('contributor', 'member', 'owner'))
         OR (g.data_access = 'members_only' AND gm.role IN ('member', 'owner'))

@@ -36,30 +36,37 @@ corpus:
   - parity-shape-n-owner
   - parity-shape-n-collective-member
   - parity-shape-n-collective-owner-preview
+  - parity-shape-n-collective-public
   - parity-shape-n2-l4-public
   - parity-shape-n2-l4-owner
   - parity-shape-n2-l4-collective-member
   - parity-shape-n2-l4-collective-owner-preview
+  - parity-shape-n2-l4-collective-public
   - parity-shape-l1-public
   - parity-shape-l1-owner
   - parity-shape-l1-collective-member
   - parity-shape-l1-collective-owner-preview
+  - parity-shape-l1-collective-public
   - parity-shape-l2-public
   - parity-shape-l2-owner
   - parity-shape-l2-collective-member
   - parity-shape-l2-collective-owner-preview
+  - parity-shape-l2-collective-public
   - parity-shape-l3-public
   - parity-shape-l3-owner
   - parity-shape-l3-collective-member
   - parity-shape-l3-collective-owner-preview
+  - parity-shape-l3-collective-public
   - parity-shape-l1m-public
   - parity-shape-l1m-owner
   - parity-shape-l1m-collective-member
   - parity-shape-l1m-collective-owner-preview
+  - parity-shape-l1m-collective-public
   - parity-shape-l1d-public
   - parity-shape-l1d-owner
   - parity-shape-l1d-collective-member
   - parity-shape-l1d-collective-owner-preview
+  - parity-shape-l1d-collective-public
 # What both reads of a stored row in each state must do: serve it, or refuse
 # it. A row state outside this map fails the corpus.
 state_reads:

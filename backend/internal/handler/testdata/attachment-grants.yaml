@@ -36,3 +36,22 @@
   action: join
   before: neutral
   after: success
+# collective_access is the collective's data_access (default members_only). An
+# approved share of a shared transcript to a public collective lets anyone read
+# it, so the check succeeds with no other member.
+- name: a_public_collective_satisfies_the_check_without_a_member
+  visibility: shared
+  share: approved
+  member: absent
+  collective_access: public
+  action: none
+  before: success
+  after: success
+- name: a_pending_share_to_a_public_collective_is_neutral
+  visibility: shared
+  share: pending
+  member: absent
+  collective_access: public
+  action: none
+  before: neutral
+  after: neutral
