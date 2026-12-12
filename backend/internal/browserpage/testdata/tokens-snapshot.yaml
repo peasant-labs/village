@@ -1,0 +1,30 @@
+# The embedded fairtrade tokens check (TestTokensSnapshotVerdict).
+# `installed` is whether the frontend's dependencies are installed, and `stale`
+# whether the installed tokens.json differs from the embedded copy by one value.
+# `required` is VILLAGE_REQUIRE_INSTALLED_FAIRTRADE=1, which CI's frontend job sets.
+# `expect` is `pass`, `skip` or `fail`.
+- name: matches
+  installed: true
+  stale: false
+  required: false
+  expect: pass
+- name: stale-copy
+  installed: true
+  stale: true
+  required: false
+  expect: fail
+- name: not-installed
+  installed: false
+  stale: false
+  required: false
+  expect: skip
+- name: not-installed-in-ci
+  installed: false
+  stale: false
+  required: true
+  expect: fail
+- name: stale-copy-in-ci
+  installed: true
+  stale: true
+  required: true
+  expect: fail

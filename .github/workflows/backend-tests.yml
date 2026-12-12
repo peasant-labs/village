@@ -363,6 +363,15 @@ jobs:
           # Avoid GitHub cache uploads for the self-hosted pool.
           cache: ${{ needs.determine-runner.outputs.pool != 'true' }}
 
+      # The backend embeds a copy of fairtrade's tokens.json. This job is the one
+      # with the frontend's dependencies installed, so it makes the comparison
+      # required here; the backend job, which has none, still skips it.
+      - name: Embedded fairtrade tokens match the installed package
+        working-directory: backend
+        env:
+          VILLAGE_REQUIRE_INSTALLED_FAIRTRADE: "1"
+        run: go test -count=1 -run '^TestTokensSnapshotMatchesInstalledFairtrade$' ./internal/browserpage/
+
       - name: Install ast-grep
         # The pool's tool cache is shared across concurrent VMs; keep this install job-private.
         run: |
