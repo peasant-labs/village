@@ -89,11 +89,13 @@ export interface WaitingDecisionCase {
 export interface SignedOutCase {
   name: string;
   why: string;
+  signedIn: boolean;
   group: { acceptance_mode: string; data_access: string };
   canRead: boolean;
   readStatus: 200 | 404;
-  expectDeclared: boolean;
+  expectDeclared: boolean | null;
   expectRowLinks: number;
+  expectRestricted: string | null;
 }
 
 export interface CollectivePageFixtures {
@@ -106,7 +108,7 @@ export interface CollectivePageFixtures {
   pullRequestCases: PullRequestCase[];
   /** A fresh world for one page case: every case gets its own copy to change. */
   worldFor(pageCase: PageCase): CollectiveWorld;
-  /** A fresh world for one signed-out case: nobody is signed in. */
+  /** A fresh world for one reader case: signed out, or a signed-in non-member. */
   signedOutWorld(signedOutCase: SignedOutCase): CollectiveWorld;
   /** A fresh world for one tab case. */
   tabWorld(tabCase: TabCase): CollectiveWorld;
@@ -130,6 +132,7 @@ const REQUIRED_SIGNED_OUT_CASES = [
   "a-signed-out-reader-of-a-public-collective-reads-its-transcripts",
   "a-signed-out-reader-of-a-members-collective-is-not-declared-readable",
   "a-missing-collective-is-not-declared-readable-signed-out",
+  "a-signed-in-non-member-of-a-members-collective-is-shown-no-transcripts",
 ];
 
 const REQUIRED_TAB_CASES = [
@@ -218,7 +221,7 @@ export function loadCollectivePageFixtures(): CollectivePageFixtures {
   for (const c of signedOutCases) {
     assertExactKeys(
       c,
-      ["name", "why", "group", "canRead", "readStatus", "expectDeclared", "expectRowLinks"],
+      ["name", "why", "signedIn", "group", "canRead", "readStatus", "expectDeclared", "expectRowLinks", "expectRestricted"],
       `signed-out case ${c.name}`,
     );
     assertExactKeys(c.group, ["acceptance_mode", "data_access"], `signed-out case ${c.name} group`);
@@ -227,7 +230,7 @@ export function loadCollectivePageFixtures(): CollectivePageFixtures {
     // The page takes the API's word: it declares readable exactly when the
     // read succeeded with can_read, and draws rows only then.
     const readable = c.readStatus === 200 && c.canRead;
-    if (c.expectDeclared !== readable) fail(`signed-out case "${c.name}"`, "expects a declaration the API's answer does not give");
+    if (c.signedIn ? c.expectDeclared !== null : c.expectDeclared !== readable) fail(`signed-out case "${c.name}"`, "expects a declaration the API's answer does not give");
     if (!readable && c.expectRowLinks !== 0) fail(`signed-out case "${c.name}"`, "expects rows the API does not let the visitor read");
   }
 
@@ -334,7 +337,7 @@ export function loadCollectivePageFixtures(): CollectivePageFixtures {
     }),
     signedOutWorld: (c) => ({
       ...baseWorld(),
-      viewer: null,
+      viewer: c.signedIn ? viewer : null,
       group: makeGroup({ id: collective.id, name: collective.name, description: collective.description, ...c.group } as never),
       role: "",
       canRead: c.canRead,
