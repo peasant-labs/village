@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useState, type FormEvent, type KeyboardEvent } from "react";
 import Link from "next/link";
-import { Building2, Check, CircleAlert, DoorOpen, Eye, ShieldCheck, UserPlus, Users, X } from "lucide-react";
+import { Building2, Check, CircleAlert, DoorOpen, Eye, Globe, ShieldCheck, UserPlus, Users, X } from "lucide-react";
 import type { VillageCollective } from "@peasant-labs/schema";
 import { Dialog } from "@/lib/ft-ui";
 import { ApiError } from "@/lib/api";
@@ -13,6 +13,7 @@ import { createGroupRequest } from "@/lib/queries/groupRequests";
 import { useMyOrgs } from "@/lib/queries/orgs";
 import { useAuth } from "@/providers/AuthProvider";
 import { readyLine, type AcceptanceMode, type NewCollectiveAccess } from "@/lib/collectivePolicyCopy";
+import { WHO_CAN_READ_HELP_ANYONE } from "@/lib/adapters/collective";
 import { ChoiceCards, type Choice } from "./ChoiceCards";
 
 const STEPS = ["name and purpose", "access", "invite"] as const;
@@ -51,6 +52,7 @@ const READ_CHOICES: Choice<NewCollectiveAccess>[] = [
     help: "everyone who publishes can also read the rest.",
     icon: <Users />,
   },
+  { value: "public", label: "anyone", help: WHO_CAN_READ_HELP_ANYONE, icon: <Globe /> },
 ];
 
 function messageOf(error: unknown): string {

@@ -74,6 +74,24 @@ createCases:
       summary: members of the acme github org can join it and publish from peasant.
       notSent: []
 
+  - name: a-public-collective-is-created-for-anyone-to-read
+    why: >-
+      "anyone" is offered on create and sends data_access public, so every
+      approved transcript can be read signed in or not.
+    steps:
+      name: Open Workshop
+      purpose: ""
+      publish: anyone who joins
+      read: anyone
+      invite: []
+    refusals: []
+    expect:
+      create: { name: Open Workshop, description: "", acceptance_mode: open, data_access: public }
+      inviteRequests: []
+      ready: Open Workshop is ready
+      summary: anyone can join it and publish from peasant.
+      notSent: []
+
 # A create the server refuses: each refusal is shown on the step that owns it.
 refusalCases:
   - name: an-org-refusal-returns-to-the-access-step

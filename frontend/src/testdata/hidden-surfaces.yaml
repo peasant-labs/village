@@ -9,16 +9,17 @@
 # `src/test/hiddenSurfacesFixtures.ts`.
 
 # The collective settings page's data-access control, mounted through the real
-# route. `public` is offered only to a collective that is already public, so it
-# keeps showing its own value and label; saving leaves the value as it was.
+# route. `public` was hidden here while publishing was for collectives only; the
+# "anyone can read" decision un-hid it, so every collective is offered all three
+# values and keeps showing its own.
 dataAccessCases:
-  - name: a-members-only-collective-is-not-offered-public
+  - name: a-members-only-collective-is-offered-anyone
     savedDataAccess: members_only
-    expectOptions: [members_only, contributors]
-  - name: a-contributors-collective-is-not-offered-public
+    expectOptions: [members_only, contributors, public]
+  - name: a-contributors-collective-is-offered-anyone
     savedDataAccess: contributors
-    expectOptions: [members_only, contributors]
-  - name: an-already-public-collective-keeps-its-value-and-label
+    expectOptions: [members_only, contributors, public]
+  - name: a-public-collective-keeps-its-value-and-label
     savedDataAccess: public
     expectOptions: [members_only, contributors, public]
 

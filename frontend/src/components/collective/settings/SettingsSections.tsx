@@ -9,6 +9,7 @@ import {
   DoorOpen,
   Eye,
   Github,
+  Globe,
   Search,
   ShieldCheck,
   Trash2,
@@ -75,7 +76,7 @@ const PUBLISH_ICONS = {
 const READ_ICONS = {
   members_only: <Eye />,
   contributors: <Users />,
-  public: <Eye />,
+  public: <Globe />,
 };
 
 export function AccessSection({ group, commit }: { group: Group; commit: Commit }) {
@@ -91,7 +92,7 @@ export function AccessSection({ group, commit }: { group: Group; commit: Commit 
       <ChoiceCards
         label="who can read"
         value={group.data_access}
-        choices={whoCanReadChoices(group.data_access)}
+        choices={whoCanReadChoices()}
         icons={READ_ICONS}
         onCommit={(next) => commit("access", next)}
       />

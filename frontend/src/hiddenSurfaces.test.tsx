@@ -31,7 +31,7 @@ const READ_LABELS: Record<string, string> = {
   public: "anyone",
 };
 
-describe("collective settings: the public data-access option", () => {
+describe("collective settings: the anyone data-access option", () => {
   for (const c of fixtures.dataAccessCases) {
     it(c.name, async () => {
       const requests = installGroupSettingsREST({

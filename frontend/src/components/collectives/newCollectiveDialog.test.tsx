@@ -68,6 +68,7 @@ const refusalCases = fixture.refusalCases as RefusalCase[];
 const guardCases = fixture.guardCases as GuardCase[];
 assertCaseNames("new-collective.yaml createCases", createCases.map((c) => c.name), [
   "a-curated-collective-with-two-people-invited",
+  "a-public-collective-is-created-for-anyone-to-read",
   "a-refused-invitation-is-reported-and-never-counted",
   "an-org-collective-sends-the-chosen-org-and-nobody-to-add",
 ]);
