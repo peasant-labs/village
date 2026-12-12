@@ -1,0 +1,31 @@
+# Cases for src/lib/server/shareCardSerializer.test.tsx, the guard for
+# GHSA-wx4j-mvgx-mqwp ("Satori-generated SVG has improper escaping").
+#
+# `serializerGuards` render a node through next/og and must be refused with
+# `error`. The refusals are the checks satori added when it hardened its SVG
+# serialization (vercel/satori 26a52af, released in 0.33.5). If the satori that
+# next bundles loses them, these cases fail.
+#   `styleProperty` names a style property set on a <div>;
+#   `svgAttribute` names an attribute set on an inline <svg>.
+#
+# `hostileCards` render the share card with crafted text in the fields the card
+# draws from the transcript (the first prompt, the title, the chip). Each must
+# draw the card (no fallback), at the card's size, and make no network request.
+serializerGuards:
+  - name: internal-style-field
+    styleProperty: _internal
+    error: Invalid style property
+  - name: attribute-name-breakout
+    svgAttribute: x"onload
+    error: Invalid XML attribute name
+hostileCards:
+  - name: markup-in-the-first-prompt
+    firstPrompt: '</text></svg><image href="https://attacker.example/x.png"/><script>alert(1)</script>'
+  - name: attribute-breakout-in-the-first-prompt
+    firstPrompt: '" onload="alert(1)" href="https://attacker.example/" x="'
+  - name: entities-in-the-title
+    title: '&lt;svg onload=alert(1)&gt; &amp; &#x3c;/text&#x3e;'
+    firstPrompt: '&lt;svg onload=alert(1)&gt; &amp; &#x3c;/text&#x3e;'
+    firstPromptIsTitle: true
+  - name: markup-in-the-chip
+    chip: '<style>*{fill:red}</style><image href="https://attacker.example/c.png"/>'

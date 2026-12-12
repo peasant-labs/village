@@ -4,6 +4,7 @@ import (
 	"bytes"
 	_ "embed"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -64,19 +65,97 @@ func TestStylesheetColorsComeFromTheTokens(t *testing.T) {
 	}
 }
 
+// requireInstalledFairtradeEnv names the variable that turns a missing installed
+// fairtrade package into a failure. CI's frontend job installs the frontend's
+// dependencies and sets it, so a fairtrade bump that leaves the embedded copy
+// stale fails there. Without it the check skips, as it does in the backend job
+// and in a local run with no frontend install.
+const requireInstalledFairtradeEnv = "VILLAGE_REQUIRE_INSTALLED_FAIRTRADE"
+
+// tokensSnapshotVerdict decides the snapshot check: a reason to skip, a
+// failure, or neither when the embedded copy equals the installed tokens.
+func tokensSnapshotVerdict(installed []byte, readErr error, embedded []byte, required bool) (skip, failure string) {
+	if os.IsNotExist(readErr) {
+		if required {
+			return "", fmt.Sprintf("%s is set but the frontend dependencies are not installed (%s); run pnpm install --frozen-lockfile before this test", requireInstalledFairtradeEnv, installedTokensPath)
+		}
+		return fmt.Sprintf("frontend dependencies are not installed (%s); run pnpm install in frontend/ to check the tokens snapshot", installedTokensPath), ""
+	}
+	if readErr != nil {
+		return "", fmt.Sprintf("read installed tokens: %v", readErr)
+	}
+	if !bytes.Equal(installed, embedded) {
+		return "", fmt.Sprintf("internal/browserpage/fairtrade-tokens.json differs from the installed @peasant-labs/fairtrade tokens.json; copy %s over it", installedTokensPath)
+	}
+	return "", ""
+}
+
 // TestTokensSnapshotMatchesInstalledFairtrade keeps the embedded copy equal
 // to the tokens.json of the fairtrade version the frontend pins. It skips,
-// saying so, when the frontend's dependencies are not installed.
+// saying so, when the frontend's dependencies are not installed, unless
+// requireInstalledFairtradeEnv is "1".
 func TestTokensSnapshotMatchesInstalledFairtrade(t *testing.T) {
 	installed, err := os.ReadFile(filepath.FromSlash(installedTokensPath))
-	if os.IsNotExist(err) {
-		t.Skipf("frontend dependencies are not installed (%s); run pnpm install in frontend/ to check the tokens snapshot", installedTokensPath)
+	skip, failure := tokensSnapshotVerdict(installed, err, tokensJSON, os.Getenv(requireInstalledFairtradeEnv) == "1")
+	if skip != "" {
+		t.Skip(skip)
 	}
-	if err != nil {
-		t.Fatalf("read installed tokens: %v", err)
+	if failure != "" {
+		t.Fatal(failure)
 	}
-	if !bytes.Equal(installed, tokensJSON) {
-		t.Fatalf("internal/browserpage/fairtrade-tokens.json differs from the installed @peasant-labs/fairtrade tokens.json; copy %s over it", installedTokensPath)
+}
+
+type tokensSnapshotCase struct {
+	Name      string `yaml:"name"`
+	Installed bool   `yaml:"installed"`
+	Stale     bool   `yaml:"stale"`
+	Required  bool   `yaml:"required"`
+	Expect    string `yaml:"expect"`
+}
+
+//go:embed testdata/tokens-snapshot.yaml
+var tokensSnapshotFixture []byte
+
+// TestTokensSnapshotVerdict proves the check fails a stale copy and a missing
+// install when required, and skips only a missing install that is not.
+func TestTokensSnapshotVerdict(t *testing.T) {
+	var cases []tokensSnapshotCase
+	decoder := yaml.NewDecoder(bytes.NewReader(tokensSnapshotFixture))
+	decoder.KnownFields(true)
+	if err := decoder.Decode(&cases); err != nil {
+		t.Fatalf("load tokens-snapshot fixture: %v", err)
+	}
+	required := map[string]bool{"matches": false, "stale-copy": false, "not-installed": false, "not-installed-in-ci": false, "stale-copy-in-ci": false}
+	embedded := []byte(`{"color":{"ink":{"$value":"#ece8df"}}}`)
+	for _, c := range cases {
+		if _, ok := required[c.Name]; ok {
+			required[c.Name] = true
+		}
+		t.Run(c.Name, func(t *testing.T) {
+			installed, readErr := embedded, error(nil)
+			if c.Stale {
+				installed = bytes.Replace(embedded, []byte("#ece8df"), []byte("#ffffff"), 1)
+			}
+			if !c.Installed {
+				installed, readErr = nil, os.ErrNotExist
+			}
+			skip, failure := tokensSnapshotVerdict(installed, readErr, embedded, c.Required)
+			got := "pass"
+			if skip != "" {
+				got = "skip"
+			}
+			if failure != "" {
+				got = "fail"
+			}
+			if got != c.Expect {
+				t.Fatalf("verdict %s, want %s (skip %q, failure %q)", got, c.Expect, skip, failure)
+			}
+		})
+	}
+	for name, seen := range required {
+		if !seen {
+			t.Errorf("tokens-snapshot fixture is missing the required case %q", name)
+		}
 	}
 }
 
