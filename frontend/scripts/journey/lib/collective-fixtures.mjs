@@ -17,10 +17,11 @@
 import { readFileSync } from 'node:fs'
 import { parse } from 'yaml'
 import { createHash } from 'node:crypto'
-import { zVillageGroupedGroupDetailResponse, zVillageSessionListPayload, zVillageHelperMembersPayload } from '@peasant-labs/schema'
+import { VillageCollectiveDataAccess, zVillageGroupedGroupDetailResponse, zVillageSessionListPayload, zVillageHelperMembersPayload } from '@peasant-labs/schema'
 import { makeTranscriptFixture } from '../../../src/test/transcriptRowFixture.ts'
 import { profileOwner } from '../../../src/test/publicOwnerFixture.ts'
 import { FROZEN_EPOCH_MS } from './determinism-constants.mjs'
+import { HttpMethod } from '../../visual/httpMethod.mjs'
 
 const retainedWorld = parse(readFileSync(new URL('../testdata/collective-retained-flows.yaml', import.meta.url), 'utf8'), { strict: true })
 if (Object.keys(retainedWorld).sort().join() !== 'contributions,grouped') throw new Error('invalid retained collective fixture world')
@@ -507,21 +508,24 @@ export function applyCollectivePageScenario(name) {
  * forwarded through `proxy`. Transcripts listed only in collectives that are
  * not public are left to the next handler, as before.
  */
+/** The transcript-detail mock's own transcript id (`scripts/visual/mock-rest.mjs`). */
+const DETAIL_MOCK_TRANSCRIPT_ID = 'demo'
+
 export function handleCollectiveTranscriptRequest(req, res, proxy) {
-  if (req.method !== 'GET') return false
+  if (req.method !== HttpMethod.Get) return false
   const url = new URL(req.url, 'http://localhost')
   const path = url.pathname.replace(/^\/api\/v1/, '')
   const match = path.match(/^\/transcripts\/([^/]+)(\/.*)?$/)
   if (!match) return false
   const [, id, rest = ''] = match
   const listing = Object.values(world.collectives).filter((entry) => (entry.transcripts || []).some((t) => t.id === id))
-  if (!listing.some((entry) => entry.group.data_access === 'public')) return false
+  if (!listing.some((entry) => entry.group.data_access === VillageCollectiveDataAccess.Public)) return false
   if (!listing.some(canRead)) {
     send(res, 404, { error: 'transcript not found' })
     return true
   }
   // The audience a reader is shown: the collectives that anyone can read.
-  const readable = listing.filter((entry) => entry.group.data_access === 'public')
+  const readable = listing.filter((entry) => entry.group.data_access === VillageCollectiveDataAccess.Public)
   if (rest === '') {
     const row = readable[0].transcripts.find((t) => t.id === id)
     send(res, 200, {
@@ -553,7 +557,8 @@ export function handleCollectiveTranscriptRequest(req, res, proxy) {
     })
     return true
   }
-  proxy(req, res, `/api/v1/transcripts/demo${rest}${url.search}`)
+  // The transcript-detail mock serves its own transcript under its own id.
+  proxy(req, res, req.url.replace(`/${id}`, `/${DETAIL_MOCK_TRANSCRIPT_ID}`))
   return true
 }
 

@@ -15,6 +15,9 @@ import { scanAxe, seriousViolations, expectTheme, expectComputedTokens } from '.
 import { expectFairtradeDisabledButton } from './lib/disabled-button.mjs'
 import { loadCollectiveInviteSearchFixtures } from '../../src/test/collectiveInviteSearchFixtures.ts'
 import { JOURNEY_COLLECTIVES } from './lib/collective-fixtures.mjs'
+import { HttpMethod } from '../visual/httpMethod.mjs'
+import { VillageCollectiveDataAccess } from '@peasant-labs/schema'
+import { CollectivePolicyLabel, ReadChoiceLabel } from '../../src/lib/collectivePolicyLabel.ts'
 
 const OWNER = JOURNEY_COLLECTIVES.owner
 const SETTINGS = `/collectives/${OWNER.id}/settings`
@@ -138,15 +141,16 @@ test.describe('collective settings', () => {
     await page.goto(`${SETTINGS}?section=access`)
     await expectTheme(page, theme)
 
-    const read = page.getByRole('group', { name: 'who can read' })
-    await expect(read.getByRole('button').locator('b')).toHaveText(['members', 'members and contributors', 'anyone'])
-    await expect(read.getByRole('button', { pressed: true })).toContainText('members')
-    const anyone = read.getByRole('button', { name: /^anyone/ })
+    const read = page.getByRole('group', { name: CollectivePolicyLabel.WhoCanRead.wire })
+    const choices = [ReadChoiceLabel.MembersOnly, ReadChoiceLabel.Contributors, ReadChoiceLabel.Anyone].map((label) => label.wire)
+    await expect(read.getByRole('button').locator('b')).toHaveText(choices)
+    await expect(read.getByRole('button', { pressed: true }).locator('b')).toHaveText(ReadChoiceLabel.MembersOnly.wire)
+    const anyone = read.getByRole('button').filter({ has: page.locator('b', { hasText: ReadChoiceLabel.Anyone.wire }) }).last()
     await expect(anyone).toContainText('anyone, signed in or not, can read every approved transcript here')
 
-    const saved = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.ok())
+    const saved = page.waitForResponse((r) => r.request().method() === HttpMethod.Patch && r.ok())
     await anyone.click()
-    expect((await saved).request().postDataJSON()).toEqual({ data_access: 'public' })
+    expect((await saved).request().postDataJSON()).toEqual({ data_access: VillageCollectiveDataAccess.Public })
     await expect(anyone).toHaveAttribute('aria-pressed', 'true')
     await expect(page.locator('.on-choices', { has: read }).locator('.on-choice-status')).toHaveText('saved')
     await still(page, testInfo, 'public-collective-owner-switch', page.locator('.on-settings-body'))
@@ -154,7 +158,7 @@ test.describe('collective settings', () => {
 
     // The collective's own page now says anyone reads it.
     await page.goto(`/collectives/${OWNER.id}`)
-    await expect(page.getByRole('list', { name: 'how this collective works' })).toContainText('anyone can read')
+    await expect(page.getByRole('list', { name: CollectivePolicyLabel.Chips.wire })).toContainText('anyone can read')
     await still(page, testInfo, 'public-collective-owner-chip')
   })
 

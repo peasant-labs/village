@@ -9,6 +9,7 @@
  * nothing: if the server's rule changes, this copy is what has to move with it.
  */
 import type { ComponentProps } from "react";
+import { ReadChoiceLabel } from "@/lib/collectivePolicyLabel";
 import {
   zVillageUpdateGroupRequest,
   type VillageAvailableRepository,
@@ -492,13 +493,13 @@ export const WHO_CAN_READ_HELP_ANYONE =
 
 export function whoCanReadChoices(): PolicyCard[] {
   return [
-    { value: "members_only", label: "members", help: "only members read what is published here." },
+    { value: "members_only", label: ReadChoiceLabel.MembersOnly.wire, help: "only members read what is published here." },
     {
       value: "contributors",
-      label: "members and contributors",
+      label: ReadChoiceLabel.Contributors.wire,
       help: "everyone who publishes here can also read the rest.",
     },
-    { value: "public", label: "anyone", help: WHO_CAN_READ_HELP_ANYONE },
+    { value: "public", label: ReadChoiceLabel.Anyone.wire, help: WHO_CAN_READ_HELP_ANYONE },
   ];
 }
 

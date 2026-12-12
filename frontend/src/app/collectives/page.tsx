@@ -13,6 +13,7 @@ import { CollectiveSwatch, OnEmpty, OnHead, OnPage } from "@/components/online/P
 import NewCollectiveDialog from "@/components/collectives/NewCollectiveDialog";
 import InvitationsBlock from "@/components/collectives/InvitationsBlock";
 import "../online-collectives.css";
+import { NewCollectiveLabel } from "@/components/collectives/newCollectiveLabel";
 
 
 /**
@@ -63,7 +64,7 @@ export default function CollectivesPage() {
 
   const newCollective = (
     <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
-      new collective
+      {NewCollectiveLabel.Open.wire}
     </button>
   );
 

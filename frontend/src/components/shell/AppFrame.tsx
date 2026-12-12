@@ -7,6 +7,7 @@ import { useAuth } from "@/providers/AuthProvider";
 import { useTheme } from "@/hooks/useTheme";
 import OnlineSidebar from "@/components/shell/OnlineSidebar";
 import PublicTopBar from "@/components/shell/PublicTopBar";
+import { AppFrameTestId } from "@/components/shell/shellNames";
 import { SignedOutDeclarationContext, type SignedOutDeclaration } from "@/components/shell/signedOutDeclaration";
 import { LOGIN_PATH, SIGN_IN_START_PATH, isOpenSignedOut, pageDecidesSignedOut, returnAddressFor } from "@/lib/signIn";
 import { MARKETING_URL, leaveForSignIn, reloadPage } from "@/lib/marketing";
@@ -86,7 +87,7 @@ export default function AppFrame({ children }: { children: ReactNode }) {
   if (leaving) {
     return (
       <main id="main">
-        <div className="on-login" data-testid="leaving-for-sign-in">
+        <div className="on-login" data-testid={AppFrameTestId.LeavingForSignIn.wire}>
           <p className="on-muted" role="status">
             taking you to log in on{" "}
             <a className="on-link" href={MARKETING_URL}>

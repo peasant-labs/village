@@ -14,7 +14,9 @@ import { useMyOrgs } from "@/lib/queries/orgs";
 import { useAuth } from "@/providers/AuthProvider";
 import { readyLine, type AcceptanceMode, type NewCollectiveAccess } from "@/lib/collectivePolicyCopy";
 import { WHO_CAN_READ_HELP_ANYONE } from "@/lib/adapters/collective";
+import { CollectivePolicyLabel, ReadChoiceLabel } from "@/lib/collectivePolicyLabel";
 import { ChoiceCards, type Choice } from "./ChoiceCards";
+import { NewCollectiveLabel } from "./newCollectiveLabel";
 
 const STEPS = ["name and purpose", "access", "invite"] as const;
 
@@ -45,14 +47,14 @@ const PUBLISH_CHOICES: Choice<AcceptanceMode>[] = [
 ];
 
 const READ_CHOICES: Choice<NewCollectiveAccess>[] = [
-  { value: "members_only", label: "members", help: "only members read what is published.", icon: <Eye /> },
+  { value: "members_only", label: ReadChoiceLabel.MembersOnly.wire, help: "only members read what is published.", icon: <Eye /> },
   {
     value: "contributors",
-    label: "members and contributors",
+    label: ReadChoiceLabel.Contributors.wire,
     help: "everyone who publishes can also read the rest.",
     icon: <Users />,
   },
-  { value: "public", label: "anyone", help: WHO_CAN_READ_HELP_ANYONE, icon: <Globe /> },
+  { value: "public", label: ReadChoiceLabel.Anyone.wire, help: WHO_CAN_READ_HELP_ANYONE, icon: <Globe /> },
 ];
 
 function messageOf(error: unknown): string {
@@ -250,7 +252,7 @@ export default function NewCollectiveDialog({ onClose }: { onClose: () => void }
           </button>
         )}
         <button type="submit" form={formId} className="btn btn-primary" disabled={busy !== null} aria-busy={busy !== null || undefined}>
-          {step === 3 ? (busy === "creating" ? "creating" : busy === "inviting" ? "inviting people" : "create collective") : "next"}
+          {step === 3 ? (busy === "creating" ? "creating" : busy === "inviting" ? "inviting people" : NewCollectiveLabel.Create.wire) : NewCollectiveLabel.Next.wire}
         </button>
       </>
     );
@@ -262,7 +264,7 @@ export default function NewCollectiveDialog({ onClose }: { onClose: () => void }
     <Dialog
       open
       onClose={onClose}
-      title="new collective"
+      title={NewCollectiveLabel.Open.wire}
       labelId={`${ids}-title`}
       size="wide"
       className="on-newcoll"
@@ -286,7 +288,7 @@ export default function NewCollectiveDialog({ onClose }: { onClose: () => void }
         {step === 1 ? (
           <form id={formId} onSubmit={onSubmit} noValidate className="on-section" style={{ gap: "var(--sp-5)" }}>
             <div className="on-field">
-              <label htmlFor={nameId}>name</label>
+              <label htmlFor={nameId}>{NewCollectiveLabel.Name.wire}</label>
               <input
                 id={nameId}
                 data-autofocus
@@ -327,7 +329,7 @@ export default function NewCollectiveDialog({ onClose }: { onClose: () => void }
         {step === 2 ? (
           <form id={formId} onSubmit={onSubmit} noValidate className="on-section" style={{ gap: "var(--sp-6)" }}>
             <ChoiceCards
-              label="who can publish"
+              label={CollectivePolicyLabel.WhoCanPublish.wire}
               labelId={`${ids}-publish`}
               value={mode}
               focusSelected
@@ -382,7 +384,7 @@ export default function NewCollectiveDialog({ onClose }: { onClose: () => void }
               </div>
             ) : null}
             <ChoiceCards
-              label="who can read"
+              label={CollectivePolicyLabel.WhoCanRead.wire}
               labelId={`${ids}-read`}
               value={access}
               onChange={setAccess}
