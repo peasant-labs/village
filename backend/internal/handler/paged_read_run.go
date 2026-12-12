@@ -168,7 +168,8 @@ const collectiveOwnerRole = "owner"
 // shapeFactColumns selects the facts of rowShapeFacts for transcripts t, in
 // order. $1 is the hash syntax, $2 the present content state, $3 and $4 the
 // public and shared visibilities, $5 the approved share status, $6 the
-// collective owner role, $7 the public collective data_access. It selects no hash, key, size value or content.
+// collective owner role, $7 the public collective data_access. It selects no
+// hash, key, size value or content.
 const shapeFactColumns = `
 	t.content_hash IS NULL,
 	COALESCE(t.content_hash ~ $1, false),
@@ -344,9 +345,9 @@ func selectPagedReadSample(ctx context.Context, pool *pgxpool.Pool) ([]pagedRead
 var errNoAudienceViewer = errors.New("no viewer currently reaches this transcript through its audience kind")
 
 // audienceViewer chooses who reads a subject: nobody for public and
-// collective-public, the owner for
-// owner, one current member or collective owner for the collective kinds. The
-// choice is confirmed against transcriptViewAccess before any read.
+// collective-public, the owner for owner, one current member or collective
+// owner for the collective kinds. The choice is confirmed against
+// transcriptViewAccess before any read.
 func (h *Handler) audienceViewer(ctx context.Context, subject pagedReadSubject) (*AuthUser, error) {
 	row, err := h.queries.GetTranscriptByID(ctx, toPgUUID(subject.ID))
 	if err != nil {
