@@ -9,6 +9,7 @@ import {
   DoorOpen,
   Eye,
   Github,
+  Globe,
   Search,
   ShieldCheck,
   Trash2,
@@ -17,6 +18,7 @@ import {
   Users,
 } from "lucide-react";
 import { Avatar, SettingRow } from "@/lib/ft-ui";
+import { CollectivePolicyLabel } from "@/lib/collectivePolicyLabel";
 import {
   MEMBER_LEAVES_CHOICES,
   whoCanPublishChoices,
@@ -75,23 +77,23 @@ const PUBLISH_ICONS = {
 const READ_ICONS = {
   members_only: <Eye />,
   contributors: <Users />,
-  public: <Eye />,
+  public: <Globe />,
 };
 
 export function AccessSection({ group, commit }: { group: Group; commit: Commit }) {
   return (
     <div className="on-section" data-testid="settings-access" style={{ gap: "var(--sp-7)" }}>
       <ChoiceCards
-        label="who can publish"
+        label={CollectivePolicyLabel.WhoCanPublish.wire}
         value={group.acceptance_mode}
         choices={whoCanPublishChoices(group.linked_github_org)}
         icons={PUBLISH_ICONS}
         onCommit={(next) => commit("mode", next)}
       />
       <ChoiceCards
-        label="who can read"
+        label={CollectivePolicyLabel.WhoCanRead.wire}
         value={group.data_access}
-        choices={whoCanReadChoices(group.data_access)}
+        choices={whoCanReadChoices()}
         icons={READ_ICONS}
         onCommit={(next) => commit("access", next)}
       />

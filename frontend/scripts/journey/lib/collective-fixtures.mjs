@@ -17,10 +17,11 @@
 import { readFileSync } from 'node:fs'
 import { parse } from 'yaml'
 import { createHash } from 'node:crypto'
-import { zVillageGroupedGroupDetailResponse, zVillageSessionListPayload, zVillageHelperMembersPayload } from '@peasant-labs/schema'
+import { VillageCollectiveDataAccess, zVillageGroupedGroupDetailResponse, zVillageSessionListPayload, zVillageHelperMembersPayload } from '@peasant-labs/schema'
 import { makeTranscriptFixture } from '../../../src/test/transcriptRowFixture.ts'
 import { profileOwner } from '../../../src/test/publicOwnerFixture.ts'
 import { FROZEN_EPOCH_MS } from './determinism-constants.mjs'
+import { HttpMethod } from '../../visual/httpMethod.mjs'
 
 const retainedWorld = parse(readFileSync(new URL('../testdata/collective-retained-flows.yaml', import.meta.url), 'utf8'), { strict: true })
 if (Object.keys(retainedWorld).sort().join() !== 'contributions,grouped') throw new Error('invalid retained collective fixture world')
@@ -461,6 +462,8 @@ export function handleCollectiveRequest(req, res) {
 //                                  sessions wait for their approval
 //   signed-out-public-collective - the collective the viewer has not joined is
 //                                  public, so a reader with no account reads it
+//   public-collective-nonmember  - the same public collective, read by the
+//                                  signed-in viewer, who is not a member
 
 /** What waits for the owner of the curated collective, as `GET /collectives/{id}/pending` answers it. */
 export const JOURNEY_PENDING = [
@@ -488,11 +491,75 @@ export function applyCollectivePageScenario(name) {
       shared_at: ago(row.minutes),
     }))
   }
-  if (name === 'signed-out-public-collective') {
+  if (name === 'signed-out-public-collective' || name === 'public-collective-nonmember') {
     const entry = world.collectives[visitor.id]
     entry.group.data_access = 'public'
     entry.transcripts = PLATFORM_TRANSCRIPTS.slice(2, 5)
   }
+}
+
+/**
+ * The reads of a transcript listed in a collective that anyone can read. This
+ * MODELS the API's read policy, it does not enforce one: the API answers a
+ * transcript approved into a public collective to every reader, and the same
+ * 404 as a missing id once no collective that lists it lets the reader read
+ * (`canRead`). Metadata is the row itself, shared, with its approved share;
+ * the turns and side reads are the transcript-detail mock's own (`demo`),
+ * forwarded through `proxy`. Transcripts listed only in collectives that are
+ * not public are left to the next handler, as before.
+ */
+/** The transcript-detail mock's own transcript id (`scripts/visual/mock-rest.mjs`). */
+const DETAIL_MOCK_TRANSCRIPT_ID = 'demo'
+
+export function handleCollectiveTranscriptRequest(req, res, proxy) {
+  if (req.method !== HttpMethod.Get) return false
+  const url = new URL(req.url, 'http://localhost')
+  const path = url.pathname.replace(/^\/api\/v1/, '')
+  const match = path.match(/^\/transcripts\/([^/]+)(\/.*)?$/)
+  if (!match) return false
+  const [, id, rest = ''] = match
+  const listing = Object.values(world.collectives).filter((entry) => (entry.transcripts || []).some((t) => t.id === id))
+  if (!listing.some((entry) => entry.group.data_access === VillageCollectiveDataAccess.Public)) return false
+  if (!listing.some(canRead)) {
+    send(res, 404, { error: 'transcript not found' })
+    return true
+  }
+  // The audience a reader is shown: the collectives that anyone can read.
+  const readable = listing.filter((entry) => entry.group.data_access === VillageCollectiveDataAccess.Public)
+  if (rest === '') {
+    const row = readable[0].transcripts.find((t) => t.id === id)
+    send(res, 200, {
+      transcript: { ...row, visibility: 'shared', description: null, project_name: row.project_display_name },
+      tags: [],
+      shares: [],
+      enriched_shares: readable.map((entry) => ({
+        transcript_id: id,
+        group_id: entry.group.id,
+        group_name: entry.group.name,
+        acceptance_mode: entry.group.acceptance_mode,
+        status: 'approved',
+        shared_at: row.published_at,
+      })),
+      owner: row.owner,
+      attestations: [],
+    })
+    return true
+  }
+  if (rest === '/collectives') {
+    send(res, 200, {
+      collectives: readable.map((entry) => ({
+        id: entry.group.id,
+        name: entry.group.name,
+        description: entry.group.description ?? null,
+        linked_github_org: entry.group.linked_github_org ?? null,
+        shared_at: '2026-09-01T00:00:00Z',
+      })),
+    })
+    return true
+  }
+  // The transcript-detail mock serves its own transcript under its own id.
+  proxy(req, res, req.url.replace(`/${id}`, `/${DETAIL_MOCK_TRANSCRIPT_ID}`))
+  return true
 }
 
 /** The owner's pending queue, and the settings page's removals; false leaves the request to the next handler. */

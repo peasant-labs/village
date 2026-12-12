@@ -9,13 +9,14 @@ import { ClipboardCheck, FileStack, Github, Lock, LogIn, LogOut, MoreHorizontal,
 import { Menu, RepoPicker, Toast } from "@/lib/ft-ui";
 import { ON_HEAD_STACKED, OnCrumb, OnEmpty, OnHead, OnPage } from "@/components/online/Page";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
-import { CollectiveHeadLabel } from "@/components/collective/page/collectiveHeadLabel";
+import { CollectiveHeadLabel, CollectivePageTestId } from "@/components/collective/page/collectiveHeadLabel";
 import { useGroup, useGroupTranscripts, useJoinGroup, useMyGroupShares, useRemoveGroupMember } from "@/lib/queries/groups";
 import { usePendingShares } from "@/lib/queries/groupReview";
 import { githubInstallURL } from "@/lib/githubInstall";
 import { isApiErrorStatus } from "@/lib/api";
 import { loginHref } from "@/lib/signIn";
 import { useAuth } from "@/providers/AuthProvider";
+import { useDeclareSignedOutReadable } from "@/components/shell/signedOutDeclaration";
 import {
   collectiveMembers,
   collectiveStats,
@@ -132,6 +133,14 @@ export default function GroupDetailPage({
   // the heading reads the same before and after the read lands.
   const knownName = useKnownCollectiveName(id);
 
+  // Signed out, this page decides whether the visitor may stay: the API's
+  // `can_read` answer to an anonymous read is the decision (a collective that
+  // anyone can read). A missing collective or a failed read sends them to sign
+  // in; nothing is said while the session or the read is still pending.
+  const signedOutAnswer =
+    authLoading || user || collective.isPending ? null : collective.isSuccess ? data?.can_read === true : false;
+  useDeclareSignedOutReadable(signedOutAnswer);
+
   // Pending covers the wait for the session too: the read is not sent until the
   // viewer is known, and "not found" must never show before it has answered.
   if (collective.isPending) return <CollectiveSkeleton crumb={[CRUMB_ROOT]} title={knownName} />;
@@ -247,7 +256,7 @@ export default function GroupDetailPage({
     ) : null,
     offerSignIn && joinable ? (
       <Link key="sign-in" href={signInHere} className="btn btn-primary">
-        <LogIn size={16} aria-hidden="true" /> sign in to join
+        <LogIn size={16} aria-hidden="true" /> {CollectiveHeadLabel.SignInToJoin.wire}
       </Link>
     ) : null,
     // A curated collective takes people only by an owner's invitation, which
@@ -362,7 +371,7 @@ export default function GroupDetailPage({
 
   return (
     <>
-    <OnPage tight testId="collective-page">
+    <OnPage tight testId={CollectivePageTestId.Page.wire}>
       <OnCrumb items={[CRUMB_ROOT, { label: group.name }]} />
       <OnHead
         title={<span className="on-keep-case">{group.name}</span>}

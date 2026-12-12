@@ -28,9 +28,9 @@ export type HiddenSurfacesFixtures = {
 };
 
 const requiredDataAccessCaseNames = [
-  "a-members-only-collective-is-not-offered-public",
-  "a-contributors-collective-is-not-offered-public",
-  "an-already-public-collective-keeps-its-value-and-label",
+  "a-members-only-collective-is-offered-anyone",
+  "a-contributors-collective-is-offered-anyone",
+  "a-public-collective-keeps-its-value-and-label",
 ] as const;
 
 const requiredAttestCaseNames = [
@@ -61,26 +61,14 @@ export function loadHiddenSurfacesFixtures(): HiddenSurfacesFixtures {
         throw new Error(`data access case ${c.name}: ${v} is not a data-access value`);
       }
     }
-    // The rule the control exists to express, derived from the case's own
-    // data: public is listed exactly when the collective already is public,
-    // and the saved value is always one of the options.
-    const listsPublic = c.expectOptions.includes("public");
-    if (listsPublic !== (c.savedDataAccess === "public")) {
-      throw new Error(
-        `data access case ${c.name}: public is offered only to a collective that is already public`,
-      );
+    // The rule the control exists to express: every read policy is offered,
+    // whatever the collective holds today.
+    if (dataAccessValues.some((v) => !c.expectOptions.includes(v))) {
+      throw new Error(`data access case ${c.name}: every read policy, anyone included, is offered`);
     }
     if (!c.expectOptions.includes(c.savedDataAccess)) {
       throw new Error(`data access case ${c.name}: the saved value must be among the options`);
     }
-  }
-  // Both sides of the rule, or a control that always (or never) listed public
-  // would still pass.
-  if (!fixtures.dataAccessCases.some((c) => c.savedDataAccess === "public")) {
-    throw new Error("hidden-surfaces dataAccessCases must hold an already-public collective");
-  }
-  if (!fixtures.dataAccessCases.some((c) => c.savedDataAccess !== "public")) {
-    throw new Error("hidden-surfaces dataAccessCases must hold a collective that is not public");
   }
 
   assertNamesMatch(

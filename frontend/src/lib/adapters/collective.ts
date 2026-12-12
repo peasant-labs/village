@@ -9,6 +9,7 @@
  * nothing: if the server's rule changes, this copy is what has to move with it.
  */
 import type { ComponentProps } from "react";
+import { ReadChoiceLabel } from "@/lib/collectivePolicyLabel";
 import {
   zVillageUpdateGroupRequest,
   type VillageAvailableRepository,
@@ -483,23 +484,23 @@ export function whoCanPublishChoices(linkedOrg: string | null): PolicyCard[] {
 }
 
 /**
- * The read choices. `public` is not offered: publishing is for collectives,
- * and the public commons is hidden. A collective that is already public still
- * sees its own value, so the cards never hide the value it holds.
+ * The read choices, on the wire's `data_access` values. `anyone` opens every
+ * approved transcript of the collective to every reader, signed in or not; the
+ * server decides each read from that value.
  */
-export function whoCanReadChoices(current: string): PolicyCard[] {
-  const choices: PolicyCard[] = [
-    { value: "members_only", label: "members", help: "only members read what is published here." },
+export const WHO_CAN_READ_HELP_ANYONE =
+  "anyone, signed in or not, can read every approved transcript here, including ones already published.";
+
+export function whoCanReadChoices(): PolicyCard[] {
+  return [
+    { value: "members_only", label: ReadChoiceLabel.MembersOnly.wire, help: "only members read what is published here." },
     {
       value: "contributors",
-      label: "members and contributors",
+      label: ReadChoiceLabel.Contributors.wire,
       help: "everyone who publishes here can also read the rest.",
     },
+    { value: "public", label: ReadChoiceLabel.Anyone.wire, help: WHO_CAN_READ_HELP_ANYONE },
   ];
-  if (current === "public") {
-    choices.push({ value: "public", label: "anyone", help: "anyone can read what is published here." });
-  }
-  return choices;
 }
 
 /**

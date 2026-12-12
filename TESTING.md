@@ -523,8 +523,9 @@ required-NAME loader in `frontend/src/test/` and a mounted test in
   site's and is not covered from this repository.
 - `hidden-surfaces.yaml` (`hiddenSurfaces.test.tsx`): controls hidden while
   publishing is for collectives only, on the real routes that drew them. The
-  `public` data-access option is listed only for a collective that is already
-  public, and saving keeps the saved value; the transcript page draws no
+  collective settings page offers every read policy (`anyone` included, since
+  the "anyone can read" decision un-hid it), and saving writes only
+  `data_access`; the transcript page draws no
   `attest` control for a signed-in viewer with a visible org, and does not read
   the orgs at all.
 - `lowercase-chrome.yaml` (`lowercaseChrome.test.tsx`): cases per surface and

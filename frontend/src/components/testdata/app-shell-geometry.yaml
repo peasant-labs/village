@@ -27,3 +27,11 @@ boundedShell:
       properties: { height: 100dvh, min-height: 0px, overflow: hidden }
     - selector: .asb-layout-viewport>.asb-main
       properties: { min-height: 0px, overflow: hidden }
+
+# Pages that scroll in a normal main: they must never be bound to the
+# viewport, or everything below the first screen is clipped. A collective page
+# decides its own signed-out answer like a transcript page, but it does not
+# scroll inside itself.
+unboundedShells:
+  - name: a-collective-page-scrolls-in-a-normal-main
+    pathname: /collectives/geometry-fixture

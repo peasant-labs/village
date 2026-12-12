@@ -5,11 +5,13 @@
  * decides anything, so a change to the server's rule moves this copy with it.
  */
 
+import type { VillageCollectiveDataAccess } from "@peasant-labs/schema";
+
 /** The three ways a collective takes members and transcripts, as the wire names them. */
 export type AcceptanceMode = "open" | "verified_only" | "curated";
 
-/** The two read policies a new collective can be given. `public` is not offered. */
-export type NewCollectiveAccess = "members_only" | "contributors";
+/** The read policies a new collective can be given: the contract's closed set. */
+export type NewCollectiveAccess = VillageCollectiveDataAccess;
 
 /**
  * Who can publish, in the few words a table cell holds.

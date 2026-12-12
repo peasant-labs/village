@@ -13,6 +13,10 @@ import { test, expect } from './lib/fixtures.mjs'
 import { setScenario } from './lib/scenario.mjs'
 import { scanAxe, seriousViolations, expectTheme, expectComputedTokens } from './lib/assertions.mjs'
 import { DISCOVER_COLLECTIVES, JOURNEY_COLLECTIVES } from './lib/collective-fixtures.mjs'
+import { HttpMethod } from '../visual/httpMethod.mjs'
+import { VillageCollectiveAcceptanceMode, VillageCollectiveDataAccess } from '@peasant-labs/schema'
+import { CollectivePolicyLabel, ReadChoiceLabel } from '../../src/lib/collectivePolicyLabel.ts'
+import { NewCollectiveLabel } from '../../src/components/collectives/newCollectiveLabel.ts'
 
 async function still(page, testInfo, name) {
   const path = testInfo.outputPath(`${name}.png`)
@@ -120,5 +124,36 @@ test.describe('discover and new collective', () => {
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
     await expect(page.getByRole('table', { name: 'collectives you belong to' }).getByRole('link', { name: 'Eval Crowd', exact: true })).toBeVisible()
+  })
+
+  test('creates a collective that anyone can read', async ({ page, request, theme }, testInfo) => {
+    const name = 'Open Workshop'
+    await setScenario(request, 'default')
+    await page.goto('/collectives')
+    await expectTheme(page, theme)
+    await page.getByRole('button', { name: NewCollectiveLabel.Open.wire }).click()
+    const dialog = page.getByRole('dialog', { name: NewCollectiveLabel.Open.wire })
+    const next = dialog.getByRole('button', { name: NewCollectiveLabel.Next.wire, exact: true })
+    await dialog.getByRole('textbox', { name: NewCollectiveLabel.Name.wire }).fill(name)
+    await next.click()
+
+    const read = dialog.getByRole('radiogroup', { name: CollectivePolicyLabel.WhoCanRead.wire })
+    await expect(read.getByRole('radio')).toHaveCount(3)
+    const anyone = read.getByRole('radio', { name: ReadChoiceLabel.Anyone.wire })
+    await anyone.click()
+    await expect(anyone).toBeChecked()
+    await expect(read).toContainText('anyone, signed in or not, can read every approved transcript here')
+    await still(page, testInfo, 'new-collective-anyone')
+    await next.click()
+
+    const created = page.waitForResponse((r) => r.request().method() === HttpMethod.Post && r.url().endsWith('/collectives'))
+    await dialog.getByRole('button', { name: NewCollectiveLabel.Create.wire }).click()
+    expect((await created).request().postDataJSON()).toEqual({
+      name,
+      description: '',
+      acceptance_mode: VillageCollectiveAcceptanceMode.Open,
+      data_access: VillageCollectiveDataAccess.Public,
+    })
+    await expect(dialog).toContainText(`${name} is ready`)
   })
 })

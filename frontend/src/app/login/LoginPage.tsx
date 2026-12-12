@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/providers/AuthProvider";
 import { MARKETING_URL, leaveForSignIn, marketingLoginURL } from "@/lib/marketing";
 import { safeNextPath } from "@/lib/signIn";
+import { AppFrameTestId } from "@/components/shell/shellNames";
 
 /**
  * The sign-in page's address, kept for every "sign in" link and bookmark. Signing
@@ -29,7 +30,7 @@ export default function LoginPage({ next: asked }: { next: string | null }) {
   }, [isLoading, isLoggedIn, next, router]);
 
   return (
-    <div className="on-login" data-testid="leaving-for-sign-in">
+    <div className="on-login" data-testid={AppFrameTestId.LeavingForSignIn.wire}>
       {!isLoading && !isLoggedIn && (
         <p className="on-muted" role="status">
           taking you to log in on <a className="on-link" href={destination}>{MARKETING_URL.replace(/^https?:\/\//, "")}</a>

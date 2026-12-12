@@ -35,8 +35,8 @@ export const PROVIDER_PARAM = "provider";
  * The pages served to somebody without a session: the steps of signing in, the
  * privacy notice the log-in popup links to, and the one-click unsubscribe an
  * invitation email links to. The development-only routes are left alone too; a
- * production build answers them 404. A transcript page decides for itself
- * (`isTranscriptPage`). Every other page sends a signed-out visitor to the
+ * production build answers them 404. A transcript page and a collective page
+ * decide for themselves (`pageDecidesSignedOut`). Every other page sends a signed-out visitor to the
  * marketing site's log-in popup.
  */
 const OPEN_SIGNED_OUT = new Set(["/auth/callback", SIGN_IN_START_PATH, "/privacy", "/email/unsubscribe"]);
@@ -55,6 +55,25 @@ export function isOpenSignedOut(pathname: string): boolean {
  */
 export function isTranscriptPage(pathname: string): boolean {
   return /^\/transcripts\/[^/]+$/.test(pathname.replace(/\/+$/, ""));
+}
+
+/**
+ * Whether a page is a collective (`/collectives/<id>`, one segment; never its
+ * settings or other subpages). The API's `can_read` answer to an anonymous read
+ * decides it: a collective that anyone can read opens signed out, and anything
+ * else (not readable, missing, an API failure) is sent to sign in.
+ */
+export function isCollectivePage(pathname: string): boolean {
+  return /^\/collectives\/[^/]+$/.test(pathname.replace(/\/+$/, ""));
+}
+
+/**
+ * Whether a page decides for itself whether a visitor without a session may
+ * stay on it. The app frame takes the page's word for it
+ * (`useDeclareSignedOutReadable`).
+ */
+export function pageDecidesSignedOut(pathname: string): boolean {
+  return isTranscriptPage(pathname) || isCollectivePage(pathname);
 }
 
 /**
