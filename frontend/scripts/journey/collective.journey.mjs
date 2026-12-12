@@ -2,7 +2,8 @@
  *
  * Opens the collectives list (the collectives the viewer belongs to), a
  * collective as its owner, as a member, as the owner of a curated collective
- * with sessions waiting, and as a signed-out reader of a public one, and the
+ * with sessions waiting, as a signed-out reader and a signed-in non-member of
+ * a public one (and one of its transcripts), and the
  * inline repo picker in the repositories tab, all through the real routes
  * against the composed mock's collective fixtures (lib/collective-fixtures.mjs).
  * It asserts roles, names and computed tokens rather than class strings,
@@ -273,25 +274,68 @@ test.describe('collectives', () => {
     await expect(dialog).toHaveCount(0)
   })
 
-  test('sends a signed-out reader of a public collective to the marketing log-in, coming back to it', async ({ page, request }) => {
+  test('opens a public collective and its transcripts to a signed-out reader', async ({ page, request, theme }, testInfo) => {
+    // The mock models the API's read policy for this collective; the server's
+    // own authorization and revocation are proven by the backend suites. This
+    // proves the mounted pages a signed-out reader is served.
     await setScenario(request, 'signed-out-public-collective')
     try {
-      // The app keeps no signed-out view: a page load is served the frame, which
-      // hands the reader to the marketing site's log-in popup once /auth/me
-      // answers, carrying this collective as where to come back to.
       await page.route('https://peasantlabs.org/**', (route) =>
         route.fulfill({ status: 200, contentType: 'text/html', body: '<title>marketing</title>' }),
       )
       await page.goto(`/collectives/${VISITOR.id}`)
-      await expect(page).toHaveURL(`https://peasantlabs.org/?login&next=${encodeURIComponent(`/collectives/${VISITOR.id}`)}`)
-      const destination = new URL(page.url())
-      expect(destination.protocol).toBe('https:')
-      expect(destination.host).toBe('peasantlabs.org')
-      expect(destination.pathname).toBe('/')
-      expect(destination.searchParams.has('login')).toBe(true)
-      expect(destination.searchParams.get('next')).toBe(`/collectives/${VISITOR.id}`)
-      // The collective page never mounts for a reader without a session.
-      await expect(page.getByTestId('collective-page')).toHaveCount(0)
+      await expectTheme(page, theme)
+      await expect(page.getByTestId('collective-page')).toBeVisible()
+      await expect(page.getByRole('heading', { level: 1, name: VISITOR.name })).toBeVisible()
+      await expect(page.getByRole('list', { name: 'how this collective works' })).toContainText('anyone can read')
+      // The public bar, with its way to sign in; joining asks for an account.
+      await expect(page.getByRole('link', { name: 'sign in', exact: true })).toBeVisible()
+      await expect(page.getByRole('link', { name: 'sign in to join' })).toBeVisible()
+      const rows = page.getByRole('table', { name: /^transcripts/ }).locator('tbody tr a.is-title')
+      await expect(rows).toHaveCount(3)
+      await expect(page).toHaveURL(new RegExp(`/collectives/${VISITOR.id}$`))
+      await still(page, testInfo, 'public-collective-signed-out')
+      await record(page, testInfo, page.getByRole('main'), 'public-collective-signed-out')
+
+      const title = (await rows.first().textContent()).trim()
+      await rows.first().click()
+      await expect(page).toHaveURL(/\/transcripts\/[^/?]+(\?.*)?$/)
+      await expect(page.getByRole('heading', { level: 1 })).toContainText(title)
+      await expect(page.getByTestId('leaving-for-sign-in')).toHaveCount(0)
+      await expect(page.getByRole('link', { name: 'sign in', exact: true })).toBeVisible()
+      await still(page, testInfo, 'public-collective-transcript-signed-out')
+
+      // Loaded fresh, the transcript page is served and stays open too.
+      await page.reload()
+      await expect(page.getByRole('heading', { level: 1 })).toContainText(title)
+      await expect(page.getByTestId('leaving-for-sign-in')).toHaveCount(0)
+
+      // The collective's settings stay behind sign-in.
+      await page.goto(`/collectives/${VISITOR.id}/settings`)
+      await expect(page).toHaveURL(
+        `https://peasantlabs.org/?login&next=${encodeURIComponent(`/collectives/${VISITOR.id}/settings`)}`,
+      )
+    } finally {
+      await setScenario(request, 'default')
+    }
+  })
+
+  test('opens a public collective to a signed-in non-member', async ({ page, request, theme }, testInfo) => {
+    await setScenario(request, 'public-collective-nonmember')
+    try {
+      await page.goto(`/collectives/${VISITOR.id}`)
+      await expectTheme(page, theme)
+      await expect(page.getByRole('list', { name: 'how this collective works' })).toContainText('anyone can read')
+      await expect(page.getByRole('list', { name: 'how this collective works' })).toContainText('you are not a member')
+      const rows = page.getByRole('table', { name: /^transcripts/ }).locator('tbody tr a.is-title')
+      await expect(rows).toHaveCount(3)
+      await still(page, testInfo, 'public-collective-nonmember')
+      await record(page, testInfo, page.getByRole('main'), 'public-collective-nonmember')
+
+      const title = (await rows.first().textContent()).trim()
+      await rows.first().click()
+      await expect(page.getByRole('heading', { level: 1 })).toContainText(title)
+      await still(page, testInfo, 'public-collective-transcript-nonmember')
     } finally {
       await setScenario(request, 'default')
     }

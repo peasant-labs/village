@@ -56,6 +56,7 @@ import { handleProjectRequest } from './lib/project-fixtures.mjs'
 import {
   applyCollectivePageScenario,
   handleCollectivePageRequest,
+  handleCollectiveTranscriptRequest,
   handleCollectiveRequest,
   handleNewCollectiveRequest,
   resetCollectiveWorld,
@@ -217,6 +218,9 @@ const server = createServer(async (req, res) => {
   // Retained contribution withdrawals belong to the collective fixture,
   // before the generic transcript proxy claims that route.
   if (handleCollectivePageRequest(req, res)) return
+  // A transcript of a collective that anyone can read answers here, before
+  // the generic transcript proxy, which knows no collective.
+  if (handleCollectiveTranscriptRequest(req, res, proxyToTranscript)) return
   if (handleCollectiveRequest(req, res)) return
 
   // The pull request fixture owns its pull request and the reads of its own

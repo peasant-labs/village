@@ -121,4 +121,28 @@ test.describe('discover and new collective', () => {
     await expect(dialog).toHaveCount(0)
     await expect(page.getByRole('table', { name: 'collectives you belong to' }).getByRole('link', { name: 'Eval Crowd', exact: true })).toBeVisible()
   })
+
+  test('creates a collective that anyone can read', async ({ page, request, theme }, testInfo) => {
+    await setScenario(request, 'default')
+    await page.goto('/collectives')
+    await expectTheme(page, theme)
+    await page.getByRole('button', { name: 'new collective' }).click()
+    const dialog = page.getByRole('dialog', { name: 'new collective' })
+    await dialog.getByRole('textbox', { name: 'name' }).fill('Open Workshop')
+    await dialog.getByRole('button', { name: 'next', exact: true }).click()
+
+    const read = dialog.getByRole('radiogroup', { name: 'who can read' })
+    await expect(read.getByRole('radio')).toHaveCount(3)
+    const anyone = read.getByRole('radio', { name: 'anyone' })
+    await anyone.click()
+    await expect(anyone).toBeChecked()
+    await expect(read).toContainText('anyone, signed in or not, can read every approved transcript here')
+    await still(page, testInfo, 'new-collective-anyone')
+    await dialog.getByRole('button', { name: 'next', exact: true }).click()
+
+    const created = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/collectives'))
+    await dialog.getByRole('button', { name: 'create collective' }).click()
+    expect((await created).request().postDataJSON()).toEqual({ name: 'Open Workshop', description: '', acceptance_mode: 'open', data_access: 'public' })
+    await expect(dialog.getByRole('heading', { name: 'Open Workshop is ready' })).toBeVisible()
+  })
 })
