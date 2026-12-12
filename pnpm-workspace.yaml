@@ -26,3 +26,14 @@ minimumReleaseAge: 4320
 minimumReleaseAgeExclude:
   - '@peasant-labs/*'
   - 'eslint-plugin-unstring'
+# Security floors for transitive packages whose parents' locked resolutions kept a
+# vulnerable version that a targeted `pnpm update --depth Infinity` does not
+# re-resolve. Each selector matches only the vulnerable range named in the GitHub
+# advisory and lifts it to the first fixed release in the same major. Remove an
+# entry once no resolved parent can reach the vulnerable range.
+overrides:
+  'nanoid@<3.3.18': '^3.3.18'
+  'source-map-js@<1.2.2': '^1.2.2'
+  'vite@>=8.2.0 <8.2.4': '^8.2.4'
+  'browserslist@<4.28.7': '^4.28.7'
+  'baseline-browser-mapping@<2.11.0': '^2.11.0'
