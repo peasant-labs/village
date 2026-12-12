@@ -36,6 +36,9 @@ import (
 //go:embed testdata/collective-transcript-order.yaml
 var collectiveTranscriptOrderYAML []byte
 
+// collectiveTranscriptOrderFixture names the embedded fixture in error messages.
+const collectiveTranscriptOrderFixture = "testdata/collective-transcript-order.yaml"
+
 type collectiveOrderAttempt struct {
 	Status  string `yaml:"status"`
 	DaysAgo int    `yaml:"daysAgo"`
@@ -73,7 +76,7 @@ func loadCollectiveOrderCases(t *testing.T) []collectiveOrderCase {
 	t.Helper()
 	cases, err := decodeFixtureRows[collectiveOrderCase](collectiveTranscriptOrderYAML)
 	if err != nil {
-		t.Fatalf("load testdata/collective-transcript-order.yaml: %v", err)
+		t.Fatalf("load %s: %v", collectiveTranscriptOrderFixture, err)
 	}
 	present := map[string]bool{}
 	for _, c := range cases {
@@ -95,7 +98,7 @@ func loadCollectiveOrderCases(t *testing.T) []collectiveOrderCase {
 	}
 	for _, name := range requiredCollectiveOrderCases {
 		if !present[name] {
-			t.Fatalf("testdata/collective-transcript-order.yaml no longer contains case %q; restore it", name)
+			t.Fatalf("%s no longer contains case %q; restore it", collectiveTranscriptOrderFixture, name)
 		}
 	}
 	return cases

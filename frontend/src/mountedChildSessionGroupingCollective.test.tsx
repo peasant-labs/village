@@ -352,7 +352,11 @@ describe("a collective's contributions read a started session under the session 
 
 /** The transcripts table the collective page shows first. */
 function transcriptsTable(): HTMLElement {
-  return screen.getByRole("table", { name: /transcripts/ });
+  // The page draws exactly one collective transcripts table; read it by its
+  // structure so the query does not restate the caption copy.
+  const tables = document.querySelectorAll<HTMLElement>("table.on-ctable");
+  expect(tables).toHaveLength(1);
+  return tables[0]!;
 }
 
 /** The pager's range line under the transcripts table. */
