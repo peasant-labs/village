@@ -48,7 +48,7 @@
     "shoot:profile-prompt-settings": "node scripts/visual/profile-prompt-settings-shoot.mjs"
   },
   "dependencies": {
-    "@peasant-labs/fairtrade": "0.7.9",
+    "@peasant-labs/fairtrade": "0.8.0",
     "@peasant-labs/schema": "0.71.1",
     "@tanstack/react-query": "^5.90.21",
     "@tanstack/react-table": "^8.21.3",
@@ -84,7 +84,7 @@
     "puppeteer-core": "^25.2.1",
     "tailwindcss": "^4",
     "typescript": "^5",
-    "typescript-eslint": "8.56.1",
+    "typescript-eslint": "8.75.0",
     "vitest": "^4.1.12",
     "yaml": "^2.9.0"
   }
