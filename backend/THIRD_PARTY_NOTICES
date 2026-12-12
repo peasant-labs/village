@@ -13,7 +13,7 @@ This file covers the backend Go modules only. The frontend serves an npm bundle
 whose notices are tracked separately.
 
 ================================================================================
-Module: github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream@v1.7.4
+Module: github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream@v1.7.8
 File:   LICENSE.txt
 ================================================================================
 
@@ -845,7 +845,7 @@ File:   LICENSE.txt
    limitations under the License.
 
 ================================================================================
-Module: github.com/aws/aws-sdk-go-v2/internal/configsources@v1.4.17
+Module: github.com/aws/aws-sdk-go-v2/internal/configsources@v1.4.21
 File:   LICENSE.txt
 ================================================================================
 
@@ -1053,7 +1053,7 @@ File:   LICENSE.txt
    limitations under the License.
 
 ================================================================================
-Module: github.com/aws/aws-sdk-go-v2/internal/endpoints/v2@v2.7.17
+Module: github.com/aws/aws-sdk-go-v2/internal/endpoints/v2@v2.7.21
 File:   LICENSE.txt
 ================================================================================
 
@@ -1469,7 +1469,7 @@ File:   LICENSE.txt
    limitations under the License.
 
 ================================================================================
-Module: github.com/aws/aws-sdk-go-v2/internal/v4a@v1.4.17
+Module: github.com/aws/aws-sdk-go-v2/internal/v4a@v1.4.22
 File:   LICENSE.txt
 ================================================================================
 
@@ -1677,7 +1677,7 @@ File:   LICENSE.txt
    limitations under the License.
 
 ================================================================================
-Module: github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding@v1.13.4
+Module: github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding@v1.13.7
 File:   LICENSE.txt
 ================================================================================
 
@@ -1885,7 +1885,7 @@ File:   LICENSE.txt
    limitations under the License.
 
 ================================================================================
-Module: github.com/aws/aws-sdk-go-v2/service/internal/checksum@v1.9.8
+Module: github.com/aws/aws-sdk-go-v2/service/internal/checksum@v1.9.13
 File:   LICENSE.txt
 ================================================================================
 
@@ -2093,7 +2093,7 @@ File:   LICENSE.txt
    limitations under the License.
 
 ================================================================================
-Module: github.com/aws/aws-sdk-go-v2/service/internal/presigned-url@v1.13.17
+Module: github.com/aws/aws-sdk-go-v2/service/internal/presigned-url@v1.13.21
 File:   LICENSE.txt
 ================================================================================
 
@@ -2301,7 +2301,7 @@ File:   LICENSE.txt
    limitations under the License.
 
 ================================================================================
-Module: github.com/aws/aws-sdk-go-v2/service/internal/s3shared@v1.19.17
+Module: github.com/aws/aws-sdk-go-v2/service/internal/s3shared@v1.19.21
 File:   LICENSE.txt
 ================================================================================
 
@@ -2509,7 +2509,7 @@ File:   LICENSE.txt
    limitations under the License.
 
 ================================================================================
-Module: github.com/aws/aws-sdk-go-v2/service/s3@v1.96.0
+Module: github.com/aws/aws-sdk-go-v2/service/s3@v1.97.3
 File:   LICENSE.txt
 ================================================================================
 
@@ -3549,7 +3549,7 @@ File:   LICENSE.txt
    limitations under the License.
 
 ================================================================================
-Module: github.com/aws/aws-sdk-go-v2@v1.41.1
+Module: github.com/aws/aws-sdk-go-v2@v1.41.5
 File:   LICENSE.txt
 ================================================================================
 
@@ -3757,7 +3757,7 @@ File:   LICENSE.txt
    limitations under the License.
 
 ================================================================================
-Module: github.com/aws/aws-sdk-go-v2@v1.41.1
+Module: github.com/aws/aws-sdk-go-v2@v1.41.5
 File:   NOTICE.txt
 ================================================================================
 
@@ -3766,7 +3766,7 @@ Copyright 2015 Amazon.com, Inc. or its affiliates. All Rights Reserved.
 Copyright 2014-2015 Stripe, Inc.
 
 ================================================================================
-Module: github.com/aws/smithy-go@v1.24.0
+Module: github.com/aws/smithy-go@v1.24.2
 File:   LICENSE
 ================================================================================
 
@@ -3947,7 +3947,7 @@ File:   LICENSE
       of your accepting any such warranty or additional liability.
 
 ================================================================================
-Module: github.com/aws/smithy-go@v1.24.0
+Module: github.com/aws/smithy-go@v1.24.2
 File:   NOTICE
 ================================================================================
 
