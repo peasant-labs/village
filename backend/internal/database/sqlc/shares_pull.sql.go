@@ -25,6 +25,8 @@ WHERE ts.transcript_id = $1 AND ts.status = 'approved'
 // Direct reads and pulls check member grants only against APPROVED shares.
 // Pending/rejected submissions grant no member access; the web read separately
 // permits collective owners to preview submissions awaiting their review.
+// Web reads also admit any reader, signed in or not, through an approved share
+// to a collective whose data_access is public; pulls do not.
 func (q *Queries) ListApprovedTranscriptShareGroups(ctx context.Context, transcriptID pgtype.UUID) ([]pgtype.UUID, error) {
 	rows, err := q.db.Query(ctx, listApprovedTranscriptShareGroups, transcriptID)
 	if err != nil {

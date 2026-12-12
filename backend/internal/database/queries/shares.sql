@@ -43,6 +43,10 @@ WHERE ts.transcript_id = $1;
 -- without colliding with this file's generated shares.sql.go.
 
 -- name: ListGroupTranscripts :many
+-- A collective's list and its aggregates (GetGroupTranscriptStats,
+-- ListGroupModelBreakdown, ListGroupContributors) count only public and shared
+-- transcripts, for every viewer: a private row with an approved share cannot be
+-- read through the collective, so it is neither listed nor counted.
 SELECT t.id, t.owner_id, t.local_id, t.title, t.description, t.visibility,
        t.model_provider, t.model_name, t.harness_version, t.session_start, t.session_end,
        t.turn_count, t.token_count, t.blob_key, t.blob_size_bytes, t.schema_version,
@@ -67,6 +71,7 @@ SELECT t.id, t.owner_id, t.local_id, t.title, t.description, t.visibility,
 FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
 WHERE ts.group_id = $1 AND ts.status = 'approved'
+  AND t.visibility IN ('public', 'shared')
 ORDER BY t.published_at DESC
 LIMIT $2 OFFSET $3;
 
@@ -226,13 +231,15 @@ SELECT
   COALESCE(SUM(COALESCE(t.tokens_in, 0) + COALESCE(t.tokens_out, 0)), 0)::bigint AS total_tokens
 FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
-WHERE ts.group_id = $1 AND ts.status = 'approved';
+WHERE ts.group_id = $1 AND ts.status = 'approved'
+  AND t.visibility IN ('public', 'shared');
 
 -- name: ListGroupModelBreakdown :many
 SELECT t.model_provider, COUNT(*)::int AS transcript_count
 FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
 WHERE ts.group_id = $1 AND ts.status = 'approved'
+  AND t.visibility IN ('public', 'shared')
 GROUP BY t.model_provider
 ORDER BY transcript_count DESC;
 
@@ -242,6 +249,7 @@ FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
 JOIN users u ON t.owner_id = u.id
 WHERE ts.group_id = $1 AND ts.status = 'approved'
+  AND t.visibility IN ('public', 'shared')
   -- Listed to the collective's owners and to the person themselves when not
   -- discoverable; a person always sees their own row.
   AND (u.is_discoverable = TRUE OR @viewer_is_owner::boolean OR u.id = sqlc.narg(viewer_id)::uuid)

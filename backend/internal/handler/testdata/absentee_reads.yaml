@@ -17,6 +17,11 @@ cases:
   - name: pull-retracted-stays-404
   - name: pull-unavailable-stays-404
   - name: pull-list-omits-unavailable
+  # A retracted shared transcript whose recorded audience includes a collective
+  # that now lets anyone read answers a signed-out visitor 410, as a retracted
+  # public transcript does; a members-only audience keeps the 404.
+  - name: read-retracted-shared-public-collective-anonymous-410
+  - name: read-retracted-shared-members-only-anonymous-404
 content_routes:
   - {method: GET, suffix: /content}
   - {method: GET, suffix: "/segments?v=2"}

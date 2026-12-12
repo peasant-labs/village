@@ -1,7 +1,8 @@
 # Row audience facts -> the audience kinds some viewer reaches the row through,
 # as the census counts them. `member_roles` are the roles of non-owner members
 # of collectives holding an approved share; the contributors read rule decides
-# which of them read. Every member of the closed audience set must appear in
+# which of them read. `public_collective` says an approved share's collective
+# has data_access public, which grants every reader of a shared row. Every member of the closed audience set must appear in
 # some case's kinds.
 - name: audience-public-row-anonymous-and-owner
   public: true
@@ -29,3 +30,14 @@
 - name: audience-approved-share-on-private-row-grants-no-member
   member_roles: [member]
   kinds: [owner]
+- name: audience-shared-row-in-public-collective
+  shared: true
+  public_collective: true
+  kinds: [owner, collective-public]
+- name: audience-private-row-in-public-collective-grants-nothing
+  public_collective: true
+  kinds: [owner]
+- name: audience-public-row-in-public-collective-stays-public
+  public: true
+  public_collective: true
+  kinds: [public, owner]

@@ -1,0 +1,89 @@
+# Reads of a transcript through a collective whose data_access is public.
+#
+# An approved share of a shared transcript to a public collective lets anyone
+# read it, signed in or not. Everything else keeps its answer, including the
+# nondisclosing 404 that equals a missing id byte for byte. The driver is
+# public_collective_reads_integration_test.go; its required-name manifest
+# equals the case names below.
+#
+# read_routes are every web transcript read, read as the case viewer. A case
+# with `routes: all` reads every one; other cases read core_routes only.
+# pull_routes are the pull policy, which this grant does not change.
+# list_routes are the collective's own list surfaces, read as the case viewer.
+#
+# Case fields:
+#   family      read (default) | pull | list | pending-list
+#   collectives each is created by the collective owner and holds one share
+#               attempt of the subject with the given status
+#   visibility  the subject transcript's visibility
+#   viewer      anonymous | nonmember | pending-member | member | collective-owner
+#   steps       patch-data-access-members-only (the real PATCH as the
+#               collective owner) | attach-pull-request (a public repository
+#               pull request bound to the subject in the first collective)
+#   extra_rows  more transcripts with an approved share to the first collective
+#   expect      read and pull families: ok | not_found
+#   expect_list list families: rows (subject, extra-0, ...), count
+#               (stats.total_transcripts) and pull_request_count; the models
+#               and contributors aggregates must count exactly the listed rows
+#               whenever the viewer can read the list
+read_routes:
+  - {method: GET, suffix: ""}
+  - {method: GET, suffix: /content}
+  - {method: GET, suffix: "/segments?v=2"}
+  - {method: GET, suffix: "/segments/0?v=2"}
+  - {method: GET, suffix: "/window?v=2"}
+  - {method: GET, suffix: /header}
+  - {method: POST, suffix: /segments/locate}
+  - {method: GET, suffix: /attestations}
+  - {method: GET, suffix: /annotations}
+  - {method: GET, suffix: /commits}
+  - {method: GET, suffix: /collectives}
+  - {method: GET, suffix: /pulls}
+core_routes: ["", /content]
+pull_routes:
+  - {method: GET, suffix: ""}
+  - {method: GET, suffix: /content}
+list_routes: ["", "?view=grouped"]
+cases:
+  # transcript reads
+  - {name: public-approved-anonymous-reads, routes: all, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: anonymous, expect: ok}
+  - {name: public-approved-nonmember-reads, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: nonmember, expect: ok}
+  - {name: public-approved-pending-member-reads, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: pending-member, expect: ok}
+  - {name: public-pending-anonymous-404, collectives: [{data_access: public, share: pending}], visibility: shared, viewer: anonymous, expect: not_found}
+  - {name: public-rejected-nonmember-404, collectives: [{data_access: public, share: rejected}], visibility: shared, viewer: nonmember, expect: not_found}
+  # A withdrawn share is a latest attempt of status retracted.
+  - {name: public-withdrawn-anonymous-404, collectives: [{data_access: public, share: retracted}], visibility: shared, viewer: anonymous, expect: not_found}
+  - {name: public-approved-private-row-anonymous-404, collectives: [{data_access: public, share: approved}], visibility: private, viewer: anonymous, expect: not_found}
+  - {name: members-only-approved-anonymous-404, routes: all, collectives: [{data_access: members_only, share: approved}], visibility: shared, viewer: anonymous, expect: not_found}
+  - {name: members-only-approved-nonmember-404, collectives: [{data_access: members_only, share: approved}], visibility: shared, viewer: nonmember, expect: not_found}
+  - {name: contributors-approved-anonymous-404, collectives: [{data_access: contributors, share: approved}], visibility: shared, viewer: anonymous, expect: not_found}
+  - {name: contributors-approved-nonmember-404, collectives: [{data_access: contributors, share: approved}], visibility: shared, viewer: nonmember, expect: not_found}
+  - {name: members-only-approved-member-still-reads, collectives: [{data_access: members_only, share: approved}], visibility: shared, viewer: member, expect: ok}
+  - {name: one-public-of-two-collectives-anonymous-reads, collectives: [{data_access: members_only, share: approved}, {data_access: public, share: approved}], visibility: shared, viewer: anonymous, expect: ok}
+  - {name: public-flipped-back-revokes-anonymous, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: anonymous, steps: [patch-data-access-members-only], expect: not_found}
+  - {name: public-flipped-back-revokes-nonmember, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: nonmember, steps: [patch-data-access-members-only], expect: not_found}
+  # A share the collective owner revoked grants nothing.
+  - {name: public-revoked-anonymous-404, collectives: [{data_access: public, share: revoked}], visibility: shared, viewer: anonymous, expect: not_found}
+  - {name: public-approved-nonmember-pull-404, family: pull, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: nonmember, expect: not_found}
+  # collective list surfaces
+  - {name: public-list-anonymous-lists-shared-row, family: list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: anonymous, expect_list: {rows: [subject], count: 1}}
+  - {name: public-list-nonmember-lists-shared-row, family: list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: nonmember, expect_list: {rows: [subject], count: 1}}
+  - {name: public-list-anonymous-excludes-private-row, family: list, collectives: [{data_access: public, share: approved}], visibility: private, viewer: anonymous, expect_list: {rows: [], count: 0}}
+  - {name: public-list-nonmember-excludes-private-row, family: list, collectives: [{data_access: public, share: approved}], visibility: private, viewer: nonmember, expect_list: {rows: [], count: 0}}
+  - {name: members-only-list-member-excludes-private-row, family: list, collectives: [{data_access: members_only, share: approved}], visibility: private, viewer: member, expect_list: {rows: [], count: 0}}
+  - {name: members-only-list-collective-owner-excludes-private-row, family: list, collectives: [{data_access: members_only, share: approved}], visibility: private, viewer: collective-owner, expect_list: {rows: [], count: 0}}
+  - {name: public-list-anonymous-excludes-pending-row, family: list, collectives: [{data_access: public, share: pending}], visibility: shared, viewer: anonymous, expect_list: {rows: [], count: 0}}
+  # Stats are served to every viewer and rows only to a reader; this is the
+  # existing behavior, recorded here, not changed.
+  - {name: members-only-list-anonymous-lists-nothing, family: list, collectives: [{data_access: members_only, share: approved}], visibility: shared, viewer: anonymous, expect_list: {rows: [], count: 1}}
+  - {name: public-list-anonymous-with-attached-pull-request, family: list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: anonymous, steps: [attach-pull-request], expect_list: {rows: [subject], count: 1, pull_request_count: 1}}
+  - {name: public-list-anonymous-private-row-pull-request-not-counted, family: list, collectives: [{data_access: public, share: approved}], visibility: private, viewer: anonymous, steps: [attach-pull-request], expect_list: {rows: [], count: 0, pull_request_count: 0}}
+  # One shared and one private row in the same collective: only the shared row
+  # is listed and every aggregate counts exactly that row.
+  - {name: public-list-anonymous-lists-shared-row-beside-private-row, family: list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: anonymous, extra_rows: [{visibility: private}], expect_list: {rows: [subject], count: 1}}
+  # The owner's pending review still lists a private submission.
+  - {name: pending-review-collective-owner-keeps-private-row, family: pending-list, collectives: [{data_access: public, share: pending}], visibility: private, viewer: collective-owner, expect_list: {rows: [subject]}}
+  # Narrowing the collective also closes its list: stats stay served, rows go.
+  - {name: public-list-flipped-back-revokes-anonymous, family: list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: anonymous, steps: [patch-data-access-members-only], expect_list: {rows: [], count: 1}}
+  - {name: public-list-flipped-back-revokes-nonmember, family: list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: nonmember, steps: [patch-data-access-members-only], expect_list: {rows: [], count: 1}}
+  - {name: contributors-list-anonymous-lists-nothing, family: list, collectives: [{data_access: contributors, share: approved}], visibility: shared, viewer: anonymous, expect_list: {rows: [], count: 1}}

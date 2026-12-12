@@ -25,6 +25,8 @@ type associationReadErrorCase struct {
 	Query      string `yaml:"query"`
 	Route      string `yaml:"route"`
 	Visibility string `yaml:"visibility"`
+	// DataAccess is the collective's data_access for the case; empty means public.
+	DataAccess string `yaml:"data_access"`
 }
 
 // Only the failing database boundary is injected. All other queries, grants and
@@ -47,6 +49,12 @@ func (q failingAssociationQueries) GetGroupMember(ctx context.Context, arg sqlc.
 		return sqlc.GroupMember{}, errAssociationLookup
 	}
 	return q.Querier.GetGroupMember(ctx, arg)
+}
+func (q failingAssociationQueries) GetGroupByID(ctx context.Context, id pgtype.UUID) (sqlc.Group, error) {
+	if q.query == "grant-collective" {
+		return sqlc.Group{}, errAssociationLookup
+	}
+	return q.Querier.GetGroupByID(ctx, id)
 }
 func (q failingAssociationQueries) ListGroupOwnersForTranscript(ctx context.Context, id pgtype.UUID) ([]pgtype.UUID, error) {
 	if q.query == "grant-owners" {
@@ -93,17 +101,18 @@ func TestAssociationReadErrorsAreNotEmptySnapshots(t *testing.T) {
 		t.Fatal(err)
 	}
 	required := map[string]bool{
-		"detail-share-read-failure-not-empty":                  false,
-		"detail-enriched-read-failure-not-empty":               false,
-		"detail-disclosure-read-failure-not-empty":             false,
-		"dedicated-disclosure-read-failure-not-empty":          false,
-		"organization-linked-collectives-failure-not-empty":    false,
-		"dedicated-transcript-read-failure-not-known-negative": false,
-		"detail-transcript-read-failure-not-known-negative":    false,
-		"dedicated-grant-group-failure-not-known-negative":     false,
-		"detail-grant-group-failure-not-known-negative":        false,
-		"dedicated-grant-member-failure-not-known-negative":    false,
-		"dedicated-review-grant-failure-not-known-negative":    false,
+		"detail-share-read-failure-not-empty":                   false,
+		"detail-enriched-read-failure-not-empty":                false,
+		"detail-disclosure-read-failure-not-empty":              false,
+		"dedicated-disclosure-read-failure-not-empty":           false,
+		"organization-linked-collectives-failure-not-empty":     false,
+		"dedicated-transcript-read-failure-not-known-negative":  false,
+		"detail-transcript-read-failure-not-known-negative":     false,
+		"dedicated-grant-group-failure-not-known-negative":      false,
+		"detail-grant-group-failure-not-known-negative":         false,
+		"dedicated-grant-member-failure-not-known-negative":     false,
+		"dedicated-review-grant-failure-not-known-negative":     false,
+		"dedicated-grant-collective-failure-not-known-negative": false,
 	}
 	for _, c := range cases {
 		if required[c.Name] {
@@ -133,6 +142,13 @@ func TestAssociationReadErrorsAreNotEmptySnapshots(t *testing.T) {
 			visibility := c.Visibility
 			if visibility == "" {
 				visibility = "public"
+			}
+			dataAccess := c.DataAccess
+			if dataAccess == "" {
+				dataAccess = "public"
+			}
+			if _, err := pool.Exec(ctx, "UPDATE groups SET data_access=$2 WHERE id=$1", world.group, dataAccess); err != nil {
+				t.Fatal(err)
 			}
 			execAsSystem(t, ctx, pool, "UPDATE transcripts SET visibility=$2 WHERE id=$1", world.transcripts[0], visibility)
 			h := New(&config.Config{}, pool, nil)

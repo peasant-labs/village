@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/peasant-labs/schema"
 	"github.com/peasant-labs/village/backend/internal/contentstate"
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 )
@@ -42,9 +43,6 @@ func (h *Handler) retractedTranscriptVisible(ctx context.Context, id pgtype.UUID
 	case dbVisibilityPublic:
 		return true, nil
 	case dbVisibilityShared:
-		if user == nil {
-			return false, nil
-		}
 		groups, err := h.queries.ListRetractionAudiences(ctx, id)
 		if err != nil {
 			return false, err
@@ -55,8 +53,25 @@ func (h *Handler) retractedTranscriptVisible(ctx context.Context, id pgtype.UUID
 	}
 }
 
+// canReadTranscriptGroups reports whether the viewer (nil when signed out)
+// reads a transcript through one of the given collectives. A collective whose
+// data_access is public grants every reader; otherwise an accepted member with
+// the contributors read role reads.
 func (h *Handler) canReadTranscriptGroups(ctx context.Context, user *AuthUser, groups []pgtype.UUID) (bool, error) {
 	for _, groupID := range groups {
+		group, err := h.queries.GetGroupByID(ctx, groupID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue // deleted between the two reads: grants nothing
+		}
+		if err != nil {
+			return false, err
+		}
+		if collectiveGrantsEveryReader(group.DataAccess) {
+			return true, nil
+		}
+		if user == nil {
+			continue
+		}
 		member, err := h.queries.GetGroupMember(ctx, sqlc.GetGroupMemberParams{GroupID: groupID, UserID: user.PgID()})
 		if err == nil && canReadData(member.Role, "contributors") {
 			return true, nil
@@ -66,4 +81,10 @@ func (h *Handler) canReadTranscriptGroups(ctx context.Context, user *AuthUser, g
 		}
 	}
 	return false, nil
+}
+
+// collectiveGrantsEveryReader is the one place a collective policy opens its
+// approved transcripts to readers who are not members, signed in or not.
+func collectiveGrantsEveryReader(dataAccess string) bool {
+	return dataAccess == string(schema.VillageCollectiveDataAccessPublic)
 }

@@ -273,8 +273,8 @@ func build(cfg *config.Config, pool *pgxpool.Pool, blobs storage.TranscriptBlobS
 		// owns or that are group-shared with it. Deliberately separate from the web
 		// read endpoints above
 		// (canViewTranscript) so the web policy stays untouched and the pull policy
-		// (canPullTranscript — own + group-shared; public + collective-preview
-		// EXCLUDED) can diverge. AuthRequired on ALL four routes; every
+		// (canPullTranscript — own + group-shared; public, collective-preview and
+		// public-collective reads EXCLUDED) can diverge. AuthRequired on ALL four routes; every
 		// not-pullable outcome is 404 (never 403) so existence never leaks.
 		r.With(h.AuthRequired).Get(handler.MountPattern(schemaRoute.VillageListPullableTranscripts), h.ListPullableTranscripts)
 		// Batch currency probe (skip-gate): transcript_id-keyed, pull-scoped

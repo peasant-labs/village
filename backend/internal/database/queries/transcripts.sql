@@ -477,14 +477,21 @@ WHERE (@project_pattern::text = '' OR t.project_name ILIKE @project_pattern::tex
 -- statement: public; or the viewer owns it; or it is collective-shared with an
 -- approved share to a collective where the viewer holds an accepted role
 -- (owner, member, contributor); or the viewer owns a collective holding any
--- share of it (the review preview). A test holds the two equal per viewer and
--- transcript. A NULL viewer reads public transcripts only.
+-- share of it (the review preview); or, for any viewer including a NULL one,
+-- it is collective-shared with an approved share to a collective whose
+-- data_access is public. A test holds the two equal per viewer and transcript.
 SELECT t.id
 FROM transcripts t
 WHERE t.id = ANY(@transcript_ids::uuid[])
   AND (
         t.visibility = 'public'
         OR t.owner_id = sqlc.narg(viewer_id)::uuid
+        OR (t.visibility = 'shared' AND EXISTS (
+            SELECT 1 FROM transcript_shares ts
+            JOIN groups g ON g.id = ts.group_id
+            WHERE ts.transcript_id = t.id AND ts.status = 'approved'
+              AND g.data_access = 'public'
+        ))
         OR (t.visibility = 'shared' AND EXISTS (
             SELECT 1 FROM transcript_shares ts
             JOIN group_members gm ON gm.group_id = ts.group_id
