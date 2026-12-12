@@ -9,7 +9,7 @@ import OnlineSidebar from "@/components/shell/OnlineSidebar";
 import PublicTopBar from "@/components/shell/PublicTopBar";
 import { AppFrameTestId } from "@/components/shell/shellNames";
 import { SignedOutDeclarationContext, type SignedOutDeclaration } from "@/components/shell/signedOutDeclaration";
-import { LOGIN_PATH, SIGN_IN_START_PATH, isOpenSignedOut, pageDecidesSignedOut, returnAddressFor } from "@/lib/signIn";
+import { LOGIN_PATH, SIGN_IN_START_PATH, isOpenSignedOut, isTranscriptPage, pageDecidesSignedOut, returnAddressFor } from "@/lib/signIn";
 import { MARKETING_URL, leaveForSignIn, reloadPage } from "@/lib/marketing";
 import { clearAuthTokenCookie, hasAuthTokenCookie } from "@/lib/api";
 
@@ -103,6 +103,10 @@ export default function AppFrame({ children }: { children: ReactNode }) {
     return <main id="main">{children}</main>;
   }
 
+  // Only the transcript viewer scrolls inside itself, so only it binds the
+  // shell to the viewport. A collective page decides its signed-out answer but
+  // scrolls in a normal main, signed in or not.
+  const boundsToViewport = isTranscriptPage(pathname);
   const page = (
     <SignedOutDeclarationContext.Provider value={setDeclared}>{children}</SignedOutDeclarationContext.Provider>
   );
@@ -111,21 +115,21 @@ export default function AppFrame({ children }: { children: ReactNode }) {
     return (
       <AppSidebarLayout
         className="on-shell"
-        viewport={pageDecides}
-        mainAs={pageDecides ? "main" : undefined}
-        mainId={pageDecides ? "main" : undefined}
+        viewport={boundsToViewport}
+        mainAs={boundsToViewport ? "main" : undefined}
+        mainId={boundsToViewport ? "main" : undefined}
         sidebar={
           <Suspense>
             <OnlineSidebar user={isLoggedIn ? user : null} />
           </Suspense>
         }
       >
-        {pageDecides ? page : <main id="main">{page}</main>}
+        {boundsToViewport ? page : <main id="main">{page}</main>}
       </AppSidebarLayout>
     );
   }
 
-  if (pageDecides) {
+  if (boundsToViewport) {
     return (
       <AppSidebarLayout sidebar={null} viewport mainAs="main" mainId="main" topBar={
         <Suspense><PublicTopBar offerSignIn={!isLoading && !isLoggedIn} /></Suspense>
