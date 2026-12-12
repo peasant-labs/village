@@ -595,7 +595,7 @@ cases:
         children: [wire-the-retry]
 
   - name: a-collectives-contributions-read-a-started-session-under-its-starter
-    surfaces: [collective-browse, collective-repos]
+    surfaces: [collective-browse, collective-repos, collective-table]
     absentParentCause: none
     rows:
       - name: ship-the-parser
@@ -629,7 +629,7 @@ cases:
   # at. The contribution keeps its ordinary row; removing it would take a
   # transcript the reader can open out of the collective they are browsing.
   - name: a-collective-row-naming-a-session-this-page-omits-keeps-its-row
-    surfaces: [collective-browse, collective-repos]
+    surfaces: [collective-browse, collective-repos, collective-table]
     absentParentCause: another-page
     rows:
       - name: audit-the-indexes
