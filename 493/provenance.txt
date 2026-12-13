@@ -1,11 +1,13 @@
-== provenance 2026-12-12T09:41:56-07:00 commit 324bbc2d13d9fde0aeff24b841a1d2eb5759ec6b
-port 3010:
-LISTEN 0      511                         127.0.0.1:3010       0.0.0.0:*    users:(("next-server (v",pid=155993,fd=21))
-pid cwd: /home/minttea/dev/peasant-labs/village/village-493--feat--public-collective-read-ui/frontend/.next/standalone/frontend
-grep served build for strings only this PR adds:
-.next/static/chunks/12trtijudn191.js
-.next/static/chunks/2rbuax12vvuqe.js
-.next/static/chunks/1d9lxz930iss8.js
-served page contains new help text:
-anyone, signed in or not, can read every approved transcript here
-during run: LISTEN 0      511                         127.0.0.1:3010       0.0.0.0:*    users:(("next-server (v",pid=155993,fd=21))
+== provenance 2026-12-13T03:22:23-07:00 commit dc8bb2c99421f0e4a12203f10c364b1300e42368
+LISTEN 0      511                         127.0.0.1:3010       0.0.0.0:*    users:(("next-server (v",pid=2038842,fd=21))
+pid 2038842 cwd: /home/minttea/dev/peasant-labs/village/village-493--feat--public-collective-read-ui/frontend/.next/standalone/frontend
+chunks with new help string:
+04bfnwz2has3f.js
+1x5lhj5oa4wgf.js
+2i_ai-dk_z7x6.js
+32c_t062gsom7.js
+3utw87asgxrv3.js
+served /_next/static/chunks/04bfnwz2has3f.js:
+the public can read every approved transcript here
+old string in served build (expect none):
+during run: LISTEN 0      511                         127.0.0.1:3010       0.0.0.0:*    users:(("next-server (v",pid=2038842,fd=21))
