@@ -3,6 +3,13 @@
  * dialog use for a collective's two policies. Each restates what the server
  * decides (`acceptance_mode`, `data_access`, the linked org); none of them
  * decides anything, so a change to the server's rule moves this copy with it.
+ *
+ * `whoCanPublishShort`, `whoCanJoin` and `readyLine` say "anyone" for an open
+ * collective on purpose, while the policy cards and the collective page's
+ * chips say "public". The list and the discover card speak to a visitor who
+ * is deciding whether to join, which is a different "anyone" from the policy
+ * choice. This is a deliberate product decision, not an inconsistency to
+ * clean up.
  */
 
 import type { VillageCollectiveDataAccess } from "@peasant-labs/schema";
