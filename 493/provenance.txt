@@ -1,13 +1,17 @@
-== provenance 2026-12-13T03:22:23-07:00 commit dc8bb2c99421f0e4a12203f10c364b1300e42368
-LISTEN 0      511                         127.0.0.1:3010       0.0.0.0:*    users:(("next-server (v",pid=2038842,fd=21))
-pid 2038842 cwd: /home/minttea/dev/peasant-labs/village/village-493--feat--public-collective-read-ui/frontend/.next/standalone/frontend
-chunks with new help string:
-04bfnwz2has3f.js
-1x5lhj5oa4wgf.js
-2i_ai-dk_z7x6.js
-32c_t062gsom7.js
-3utw87asgxrv3.js
-served /_next/static/chunks/04bfnwz2has3f.js:
+== provenance 2026-12-13T03:48:48-07:00 commit 1b2680c81638fcd0d38affdfc193f7f918027af3
+LISTEN 0      511                         127.0.0.1:3010       0.0.0.0:*    users:(("next-server (v",pid=2175573,fd=21))
+pid 2175573 cwd: /home/minttea/dev/peasant-labs/village/village-493--feat--public-collective-read-ui/frontend/.next/standalone/frontend
+chunks with the help string "the public can read every approved transcript here":
+0_5wxt27whb67.js
+17tteh2vaxryh.js
+2fp8zg74ogt-y.js
+2gj8ol1rtqdeo.js
+3gidqgmi5q_un.js
+served /_next/static/chunks/0_5wxt27whb67.js:
 the public can read every approved transcript here
-old string in served build (expect none):
-during run: LISTEN 0      511                         127.0.0.1:3010       0.0.0.0:*    users:(("next-server (v",pid=2038842,fd=21))
+chunks with the new summary "the public can join it and publish from peasant.":
+2gj8ol1rtqdeo.js
+3gidqgmi5q_un.js
+old strings in served build (expect none):
+note: collectives list, discover card and new-collective summary copy are covered by unit fixtures (collectives-list.yaml, discover.yaml, new-collective.yaml), not by these captures.
+during run: LISTEN 0      511                         127.0.0.1:3010       0.0.0.0:*    users:(("next-server (v",pid=2175573,fd=21))
