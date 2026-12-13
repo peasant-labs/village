@@ -39,7 +39,7 @@ listCases:
     query: ""
     expect:
       cards:
-        - { name: Open Evals 2026, href: /collectives/d1000000-0000-4000-8000-000000000002, members: 12 members, who: public can join and publish, tags: [], transcripts: "1,940 transcripts", action: { label: join, href: null, primary: true } }
+        - { name: Open Evals 2026, href: /collectives/d1000000-0000-4000-8000-000000000002, members: 12 members, who: anyone can join and publish, tags: [], transcripts: "1,940 transcripts", action: { label: join, href: null, primary: true } }
         - { name: Rust Review Club, href: /collectives/d1000000-0000-4000-8000-000000000003, members: 4 members, who: members of the rust-club github org, tags: [], transcripts: 310 transcripts, action: { label: join, href: null, primary: false } }
         - { name: Agents In Class, href: /collectives/d1000000-0000-4000-8000-000000000004, members: 1 member, who: invite only; each session approved, tags: [], transcripts: 1 transcript, action: { label: view, href: /collectives/d1000000-0000-4000-8000-000000000004, primary: false } }
         - { name: Any Org Guild, href: /collectives/d1000000-0000-4000-8000-000000000005, members: 9 members, who: members of any github org, tags: [], transcripts: 0 transcripts, action: { label: join, href: null, primary: false } }
@@ -53,7 +53,7 @@ listCases:
     expect:
       request: /collectives/search?q=acme
       cards:
-        - { name: Acme Platform, href: /collectives/d1000000-0000-4000-8000-000000000001, members: 6 members, who: public can join and publish, tags: [owner], transcripts: 248 transcripts, action: { label: open, href: /collectives/d1000000-0000-4000-8000-000000000001, primary: false } }
+        - { name: Acme Platform, href: /collectives/d1000000-0000-4000-8000-000000000001, members: 6 members, who: anyone can join and publish, tags: [owner], transcripts: 248 transcripts, action: { label: open, href: /collectives/d1000000-0000-4000-8000-000000000001, primary: false } }
         - { name: Acme Archive, href: /collectives/d1000000-0000-4000-8000-000000000009, members: 2 members, who: "", tags: [], transcripts: 5 transcripts, action: { label: view, href: /collectives/d1000000-0000-4000-8000-000000000009, primary: false } }
 
   - name: a-search-with-no-match-says-so

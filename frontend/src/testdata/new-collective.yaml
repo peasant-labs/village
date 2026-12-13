@@ -51,7 +51,7 @@ createCases:
       create: { name: Night Shift, description: "", acceptance_mode: open, data_access: members_only }
       inviteRequests: [carol-ml, dana-q]
       ready: Night Shift is ready
-      summary: 1 invitation sent. the public can join it and publish from peasant.
+      summary: 1 invitation sent. anyone can join it and publish from peasant.
       notSent: ["you've reached the invitation limit. revoke an open invitation or try again tomorrow."]
 
   - name: an-org-collective-sends-the-chosen-org-and-nobody-to-add
@@ -89,7 +89,7 @@ createCases:
       create: { name: Open Workshop, description: "", acceptance_mode: open, data_access: public }
       inviteRequests: []
       ready: Open Workshop is ready
-      summary: the public can join it and publish from peasant.
+      summary: anyone can join it and publish from peasant.
       notSent: []
 
 # A create the server refuses: each refusal is shown on the step that owns it.
