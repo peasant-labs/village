@@ -9,9 +9,10 @@ chunks with the help string "the public can read every approved transcript here"
 3gidqgmi5q_un.js
 served /_next/static/chunks/0_5wxt27whb67.js:
 the public can read every approved transcript here
-chunks with the new summary "the public can join it and publish from peasant.":
+chunks with the summary "the public can join it and publish from peasant." (true for this 1b2680c8 build only; the next commit restores "anyone can join it and publish from peasant." per the user ruling):
 2gj8ol1rtqdeo.js
 3gidqgmi5q_un.js
-old strings in served build (expect none):
+strings absent from this 1b2680c8 build: "anyone, signed in or not" (old read help, permanently removed). Note: "anyone who joins" and "anyone can join" were also absent from this build, but the commit after 1b2680c8 restores them on purpose (user ruling: the collectives list, discover card and dialog summary keep "anyone"); they are expected in builds from that commit on.
+grep result for all three in this build (expect none):
 note: collectives list, discover card and new-collective summary copy are covered by unit fixtures (collectives-list.yaml, discover.yaml, new-collective.yaml), not by these captures.
 during run: LISTEN 0      511                         127.0.0.1:3010       0.0.0.0:*    users:(("next-server (v",pid=2175573,fd=21))
