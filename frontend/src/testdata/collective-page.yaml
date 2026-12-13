@@ -92,7 +92,7 @@ cases:
     group: { acceptance_mode: open, data_access: members_only, linked_github_org: acme, display_members: true }
     linked: [acme/ingest-api, acme/web, acme/archive, bob/side]
     expect:
-      whoCanPublish: anyone who joins publishes
+      whoCanPublish: public can join and publish
       whoCanRead: members read
       yourRole: you are the owner
       actions: [more, settings, invite people]
@@ -116,7 +116,7 @@ cases:
     group: { acceptance_mode: open, data_access: members_only, linked_github_org: null, display_members: true }
     linked: []
     expect:
-      whoCanPublish: anyone who joins publishes
+      whoCanPublish: public can join and publish
       whoCanRead: members read
       yourRole: you are the owner
       actions: [more, connect github, settings, invite people]
@@ -164,7 +164,7 @@ cases:
     group: { acceptance_mode: open, data_access: members_only, linked_github_org: acme, display_members: true }
     linked: [acme/ingest-api]
     expect:
-      whoCanPublish: anyone who joins publishes
+      whoCanPublish: public can join and publish
       whoCanRead: members read
       yourRole: you publish here but cannot read
       actions: [more, leave]
@@ -187,7 +187,7 @@ cases:
     group: { acceptance_mode: open, data_access: members_only, linked_github_org: acme, display_members: true }
     linked: []
     expect:
-      whoCanPublish: anyone who joins publishes
+      whoCanPublish: public can join and publish
       whoCanRead: members read
       yourRole: you are not a member
       actions: [join]
@@ -233,8 +233,8 @@ cases:
     group: { acceptance_mode: open, data_access: public, linked_github_org: acme, display_members: true }
     linked: []
     expect:
-      whoCanPublish: anyone who joins publishes
-      whoCanRead: anyone can read
+      whoCanPublish: public can join and publish
+      whoCanRead: public can read
       yourRole: you are not a member
       actions: [sign in to join]
       overflow: []
@@ -255,7 +255,7 @@ cases:
     group: { acceptance_mode: open, data_access: members_only, linked_github_org: null, display_members: false }
     linked: []
     expect:
-      whoCanPublish: anyone who joins publishes
+      whoCanPublish: public can join and publish
       whoCanRead: members read
       yourRole: you are a member
       actions: [more, leave]
@@ -374,7 +374,7 @@ tabCases:
 signedOutCases:
   - name: a-signed-out-reader-of-a-public-collective-reads-its-transcripts
     why: >-
-      the API answers can_read for a collective that anyone can read, so the
+      the API answers can_read for a public collective, so the
       page declares itself readable, lists the approved transcripts as links,
       and offers a sign-in for joining.
     signedIn: false

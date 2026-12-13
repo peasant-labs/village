@@ -136,8 +136,8 @@ export default function GroupDetailPage({
   const knownName = useKnownCollectiveName(id);
 
   // Signed out, this page decides whether the visitor may stay: the API's
-  // `can_read` answer to an anonymous read is the decision (a collective that
-  // anyone can read). A missing collective or a failed read sends them to sign
+  // `can_read` answer to an anonymous read is the decision (a public
+  // collective). A missing collective or a failed read sends them to sign
   // in; nothing is said while the session or the read is still pending.
   const signedOutAnswer =
     authLoading || user || collective.isPending ? null : collective.isSuccess ? data?.can_read === true : false;

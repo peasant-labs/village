@@ -10,13 +10,13 @@
 
 # The collective settings page's data-access control, mounted through the real
 # route. `public` was hidden here while publishing was for collectives only; the
-# "anyone can read" decision un-hid it, so every collective is offered all three
+# "public can read" decision un-hid it, so every collective is offered all three
 # values and keeps showing its own.
 dataAccessCases:
-  - name: a-members-only-collective-is-offered-anyone
+  - name: a-members-only-collective-is-offered-public
     savedDataAccess: members_only
     expectOptions: [members_only, contributors, public]
-  - name: a-contributors-collective-is-offered-anyone
+  - name: a-contributors-collective-is-offered-public
     savedDataAccess: contributors
     expectOptions: [members_only, contributors, public]
   - name: a-public-collective-keeps-its-value-and-label

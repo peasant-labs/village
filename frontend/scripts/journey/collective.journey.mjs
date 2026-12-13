@@ -120,7 +120,7 @@ test.describe('collectives', () => {
     expect(await page.getByRole('heading', { level: 1 }).evaluate((h1) => h1.innerText.trim())).toBe(OWNER.name)
     const chips = page.getByRole('list', { name: 'how this collective works' })
     await expect(chips.getByRole('listitem')).toHaveText([
-      /who can publish:\s*anyone who joins publishes/,
+      /who can publish:\s*public can join and publish/,
       /who can read:\s*members read/,
       /your role:\s*you are the owner/,
     ])
@@ -311,7 +311,7 @@ test.describe('collectives', () => {
       await expect(page.getByTestId(CollectivePageTestId.Page.wire)).toBeVisible()
       await expect(page.getByRole('heading', { level: 1, name: VISITOR.name })).toBeVisible()
       const chips = page.getByRole('list', { name: CollectivePolicyLabel.Chips.wire })
-      await expect(chips).toContainText('anyone can read')
+      await expect(chips).toContainText('public can read')
       // The public bar, with its way to sign in; joining asks for an account.
       const signIn = page.getByRole('link', { name: PublicTopBarLabel.SignIn.wire, exact: true })
       await expect(signIn).toBeVisible()
@@ -354,7 +354,7 @@ test.describe('collectives', () => {
       await page.goto(`/collectives/${VISITOR.id}`)
       await expectTheme(page, theme)
       const chips = page.getByRole('list', { name: CollectivePolicyLabel.Chips.wire })
-      await expect(chips).toContainText('anyone can read')
+      await expect(chips).toContainText('public can read')
       await expect(chips).toContainText('you are not a member')
       const rows = page.locator('tbody tr a.is-title')
       await expect(rows).toHaveCount(3)

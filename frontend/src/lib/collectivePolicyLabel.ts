@@ -14,9 +14,9 @@ export const CollectivePolicyLabel = {
   Chips: closed("how this collective works", "the list of the collective's policy chips"),
 } as const;
 
-/** The read choices' names, one per `data_access` value. */
+/** The read choices' names, one per `data_access` value, least permissive first. */
 export const ReadChoiceLabel = {
   MembersOnly: closed("members", "only members read"),
   Contributors: closed("members and contributors", "members and everyone who publishes read"),
-  Anyone: closed("anyone", "anyone reads, signed in or not"),
+  Public: closed("public", "the public reads, signed in or not"),
 } as const;

@@ -23,7 +23,7 @@ function anonymousInit(signal?: AbortSignal): RequestInit {
 /**
  * Read a transcript's metadata as an anonymous visitor. Returns the transcript
  * whenever the API serves it to nobody in particular: a public transcript, or a
- * shared one approved into a collective that anyone can read. Returns `null`
+ * shared one approved into a public collective. Returns `null`
  * for anything else: refused, missing, an API failure or an abort all look the
  * same, so the result never reveals whether an id exists. Never cached, so a
  * transcript the API stops serving stops resolving on the next call. No request

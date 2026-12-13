@@ -90,9 +90,10 @@ test.describe('discover and new collective', () => {
     await dialog.getByRole('button', { name: 'next', exact: true }).click()
 
     const publish = dialog.getByRole('radiogroup', { name: 'who can publish' })
-    await expect(publish.getByRole('radio', { name: 'anyone who joins' })).toBeFocused()
-    // Arrow keys move the choice, as in any radio group.
-    await page.keyboard.press('ArrowRight')
+    await expect(publish.getByRole('radio', { name: 'public' })).toBeFocused()
+    // Arrow keys move the choice, as in any radio group. The cards run from
+    // least to most permissive, so the org is just before the public card.
+    await page.keyboard.press('ArrowLeft')
     await expect(publish.getByRole('radio', { name: 'your github org' })).toBeChecked()
     await expect(dialog.getByRole('combobox', { name: 'which github org' })).toHaveValue('acme')
     await publish.getByRole('radio', { name: 'sessions you approve' }).click()
@@ -126,7 +127,7 @@ test.describe('discover and new collective', () => {
     await expect(page.getByRole('table', { name: 'collectives you belong to' }).getByRole('link', { name: 'Eval Crowd', exact: true })).toBeVisible()
   })
 
-  test('creates a collective that anyone can read', async ({ page, request, theme }, testInfo) => {
+  test('creates a public collective', async ({ page, request, theme }, testInfo) => {
     const name = 'Open Workshop'
     await setScenario(request, 'default')
     await page.goto('/collectives')
@@ -139,11 +140,11 @@ test.describe('discover and new collective', () => {
 
     const read = dialog.getByRole('radiogroup', { name: CollectivePolicyLabel.WhoCanRead.wire })
     await expect(read.getByRole('radio')).toHaveCount(3)
-    const anyone = read.getByRole('radio', { name: ReadChoiceLabel.Anyone.wire })
-    await anyone.click()
-    await expect(anyone).toBeChecked()
-    await expect(read).toContainText('anyone, signed in or not, can read every approved transcript here')
-    await still(page, testInfo, 'new-collective-anyone')
+    const publicChoice = read.getByRole('radio', { name: ReadChoiceLabel.Public.wire })
+    await publicChoice.click()
+    await expect(publicChoice).toBeChecked()
+    await expect(read).toContainText('the public can read every approved transcript here, signed in or not')
+    await still(page, testInfo, 'new-collective-public')
     await next.click()
 
     const created = page.waitForResponse((r) => r.request().method() === HttpMethod.Post && r.url().endsWith('/collectives'))

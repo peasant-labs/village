@@ -218,7 +218,7 @@ const server = createServer(async (req, res) => {
   // Retained contribution withdrawals belong to the collective fixture,
   // before the generic transcript proxy claims that route.
   if (handleCollectivePageRequest(req, res)) return
-  // A transcript of a collective that anyone can read answers here, before
+  // A transcript of a public collective answers here, before
   // the generic transcript proxy, which knows no collective.
   if (handleCollectiveTranscriptRequest(req, res, proxyToTranscript)) return
   if (handleCollectiveRequest(req, res)) return

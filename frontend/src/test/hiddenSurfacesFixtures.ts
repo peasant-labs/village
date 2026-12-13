@@ -28,8 +28,8 @@ export type HiddenSurfacesFixtures = {
 };
 
 const requiredDataAccessCaseNames = [
-  "a-members-only-collective-is-offered-anyone",
-  "a-contributors-collective-is-offered-anyone",
+  "a-members-only-collective-is-offered-public",
+  "a-contributors-collective-is-offered-public",
   "a-public-collective-keeps-its-value-and-label",
 ] as const;
 
@@ -64,7 +64,7 @@ export function loadHiddenSurfacesFixtures(): HiddenSurfacesFixtures {
     // The rule the control exists to express: every read policy is offered,
     // whatever the collective holds today.
     if (dataAccessValues.some((v) => !c.expectOptions.includes(v))) {
-      throw new Error(`data access case ${c.name}: every read policy, anyone included, is offered`);
+      throw new Error(`data access case ${c.name}: every read policy, public included, is offered`);
     }
     if (!c.expectOptions.includes(c.savedDataAccess)) {
       throw new Error(`data access case ${c.name}: the saved value must be among the options`);

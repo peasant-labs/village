@@ -42,7 +42,7 @@ createCases:
     steps:
       name: Night Shift
       purpose: ""
-      publish: anyone who joins
+      publish: public
       read: members
       invite: [carol-ml, dana-q]
     refusals:
@@ -74,15 +74,15 @@ createCases:
       summary: members of the acme github org can join it and publish from peasant.
       notSent: []
 
-  - name: a-public-collective-is-created-for-anyone-to-read
+  - name: a-public-collective-is-created-for-the-public-to-read
     why: >-
-      "anyone" is offered on create and sends data_access public, so every
+      "public" is offered on create and sends data_access public, so every
       approved transcript can be read signed in or not.
     steps:
       name: Open Workshop
       purpose: ""
-      publish: anyone who joins
-      read: anyone
+      publish: public
+      read: public
       invite: []
     refusals: []
     expect:
@@ -104,7 +104,7 @@ refusalCases:
     why: >-
       the server refuses names it will not take (names are not unique, so it
       never answers "taken"); its reason marks the name field.
-    steps: { name: Night Shift, purpose: "", publish: anyone who joins, read: members, invite: [] }
+    steps: { name: Night Shift, purpose: "", publish: public, read: members, invite: [] }
     refusal: { status: 400, error: Name is required }
     expect: { step: name and purpose, message: Name is required }
 
@@ -112,7 +112,7 @@ refusalCases:
     why: >-
       a failure that is about no field keeps the person where they pressed
       create, with the server's message, and invites nobody.
-    steps: { name: Night Shift, purpose: "", publish: anyone who joins, read: members, invite: [carol-ml] }
+    steps: { name: Night Shift, purpose: "", publish: public, read: members, invite: [carol-ml] }
     refusal: { status: 500, error: Failed to create group }
     expect: { step: invite, message: "could not create the collective: Failed to create group" }
 

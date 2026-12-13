@@ -28,10 +28,10 @@ const GROUP_ID = "55555555-5555-5555-5555-555555555555";
 const READ_LABELS: Record<string, string> = {
   members_only: "members",
   contributors: "members and contributors",
-  public: "anyone",
+  public: "public",
 };
 
-describe("collective settings: the anyone data-access option", () => {
+describe("collective settings: the public data-access option", () => {
   for (const c of fixtures.dataAccessCases) {
     it(c.name, async () => {
       const requests = installGroupSettingsREST({

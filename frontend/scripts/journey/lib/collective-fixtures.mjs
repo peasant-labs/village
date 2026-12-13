@@ -499,7 +499,7 @@ export function applyCollectivePageScenario(name) {
 }
 
 /**
- * The reads of a transcript listed in a collective that anyone can read. This
+ * The reads of a transcript listed in a public collective. This
  * MODELS the API's read policy, it does not enforce one: the API answers a
  * transcript approved into a public collective to every reader, and the same
  * 404 as a missing id once no collective that lists it lets the reader read
@@ -524,7 +524,7 @@ export function handleCollectiveTranscriptRequest(req, res, proxy) {
     send(res, 404, { error: 'transcript not found' })
     return true
   }
-  // The audience a reader is shown: the collectives that anyone can read.
+  // The audience a reader is shown: the public collectives.
   const readable = listing.filter((entry) => entry.group.data_access === VillageCollectiveDataAccess.Public)
   if (rest === '') {
     const row = readable[0].transcripts.find((t) => t.id === id)

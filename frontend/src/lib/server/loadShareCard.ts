@@ -95,7 +95,7 @@ export async function loadShareCard(id: string, deps: ShareCardDeps = {}): Promi
 async function lookup(id: string, deps: LoadDeps & ShareCardDeps): Promise<ShareCardData | null> {
   const transcript = deps.readTranscript ? await deps.readTranscript(id) : await readAnonymousTranscript(id, deps);
   // Only a public transcript gets its own card. One an anonymous visitor reads
-  // through a collective that anyone can read unfurls the generic card: the
+  // through a public collective unfurls the generic card: the
   // preview is a broadcast the transcript's author never chose.
   if (!transcript || transcript.visibility !== VillageTranscriptVisibility.Public) return null;
   const updatedAt: unknown = transcript.updated_at;

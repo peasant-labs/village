@@ -60,7 +60,7 @@ proxyCases:
     expect: { status: 307, location: "https://peasantlabs.org/?login&next=%2Fcollectives%2Fabc%2Fsettings%3Fsection%3Daccess" }
   - name: a-collective-link-is-left-to-its-page
     why: >-
-      only the collective page can tell a collective that anyone can read from
+      only the collective page can tell a public collective from
       one that is not (the API's can_read), so it reads the collective and
       decides itself; one it refuses sends the visitor to sign in from there.
     path: /collectives/abc
@@ -203,9 +203,9 @@ proxyCases:
 #   public            200 with a public transcript
 #   not-found         404, the API's one answer to anybody without a session
 #                     for a private transcript, a shared one outside any
-#                     collective that anyone can read, and a missing one alike
+#                     public collective, and a missing one alike
 #   shared-body       200 with a shared transcript: the API serves it to an
-#                     anonymous read because a collective that anyone can read
+#                     anonymous read because a public collective
 #                     approved it
 #   error             500
 #   unreachable       the request fails
@@ -237,7 +237,7 @@ transcriptPageCases:
     expect: { serve: false, openSignedOut: false, location: "https://peasantlabs.org/?login&next=%2Ftranscripts%2F7f1d2c3b" }
   - name: a-shared-transcript-signs-in-first
     why: >-
-      a transcript shared only with collectives that anyone cannot read is read
+      a transcript shared only with collectives that are not public is read
       signed in, and looks exactly like a private one.
     id: 7f1d2c3b
     searchParams: {}
@@ -258,7 +258,7 @@ transcriptPageCases:
   - name: an-anonymous-answer-opens-signed-out
     why: >-
       the API serving a shared transcript to an anonymous read is the decision
-      (a collective that anyone can read approved it), so the page opens.
+      (a public collective approved it), so the page opens.
     id: 7f1d2c3b
     searchParams: {}
     session: false

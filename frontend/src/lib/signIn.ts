@@ -60,7 +60,7 @@ export function isTranscriptPage(pathname: string): boolean {
 /**
  * Whether a page is a collective (`/collectives/<id>`, one segment; never its
  * settings or other subpages). The API's `can_read` answer to an anonymous read
- * decides it: a collective that anyone can read opens signed out, and anything
+ * decides it: a public collective opens signed out, and anything
  * else (not readable, missing, an API failure) is sent to sign in.
  */
 export function isCollectivePage(pathname: string): boolean {

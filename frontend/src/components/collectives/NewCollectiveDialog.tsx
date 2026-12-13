@@ -13,7 +13,7 @@ import { createGroupRequest } from "@/lib/queries/groupRequests";
 import { useMyOrgs } from "@/lib/queries/orgs";
 import { useAuth } from "@/providers/AuthProvider";
 import { readyLine, type AcceptanceMode, type NewCollectiveAccess } from "@/lib/collectivePolicyCopy";
-import { WHO_CAN_READ_HELP_ANYONE } from "@/lib/adapters/collective";
+import { PUBLIC_CHOICE_LABEL, WHO_CAN_PUBLISH_HELP_PUBLIC, WHO_CAN_READ_HELP_PUBLIC } from "@/lib/adapters/collective";
 import { CollectivePolicyLabel, ReadChoiceLabel } from "@/lib/collectivePolicyLabel";
 import { ChoiceCards, type Choice } from "./ChoiceCards";
 import { NewCollectiveLabel } from "./newCollectiveLabel";
@@ -25,12 +25,13 @@ type Step = 1 | 2 | 3 | 4;
 /** What happened to one invitation once the collective existed. */
 export type InviteOutcome = { username: string; invited: true } | { username: string; invited: false; reason: string };
 
+// Least permissive first: the most approval comes first and the public last.
 const PUBLISH_CHOICES: Choice<AcceptanceMode>[] = [
   {
-    value: "open",
-    label: "anyone who joins",
-    help: "anyone can join and publish straight away.",
-    icon: <DoorOpen />,
+    value: "curated",
+    label: "sessions you approve",
+    help: "people you invite publish; each session waits for you.",
+    icon: <ShieldCheck />,
   },
   {
     value: "verified_only",
@@ -39,10 +40,10 @@ const PUBLISH_CHOICES: Choice<AcceptanceMode>[] = [
     icon: <Building2 />,
   },
   {
-    value: "curated",
-    label: "sessions you approve",
-    help: "people you invite publish; each session waits for you.",
-    icon: <ShieldCheck />,
+    value: "open",
+    label: PUBLIC_CHOICE_LABEL,
+    help: WHO_CAN_PUBLISH_HELP_PUBLIC,
+    icon: <DoorOpen />,
   },
 ];
 
@@ -54,7 +55,7 @@ const READ_CHOICES: Choice<NewCollectiveAccess>[] = [
     help: "everyone who publishes can also read the rest.",
     icon: <Users />,
   },
-  { value: "public", label: ReadChoiceLabel.Anyone.wire, help: WHO_CAN_READ_HELP_ANYONE, icon: <Globe /> },
+  { value: "public", label: ReadChoiceLabel.Public.wire, help: WHO_CAN_READ_HELP_PUBLIC, icon: <Globe /> },
 ];
 
 function messageOf(error: unknown): string {

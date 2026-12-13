@@ -63,8 +63,8 @@ export type TranscriptPageDecision =
  * - A request with a session cookie is served as before, with no read: the app
  *   reads the transcript as that person.
  * - Without one, the transcript is read as an anonymous visitor. A transcript
- *   the API serves to that read (public, or approved into a collective that
- *   anyone can read) is served and marked open to a signed-out reader: the
+ *   the API serves to that read (public, or approved into a public
+ *   collective) is served and marked open to a signed-out reader: the
  *   API's answer is the decision, and the page does not check it again.
  * - Anything else (refused, missing, an API failure, the server's API
  *   address not configured) is sent to sign in, the same way for every case,

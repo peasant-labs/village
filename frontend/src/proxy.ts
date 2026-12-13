@@ -29,8 +29,8 @@ import { isCollectivePage, isOpenSignedOut } from "@/lib/signIn";
  * - the transcript page (`/transcripts/<id>`, one segment), whatever its
  *   headers. The page reads the transcript as an anonymous visitor on every
  *   request (`decideTranscriptPage`): a transcript the API serves to an
- *   anonymous visitor (a public one, or one approved into a collective that
- *   anyone can read) is served and opens without signing in; anything else
+ *   anonymous visitor (a public one, or one approved into a public
+ *   collective) is served and opens without signing in; anything else
  *   (missing, refused, an API failure) is sent to the same log-in popup this
  *   proxy would have sent it to, before anything is served. A client that sends no `Sec-Fetch-Dest`, as
  *   link-preview crawlers do, is still served the page so it can read the meta
@@ -46,7 +46,7 @@ import { isCollectivePage, isOpenSignedOut } from "@/lib/signIn";
  *
  * This redirect is not what keeps a transcript private. The API serves a
  * transcript to nobody without a session unless it is public or approved into a
- * collective that anyone can read, and the page,
+ * public collective, and the page,
  * its metadata and the images all read it as an anonymous visitor.
  *
  * Only the cookie's presence is read here. The cookie can still be stale (expired

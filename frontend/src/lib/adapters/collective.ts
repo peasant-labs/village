@@ -158,7 +158,7 @@ export interface PolicyInput {
 export function whoCanReadText({ dataAccess }: PolicyInput): string {
   switch (dataAccess) {
     case "public":
-      return "anyone can read";
+      return "public can read";
     case "contributors":
       return "members and contributors read";
     default:
@@ -178,7 +178,7 @@ export function whoCanPublishText({ acceptanceMode, linkedOrg, role }: PolicyInp
     case "curated":
       return role === "owner" ? "you approve each session" : "the owner approves each session";
     default:
-      return "anyone who joins publishes";
+      return "public can join and publish";
   }
 }
 
@@ -457,14 +457,17 @@ export interface PolicyCard {
   note?: string;
 }
 
-/** The join choices, with the linked org named when there is one. */
+/**
+ * The join choices, with the linked org named when there is one, least
+ * permissive first: the most approval comes first and the public last.
+ */
 export function whoCanPublishChoices(linkedOrg: string | null): PolicyCard[] {
   return [
     {
-      value: "open",
-      label: "anyone who joins",
-      help: "anyone can join and publish straight away.",
-      note: "good for open research",
+      value: "curated",
+      label: "sessions you approve",
+      help: "people you invite publish, and each session waits for your approval.",
+      note: "good for evals and classes",
     },
     {
       value: "verified_only",
@@ -475,21 +478,27 @@ export function whoCanPublishChoices(linkedOrg: string | null): PolicyCard[] {
       note: "good for company teams",
     },
     {
-      value: "curated",
-      label: "sessions you approve",
-      help: "people you invite publish, and each session waits for your approval.",
-      note: "good for evals and classes",
+      value: "open",
+      label: PUBLIC_CHOICE_LABEL,
+      help: WHO_CAN_PUBLISH_HELP_PUBLIC,
+      note: "good for open research",
     },
   ];
 }
 
+/** The open join choice's name: the public joins and publishes. */
+export const PUBLIC_CHOICE_LABEL = "public";
+
+/** What the open join choice means. */
+export const WHO_CAN_PUBLISH_HELP_PUBLIC = "the public can join and publish straight away.";
+
 /**
- * The read choices, on the wire's `data_access` values. `anyone` opens every
- * approved transcript of the collective to every reader, signed in or not; the
- * server decides each read from that value.
+ * The read choices, on the wire's `data_access` values, least permissive
+ * first. `public` opens every approved transcript of the collective to every
+ * reader, signed in or not; the server decides each read from that value.
  */
-export const WHO_CAN_READ_HELP_ANYONE =
-  "anyone, signed in or not, can read every approved transcript here, including ones already published.";
+export const WHO_CAN_READ_HELP_PUBLIC =
+  "the public can read every approved transcript here, signed in or not, including ones already published.";
 
 export function whoCanReadChoices(): PolicyCard[] {
   return [
@@ -499,7 +508,7 @@ export function whoCanReadChoices(): PolicyCard[] {
       label: ReadChoiceLabel.Contributors.wire,
       help: "everyone who publishes here can also read the rest.",
     },
-    { value: "public", label: ReadChoiceLabel.Anyone.wire, help: WHO_CAN_READ_HELP_ANYONE },
+    { value: "public", label: ReadChoiceLabel.Public.wire, help: WHO_CAN_READ_HELP_PUBLIC },
   ];
 }
 
