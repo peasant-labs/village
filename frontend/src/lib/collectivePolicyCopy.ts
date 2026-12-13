@@ -23,7 +23,7 @@ export type NewCollectiveAccess = VillageCollectiveDataAccess;
 export function whoCanPublishShort(mode: string, linkedOrg: string | null, viewerIsOwner: boolean): string {
   switch (mode) {
     case "open":
-      return "anyone who joins";
+      return "public";
     case "verified_only":
       return linkedOrg ? `${linkedOrg} org members` : "github org members";
     case "curated":
@@ -41,7 +41,7 @@ export function whoCanPublishShort(mode: string, linkedOrg: string | null, viewe
 export function whoCanJoin(mode: string, linkedOrg: string | null): string {
   switch (mode) {
     case "open":
-      return "anyone can join and publish";
+      return "public can join and publish";
     case "verified_only":
       return linkedOrg ? `members of the ${linkedOrg} github org` : "members of any github org";
     case "curated":
@@ -61,7 +61,7 @@ export function readyLine(mode: AcceptanceMode, linkedOrg: string | null): strin
     case "curated":
       return "members publish to it from peasant, and you approve each session.";
     default:
-      return "anyone can join it and publish from peasant.";
+      return "the public can join it and publish from peasant.";
   }
 }
 
