@@ -90,10 +90,11 @@ test.describe('discover and new collective', () => {
     await dialog.getByRole('button', { name: 'next', exact: true }).click()
 
     const publish = dialog.getByRole('radiogroup', { name: 'who can publish' })
-    await expect(publish.getByRole('radio', { name: 'public' })).toBeFocused()
+    // The dialog starts on the least permissive card, the first one.
+    await expect(publish.getByRole('radio', { name: 'sessions you approve' })).toBeFocused()
     // Arrow keys move the choice, as in any radio group. The cards run from
-    // least to most permissive, so the org is just before the public card.
-    await page.keyboard.press('ArrowLeft')
+    // least to most permissive, so the org is the next card.
+    await page.keyboard.press('ArrowRight')
     await expect(publish.getByRole('radio', { name: 'your github org' })).toBeChecked()
     await expect(dialog.getByRole('combobox', { name: 'which github org' })).toHaveValue('acme')
     await publish.getByRole('radio', { name: 'sessions you approve' }).click()
@@ -152,7 +153,7 @@ test.describe('discover and new collective', () => {
     expect((await created).request().postDataJSON()).toEqual({
       name,
       description: '',
-      acceptance_mode: VillageCollectiveAcceptanceMode.Open,
+      acceptance_mode: VillageCollectiveAcceptanceMode.Curated,
       data_access: VillageCollectiveDataAccess.Public,
     })
     await expect(dialog).toContainText(`${name} is ready`)

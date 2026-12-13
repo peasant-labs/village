@@ -127,7 +127,7 @@ test.describe('collective settings', () => {
     await expectTheme(page, theme)
 
     const publish = page.getByRole('group', { name: 'who can publish' })
-    await expect(publish.getByRole('button', { pressed: true })).toContainText('public')
+    await expect(publish.getByRole('button', { pressed: true }).locator('b')).toHaveText('public')
     const saved = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.ok())
     await publish.getByRole('button', { name: /^sessions you approve/ }).click()
     expect((await saved).request().postDataJSON()).toEqual({ acceptance_mode: 'curated' })

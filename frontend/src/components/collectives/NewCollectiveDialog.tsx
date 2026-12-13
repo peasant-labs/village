@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { Building2, Check, CircleAlert, DoorOpen, Eye, Globe, ShieldCheck, UserPlus, Users, X } from "lucide-react";
 import type { VillageCollective } from "@peasant-labs/schema";
@@ -13,8 +13,8 @@ import { createGroupRequest } from "@/lib/queries/groupRequests";
 import { useMyOrgs } from "@/lib/queries/orgs";
 import { useAuth } from "@/providers/AuthProvider";
 import { readyLine, type AcceptanceMode, type NewCollectiveAccess } from "@/lib/collectivePolicyCopy";
-import { PUBLIC_CHOICE_LABEL, WHO_CAN_PUBLISH_HELP_PUBLIC, WHO_CAN_READ_HELP_PUBLIC } from "@/lib/adapters/collective";
-import { CollectivePolicyLabel, ReadChoiceLabel } from "@/lib/collectivePolicyLabel";
+import { whoCanPublishChoices, whoCanReadChoices } from "@/lib/adapters/collective";
+import { CollectivePolicyLabel } from "@/lib/collectivePolicyLabel";
 import { ChoiceCards, type Choice } from "./ChoiceCards";
 import { NewCollectiveLabel } from "./newCollectiveLabel";
 
@@ -25,38 +25,30 @@ type Step = 1 | 2 | 3 | 4;
 /** What happened to one invitation once the collective existed. */
 export type InviteOutcome = { username: string; invited: true } | { username: string; invited: false; reason: string };
 
-// Least permissive first: the most approval comes first and the public last.
-const PUBLISH_CHOICES: Choice<AcceptanceMode>[] = [
-  {
-    value: "curated",
-    label: "sessions you approve",
-    help: "people you invite publish; each session waits for you.",
-    icon: <ShieldCheck />,
-  },
-  {
-    value: "verified_only",
-    label: "your github org",
-    help: "only members of your github organization join and publish.",
-    icon: <Building2 />,
-  },
-  {
-    value: "open",
-    label: PUBLIC_CHOICE_LABEL,
-    help: WHO_CAN_PUBLISH_HELP_PUBLIC,
-    icon: <DoorOpen />,
-  },
-];
+// The settings page's own choice lists, so the order (least permissive first:
+// the most approval comes first, the public last) is defined once. The dialog
+// names no org yet, so the org card reads "your github org".
+const PUBLISH_ICONS: Record<AcceptanceMode, ReactNode> = {
+  curated: <ShieldCheck />,
+  verified_only: <Building2 />,
+  open: <DoorOpen />,
+};
 
-const READ_CHOICES: Choice<NewCollectiveAccess>[] = [
-  { value: "members_only", label: ReadChoiceLabel.MembersOnly.wire, help: "only members read what is published.", icon: <Eye /> },
-  {
-    value: "contributors",
-    label: ReadChoiceLabel.Contributors.wire,
-    help: "everyone who publishes can also read the rest.",
-    icon: <Users />,
-  },
-  { value: "public", label: ReadChoiceLabel.Public.wire, help: WHO_CAN_READ_HELP_PUBLIC, icon: <Globe /> },
-];
+const READ_ICONS: Record<NewCollectiveAccess, ReactNode> = {
+  members_only: <Eye />,
+  contributors: <Users />,
+  public: <Globe />,
+};
+
+const PUBLISH_CHOICES: Choice<AcceptanceMode>[] = whoCanPublishChoices(null).map((card) => {
+  const value = card.value as AcceptanceMode;
+  return { value, label: card.label, help: card.help, icon: PUBLISH_ICONS[value] };
+});
+
+const READ_CHOICES: Choice<NewCollectiveAccess>[] = whoCanReadChoices().map((card) => {
+  const value = card.value as NewCollectiveAccess;
+  return { value, label: card.label, help: card.help, icon: READ_ICONS[value] };
+});
 
 function messageOf(error: unknown): string {
   if (error instanceof Error && error.message) return error.message;
@@ -109,7 +101,9 @@ export default function NewCollectiveDialog({ onClose }: { onClose: () => void }
   const [step, setStep] = useState<Step>(1);
   const [name, setName] = useState("");
   const [purpose, setPurpose] = useState("");
-  const [mode, setMode] = useState<AcceptanceMode>("open");
+  // The least permissive choice is the default: the creator approves each
+  // session until they choose to open the collective further.
+  const [mode, setMode] = useState<AcceptanceMode>("curated");
   const [access, setAccess] = useState<NewCollectiveAccess>("members_only");
   const [org, setOrg] = useState("");
   const [invitees, setInvitees] = useState<string[]>([]);

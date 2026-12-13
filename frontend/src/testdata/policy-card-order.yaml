@@ -1,0 +1,29 @@
+# Case corpus for `src/policyCardOrder.test.tsx`: the order of a collective's
+# policy cards, least permissive first. The most approval needed comes first
+# and the public choice comes last, in the settings page's access section and in
+# the new-collective dialog alike. Each surface is mounted through its real
+# route; `labels` are the cards' names, in the order drawn.
+#
+# Deletion protection is the required-NAME manifest in the test.
+
+settingsCases:
+  - name: settings-publish-cards-run-least-to-most-permissive
+    group: who can publish
+    labels: [sessions you approve, the acme github org, public]
+  - name: settings-read-cards-run-least-to-most-permissive
+    group: who can read
+    labels: [members, members and contributors, public]
+
+dialogCases:
+  - name: dialog-publish-cards-run-least-to-most-permissive
+    group: who can publish
+    labels: [sessions you approve, your github org, public]
+  - name: dialog-read-cards-run-least-to-most-permissive
+    group: who can read
+    labels: [members, members and contributors, public]
+
+# What the dialog selects before the creator chooses: the first, least
+# permissive card of each group.
+dialogDefaults:
+  who can publish: sessions you approve
+  who can read: members
