@@ -10,7 +10,7 @@
 
    Scroll model: Fairtrade's height-bounded `.txn-stream` owns transcript scrolling and reveals
    `.txn-sticky` after the stream moves. Full-surface shots capture each mounted target's bounds with
-   captureBeyondViewport:true at the base viewport; the scrubber is captured after scrolling that
+   captureBeyondViewport:true at the base viewport; the pinned timeline is captured after scrolling that
    internal stream. Theme is toggled via the harness route's own
    .theme-btn (which sets [data-theme] on the document element, the way the real app's theme control
    does), not a URL param.
@@ -218,19 +218,19 @@ await surface('txn-trace-canvas', async () => {
   await shotFull('txn-trace-canvas', '.txn-stream')
 })
 
-// scrubber — the tick bar lives in the sticky context row, revealed after the internal stream scrolls.
-await surface('txn-scrubber', async () => {
+// timeline — the minimap lives in the pinned header, revealed after the internal stream scrolls.
+await surface('txn-timeline', async () => {
   await resetView()
   await txnTab('full trace'); await pause(300)
   await page.evaluate(() => {
     const stream = document.querySelector('.txn-stream')
     if (stream) stream.scrollTop = Math.min(900, stream.scrollHeight)
   }); await pause(600)
-  const scrub = await page.$('.txn-scrub')
-  if (!scrub) {
-    throw new Error('.txn-scrub did not reveal after scrolling .txn-stream — verify the canonical stream overflows and .txn-sticky mounted')
+  const minimap = await page.$('.txn-sticky .txn-minimap')
+  if (!minimap) {
+    throw new Error('.txn-sticky .txn-minimap did not reveal after scrolling .txn-stream — verify the canonical stream overflows and .txn-sticky mounted')
   }
-  await shotFold('txn-scrubber', '.txn-scrub')
+  await shotFold('txn-timeline', '.txn-sticky .txn-minimap')
   await page.evaluate(() => { const stream = document.querySelector('.txn-stream'); if (stream) stream.scrollTop = 0 }); await pause(200)
 })
 

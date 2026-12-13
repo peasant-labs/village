@@ -90,7 +90,7 @@ const SURFACES = SURFACE_SET === 'cex'
       { surface: 'txn-highlights', refSurface: 'txn-highlights', appSurface: 'txn-highlights', gap: null },
       { surface: 'txn-scorecard', refSurface: 'txn-scorecard', appSurface: 'txn-scorecard', gap: null },
       { surface: 'txn-trace-canvas', refSurface: 'txn-trace-canvas', appSurface: 'txn-trace-canvas', gap: null },
-      { surface: 'txn-scrubber', refSurface: 'txn-scrubber', appSurface: 'txn-scrubber', gap: null },
+      { surface: 'txn-timeline', refSurface: 'txn-timeline', appSurface: 'txn-timeline', gap: null },
       { surface: 'txn-rails', refSurface: 'txn-rails', appSurface: 'txn-rails', gap: null },
       { surface: 'txn-label-popover', refSurface: 'txn-label-popover', appSurface: 'txn-label-popover', gap: null },
       { surface: 'txn-graph', refSurface: 'txn-graph', appSurface: 'txn-graph', gap: null },
