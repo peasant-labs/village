@@ -141,6 +141,7 @@ export default function CollectiveTranscriptsTable({
                       facts={COLLECTIVE_BROWSE_FACTS}
                       hideVisibility
                       linkOwner
+                      compact
                       context={{ kind: "collective", id: collectiveId }}
                     />
                   )}

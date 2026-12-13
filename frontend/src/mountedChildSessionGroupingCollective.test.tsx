@@ -409,8 +409,13 @@ describe("the collective's transcripts table reads a started session under the s
     await waitFor(() => expect(linkedIDs(transcriptsTable()).length).toBeGreaterThan(0));
 
     const group = testCase.expectedGroups[0];
-    const { chip, toggle } = disclosureFor(group.parent, transcriptsTable());
+    const { chip, toggle, label } = disclosureFor(group.parent, transcriptsTable());
+    // In a table cell the control states only its count: no trailing
+    // show/hide hint, and the count kept on one line.
+    expect(toggle.textContent?.trim()).toBe(label.textContent?.trim());
+    expect(label.querySelector(".whitespace-nowrap")).not.toBeNull();
     const revealed = await expandDisclosure(toggle, chip);
+    expect(toggle.textContent?.trim()).toBe(label.textContent?.trim());
     for (const child of group.children) {
       expect(
         revealed.querySelector(`a[href="/transcripts/${child}?in=collective:${GROUP_ID}"]`),
