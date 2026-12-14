@@ -9,6 +9,7 @@
  * nothing: if the server's rule changes, this copy is what has to move with it.
  */
 import type { ComponentProps } from "react";
+import { ReadChoiceLabel } from "@/lib/collectivePolicyLabel";
 import {
   zVillageUpdateGroupRequest,
   type VillageAvailableRepository,
@@ -157,7 +158,7 @@ export interface PolicyInput {
 export function whoCanReadText({ dataAccess }: PolicyInput): string {
   switch (dataAccess) {
     case "public":
-      return "anyone can read";
+      return "public can read";
     case "contributors":
       return "members and contributors read";
     default:
@@ -177,7 +178,7 @@ export function whoCanPublishText({ acceptanceMode, linkedOrg, role }: PolicyInp
     case "curated":
       return role === "owner" ? "you approve each session" : "the owner approves each session";
     default:
-      return "anyone who joins publishes";
+      return "public can join and publish";
   }
 }
 
@@ -456,14 +457,17 @@ export interface PolicyCard {
   note?: string;
 }
 
-/** The join choices, with the linked org named when there is one. */
+/**
+ * The join choices, with the linked org named when there is one, least
+ * permissive first: the most approval comes first and the public last.
+ */
 export function whoCanPublishChoices(linkedOrg: string | null): PolicyCard[] {
   return [
     {
-      value: "open",
-      label: "anyone who joins",
-      help: "anyone can join and publish straight away.",
-      note: "good for open research",
+      value: "curated",
+      label: "sessions you approve",
+      help: "people you invite publish, and each session waits for your approval.",
+      note: "good for evals and classes",
     },
     {
       value: "verified_only",
@@ -474,32 +478,40 @@ export function whoCanPublishChoices(linkedOrg: string | null): PolicyCard[] {
       note: "good for company teams",
     },
     {
-      value: "curated",
-      label: "sessions you approve",
-      help: "people you invite publish, and each session waits for your approval.",
-      note: "good for evals and classes",
+      value: "open",
+      label: PUBLIC_CHOICE_LABEL,
+      help: WHO_CAN_PUBLISH_HELP_PUBLIC,
+      note: "good for open research",
     },
   ];
 }
 
+/** The open join choice's name: the public joins and publishes. */
+export const PUBLIC_CHOICE_LABEL = "public";
+
+/** What the open join choice means. */
+export const WHO_CAN_PUBLISH_HELP_PUBLIC = "the public can join and publish straight away.";
+
 /**
- * The read choices. `public` is not offered: publishing is for collectives,
- * and the public commons is hidden. A collective that is already public still
- * sees its own value, so the cards never hide the value it holds.
+ * The read choices, on the wire's `data_access` values, least permissive
+ * first. `public` opens to every reader, signed in or not, only what a
+ * contributor submitted while the collective was public: the server records
+ * that on each submission and decides each read from it, and its help text
+ * restates that decision.
  */
-export function whoCanReadChoices(current: string): PolicyCard[] {
-  const choices: PolicyCard[] = [
-    { value: "members_only", label: "members", help: "only members read what is published here." },
+export const WHO_CAN_READ_HELP_PUBLIC =
+  "the public can read what is contributed while this is chosen, signed in or not. what was contributed before stays with members.";
+
+export function whoCanReadChoices(): PolicyCard[] {
+  return [
+    { value: "members_only", label: ReadChoiceLabel.MembersOnly.wire, help: "only members read what is published here." },
     {
       value: "contributors",
-      label: "members and contributors",
+      label: ReadChoiceLabel.Contributors.wire,
       help: "everyone who publishes here can also read the rest.",
     },
+    { value: "public", label: ReadChoiceLabel.Public.wire, help: WHO_CAN_READ_HELP_PUBLIC },
   ];
-  if (current === "public") {
-    choices.push({ value: "public", label: "anyone", help: "anyone can read what is published here." });
-  }
-  return choices;
 }
 
 /**

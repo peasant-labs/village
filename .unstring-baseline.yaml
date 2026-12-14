@@ -123,7 +123,7 @@ rules:
     frontend/src/homePage.test.tsx: 14
     frontend/src/homeView.test.tsx: 1
     frontend/src/hooks/useTheme.ts: 2
-    frontend/src/lib/adapters/collective.ts: 18
+    frontend/src/lib/adapters/collective.ts: 17
     frontend/src/lib/adapters/exploreProfilePath.test.ts: 2
     frontend/src/lib/childSessions.ts: 1
     frontend/src/lib/collectivePolicyCopy.ts: 8
@@ -142,11 +142,9 @@ rules:
     frontend/src/lib/queries/transcriptPaging.test.tsx: 3
     frontend/src/lib/queries/transcripts.signal.test.tsx: 5
     frontend/src/lib/repoLinks.ts: 3
-    frontend/src/lib/server/loadPublicTranscript.ts: 1
     frontend/src/lib/server/loadShareCard.test.ts: 9
     frontend/src/lib/server/shareCardEnv.test.ts: 2
     frontend/src/lib/server/shareCardImage.test.tsx: 7
-    frontend/src/lib/server/transcriptPageAccess.ts: 1
     frontend/src/lib/transcriptContext.ts: 5
     frontend/src/lib/transcriptExport.ts: 2
     frontend/src/lib/transcriptPageRequest.ts: 1
@@ -183,7 +181,6 @@ rules:
     frontend/src/test/finalContractCompatibilityFixtures.ts: 1
     frontend/src/test/groupedHelperMountFixtures.ts: 6
     frontend/src/test/groupedHelperSurfaceFixtures.ts: 2
-    frontend/src/test/hiddenSurfacesFixtures.ts: 3
     frontend/src/test/homePageFixtures.ts: 12
     frontend/src/test/manageAccessAccountFixtures.ts: 1
     frontend/src/test/mountedAttachmentSurfaces.tsx: 6
@@ -423,7 +420,7 @@ rules:
     frontend/src/components/transcript/RedactionDiffView.tsx: 1
     frontend/src/components/transcript/TranscriptList.tsx: 1
     frontend/src/lib/adapters/collective.ts: 2
-    frontend/src/lib/collectivePolicyCopy.ts: 2
+    frontend/src/lib/collectivePolicyCopy.ts: 1
     frontend/src/lib/collectiveSections.ts: 2
     frontend/src/lib/contribute/tree.ts: 1
     frontend/src/lib/insights/types.ts: 1
@@ -793,7 +790,6 @@ rules:
     frontend/src/app/collectives/[id]/settings/page.tsx: 1
     frontend/src/app/explore/ExplorePage.tsx: 3
     frontend/src/app/global-error.tsx: 1
-    frontend/src/app/login/LoginPage.tsx: 1
     frontend/src/app/pulls/[owner]/[name]/[number]/page.tsx: 19
     frontend/src/app/pulls/page.tsx: 6
     frontend/src/app/settings/AccountSettingsPage.tsx: 18
@@ -818,7 +814,6 @@ rules:
     frontend/src/components/home/HomeWaiting.tsx: 3
     frontend/src/components/home/PullRequestCell.tsx: 2
     frontend/src/components/session-detail/v2/SessionDetailV2.tsx: 2
-    frontend/src/components/shell/AppFrame.tsx: 1
     frontend/src/components/shell/PublicTopBar.tsx: 1
     frontend/src/components/transcript/AgentSessionGroup.tsx: 1
     frontend/src/components/transcript/ScopedGroupedContinuation.tsx: 1
@@ -831,7 +826,7 @@ rules:
   testid-query-literal:
     frontend/scripts/journey/account-settings.journey.mjs: 17
     frontend/scripts/journey/collective-settings.journey.mjs: 3
-    frontend/scripts/journey/collective.journey.mjs: 17
+    frontend/scripts/journey/collective.journey.mjs: 16
     frontend/scripts/journey/discover.journey.mjs: 1
     frontend/scripts/journey/home.journey.mjs: 21
     frontend/scripts/journey/project.journey.mjs: 4

@@ -92,7 +92,7 @@ cases:
     group: { acceptance_mode: open, data_access: members_only, linked_github_org: acme, display_members: true }
     linked: [acme/ingest-api, acme/web, acme/archive, bob/side]
     expect:
-      whoCanPublish: anyone who joins publishes
+      whoCanPublish: public can join and publish
       whoCanRead: members read
       yourRole: you are the owner
       actions: [more, settings, invite people]
@@ -116,7 +116,7 @@ cases:
     group: { acceptance_mode: open, data_access: members_only, linked_github_org: null, display_members: true }
     linked: []
     expect:
-      whoCanPublish: anyone who joins publishes
+      whoCanPublish: public can join and publish
       whoCanRead: members read
       yourRole: you are the owner
       actions: [more, connect github, settings, invite people]
@@ -164,7 +164,7 @@ cases:
     group: { acceptance_mode: open, data_access: members_only, linked_github_org: acme, display_members: true }
     linked: [acme/ingest-api]
     expect:
-      whoCanPublish: anyone who joins publishes
+      whoCanPublish: public can join and publish
       whoCanRead: members read
       yourRole: you publish here but cannot read
       actions: [more, leave]
@@ -187,7 +187,7 @@ cases:
     group: { acceptance_mode: open, data_access: members_only, linked_github_org: acme, display_members: true }
     linked: []
     expect:
-      whoCanPublish: anyone who joins publishes
+      whoCanPublish: public can join and publish
       whoCanRead: members read
       yourRole: you are not a member
       actions: [join]
@@ -233,8 +233,8 @@ cases:
     group: { acceptance_mode: open, data_access: public, linked_github_org: acme, display_members: true }
     linked: []
     expect:
-      whoCanPublish: anyone who joins publishes
-      whoCanRead: anyone can read
+      whoCanPublish: public can join and publish
+      whoCanRead: public can read
       yourRole: you are not a member
       actions: [sign in to join]
       overflow: []
@@ -255,7 +255,7 @@ cases:
     group: { acceptance_mode: open, data_access: members_only, linked_github_org: null, display_members: false }
     linked: []
     expect:
-      whoCanPublish: anyone who joins publishes
+      whoCanPublish: public can join and publish
       whoCanRead: members read
       yourRole: you are a member
       actions: [more, leave]
@@ -362,6 +362,29 @@ tabCases:
 # The list world: what GET /collectives/visible and GET /collectives/search answer.
 # The list's own cases are in collectives-list.yaml; this world serves the read
 # and create recovery cases in collective-recovery.yaml.
+# The collective page read by a signed-in visitor the API answers for, inside
+# the app frame's declaration context. A collective page is never a signed-out
+# view: the proxy and the frame send a visitor without a session to sign in, so
+# the page declares nothing to the frame (`expectDeclared: null`) and draws the
+# API's refusal (`expectRestricted`, the heading it shows) in place of rows.
+# `readStatus` is how the API answers `GET /collectives/{id}` (200, or 404 for
+# a missing collective); `expectRowLinks` the transcript rows it draws, each a
+# link to `/transcripts/<id>`.
+signedOutCases:
+  - name: a-signed-in-non-member-of-a-members-collective-is-shown-no-transcripts
+    why: >-
+      the API answers can_read false to a signed-in non-member of a
+      members-only collective, so the page lists no transcript and says the
+      data is restricted; it declares nothing, since only a signed-out visitor
+      is sent to sign in.
+    signedIn: true
+    group: { acceptance_mode: open, data_access: members_only }
+    canRead: false
+    readStatus: 200
+    expectDeclared: null
+    expectRowLinks: 0
+    expectRestricted: data access restricted
+
 visible:
   - { id: 1c000000-0000-4000-8000-000000000001, name: Acme Platform, role: owner, org: acme, mode: open }
   - { id: 1c000000-0000-4000-8000-000000000002, name: Acme Company, role: member, org: acme, mode: verified_only }

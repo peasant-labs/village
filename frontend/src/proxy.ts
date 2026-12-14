@@ -7,7 +7,7 @@ import { isOpenSignedOut } from "@/lib/signIn";
  * A visitor with no session who opens any page of the app is sent to the
  * marketing site's log-in popup before the page is served, carrying the page
  * as where to come back to once signed in. The hosted app's one signed-out view
- * is a public transcript.
+ * is a transcript that the API lets anybody read.
  *
  * Four pages are served without a session (see `isOpenSignedOut`): the two
  * steps of signing in (`/auth/start`, where the popup's button lands, and
@@ -28,10 +28,11 @@ import { isOpenSignedOut } from "@/lib/signIn";
  *
  * - the transcript page (`/transcripts/<id>`, one segment), whatever its
  *   headers. The page reads the transcript as an anonymous visitor on every
- *   request (`decideTranscriptPage`): a public transcript is served and opens
- *   without signing in; anything else (private, shared, missing, an API
- *   failure) is sent to the same log-in popup this proxy would have sent it
- *   to, before anything is served. A client that sends no `Sec-Fetch-Dest`, as
+ *   request (`decideTranscriptPage`): a transcript the API serves to an
+ *   anonymous visitor (a public one, or one approved into a public
+ *   collective) is served and opens without signing in; anything else
+ *   (missing, refused, an API failure) is sent to the same log-in popup this
+ *   proxy would have sent it to, before anything is served. A client that sends no `Sec-Fetch-Dest`, as
  *   link-preview crawlers do, is still served the page so it can read the meta
  *   tags, which are the site's generic card for anything that is not public.
  * - the share images (`/transcripts/<id>/opengraph-image` and
@@ -39,7 +40,8 @@ import { isOpenSignedOut } from "@/lib/signIn";
  *   pages, and fail closed to the limited-visibility card on their own.
  *
  * This redirect is not what keeps a transcript private. The API serves a
- * transcript that is not public to nobody without a session, and the page,
+ * transcript to nobody without a session unless it is public or approved into a
+ * public collective, and the page,
  * its metadata and the images all read it as an anonymous visitor.
  *
  * Only the cookie's presence is read here. The cookie can still be stale (expired

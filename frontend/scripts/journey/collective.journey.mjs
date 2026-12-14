@@ -2,7 +2,8 @@
  *
  * Opens the collectives list (the collectives the viewer belongs to), a
  * collective as its owner, as a member, as the owner of a curated collective
- * with sessions waiting, and as a signed-out reader of a public one, and the
+ * with sessions waiting, as a signed-out reader of a public one (sent to log
+ * in) and a signed-in non-member of it (and one of its transcripts), and the
  * inline repo picker in the repositories tab, all through the real routes
  * against the composed mock's collective fixtures (lib/collective-fixtures.mjs).
  * It asserts roles, names and computed tokens rather than class strings,
@@ -15,11 +16,33 @@ import { setScenario } from './lib/scenario.mjs'
 import { scanAxe, seriousViolations, expectTheme, expectComputedTokens } from './lib/assertions.mjs'
 import { expectFairtradeDisabledButton } from './lib/disabled-button.mjs'
 import { HttpMethod } from '../visual/httpMethod.mjs'
+import { CollectivePolicyLabel } from '../../src/lib/collectivePolicyLabel.ts'
+import { CollectivePageTestId } from '../../src/components/collective/page/collectiveHeadLabel.ts'
 import { JOURNEY_COLLECTIVES, JOURNEY_PENDING, RETAINED_CONTRIBUTIONS, RETAINED_GROUPED } from './lib/collective-fixtures.mjs'
 
 const OWNER = JOURNEY_COLLECTIVES.owner
 const MEMBER = JOURNEY_COLLECTIVES.member
 const VISITOR = JOURNEY_COLLECTIVES.visitor
+
+/**
+ * At a short viewport, the last transcript row must scroll into view: a shell
+ * bound to the viewport would clip the page below the first screen.
+ */
+async function expectLastRowReachable(page, rows) {
+  const size = page.viewportSize()
+  await page.setViewportSize({ width: size.width, height: 400 })
+  try {
+    await rows.last().scrollIntoViewIfNeeded()
+    await expect(rows.last()).toBeInViewport()
+    expect(await page.evaluate(() => window.scrollY), 'the document itself scrolls').toBeGreaterThan(0)
+  } finally {
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await page.setViewportSize(size)
+  }
+}
+
+/** The body of the transcript-detail mock's transcript, which every collective row opens. */
+const DEMO_FIRST_PROMPT = 'Verify sticky model attribution on the mounted Village transcript route.'
 
 /** Opens a tab by its label and returns its panel, which must then be shown. */
 async function openTab(page, label) {
@@ -96,7 +119,7 @@ test.describe('collectives', () => {
     expect(await page.getByRole('heading', { level: 1 }).evaluate((h1) => h1.innerText.trim())).toBe(OWNER.name)
     const chips = page.getByRole('list', { name: 'how this collective works' })
     await expect(chips.getByRole('listitem')).toHaveText([
-      /who can publish:\s*anyone who joins publishes/,
+      /who can publish:\s*public can join and publish/,
       /who can read:\s*members read/,
       /your role:\s*you are the owner/,
     ])
@@ -276,9 +299,9 @@ test.describe('collectives', () => {
   test('sends a signed-out reader of a public collective to the marketing log-in, coming back to it', async ({ page, request }) => {
     await setScenario(request, 'signed-out-public-collective')
     try {
-      // The app keeps no signed-out view: a page load is served the frame, which
-      // hands the reader to the marketing site's log-in popup once /auth/me
-      // answers, carrying this collective as where to come back to.
+      // The app keeps no signed-out collective view: a page load is sent to the
+      // marketing site's log-in popup, carrying this collective as where to
+      // come back to. Its transcripts open signed out only by their own link.
       await page.route('https://peasantlabs.org/**', (route) =>
         route.fulfill({ status: 200, contentType: 'text/html', body: '<title>marketing</title>' }),
       )
@@ -291,7 +314,31 @@ test.describe('collectives', () => {
       expect(destination.searchParams.has('login')).toBe(true)
       expect(destination.searchParams.get('next')).toBe(`/collectives/${VISITOR.id}`)
       // The collective page never mounts for a reader without a session.
-      await expect(page.getByTestId('collective-page')).toHaveCount(0)
+      await expect(page.getByTestId(CollectivePageTestId.Page.wire)).toHaveCount(0)
+    } finally {
+      await setScenario(request, 'default')
+    }
+  })
+
+  test('opens a public collective to a signed-in non-member', async ({ page, request, theme }, testInfo) => {
+    await setScenario(request, 'public-collective-nonmember')
+    try {
+      await page.goto(`/collectives/${VISITOR.id}`)
+      await expectTheme(page, theme)
+      const chips = page.getByRole('list', { name: CollectivePolicyLabel.Chips.wire })
+      await expect(chips).toContainText('public can read')
+      await expect(chips).toContainText('you are not a member')
+      const rows = page.locator('tbody tr a.is-title')
+      await expect(rows).toHaveCount(3)
+      await expectLastRowReachable(page, rows)
+      await still(page, testInfo, 'public-collective-nonmember')
+      await record(page, testInfo, page.getByRole('main'), 'public-collective-nonmember')
+
+      const title = (await rows.first().textContent()).trim()
+      await rows.first().click()
+      await expect(page.getByRole('heading', { level: 1 })).toContainText(title)
+      await expect(page.getByRole('main')).toContainText(DEMO_FIRST_PROMPT)
+      await still(page, testInfo, 'public-collective-transcript-nonmember')
     } finally {
       await setScenario(request, 'default')
     }
