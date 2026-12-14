@@ -1,0 +1,6 @@
+manage-access-public-collective-dark-1440.png
+  branch: village-493--feat--public-collective-read at 2e79943 plus the shortened picker note (pushed as 4b6e908)
+  build: next build (production) with NEXT_PUBLIC_API_URL pointing at scripts/journey/mock.mjs, served by next start
+  provenance: the served chunk contains "anyone can read what you share" (grep .next/static/chunks)
+  scenario: transcript-owner; GET /collectives answered with data_access public for "ML Reading Group" (the mock fixture names no policy)
+  viewport: 1440x900, dark theme
