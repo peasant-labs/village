@@ -8,11 +8,15 @@ import { countOf } from "@/components/contribute/contributeLabel";
 import { ConfirmContributeLabel } from "./confirmContributeLabel";
 import { ConfirmContributeTestId } from "./confirmContributeTestId";
 import { listedTranscriptTitle } from "@/lib/untitledTranscript";
+import { PublicReadNotice } from "@/components/collective/publicReadNotice";
 
 interface CollectiveTarget {
   id: string;
   name: string;
   memberCount?: number;
+  /** The collective's read policy is public: anyone can read what is
+   *  contributed to it, signed in or not (`readsPublicly`). */
+  readsPublicly?: boolean;
 }
 
 interface TranscriptTarget {
@@ -56,6 +60,7 @@ export default function ConfirmContributeDialog({
   const remaining = transcripts.length - listed.length;
   const collectiveNameNodes = formatCollectiveListNodes(collectives.map((c) => c.name));
   const unchangedLine = unchanged ? unchangedVisibilityLine(unchanged) : null;
+  const toPublic = collectives.some((c) => c.readsPublicly === true);
 
   return (
     <ConsentDialog
@@ -75,6 +80,7 @@ export default function ConfirmContributeDialog({
             <span className="cns-mono">shared</span>.
           </p>
           {unchangedLine && <p data-testid={ConfirmContributeTestId.Unchanged.wire}>{unchangedLine}</p>}
+          {toPublic && <p data-testid={ConfirmContributeTestId.PublicRead.wire}>{PublicReadNotice.Line.wire}</p>}
         </>
       }
       axes={[
@@ -94,7 +100,7 @@ export default function ConfirmContributeDialog({
           icon: Globe,
           tone: "open",
           key: "data access",
-          value: "visible to collective members",
+          value: toPublic ? PublicReadNotice.Axis.wire : "visible to collective members",
           scope: "per this collective’s data-access policy",
         },
       ]}

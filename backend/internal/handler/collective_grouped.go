@@ -220,6 +220,7 @@ func (h *Handler) resolveCollectiveGroupedScope(ctx context.Context, request Gro
 	rows, err := sqlc.New(h.pool).ListCollectiveGroupedCandidates(ctx, sqlc.ListCollectiveGroupedCandidatesParams{
 		RouteKind: route, GroupID: group.ID, ViewerID: nullableGroupedViewer(ctx),
 		ProjectHash: request.ProjectHash, Search: request.Query,
+		PublicGrantOnly: readsOnlyThroughPublicGrant(role, group.DataAccess),
 	})
 	if err != nil {
 		return result, collectiveGroupedFailure(500, "resolveCollectiveGroupedScope", "the scoped candidate query failed", "retry after checking that database migrations and query generation match this server")

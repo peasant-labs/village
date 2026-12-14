@@ -72,25 +72,26 @@ func (h *Handler) collectiveGroupedDetail(r *http.Request, group sqlc.Group, rol
 		return failure()
 	}
 	response.Group.Creator = creator
-	people, err := h.collectivePeopleFor(ctx, GetUser(ctx), group.ID, role == "owner")
+	publicGrantOnly := readsOnlyThroughPublicGrant(role, group.DataAccess)
+	people, err := h.collectivePeopleFor(ctx, GetUser(ctx), group.ID, role == "owner", publicGrantOnly)
 	if err != nil {
 		return failure()
 	}
 	response.Members = people.Members
 	response.Contributors = people.Contributors
 	response.PendingMembers = people.PendingMembers
-	stats, err := h.queries.GetGroupTranscriptStats(ctx, group.ID)
+	stats, err := h.queries.GetGroupTranscriptStats(ctx, sqlc.GetGroupTranscriptStatsParams{GroupID: group.ID, PublicGrantOnly: publicGrantOnly})
 	if err != nil {
 		return failure()
 	}
-	pullRequestCount, err := h.collectivePullRequestCountFor(ctx, GetUser(ctx), group.ID, canRead)
+	pullRequestCount, err := h.collectivePullRequestCountFor(ctx, GetUser(ctx), group.ID, canRead, publicGrantOnly)
 	if err != nil {
 		return failure()
 	}
 	response.Stats = schema.VillageCollectiveTranscriptStats{TotalTranscripts: stats.TotalTranscripts,
 		ContributorCount: stats.ContributorCount, TotalTurns: stats.TotalTurns, TotalDurationMs: stats.TotalDurationMs, TotalTokens: stats.TotalTokens,
 		PullRequestCount: pullRequestCount}
-	models, err := h.queries.ListGroupModelBreakdown(ctx, group.ID)
+	models, err := h.queries.ListGroupModelBreakdown(ctx, sqlc.ListGroupModelBreakdownParams{GroupID: group.ID, PublicGrantOnly: publicGrantOnly})
 	if err != nil {
 		return failure()
 	}

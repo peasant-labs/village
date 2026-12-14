@@ -434,6 +434,20 @@ boundary are documented in
   functions, and column cleanly, but dropping the column while the new
   binary runs breaks its full-row transcript queries: binary rollback
   must precede or accompany the down migration.
+- **058 records a contributor's consent to be read by anyone.**
+  `transcript_share_attempts.submitted_while_public` is a `BOOLEAN NOT NULL
+  DEFAULT false` written only by `trg_share_attempt_public_policy` (see §6)
+  and never changed. Every attempt that exists when the migration runs keeps
+  the default, so no earlier approval becomes readable by everyone, even in a
+  collective that is already `public`. `share_opens_to_every_reader()` states
+  the grant (§8). It cannot be derived from existing rows: no row records a
+  collective's policy history, and an approval made before the submit surfaces
+  showed the notice carries no consent whatever the policy was. Adding a
+  constant-default column takes a brief `ACCESS EXCLUSIVE` lock on
+  `transcript_share_attempts` without a rewrite. The down migration drops the
+  grant function, the trigger and the column; the binary that reads them must
+  be rolled back first, and a later up migration starts every attempt at false
+  again.
 
 ## 2. Licensing data model
 
@@ -1125,6 +1139,7 @@ The audit triggers (migration 026), the share-derivation triggers
 | `trg_transcript_shares_fail_closed` | BEFORE INSERT OR UPDATE OR DELETE ON transcript_shares | - (RAISE) | Application SQL cannot write the derived row at all. Only the derivation may, and it proves that by holding `app.share_state_derivation`. A foreign-key cascade is allowed through, recognised by its parent row already being gone |
 | `trg_group_member_origin_write_once` | BEFORE UPDATE ON group_members WHEN (origin `IS DISTINCT FROM`) | - (RAISE) | `group_members.origin` is written once (migration 047). The only permitted change is `legacy` to `invitation`, a legacy member accepting an invitation. A role change does not fire it |
 | `trg_share_attempt_immutable` | BEFORE UPDATE ON transcript_share_attempts | - (RAISE) | Decided attempts (`approved`, `rejected`, `retracted`, `revoked`) are history. The one permitted change is the `decided_by` FK's `ON DELETE SET NULL`, which anonymises a deleted moderator's past decisions rather than blocking the deletion |
+| `trg_share_attempt_public_policy` | BEFORE INSERT OR UPDATE ON transcript_share_attempts | `submitted_while_public` (INSERT); - (RAISE on UPDATE) | Migration 058. On INSERT, sets `submitted_while_public` from the collective's current `data_access` for a `pending` or `approved` submission and false for a withdrawal or removal, whatever the writer sent. On UPDATE, refuses any change of it: an approval keeps the submission's record |
 
 - Every trigger function here is `SET search_path = pg_catalog, public`.
 - Migration 053 replaces `audit_transcript_retract()` without changing the
@@ -1496,7 +1511,15 @@ The audit triggers (migration 026), the share-derivation triggers
 - **Grouped collective candidates and member replay share one scoped read.**
   `ListCollectiveGroupedCandidates` applies the fixed collective, pending,
   my-shares, or contributable predicate before grouping and paging. Collective
-  browsing requires its current data-access role; pending review requires the
+  browsing requires its current data-access role. Collective browsing, the flat
+  collective list and its stats (including the attached pull-request count)
+  count only public and shared transcripts, for every viewer; pending review,
+  my-shares and contributable keep private rows. A viewer who reads a public
+  collective without an accepted role (`readsOnlyThroughPublicGrant`) is listed
+  and counted only the rows they can open: public transcripts and the shares
+  `share_opens_to_every_reader` opens. The stats, models, contributors and
+  attached pull-request count follow the same `public_grant_only` filter, so
+  every number equals the rows that viewer is shown. Pending review requires the
   current owner role. My-shares stays owner-scoped even after membership ends.
   Grouped contribution requires current membership and the same acceptance-mode
   eligibility check as submission; candidates already live in the attempt ledger
@@ -1678,8 +1701,28 @@ authenticating. Both are custom Postgres parameters read via
   require an accepted member role (`owner`, `member`, or `contributor`). Pending
   join requests and pending or rejected submissions grant no member access.
   The transcript owner keeps access, and collective owners keep the separate
-  review-preview grant for submissions they must decide. This uses existing
-  rows and queries; it adds no stored state or migration.
+  review-preview grant for submissions they must decide.
+- **A public collective opens a transcript only with its contributor's consent
+  (migration 058).** An approved share of a `shared` transcript grants every
+  reader, signed in or not, only when its contributor submitted it while the
+  collective's `data_access` was already `public`, and only while it still is.
+  The submit surfaces tell a contributor that anyone can read what they share to
+  a public collective, so the submission is the consent; an owner's approval of
+  a submission made earlier does not consent for the contributor. A collective
+  that switches to `public` opens nothing submitted before the switch, and an
+  approval that existed when migration 058 ran stays closed to non-members,
+  including in collectives that were already `public` then. Switching back to
+  `members_only` or `contributors` closes the grant; switching to `public` again
+  reopens only consented submissions. Pending, rejected and withdrawn shares
+  grant nothing. `share_opens_to_every_reader(transcript, collective)` is the
+  one statement of the grant: the pair's latest attempt is `approved` with
+  `submitted_while_public`, and the collective is `public` now. Every reader of
+  it calls that function: `TranscriptOpenToEveryReader` in the single read
+  policy, the batched `ListReadableTranscriptIDs`, the paged-read census, and
+  the prompt check's `readableBeyondItsAuthor`. A retracted transcript's
+  submissions leave with it, so its retracted notice stays for members only and
+  a signed-out visitor gets the 404 of a missing id. The pull policy excludes
+  this grant.
 - **Transcript association disclosure is separate from content access.** A
   non-owner's detail response filters both `shares` and `enriched_shares` through
   `ListTranscriptCollectivesForViewer`, exactly the accepted association set the

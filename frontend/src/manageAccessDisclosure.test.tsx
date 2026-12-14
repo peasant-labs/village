@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { SessionDetailPayload } from "@peasant-labs/schema";
+import { VillageCollectiveAcceptanceMode, VillageCollectiveDataAccess, type SessionDetailPayload } from "@peasant-labs/schema";
+import { PublicReadNotice } from "@/components/collective/publicReadNotice";
 import ConfirmContributeDialog from "@/components/transcript/ConfirmContributeDialog";
 import TranscriptEditDialog from "@/components/transcript/TranscriptEditDialog";
 import { clearAuthTokenCookie, setAuthTokenCookie } from "@/lib/api";
@@ -55,11 +56,17 @@ async function mountSurface(c: DisclosureCase): Promise<HTMLElement> {
     fireEvent.click(within(dialog).getByRole("button", { name: /public/ }));
     return dialog;
   }
+  return openManageAccess(c.visibility, []);
+}
+
+/** Opens the manage access dialog on the real transcript route, with the
+ *  viewer's collectives as `/collectives` answers them. */
+async function openManageAccess(visibility: string, collectives: unknown[]): Promise<HTMLElement> {
   const viewer = { id: "owner", github_username: "Owner", orgs: [] };
-  const metadata = { transcript: { id: "disclosed", local_id: detail.id, visibility: c.visibility, title: "disclosed session", description: null, project_name: "village" }, owner: viewer, enriched_shares: [], viewer_collectives: [] };
+  const metadata = { transcript: { id: "disclosed", local_id: detail.id, visibility, title: "disclosed session", description: null, project_name: "village" }, owner: viewer, enriched_shares: [], viewer_collectives: [] };
   installRESTFixture(metadata.transcript.id, metadata, detail, "manage access disclosure", viewer, (url) => {
     const path = new URL(url).pathname.replace(/^\/api\/v1/, "");
-    if (path === "/collectives") return json([]);
+    if (path === "/collectives") return json(collectives);
     if (path === "/users/me/collectives/contributions") return json({ collectives: [] });
   });
   setAuthTokenCookie("disclosure-credential");
@@ -68,6 +75,22 @@ async function mountSurface(c: DisclosureCase): Promise<HTMLElement> {
   fireEvent.click(await screen.findByRole("menuitem", { name: "manage access" }));
   return screen.findByRole("dialog", { name: "manage access" });
 }
+
+// Before an owner adds a transcript to a public collective, the picker says
+// that anyone can read what they share there: the server opens a submission to
+// every reader only when it was made while the collective was public, so the
+// `add` is the consent. A members-only collective says nothing of the kind.
+it("the-picker-says-anyone-can-read-a-public-collective-before-add", async () => {
+  const collective = (id: string, name: string, dataAccess: VillageCollectiveDataAccess) =>
+    ({ id, name, role: "member", acceptance_mode: VillageCollectiveAcceptanceMode.Open, data_access: dataAccess, member_count: 3 });
+  const open = collective("g-public", "open lab", VillageCollectiveDataAccess.Public);
+  const closed = collective("g-members", "closed lab", VillageCollectiveDataAccess.MembersOnly);
+  const dialog = await openManageAccess("shared", [open, closed]);
+  await screen.findByText(open.name);
+  expect(flat(dialog).split(PublicReadNotice.Note.wire)).toHaveLength(2);
+  const closedName = screen.getByText(closed.name);
+  expect(flat(closedName.closest("li") ?? closedName.parentElement!)).not.toContain(PublicReadNotice.Note.wire);
+});
 
 for (const c of fixtures.cases) {
   it(c.name, async () => {

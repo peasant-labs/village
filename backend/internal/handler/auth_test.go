@@ -675,6 +675,13 @@ func (m *mockQuerier) ListApprovedTranscriptShareGroups(ctx context.Context, tra
 	}
 	return nil, nil
 }
+
+// TranscriptOpenToEveryReader answers that no public collective opens the
+// transcript; the grant is SQL, so its cases run against real PostgreSQL
+// (TestPublicCollectiveReads).
+func (m *mockQuerier) TranscriptOpenToEveryReader(ctx context.Context, transcriptID pgtype.UUID) (bool, error) {
+	return false, nil
+}
 func (m *mockQuerier) GetOrCreateTag(ctx context.Context, name string) (sqlc.Tag, error) {
 	if m.getOrCreateTag != nil {
 		return m.getOrCreateTag(ctx, name)
@@ -969,7 +976,7 @@ func (m *mockQuerier) ListTranscriptAttestations(ctx context.Context, transcript
 func (m *mockQuerier) ListAttestationsByTranscriptIDs(ctx context.Context, transcriptIds []pgtype.UUID) ([]sqlc.ListAttestationsByTranscriptIDsRow, error) {
 	return nil, nil
 }
-func (m *mockQuerier) GetGroupTranscriptStats(ctx context.Context, groupID pgtype.UUID) (sqlc.GetGroupTranscriptStatsRow, error) {
+func (m *mockQuerier) GetGroupTranscriptStats(ctx context.Context, arg sqlc.GetGroupTranscriptStatsParams) (sqlc.GetGroupTranscriptStatsRow, error) {
 	return sqlc.GetGroupTranscriptStatsRow{}, nil
 }
 func (m *mockQuerier) ListAllGroups(ctx context.Context) ([]sqlc.ListAllGroupsRow, error) {
@@ -1017,7 +1024,7 @@ func (m *mockQuerier) HasUserVisibleOrg(ctx context.Context, arg sqlc.HasUserVis
 func (m *mockQuerier) UpdateMemberRole(ctx context.Context, arg sqlc.UpdateMemberRoleParams) error {
 	return nil
 }
-func (m *mockQuerier) ListGroupModelBreakdown(ctx context.Context, groupID pgtype.UUID) ([]sqlc.ListGroupModelBreakdownRow, error) {
+func (m *mockQuerier) ListGroupModelBreakdown(ctx context.Context, arg sqlc.ListGroupModelBreakdownParams) ([]sqlc.ListGroupModelBreakdownRow, error) {
 	return nil, nil
 }
 func (m *mockQuerier) ListGroupContributors(ctx context.Context, arg sqlc.ListGroupContributorsParams) ([]sqlc.ListGroupContributorsRow, error) {

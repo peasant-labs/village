@@ -423,6 +423,8 @@ type TranscriptShareAttempt struct {
 	RecordedAt pgtype.Timestamptz `db:"recorded_at" json:"recorded_at"`
 	DecidedAt  pgtype.Timestamptz `db:"decided_at" json:"decided_at"`
 	DecidedBy  pgtype.UUID        `db:"decided_by" json:"decided_by"`
+	// Whether the collective's data_access was public when this attempt was submitted: the contributor's consent to be read by anyone through that collective. Set by trg_share_attempt_public_policy from groups.data_access at INSERT and never changed. Always false for a withdrawal or removal event, which submits nothing.
+	SubmittedWhilePublic bool `db:"submitted_while_public" json:"-"`
 }
 
 type TranscriptShareDrift struct {

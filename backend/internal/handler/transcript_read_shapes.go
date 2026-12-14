@@ -140,7 +140,9 @@ func classifyTranscriptRowState(f rowIdentityFacts) (transcriptRowState, bool) {
 //   - collective-member: a member with the contributors read role of a
 //     collective holding an approved share of a shared transcript;
 //   - collective-owner-preview: the owner of a collective the transcript is
-//     submitted to, including a submission still awaiting approval.
+//     submitted to, including a submission still awaiting approval;
+//   - collective-public: anyone, signed in or not, through an approved share
+//     of a shared transcript to a collective whose data_access is public.
 //
 // Everything else is the identical nondisclosing 404. A grant path added to
 // transcriptViewAccess is added here, which extends the parity corpus and the
@@ -152,6 +154,7 @@ const (
 	audienceOwner
 	audienceCollectiveMember
 	audienceCollectiveOwnerPreview
+	audienceCollectivePublic
 
 	audienceKindCount // sentinel; not a kind
 )
@@ -174,6 +177,8 @@ func (k transcriptAudienceKind) String() string {
 		return "collective-member"
 	case audienceCollectiveOwnerPreview:
 		return "collective-owner-preview"
+	case audienceCollectivePublic:
+		return "collective-public"
 	default:
 		return fmt.Sprintf("transcriptAudienceKind(%d)", uint8(k))
 	}

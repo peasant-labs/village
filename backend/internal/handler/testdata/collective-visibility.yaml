@@ -387,9 +387,28 @@
     rejected_attempt_count: 0
     withdrawn_attempt_count: 0
 
-- name: shared_transcript_hidden_from_anonymous_viewer
-  why: transcript visibility gates the request BEFORE collective visibility does; a signed-out reader cannot ask about a transcript that is not public, and the answer must not distinguish that from a transcript that does not exist
+- name: shared_transcript_in_public_collective_is_listed_to_anonymous_viewer
+  why: an approved share of a shared transcript to a collective whose data_access is public lets anyone read it, so a signed-out reader may ask which collectives hold it
   collective: {data_access: public, acceptance_mode: open}
+  owner_is_discoverable: true
+  transcript_visibility: shared
+  transcripts:
+    - steps: [submit]
+  viewer: anonymous
+  expect:
+    transcript_collectives: listed
+    project_rollup: listed
+    project_rollup_transcript_count: 1
+    search_collectives: visible
+    contributions_listed: true
+    approved_count: 1
+    pending_count: 0
+    rejected_attempt_count: 0
+    withdrawn_attempt_count: 0
+
+- name: shared_transcript_in_members_only_collective_hidden_from_anonymous_viewer
+  why: transcript read access gates the request BEFORE collective visibility does; a signed-out reader cannot ask about a shared transcript no public collective holds, and the answer must not distinguish that from a transcript that does not exist
+  collective: {data_access: members_only, acceptance_mode: open}
   owner_is_discoverable: true
   transcript_visibility: shared
   transcripts:

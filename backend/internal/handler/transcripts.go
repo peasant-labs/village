@@ -2782,21 +2782,30 @@ func (h *Handler) transcriptViewAccess(ctx context.Context, user *AuthUser, t sq
 	if t.Visibility == "public" {
 		return true, nil
 	}
-	if user == nil {
-		return false, nil
-	}
-	if t.OwnerID == user.PgID() {
+	if user != nil && t.OwnerID == user.PgID() {
 		return true, nil
 	}
 	if t.Visibility == "shared" {
-		shares, err := h.queries.ListApprovedTranscriptShareGroups(ctx, t.ID)
-		if err != nil {
-			return false, err
+		// An approved share its contributor submitted while the collective was
+		// public, which it still is, grants every reader, signed in or not, so
+		// this runs before the anonymous refusal (migration 058).
+		open, err := h.queries.TranscriptOpenToEveryReader(ctx, t.ID)
+		if err != nil || open {
+			return open, err
 		}
-		allowed, err := h.canReadTranscriptGroups(ctx, user, shares)
-		if err != nil || allowed {
-			return allowed, err
+		if user != nil {
+			shares, err := h.queries.ListApprovedTranscriptShareGroups(ctx, t.ID)
+			if err != nil {
+				return false, err
+			}
+			allowed, err := h.canReadTranscriptGroups(ctx, user, shares)
+			if err != nil || allowed {
+				return allowed, err
+			}
 		}
+	}
+	if user == nil {
+		return false, nil
 	}
 	// Collective owners can preview transcripts shared with their collective
 	// (including private/pending submissions awaiting approval).

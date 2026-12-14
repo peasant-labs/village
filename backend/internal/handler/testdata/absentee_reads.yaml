@@ -17,6 +17,13 @@ cases:
   - name: pull-retracted-stays-404
   - name: pull-unavailable-stays-404
   - name: pull-list-omits-unavailable
+  # A retracted shared transcript answers a signed-out visitor the 404 of a
+  # missing id even when its recorded audience includes a public collective:
+  # the contributor's consent to be read by anyone was recorded on submissions
+  # that left with the transcript (migration 058), so the retracted notice is
+  # for members only.
+  - name: read-retracted-shared-public-collective-anonymous-404
+  - name: read-retracted-shared-members-only-anonymous-404
 content_routes:
   - {method: GET, suffix: /content}
   - {method: GET, suffix: "/segments?v=2"}
