@@ -11,6 +11,7 @@ import { closed } from "@peasant-labs/fairtrade/closed-value";
 export const ContributePageTestId = {
   Loading: closed("contribute-loading", "the placeholder while the session and the collective are read"),
   MemberPanel: closed("contribute-member-panel", "the contribute workspace a member of the collective sees"),
+  PublicRead: closed("contribute-public-read", "the notice that anyone can read what is shared to a public collective"),
   NonMemberNotice: closed("contribute-non-member-notice", "the notice a signed-in person who is not a member sees"),
   SelectionTally: closed("contribute-selection-tally", "the line that counts the selection"),
   UnlistedNotice: closed("contribute-unlisted-notice", "the notice that selected sessions no longer match the search"),

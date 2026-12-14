@@ -291,3 +291,20 @@ cases:
       hidden: [t2]
       tally_after_select_all: 2 selected, 4 selectable transcripts
       snapshot_notice: 1 transcript could not be selected because its stored record is not in the expected format.
+
+  # A public collective's read policy is stated before a submission: on the
+  # page, and in the confirmation before anything is sent. The server opens a
+  # submission to every reader only when it was made while the collective was
+  # public, so the submission is the contributor's consent.
+  - name: a-public-collective-says-anyone-can-read-before-a-submission
+    data_access: public
+    projects:
+      - { project: pA, matching: 2, selectable: 2 }
+    families:
+      pA:
+        - { root: { id: t1, project: pA, visibility: private } }
+        - { root: { id: t2, project: pA } }
+    expect:
+      tick: t1
+      notice: anyone can read what you share here, signed in or not.
+      axis: readable by anyone, signed in or not
