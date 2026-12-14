@@ -1,10 +1,13 @@
 # Reads of a transcript through a collective whose data_access is public.
 #
 # An approved share of a shared transcript to a public collective lets anyone
-# read it, signed in or not. Everything else keeps its answer, including the
-# nondisclosing 404 that equals a missing id byte for byte. The driver is
-# public_collective_reads_integration_test.go; its required-name manifest
-# equals the case names below.
+# read it, signed in or not, only when its contributor submitted it while the
+# collective was already public (migration 058 records that on the submission).
+# A share submitted under another policy, or before migration 058 ran, stays
+# readable by members only, even while the collective is public. Everything
+# else keeps its answer, including the nondisclosing 404 that equals a missing
+# id byte for byte. The driver is public_collective_reads_integration_test.go;
+# its required-name manifest equals the case names below.
 #
 # read_routes are every web transcript read, read as the case viewer. A case
 # with `routes: all` reads every one; other cases read core_routes only.
@@ -15,6 +18,15 @@
 #   family      read (default) | pull | list | pending-list
 #   collectives each is created by the collective owner and holds one share
 #               attempt of the subject with the given status
+#   submitted   when the subject was submitted, against the collective's
+#               data_access: under-policy (default: submitted under the given
+#               data_access) | after-public (members_only, switched to the
+#               given data_access, then submitted) | before-public (submitted
+#               under members_only, then switched) | pending-before-public
+#               (submitted pending under members_only, switched, then approved)
+#               | before-consent-record (an attempt that existed when migration
+#               058 ran: inserted with its record trigger disabled, so it keeps
+#               the column's false default)
 #   visibility  the subject transcript's visibility
 #   viewer      anonymous | nonmember | pending-member | member | collective-owner
 #   steps       patch-data-access-members-only (the real PATCH as the
@@ -87,3 +99,22 @@ cases:
   - {name: public-list-flipped-back-revokes-anonymous, family: list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: anonymous, steps: [patch-data-access-members-only], expect_list: {rows: [], count: 1}}
   - {name: public-list-flipped-back-revokes-nonmember, family: list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: nonmember, steps: [patch-data-access-members-only], expect_list: {rows: [], count: 1}}
   - {name: contributors-list-anonymous-lists-nothing, family: list, collectives: [{data_access: contributors, share: approved}], visibility: shared, viewer: anonymous, expect_list: {rows: [], count: 1}}
+  # Consent: only a submission made while the collective was already public
+  # opens the transcript to every reader.
+  - {name: approved-after-switch-to-public-anonymous-reads, collectives: [{data_access: public, share: approved, submitted: after-public}], visibility: shared, viewer: anonymous, expect: ok}
+  - {name: approved-before-switch-to-public-anonymous-404, routes: all, collectives: [{data_access: public, share: approved, submitted: before-public}], visibility: shared, viewer: anonymous, expect: not_found}
+  - {name: approved-before-switch-to-public-nonmember-404, collectives: [{data_access: public, share: approved, submitted: before-public}], visibility: shared, viewer: nonmember, expect: not_found}
+  - {name: approved-before-switch-to-public-member-still-reads, collectives: [{data_access: public, share: approved, submitted: before-public}], visibility: shared, viewer: member, expect: ok}
+  # The contributor's act is the submission: an owner approving it after the
+  # switch does not consent for them.
+  - {name: submitted-before-switch-approved-after-anonymous-404, collectives: [{data_access: public, share: approved, submitted: pending-before-public}], visibility: shared, viewer: anonymous, expect: not_found}
+  - {name: already-public-at-deploy-old-approval-anonymous-404, routes: all, collectives: [{data_access: public, share: approved, submitted: before-consent-record}], visibility: shared, viewer: anonymous, expect: not_found}
+  - {name: already-public-at-deploy-old-approval-nonmember-404, collectives: [{data_access: public, share: approved, submitted: before-consent-record}], visibility: shared, viewer: nonmember, expect: not_found}
+  - {name: approved-before-switch-to-public-pull-404, family: pull, collectives: [{data_access: public, share: approved, submitted: before-public}], visibility: shared, viewer: nonmember, expect: not_found}
+  # A public collective lists and counts, to a viewer without an accepted role,
+  # only the rows that viewer can open; a member still lists every row.
+  - {name: public-list-anonymous-excludes-approval-before-switch, family: list, collectives: [{data_access: public, share: approved, submitted: before-public}], visibility: shared, viewer: anonymous, steps: [attach-pull-request], expect_list: {rows: [], count: 0, pull_request_count: 0}}
+  - {name: public-list-pending-member-excludes-approval-before-switch, family: list, collectives: [{data_access: public, share: approved, submitted: before-public}], visibility: shared, viewer: pending-member, expect_list: {rows: [], count: 0}}
+  - {name: public-list-member-lists-approval-before-switch, family: list, collectives: [{data_access: public, share: approved, submitted: before-public}], visibility: shared, viewer: member, expect_list: {rows: [subject], count: 1}}
+  - {name: public-list-anonymous-excludes-old-approval-at-deploy, family: list, collectives: [{data_access: public, share: approved, submitted: before-consent-record}], visibility: shared, viewer: anonymous, expect_list: {rows: [], count: 0}}
+  - {name: public-list-anonymous-lists-public-row-approved-before-switch, family: list, collectives: [{data_access: public, share: approved, submitted: before-public}], visibility: public, viewer: anonymous, expect_list: {rows: [subject], count: 1}}

@@ -1,0 +1,14 @@
+# Migration 058 records, on each share attempt, whether its collective was
+# public when it was submitted, and states the public read grant once.
+column:
+  table: transcript_share_attempts
+  name: submitted_while_public
+  definition: submitted_while_public BOOLEAN NOT NULL DEFAULT false
+triggers:
+  - name: trg_share_attempt_public_policy
+    table: transcript_share_attempts
+    events: BEFORE INSERT OR UPDATE
+    function: record_share_attempt_public_policy
+functions:
+  - record_share_attempt_public_policy
+  - share_opens_to_every_reader

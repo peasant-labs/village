@@ -47,6 +47,9 @@ WHERE ts.transcript_id = $1;
 -- ListGroupModelBreakdown, ListGroupContributors) count only public and shared
 -- transcripts, for every viewer: a private row with an approved share cannot be
 -- read through the collective, so it is neither listed nor counted.
+-- public_grant_only is set for a viewer who reads a public collective without
+-- an accepted role: they are listed and counted only the rows they can open,
+-- the public ones and those share_opens_to_every_reader opens (migration 058).
 SELECT t.id, t.owner_id, t.local_id, t.title, t.description, t.visibility,
        t.model_provider, t.model_name, t.harness_version, t.session_start, t.session_end,
        t.turn_count, t.token_count, t.blob_key, t.blob_size_bytes, t.schema_version,
@@ -72,6 +75,8 @@ FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
 WHERE ts.group_id = $1 AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
+  AND (NOT @public_grant_only::boolean OR t.visibility = 'public'
+       OR share_opens_to_every_reader(t.id, ts.group_id))
 ORDER BY ts.shared_at DESC NULLS LAST, t.id DESC
 LIMIT $2 OFFSET $3;
 
@@ -173,7 +178,7 @@ WHERE transcript_id = $1 AND group_id = $2;
 -- the transcript was never submitted there. This is what the share path reads
 -- to tell a genuine re-submission from a duplicate one.
 SELECT id, transcript_id, group_id, event_num, status,
-       recorded_at, decided_at, decided_by
+       recorded_at, decided_at, decided_by, submitted_while_public
 FROM transcript_share_attempts
 WHERE transcript_id = $1 AND group_id = $2
 ORDER BY event_num DESC
@@ -183,7 +188,7 @@ LIMIT 1;
 -- The full submission history for a (transcript, collective) pair, oldest
 -- first. Every rejection and every withdrawal is its own row.
 SELECT id, transcript_id, group_id, event_num, status,
-       recorded_at, decided_at, decided_by
+       recorded_at, decided_at, decided_by, submitted_while_public
 FROM transcript_share_attempts
 WHERE transcript_id = $1 AND group_id = $2
 ORDER BY event_num;
@@ -231,15 +236,19 @@ SELECT
   COALESCE(SUM(COALESCE(t.tokens_in, 0) + COALESCE(t.tokens_out, 0)), 0)::bigint AS total_tokens
 FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
-WHERE ts.group_id = $1 AND ts.status = 'approved'
-  AND t.visibility IN ('public', 'shared');
+WHERE ts.group_id = @group_id AND ts.status = 'approved'
+  AND t.visibility IN ('public', 'shared')
+  AND (NOT @public_grant_only::boolean OR t.visibility = 'public'
+       OR share_opens_to_every_reader(t.id, ts.group_id));
 
 -- name: ListGroupModelBreakdown :many
 SELECT t.model_provider, COUNT(*)::int AS transcript_count
 FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
-WHERE ts.group_id = $1 AND ts.status = 'approved'
+WHERE ts.group_id = @group_id AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
+  AND (NOT @public_grant_only::boolean OR t.visibility = 'public'
+       OR share_opens_to_every_reader(t.id, ts.group_id))
 GROUP BY t.model_provider
 ORDER BY transcript_count DESC;
 
@@ -250,6 +259,8 @@ JOIN transcript_shares ts ON t.id = ts.transcript_id
 JOIN users u ON t.owner_id = u.id
 WHERE ts.group_id = $1 AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
+  AND (NOT @public_grant_only::boolean OR t.visibility = 'public'
+       OR share_opens_to_every_reader(t.id, ts.group_id))
   -- Listed to the collective's owners and to the person themselves when not
   -- discoverable; a person always sees their own row.
   AND (u.is_discoverable = TRUE OR @viewer_is_owner::boolean OR u.id = sqlc.narg(viewer_id)::uuid)

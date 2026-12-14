@@ -237,7 +237,7 @@ ORDER BY a.id, pt.transcript_id;
 -- The attached pull requests bound to a transcript a collective counts: the
 -- transcripts with an approved share to it, which is the set
 -- GetGroupTranscriptStats totals: approved shares of public and shared
--- transcripts only.
+-- transcripts only, and for public_grant_only the rows that viewer can open.
 SELECT pt.transcript_id,
        a.repo_owner, a.repo_name, a.number, a.state, a.author_id,
        cr.installation_id,
@@ -258,6 +258,8 @@ LEFT JOIN group_members gm
 WHERE ts.group_id = @group_id
   AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
+  AND (NOT @public_grant_only::boolean OR t.visibility = 'public'
+       OR share_opens_to_every_reader(t.id, ts.group_id))
   AND a.state = 'attached'
 ORDER BY a.id, pt.transcript_id;
 

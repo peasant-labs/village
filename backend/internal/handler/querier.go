@@ -89,6 +89,7 @@ type Querier interface {
 	RecordTranscriptContentRewrite(ctx context.Context, arg sqlc.RecordTranscriptContentRewriteParams) error
 	ListTranscriptDescriptorsForRewrap(ctx context.Context, arg sqlc.ListTranscriptDescriptorsForRewrapParams) ([]sqlc.ListTranscriptDescriptorsForRewrapRow, error)
 	ListApprovedTranscriptShareGroups(ctx context.Context, transcriptID pgtype.UUID) ([]pgtype.UUID, error)
+	TranscriptOpenToEveryReader(ctx context.Context, transcriptID pgtype.UUID) (bool, error)
 
 	// Transcript integrity methods
 	InsertIntegrityResult(ctx context.Context, arg sqlc.InsertIntegrityResultParams) error
@@ -191,8 +192,8 @@ type Querier interface {
 	RetractUserSharesInGroup(ctx context.Context, arg sqlc.RetractUserSharesInGroupParams) error
 	ListGroupOwnersForTranscript(ctx context.Context, transcriptID pgtype.UUID) ([]pgtype.UUID, error)
 	ListSubmittedCollectiveOwnersForTranscript(ctx context.Context, transcriptID pgtype.UUID) ([]pgtype.UUID, error)
-	GetGroupTranscriptStats(ctx context.Context, groupID pgtype.UUID) (sqlc.GetGroupTranscriptStatsRow, error)
-	ListGroupModelBreakdown(ctx context.Context, groupID pgtype.UUID) ([]sqlc.ListGroupModelBreakdownRow, error)
+	GetGroupTranscriptStats(ctx context.Context, arg sqlc.GetGroupTranscriptStatsParams) (sqlc.GetGroupTranscriptStatsRow, error)
+	ListGroupModelBreakdown(ctx context.Context, arg sqlc.ListGroupModelBreakdownParams) ([]sqlc.ListGroupModelBreakdownRow, error)
 	ListGroupContributors(ctx context.Context, arg sqlc.ListGroupContributorsParams) ([]sqlc.ListGroupContributorsRow, error)
 
 	// GitHub org methods

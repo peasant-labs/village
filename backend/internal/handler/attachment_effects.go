@@ -214,16 +214,16 @@ func (h *Handler) readableBeyondItsAuthor(ctx context.Context, transcript sqlc.T
 	if transcript.Visibility != dbVisibilityShared {
 		return false, nil
 	}
-	groups, err := h.queries.ListApprovedTranscriptShareGroups(ctx, transcript.ID)
+	everyone, err := h.queries.TranscriptOpenToEveryReader(ctx, transcript.ID)
 	if err != nil {
-		return false, fmt.Errorf("could not read accepted grants for a prompt check: %w", err)
-	}
-	everyone, err := h.canReadTranscriptGroups(ctx, nil, groups)
-	if err != nil {
-		return false, fmt.Errorf("could not read collective read policies for a prompt check: %w", err)
+		return false, fmt.Errorf("could not read the public collective grant for a prompt check: %w", err)
 	}
 	if everyone {
 		return true, nil
+	}
+	groups, err := h.queries.ListApprovedTranscriptShareGroups(ctx, transcript.ID)
+	if err != nil {
+		return false, fmt.Errorf("could not read accepted grants for a prompt check: %w", err)
 	}
 	for _, group := range groups {
 		members, err := h.queries.ListGroupMembers(ctx, sqlc.ListGroupMembersParams{GroupID: group, ViewerIsOwner: true})

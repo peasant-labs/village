@@ -134,7 +134,9 @@ type rowShapeFacts struct {
 	Shared       bool
 	MemberRoles  []string // roles of non-owner members of approved-share collectives
 	PreviewOwner bool     // a non-owner owns a collective the transcript is submitted to
-	// PublicCollective: an approved share's collective has data_access public.
+	// PublicCollective: an approved share opens the row to every reader
+	// (share_opens_to_every_reader: submitted while its collective was
+	// public, which it still is).
 	PublicCollective bool
 }
 
@@ -168,8 +170,7 @@ const collectiveOwnerRole = "owner"
 // shapeFactColumns selects the facts of rowShapeFacts for transcripts t, in
 // order. $1 is the hash syntax, $2 the present content state, $3 and $4 the
 // public and shared visibilities, $5 the approved share status, $6 the
-// collective owner role, $7 the public collective data_access. It selects no
-// hash, key, size value or content.
+// collective owner role. It selects no hash, key, size value or content.
 const shapeFactColumns = `
 	t.content_hash IS NULL,
 	COALESCE(t.content_hash ~ $1, false),
@@ -186,8 +187,8 @@ const shapeFactColumns = `
 		WHERE ts.transcript_id = t.id AND ts.status = $5 AND gm.user_id <> t.owner_id), '{}'::text[]),
 	EXISTS (SELECT 1 FROM transcript_shares ts JOIN group_members gm ON gm.group_id = ts.group_id
 		WHERE ts.transcript_id = t.id AND gm.role = $6 AND gm.user_id <> t.owner_id),
-	EXISTS (SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
-		WHERE ts.transcript_id = t.id AND ts.status = $5 AND g.data_access = $7)`
+	EXISTS (SELECT 1 FROM transcript_shares ts
+		WHERE ts.transcript_id = t.id AND ts.status = $5 AND share_opens_to_every_reader(ts.transcript_id, ts.group_id))`
 
 const shapeFactCount = 13
 
@@ -200,7 +201,7 @@ const pagedReadCensusQuery = `SELECT ` + shapeFactColumns + `, count(*) FROM tra
 const pagedReadSampleQuery = `SELECT t.id, t.owner_id, t.blob_size_bytes, ` + shapeFactColumns + ` FROM transcripts t ORDER BY t.id`
 
 func shapeFactArgs() []any {
-	return []any{storage.CanonicalContentHashPattern, string(contentstate.Present), dbVisibilityPublic, dbVisibilityShared, string(ShareStatusApproved), collectiveOwnerRole, string(schema.VillageCollectiveDataAccessPublic)}
+	return []any{storage.CanonicalContentHashPattern, string(contentstate.Present), dbVisibilityPublic, dbVisibilityShared, string(ShareStatusApproved), collectiveOwnerRole}
 }
 
 func scanShapeFacts(dest []any, f *rowShapeFacts) []any {

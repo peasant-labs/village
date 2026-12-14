@@ -50,11 +50,11 @@ func (q failingAssociationQueries) GetGroupMember(ctx context.Context, arg sqlc.
 	}
 	return q.Querier.GetGroupMember(ctx, arg)
 }
-func (q failingAssociationQueries) GetGroupByID(ctx context.Context, id pgtype.UUID) (sqlc.Group, error) {
+func (q failingAssociationQueries) TranscriptOpenToEveryReader(ctx context.Context, id pgtype.UUID) (bool, error) {
 	if q.query == "grant-collective" {
-		return sqlc.Group{}, errAssociationLookup
+		return false, errAssociationLookup
 	}
-	return q.Querier.GetGroupByID(ctx, id)
+	return q.Querier.TranscriptOpenToEveryReader(ctx, id)
 }
 func (q failingAssociationQueries) ListGroupOwnersForTranscript(ctx context.Context, id pgtype.UUID) ([]pgtype.UUID, error) {
 	if q.query == "grant-owners" {

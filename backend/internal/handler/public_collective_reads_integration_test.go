@@ -17,6 +17,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/peasant-labs/schema"
 	"github.com/peasant-labs/village/backend/internal/config"
 )
@@ -42,8 +43,9 @@ type publicCollectiveRoute struct {
 }
 
 type publicCollectiveSpec struct {
-	DataAccess string `yaml:"data_access"`
-	Share      string `yaml:"share"`
+	DataAccess string                     `yaml:"data_access"`
+	Share      string                     `yaml:"share"`
+	Submitted  publicCollectiveSubmission `yaml:"submitted"`
 }
 
 type publicCollectiveListExpect struct {
@@ -88,6 +90,18 @@ type publicCollectiveOutcome string
 const (
 	outcomeOK       publicCollectiveOutcome = "ok"
 	outcomeNotFound publicCollectiveOutcome = "not_found"
+)
+
+// publicCollectiveSubmission is when the subject was submitted against the
+// collective's data_access; the fixture header defines each member.
+type publicCollectiveSubmission string
+
+const (
+	submittedUnderPolicy         publicCollectiveSubmission = ""
+	submittedAfterPublic         publicCollectiveSubmission = "after-public"
+	submittedBeforePublic        publicCollectiveSubmission = "before-public"
+	submittedPendingBeforePublic publicCollectiveSubmission = "pending-before-public"
+	submittedBeforeConsentRecord publicCollectiveSubmission = "before-consent-record"
 )
 
 // publicCollectiveStep is a change a case makes before it reads.
@@ -136,6 +150,13 @@ var requiredPublicCollectiveReads = []string{
 	"public-list-anonymous-lists-shared-row-beside-private-row", "pending-review-collective-owner-keeps-private-row",
 	"public-revoked-anonymous-404", "public-list-flipped-back-revokes-anonymous",
 	"public-list-flipped-back-revokes-nonmember", "contributors-list-anonymous-lists-nothing",
+	"approved-after-switch-to-public-anonymous-reads", "approved-before-switch-to-public-anonymous-404",
+	"approved-before-switch-to-public-nonmember-404", "approved-before-switch-to-public-member-still-reads",
+	"submitted-before-switch-approved-after-anonymous-404", "already-public-at-deploy-old-approval-anonymous-404",
+	"already-public-at-deploy-old-approval-nonmember-404", "approved-before-switch-to-public-pull-404",
+	"public-list-anonymous-excludes-approval-before-switch", "public-list-pending-member-excludes-approval-before-switch",
+	"public-list-member-lists-approval-before-switch", "public-list-anonymous-excludes-old-approval-at-deploy",
+	"public-list-anonymous-lists-public-row-approved-before-switch",
 }
 
 func TestPublicCollectiveReads(t *testing.T) {
@@ -187,13 +208,42 @@ func TestPublicCollectiveReads(t *testing.T) {
 			for i, spec := range c.Collectives {
 				group := pullInsertGroup(t, ctx, pool, curator, fmt.Sprintf("pcr-%d-%s", i, uuid.NewString()[:8]))
 				t.Cleanup(func() { _, _ = pool.Exec(context.Background(), "DELETE FROM groups WHERE id=$1", group) })
-				if _, err := pool.Exec(ctx, "UPDATE groups SET data_access=$2 WHERE id=$1", group, spec.DataAccess); err != nil {
-					t.Fatal(err)
+				setDataAccess := func(value string) {
+					t.Helper()
+					if _, err := pool.Exec(ctx, "UPDATE groups SET data_access=$2 WHERE id=$1", group, value); err != nil {
+						t.Fatal(err)
+					}
 				}
 				pullAddMember(t, ctx, pool, group, curator, "owner")
 				pullAddMember(t, ctx, pool, group, member, "member")
 				pullAddMember(t, ctx, pool, group, pending, "pending")
-				pullShare(t, ctx, pool, w.id, group, spec.Share)
+				membersOnly := string(schema.VillageCollectiveDataAccessMembersOnly)
+				switch spec.Submitted {
+				case submittedUnderPolicy:
+					setDataAccess(spec.DataAccess)
+					pullShare(t, ctx, pool, w.id, group, spec.Share)
+				case submittedAfterPublic:
+					setDataAccess(membersOnly)
+					setDataAccess(spec.DataAccess)
+					pullShare(t, ctx, pool, w.id, group, spec.Share)
+				case submittedBeforePublic:
+					setDataAccess(membersOnly)
+					pullShare(t, ctx, pool, w.id, group, spec.Share)
+					setDataAccess(spec.DataAccess)
+				case submittedPendingBeforePublic:
+					setDataAccess(membersOnly)
+					pullShare(t, ctx, pool, w.id, group, string(ShareStatusPending))
+					setDataAccess(spec.DataAccess)
+					if _, err := pool.Exec(ctx, `UPDATE transcript_share_attempts SET status=$3, decided_at=now(), decided_by=$4
+						WHERE transcript_id=$1 AND group_id=$2 AND status='pending'`, w.id, group, spec.Share, curator); err != nil {
+						t.Fatal(err)
+					}
+				case submittedBeforeConsentRecord:
+					setDataAccess(spec.DataAccess)
+					shareBeforeConsentRecord(t, ctx, pool, w.id, group, spec.Share)
+				default:
+					t.Fatalf("unknown submitted %q", spec.Submitted)
+				}
 				groups = append(groups, group)
 			}
 			execAsSystem(t, ctx, pool, "UPDATE transcripts SET visibility=$2 WHERE id=$1", w.id, c.Visibility)
@@ -364,6 +414,43 @@ func TestPublicCollectiveReads(t *testing.T) {
 				t.Fatalf("unknown family %q", c.Family)
 			}
 		})
+	}
+}
+
+// shareBeforeConsentRecord inserts a share attempt the way one stood when
+// migration 058 ran: the record trigger is disabled inside the inserting
+// transaction, so submitted_while_public keeps the false default the migration
+// gives every existing attempt. ALTER TABLE is transactional, so no other
+// session ever sees the trigger disabled; it waits on the table lock instead.
+func shareBeforeConsentRecord(t *testing.T, ctx context.Context, pool *pgxpool.Pool, transcript, group pgtype.UUID, status string) {
+	t.Helper()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	for _, statement := range []string{
+		"ALTER TABLE transcript_share_attempts DISABLE TRIGGER trg_share_attempt_public_policy",
+		"INSERT INTO transcript_share_attempts (transcript_id, group_id, event_num, status) VALUES ($1, $2, 1, $3)",
+		"ALTER TABLE transcript_share_attempts ENABLE TRIGGER trg_share_attempt_public_policy",
+	} {
+		var args []any
+		if strings.HasPrefix(statement, "INSERT") {
+			args = []any{transcript, group, status}
+		}
+		if _, err := tx.Exec(ctx, statement, args...); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	var recorded bool
+	if err := tx.QueryRow(ctx, "SELECT submitted_while_public FROM transcript_share_attempts WHERE transcript_id=$1 AND group_id=$2", transcript, group).Scan(&recorded); err != nil {
+		t.Fatal(err)
+	}
+	if recorded {
+		t.Fatal("an attempt inserted before the consent record exists recorded submitted_while_public")
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
 	}
 }
 

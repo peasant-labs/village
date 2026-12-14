@@ -478,8 +478,9 @@ WHERE (@project_pattern::text = '' OR t.project_name ILIKE @project_pattern::tex
 -- approved share to a collective where the viewer holds an accepted role
 -- (owner, member, contributor); or the viewer owns a collective holding any
 -- share of it (the review preview); or, for any viewer including a NULL one,
--- it is collective-shared with an approved share to a collective whose
--- data_access is public. A test holds the two equal per viewer and transcript.
+-- it is collective-shared with an approved share that share_opens_to_every_reader
+-- opens: submitted while its collective was public, which it still is
+-- (migration 058). A test holds the two equal per viewer and transcript.
 SELECT t.id
 FROM transcripts t
 WHERE t.id = ANY(@transcript_ids::uuid[])
@@ -488,9 +489,8 @@ WHERE t.id = ANY(@transcript_ids::uuid[])
         OR t.owner_id = sqlc.narg(viewer_id)::uuid
         OR (t.visibility = 'shared' AND EXISTS (
             SELECT 1 FROM transcript_shares ts
-            JOIN groups g ON g.id = ts.group_id
             WHERE ts.transcript_id = t.id AND ts.status = 'approved'
-              AND g.data_access = 'public'
+              AND share_opens_to_every_reader(ts.transcript_id, ts.group_id)
         ))
         OR (t.visibility = 'shared' AND EXISTS (
             SELECT 1 FROM transcript_shares ts
