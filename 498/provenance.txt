@@ -1,0 +1,6 @@
+settings-who-can-read-dark-1440.png
+  branch: village-493--feat--public-collective-read-ui at ee821c4
+  build: next build (production) with NEXT_PUBLIC_API_URL pointing at scripts/journey/mock.mjs, served by next start
+  provenance: the served chunk contains "what is contributed while this is chosen" (grep .next/static/chunks)
+  route: /collectives/c011ec71-0000-4000-8000-000000000001/settings?section=access (journey owner collective)
+  viewport: 1440x900, dark theme
