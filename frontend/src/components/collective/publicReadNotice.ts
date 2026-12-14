@@ -17,6 +17,11 @@ export const PublicReadNotice = {
   Axis: closed("readable by anyone, signed in or not", "the confirmation's data-access value for a public collective"),
 } as const;
 
+/** The test ids of the notice where a surface has no test-id set of its own. */
+export const PublicReadTestId = {
+  ContributePicker: closed("contribute-picker-public-read", "the transcript page's contribute picker notice for a public collective"),
+} as const;
+
 /** Whether a collective's read policy opens what is submitted to it to every reader. */
 export function readsPublicly(dataAccess: VillageCollectiveDataAccess): boolean {
   return dataAccess === VillageCollectiveDataAccess.Public;
