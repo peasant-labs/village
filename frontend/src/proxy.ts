@@ -1,13 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { AUTH_COOKIE } from "@/lib/authCookieName";
 import { signedOutDestination } from "@/lib/marketing";
-import { isCollectivePage, isOpenSignedOut } from "@/lib/signIn";
+import { isOpenSignedOut } from "@/lib/signIn";
 
 /**
  * A visitor with no session who opens any page of the app is sent to the
  * marketing site's log-in popup before the page is served, carrying the page
- * as where to come back to once signed in. The hosted app's signed-out views
- * are a transcript and a collective that the API lets anybody read.
+ * as where to come back to once signed in. The hosted app's one signed-out view
+ * is a transcript that the API lets anybody read.
  *
  * Four pages are served without a session (see `isOpenSignedOut`): the two
  * steps of signing in (`/auth/start`, where the popup's button lands, and
@@ -23,8 +23,8 @@ import { isCollectivePage, isOpenSignedOut } from "@/lib/signIn";
  * page load. A client that sends no `Sec-Fetch-Dest` (curl, a crawler) is
  * treated as a page load.
  *
- * A transcript and a collective are the exceptions, and their own pages
- * decide. A signed-out request is passed through for:
+ * A transcript is the exception, and its own page decides. A signed-out
+ * request is passed through for:
  *
  * - the transcript page (`/transcripts/<id>`, one segment), whatever its
  *   headers. The page reads the transcript as an anonymous visitor on every
@@ -35,11 +35,6 @@ import { isCollectivePage, isOpenSignedOut } from "@/lib/signIn";
  *   proxy would have sent it to, before anything is served. A client that sends no `Sec-Fetch-Dest`, as
  *   link-preview crawlers do, is still served the page so it can read the meta
  *   tags, which are the site's generic card for anything that is not public.
- * - the collective page (`/collectives/<id>`, one segment; never its settings
- *   or other subpages, and never the `/collectives` list), whatever its
- *   headers. The page is drawn in the browser and reads the collective as an
- *   anonymous visitor: when the API answers `can_read`, it stays open; anything
- *   else sends the visitor to log in before any transcript is drawn.
  * - the share images (`/transcripts/<id>/opengraph-image` and
  *   `/twitter-image`) whatever its headers, because they are images, never
  *   pages, and fail closed to the limited-visibility card on their own.
@@ -61,7 +56,6 @@ export function proxy(request: NextRequest) {
   if (isOpenSignedOut(pathname)) return NextResponse.next();
   if (request.cookies.get(AUTH_COOKIE)?.value) return NextResponse.next();
   if (TRANSCRIPT_ROUTE.test(pathname)) return NextResponse.next();
-  if (isCollectivePage(pathname)) return NextResponse.next();
   const destination = request.headers.get("sec-fetch-dest");
   if (destination !== null && destination !== "document") return NextResponse.next();
   return NextResponse.redirect(signedOutDestination(pathname, search), 307);

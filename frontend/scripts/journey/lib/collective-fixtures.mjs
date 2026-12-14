@@ -461,7 +461,8 @@ export function handleCollectiveRequest(req, res) {
 //   curated-owner                - the viewer's own collective is curated, and two
 //                                  sessions wait for their approval
 //   signed-out-public-collective - the collective the viewer has not joined is
-//                                  public, so a reader with no account reads it
+//                                  public; a reader with no account is still
+//                                  sent to sign in by the app
 //   public-collective-nonmember  - the same public collective, read by the
 //                                  signed-in viewer, who is not a member
 
@@ -501,9 +502,10 @@ export function applyCollectivePageScenario(name) {
 /**
  * The reads of a transcript listed in a public collective. This
  * MODELS the API's read policy, it does not enforce one: the API answers a
- * transcript approved into a public collective to every reader, and the same
- * 404 as a missing id once no collective that lists it lets the reader read
- * (`canRead`). Metadata is the row itself, shared, with its approved share;
+ * transcript its contributor submitted to a public collective while it was
+ * public to every reader (every listed row here is such a submission), and
+ * the same 404 as a missing id once no collective that lists it lets the
+ * reader read (`canRead`). Metadata is the row itself, shared, with its approved share;
  * the turns and side reads are the transcript-detail mock's own (`demo`),
  * forwarded through `proxy`. Transcripts listed only in collectives that are
  * not public are left to the next handler, as before.

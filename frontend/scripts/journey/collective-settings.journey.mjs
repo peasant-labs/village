@@ -146,7 +146,7 @@ test.describe('collective settings', () => {
     await expect(read.getByRole('button').locator('b')).toHaveText(choices)
     await expect(read.getByRole('button', { pressed: true }).locator('b')).toHaveText(ReadChoiceLabel.MembersOnly.wire)
     const publicChoice = read.getByRole('button').filter({ has: page.locator('b', { hasText: ReadChoiceLabel.Public.wire }) }).last()
-    await expect(publicChoice).toContainText('the public can read every approved transcript here, signed in or not')
+    await expect(publicChoice).toContainText('the public can read what is contributed while this is chosen, signed in or not')
 
     const saved = page.waitForResponse((r) => r.request().method() === HttpMethod.Patch && r.ok())
     await publicChoice.click()

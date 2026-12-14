@@ -144,7 +144,7 @@ test.describe('discover and new collective', () => {
     const publicChoice = read.getByRole('radio', { name: ReadChoiceLabel.Public.wire })
     await publicChoice.click()
     await expect(publicChoice).toBeChecked()
-    await expect(read).toContainText('the public can read every approved transcript here, signed in or not')
+    await expect(read).toContainText('the public can read what is contributed while this is chosen, signed in or not')
     await still(page, testInfo, 'new-collective-public')
     await next.click()
 

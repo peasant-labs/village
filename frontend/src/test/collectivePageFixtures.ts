@@ -129,9 +129,6 @@ const REQUIRED_PAGE_CASES = [
 ];
 
 const REQUIRED_SIGNED_OUT_CASES = [
-  "a-signed-out-reader-of-a-public-collective-reads-its-transcripts",
-  "a-signed-out-reader-of-a-members-collective-is-not-declared-readable",
-  "a-missing-collective-is-not-declared-readable-signed-out",
   "a-signed-in-non-member-of-a-members-collective-is-shown-no-transcripts",
 ];
 

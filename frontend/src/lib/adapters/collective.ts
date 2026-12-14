@@ -494,11 +494,13 @@ export const WHO_CAN_PUBLISH_HELP_PUBLIC = "the public can join and publish stra
 
 /**
  * The read choices, on the wire's `data_access` values, least permissive
- * first. `public` opens every approved transcript of the collective to every
- * reader, signed in or not; the server decides each read from that value.
+ * first. `public` opens to every reader, signed in or not, only what a
+ * contributor submitted while the collective was public: the server records
+ * that on each submission and decides each read from it, and its help text
+ * restates that decision.
  */
 export const WHO_CAN_READ_HELP_PUBLIC =
-  "the public can read every approved transcript here, signed in or not, including ones already published.";
+  "the public can read what is contributed while this is chosen, signed in or not. what was contributed before stays with members.";
 
 export function whoCanReadChoices(): PolicyCard[] {
   return [
