@@ -118,7 +118,7 @@ const LIBRARY_VIEWS = [
     { value: "list", label: "list", icon: List },
     { value: "repos", label: "repos", icon: FolderGit2 },
 ];
-const COLLECTIVE_BROWSE_FACTS: readonly TranscriptRowFact[] = [
+export const COLLECTIVE_BROWSE_FACTS: readonly TranscriptRowFact[] = [
     "provider",
     "date",
     "turns",

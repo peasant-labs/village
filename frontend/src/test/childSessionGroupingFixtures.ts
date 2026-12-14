@@ -37,6 +37,7 @@ export type ChildSessionSurface =
   | "profile"
   | "collective-browse"
   | "collective-repos"
+  | "collective-table"
   | "my-contributions";
 
 const CHILD_SESSION_SURFACES: readonly ChildSessionSurface[] = [
@@ -46,6 +47,7 @@ const CHILD_SESSION_SURFACES: readonly ChildSessionSurface[] = [
   "profile",
   "collective-browse",
   "collective-repos",
+  "collective-table",
   "my-contributions",
 ];
 

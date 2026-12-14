@@ -36,6 +36,9 @@ interface ChildSessionDisclosureProps {
   helperGroupSlot?: (item: TranscriptRow) => React.ReactNode;
   /** Carried through so a revealed row's link names the same place. */
   context?: TranscriptContext;
+  /** Draw the chip for a table title cell: no indent, no trailing show/hide
+   *  hint, and the count on one line, so it fits a narrow phone column. */
+  compact?: boolean;
 }
 
 /**
@@ -68,6 +71,7 @@ export default function ChildSessionDisclosure({
   linkOwner = false,
   helperGroupSlot,
   context,
+  compact = false,
 }: ChildSessionDisclosureProps) {
   const [expanded, setExpanded] = useState(false);
   // How many of the rows behind this control the viewer has picked out.
@@ -89,7 +93,8 @@ export default function ChildSessionDisclosure({
 
   if (childSessions.length === 0) return null;
 
-  const label = childSessionGroupSelectionLabel(childSessions.length, selectedCount);
+  const text = childSessionGroupSelectionLabel(childSessions.length, selectedCount);
+  const label = compact ? <span className="whitespace-nowrap">{text}</span> : text;
 
   return (
     // Indented by the control itself, so the chip reads as belonging to the
@@ -106,7 +111,8 @@ export default function ChildSessionDisclosure({
         rowsID={rowsID}
         testID={ChildSessionDisclosureTestId.Root.wire}
         bare
-        indent
+        indent={!compact}
+        showActionHint={!compact}
       >
         <div
           id={rowsID}

@@ -147,6 +147,9 @@ export interface GroupRouteFixture {
   /** The collective's contributions, served on `/collectives/{id}` and read by both
    *  the browse list and the repository view. */
   transcripts?: GroupTranscript[];
+  /** The collective's transcript count, when it holds more than the first page
+   *  carries. Defaults to the number of `transcripts`. */
+  totalTranscripts?: number;
   /** `GET /collectives/{id}/pending`, the owner's review queue of a curated
    *  collective. */
   pendingShares?: PendingShareFixtureRow[];
@@ -355,7 +358,7 @@ export function installGroupRouteREST(fixture: GroupRouteFixture): RecordedGroup
         members,
         transcripts: groupTranscripts,
         stats: {
-          total_transcripts: groupTranscripts.length,
+          total_transcripts: fixture.totalTranscripts ?? groupTranscripts.length,
           contributor_count: new Set(groupTranscripts.map((t, index) => publicProfile(t.owner)?.id ?? `anonymous-${index}`)).size,
           total_turns: 0,
           total_duration_ms: 0,
