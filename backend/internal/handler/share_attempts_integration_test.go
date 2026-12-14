@@ -790,6 +790,13 @@ func shareAddMember(t *testing.T, ctx context.Context, pool *pgxpool.Pool, group
 
 func shareInsertTranscript(t *testing.T, ctx context.Context, pool *pgxpool.Pool, owner pgtype.UUID, localID, visibility string) pgtype.UUID {
 	t.Helper()
+	return shareInsertTranscriptWithID(t, ctx, pool, toPgUUID(uuid.New()), owner, localID, visibility)
+}
+
+// shareInsertTranscriptWithID is shareInsertTranscript with a caller-chosen id,
+// for a case whose expected order depends on the ids.
+func shareInsertTranscriptWithID(t *testing.T, ctx context.Context, pool *pgxpool.Pool, id, owner pgtype.UUID, localID, visibility string) pgtype.UUID {
+	t.Helper()
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -798,7 +805,6 @@ func shareInsertTranscript(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 	if _, err := tx.Exec(ctx, "SELECT set_config('app.actor_id', $1, true), set_config('app.transcript_writer_version', '1', true)", database.SystemActorID); err != nil {
 		t.Fatal(err)
 	}
-	id := toPgUUID(uuid.New())
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO transcripts (id, owner_id, local_id, title, visibility, model_provider, model_name, blob_key,
 		                         blob_size_bytes, schema_version, content_hash, wrapped_data_key, encryption_algorithm,

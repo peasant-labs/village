@@ -34,8 +34,8 @@ export function transcriptLinkSelector(transcriptID: string): string {
 /** The expandable control hanging under one row. Not exported: every surface
  *  reaches it through {@link disclosureFor}, which also hands back the two
  *  elements an assertion actually reads. */
-function chipFor(parentID: string): HTMLElement {
-  const chip = document.querySelector<HTMLElement>(`[data-parent-transcript-id="${parentID}"]`);
+function chipFor(parentID: string, scope: ParentNode = document): HTMLElement {
+  const chip = scope.querySelector<HTMLElement>(`[data-parent-transcript-id="${parentID}"]`);
   if (chip == null) throw new Error(`no chip of started sessions is rendered under ${parentID}`);
   return chip;
 }
@@ -75,12 +75,12 @@ export async function flush(): Promise<void> {
 }
 
 /** The collapsed control under one row, with its own label element. */
-export function disclosureFor(parentID: string): {
+export function disclosureFor(parentID: string, scope: ParentNode = document): {
   chip: HTMLElement;
   toggle: HTMLElement;
   label: HTMLElement;
 } {
-  const chip = chipFor(parentID);
+  const chip = chipFor(parentID, scope);
   return {
     chip,
     toggle: within(chip).getByTestId(ChildSessionDisclosureTestId.Toggle.wire),
@@ -111,12 +111,17 @@ export async function expandDisclosure(toggle: HTMLElement, chip: HTMLElement): 
  * because the lists do not agree on what a row is: a transcript list draws an
  * anchor per row, a selection tree draws a checkbox with a test id. Passing the
  * reader in keeps ONE walk over the expectations rather than one per surface.
+ *
+ * `scope` is where the controls are counted and found. It defaults to the whole
+ * document; a page that draws the same rows in two lists passes the one list
+ * under test, so the other list's controls are neither counted nor opened.
  */
 export async function assertDisclosures(
   testCase: ChildSessionGroupingCase,
   listRoot: HTMLElement,
   visibleRows: string[],
   readRowIDs: (root: ParentNode) => string[],
+  scope: ParentNode = document,
 ): Promise<void> {
   // Before any control is opened, the rows on screen are exactly the case's
   // own, in order. This pins the ORDER as well as the set, and fails on an
@@ -124,12 +129,12 @@ export async function assertDisclosures(
   expect(readRowIDs(listRoot), `${testCase.name}: the rows on screen, in order`).toEqual(visibleRows);
 
   const shownGroups = testCase.expectedGroups.filter((group) => visibleRows.includes(group.parent));
-  expect(chippedParentIDs(), `${testCase.name}: the controls on screen`).toEqual(
+  expect(chippedParentIDs(scope), `${testCase.name}: the controls on screen`).toEqual(
     shownGroups.map((group) => group.parent).sort(),
   );
 
   for (const expectedGroup of shownGroups) {
-    const { chip, toggle, label } = disclosureFor(expectedGroup.parent);
+    const { chip, toggle, label } = disclosureFor(expectedGroup.parent, scope);
 
     // The EXACT text, not a substring of it. This control announces a bare
     // count and the agent group beside it announces a leading `+`; a
