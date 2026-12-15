@@ -4,14 +4,29 @@
 # body reader fails with the named error. The handler must map an oversized body
 # to 413, a read timeout to 408 with an accurate message, and only a genuinely
 # malformed multipart body to 400 "Invalid multipart form".
+#
+# The timeout cases construct the classifier's timeout error directly; the
+# publish read-deadline integration tests exercise the real producer through
+# publishProgressBody.Read.
 required_names:
   - idle_read_timeout
   - overall_read_timeout
   - wrapped_network_timeout
   - max_bytes_error
   - wrapped_max_bytes_error
+  - multipart_message_too_large
   - malformed_multipart
   - truncated_body
+
+required_kinds:
+  idle_read_timeout: idle_read_timeout
+  overall_read_timeout: overall_read_timeout
+  wrapped_network_timeout: wrapped_network_timeout
+  max_bytes_error: max_bytes_error
+  wrapped_max_bytes_error: wrapped_max_bytes_error
+  multipart_message_too_large: multipart_message_too_large
+  malformed_multipart: malformed_multipart
+  truncated_body: truncated_body
 
 cases:
   - name: idle_read_timeout
@@ -26,7 +41,7 @@ cases:
     status: 408
     want_error_contains:
       - "maximum upload duration"
-      - "1 Mbit/s"
+      - "minimum supported rate of"
       - "no transcript was written"
     why: a body read cut off by the overall duration budget maps to 408 and names the supported rate and total budget.
   - name: wrapped_network_timeout
@@ -50,6 +65,14 @@ cases:
       - "Request body too large"
       - "268435456-byte limit"
     why: an *http.MaxBytesError wrapped by the parser still maps to 413.
+  - name: multipart_message_too_large
+    kind: multipart_message_too_large
+    status: 413
+    want_error_contains:
+      - "Request body too large"
+      - "form parts"
+      - "no transcript was written"
+    why: a well-formed multipart body whose non-file parts exceed the parser's size or part-count limit maps to 413, not a malformed-form 400.
   - name: malformed_multipart
     kind: malformed_multipart
     status: 400

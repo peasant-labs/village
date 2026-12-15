@@ -2,28 +2,39 @@ package router
 
 import (
 	"bufio"
+	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"testing"
 	"time"
+
+	"github.com/go-chi/chi/v5"
+	schemaRoute "github.com/peasant-labs/schema/route"
+	"github.com/peasant-labs/village/backend/internal/middleware"
 )
 
 // TestDefaultRequestReadDeadlineCutsStalledBody proves non-publish routes keep
-// their whole-request read protection through the default middleware. The
-// production timeout is 15s; the middleware is exercised at a scaled timeout
-// over a real connection so the same deadline path is observed quickly.
+// their whole-request read protection through the production logger and
+// default deadline middleware on a chi router. The production timeout is 15s;
+// the middleware is exercised at a scaled timeout over a real connection so the
+// same deadline path is observed quickly.
 func TestDefaultRequestReadDeadlineCutsStalledBody(t *testing.T) {
-	handler := requestReadDeadline(200 * time.Millisecond)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	pattern := schemaRoute.VillagePushAnnotations.Pattern()
+	routes := chi.NewRouter()
+	routes.Use(middleware.RequestLogger(log.New(io.Discard, "", 0)))
+	routes.Use(requestReadDeadline(200 * time.Millisecond))
+	routes.Post(pattern, func(w http.ResponseWriter, r *http.Request) {
 		if _, err := io.ReadAll(r.Body); err != nil {
 			w.WriteHeader(http.StatusRequestTimeout)
 			return
 		}
 		w.WriteHeader(http.StatusOK)
-	}))
-	srv := httptest.NewServer(handler)
+	})
+	srv := httptest.NewServer(routes)
 	defer srv.Close()
 
 	parsed, err := url.Parse(srv.URL)
@@ -35,7 +46,7 @@ func TestDefaultRequestReadDeadlineCutsStalledBody(t *testing.T) {
 		t.Fatalf("dial server: %v", err)
 	}
 	defer conn.Close()
-	request := "POST /api/v1/transcripts/publish HTTP/1.1\r\n" +
+	request := fmt.Sprintf("POST %s HTTP/1.1\r\n", pattern) +
 		"Host: " + parsed.Host + "\r\n" +
 		"Content-Length: 1000\r\n\r\npartial"
 	if _, err := io.WriteString(conn, request); err != nil {

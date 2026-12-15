@@ -187,7 +187,8 @@ const (
 // publishing client reaches.
 func (h *Handler) RegisterPublishRoutes(r chi.Router) {
 	r.With(h.AuthRequired).Post(MountPattern(schemaRoute.VillagePublishTranscript), publishBodyReadDeadline(http.HandlerFunc(h.PublishTranscript)).ServeHTTP)
-	// Batch publishing is a declared authenticated stub.
+	// Batch publishing is a declared authenticated stub: it answers 501 without
+	// reading a body, so its progress wrapper takes effect once the handler does.
 	r.With(h.AuthRequired).Post(MountPattern(schemaRoute.VillagePublishTranscriptBatch), publishBodyReadDeadline(http.HandlerFunc(h.PublishBatch)).ServeHTTP)
 }
 
@@ -196,12 +197,12 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 
 	r.Body = http.MaxBytesReader(w, r.Body, maxPublishRequestBytes)
 	if err := r.ParseMultipartForm(maxPublishMultipartMemoryBytes); err != nil {
-		refreshPublishResponseWriteDeadline(w, publishResponseWriteTimeout)
+		refreshPublishResponseWriteDeadline(w, PublishResponseWriteTimeout)
 		status, message := classifyPublishBodyError(err)
 		writeError(w, status, message)
 		return
 	}
-	refreshPublishResponseWriteDeadline(w, publishResponseWriteTimeout)
+	refreshPublishResponseWriteDeadline(w, PublishResponseWriteTimeout)
 	defer r.MultipartForm.RemoveAll()
 
 	metadataStr := ""

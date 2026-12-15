@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"os"
@@ -20,10 +22,11 @@ const (
 	// maxPublishRequestBytes it derives the overall read budget below, so a
 	// client trickling bytes slowly cannot hold a connection open forever.
 	publishMinSupportedBitsPerSecond = 1_000_000
-	// publishResponseWriteTimeout matches the server's WriteTimeout. The write
-	// window is refreshed once the body has been read so a long upload does not
-	// consume the time available to write the response.
-	publishResponseWriteTimeout = 30 * time.Second
+	// PublishResponseWriteTimeout is the server's WriteTimeout as well as the
+	// publish response write window. The write window is refreshed once the
+	// body has been read so a long upload does not consume the time available
+	// to write the response.
+	PublishResponseWriteTimeout = 30 * time.Second
 )
 
 // publishMaxBodyDuration is the overall cap on reading a publish or batch body
@@ -36,21 +39,21 @@ func publishReadBudget(maxBytes int64) time.Duration {
 }
 
 type publishBodyLimits struct {
-	idleTimeout  time.Duration
-	maxDuration  time.Duration
-	writeTimeout time.Duration
+	idleTimeout time.Duration
+	maxDuration time.Duration
 }
 
 var defaultPublishBodyLimits = publishBodyLimits{
-	idleTimeout:  publishReadIdleTimeout,
-	maxDuration:  publishMaxBodyDuration,
-	writeTimeout: publishResponseWriteTimeout,
+	idleTimeout: publishReadIdleTimeout,
+	maxDuration: publishMaxBodyDuration,
 }
 
 // publishBodyReadDeadline gives the publish and batch routes a progress read
 // deadline instead of the whole-request deadline applied to other routes: each
 // successful body read pushes the idle deadline forward, while the total body
-// budget stays bounded by publishMaxBodyDuration.
+// budget stays bounded by publishMaxBodyDuration. The batch route is currently
+// a 501 stub that reads no body; the wrapper takes effect once its handler
+// reads one.
 func publishBodyReadDeadline(next http.Handler) http.Handler {
 	return publishBodyReadDeadlineWith(defaultPublishBodyLimits)(next)
 }
@@ -106,7 +109,9 @@ func (p *publishProgressBody) extendDeadline(now time.Time) {
 	if p.deadline.Before(deadline) {
 		deadline = p.deadline
 	}
-	_ = p.rc.SetReadDeadline(deadline)
+	if err := p.rc.SetReadDeadline(deadline); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		log.Printf("publish body read deadline update failed: %v", err)
+	}
 }
 
 func (p *publishProgressBody) Close() error { return p.body.Close() }
@@ -122,11 +127,18 @@ func newPublishReadTimeoutError(idle bool, idleTimeout, maxDuration time.Duratio
 	return &publishBodyTimeoutError{idle: idle, idleTimeout: idleTimeout, maxDuration: maxDuration, err: cause}
 }
 
+func publishMinSupportedRateLabel() string {
+	if publishMinSupportedBitsPerSecond%1_000_000 == 0 {
+		return fmt.Sprintf("%d Mbit/s", publishMinSupportedBitsPerSecond/1_000_000)
+	}
+	return fmt.Sprintf("%g Mbit/s", float64(publishMinSupportedBitsPerSecond)/1_000_000)
+}
+
 func (e *publishBodyTimeoutError) Error() string {
 	if e.idle {
 		return fmt.Sprintf("Publish request timed out: the request body stalled past the %s read idle deadline; no transcript was written; retry from a stable connection", e.idleTimeout)
 	}
-	return fmt.Sprintf("Publish request timed out: the request body exceeded the %s maximum upload duration at the minimum supported rate of 1 Mbit/s; no transcript was written; retry from a faster connection", e.maxDuration)
+	return fmt.Sprintf("Publish request timed out: the request body exceeded the %s maximum upload duration at the minimum supported rate of %s; no transcript was written; retry from a faster connection", e.maxDuration, publishMinSupportedRateLabel())
 }
 
 func (e *publishBodyTimeoutError) Unwrap() error { return e.err }
@@ -148,6 +160,9 @@ func classifyPublishBodyError(err error) (int, string) {
 	if errors.As(err, &maxBytesErr) {
 		return http.StatusRequestEntityTooLarge, fmt.Sprintf("Request body too large: the publish request exceeds the %d-byte limit", maxPublishRequestBytes)
 	}
+	if errors.Is(err, multipart.ErrMessageTooLarge) {
+		return http.StatusRequestEntityTooLarge, "Request body too large: the publish multipart form parts exceed the parser's size or part-count limit; no transcript was written"
+	}
 	var timeoutErr *publishBodyTimeoutError
 	if errors.As(err, &timeoutErr) {
 		return http.StatusRequestTimeout, timeoutErr.Error()
@@ -162,5 +177,7 @@ func classifyPublishBodyError(err error) (int, string) {
 // after a long request body has been read.
 func refreshPublishResponseWriteDeadline(w http.ResponseWriter, timeout time.Duration) {
 	rc := http.NewResponseController(w)
-	_ = rc.SetWriteDeadline(time.Now().Add(timeout))
+	if err := rc.SetWriteDeadline(time.Now().Add(timeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		log.Printf("publish response write deadline update failed: %v", err)
+	}
 }
