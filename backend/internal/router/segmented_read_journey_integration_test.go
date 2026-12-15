@@ -328,4 +328,48 @@ func TestSegmentedReadJourneyThroughProductionRouter(t *testing.T) {
 			})
 		}
 	}
+
+	// The same transcript, approved into a collective whose data_access is
+	// public, opens to an anonymous caller through the production router's
+	// optional session middleware, and closes again when the collective is
+	// narrowed. The handler-level corpus (internal/handler
+	// TestPublicCollectiveReads) injects its viewer; this proves the mounted
+	// auth wiring for that grant.
+	t.Run("anonymous/public-collective-grant", func(t *testing.T) {
+		var group uuid.UUID
+		if err := pool.QueryRow(ctx, `INSERT INTO groups (name, created_by, data_access) VALUES ($1, $2, $3) RETURNING id`,
+			"journey-public-"+transcript.String()[:8], owner, string(schema.VillageCollectiveDataAccessPublic)).Scan(&group); err != nil {
+			t.Fatalf("insert the public collective: %v", err)
+		}
+		t.Cleanup(func() {
+			if _, err := pool.Exec(context.Background(), `DELETE FROM groups WHERE id = $1`, group); err != nil {
+				t.Errorf("delete the collective: %v", err)
+			}
+		})
+		if _, err := pool.Exec(ctx, `INSERT INTO transcript_share_attempts (transcript_id, group_id, event_num, status) VALUES ($1, $2, 1, 'approved')`, transcript, group); err != nil {
+			t.Fatalf("approve the share: %v", err)
+		}
+		asSystem(`UPDATE transcripts SET visibility = 'shared' WHERE id = $1`, transcript)
+		metadata, err := schemaRoute.VillageGetTranscriptMetadataPath(transcript.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		targets := []string{metadata, path(journeyHeader, transcript), path(journeyDirectory, transcript) + "?v=2"}
+		for _, target := range targets {
+			if got := serve(http.MethodGet, target, "", nil); got.Code != http.StatusOK {
+				t.Fatalf("anonymous GET %s through a public collective = %d %s, want 200", target, got.Code, got.Body.String())
+			}
+		}
+		if _, err := pool.Exec(ctx, `UPDATE groups SET data_access = $2 WHERE id = $1`, group, string(schema.VillageCollectiveDataAccessMembersOnly)); err != nil {
+			t.Fatalf("narrow the collective: %v", err)
+		}
+		missing, err := schemaRoute.VillageGetTranscriptMetadataPath(uuid.NewString())
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, absent := serve(http.MethodGet, metadata, "", nil), serve(http.MethodGet, missing, "", nil)
+		if got.Code != http.StatusNotFound || got.Code != absent.Code || got.Body.String() != absent.Body.String() {
+			t.Fatalf("after narrowing, anonymous GET = %d %q, missing id %d %q", got.Code, got.Body.String(), absent.Code, absent.Body.String())
+		}
+	})
 }

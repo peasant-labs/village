@@ -32,7 +32,7 @@ import (
 // read serves, for every shape. Necessity: the shapes differ only in stored
 // columns and grants. Production path: the publish handler, the mounted read
 // handlers and the encrypted store; nothing is mocked. Cost: one publish and
-// about ten reads per shape, 28 shapes, a few seconds. Lifetime: every row,
+// about ten reads per shape, 35 shapes, a few seconds. Lifetime: every row,
 // user, collective, audit row and object is removed by the test's cleanups.
 // Concurrency: rows are owned by fresh users. CI parity: the encrypted
 // aggregate's environment. Evidence: HTTP bodies and statuses. Mutation: the
@@ -88,6 +88,15 @@ func parityShapeWorld(t *testing.T, pool *pgxpool.Pool, objects storage.ObjectSt
 		}
 		setVisibility(dbVisibilityPrivate)
 		viewer = &AuthUser{ID: uuid.UUID(curator.Bytes), Username: "parity-curator"}
+	case audienceCollectivePublic:
+		group := newCollective(pgtype.UUID{Bytes: w.owner.ID, Valid: true})
+		if _, err := pool.Exec(ctx, `UPDATE groups SET data_access = $2 WHERE id = $1`, group, string(schema.VillageCollectiveDataAccessPublic)); err != nil {
+			t.Fatalf("open the collective to every reader: %v", err)
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO transcript_share_attempts (transcript_id, group_id, event_num, status) VALUES ($1, $2, 1, $3)`, w.id, group, string(ShareStatusApproved)); err != nil {
+			t.Fatalf("approve the share: %v", err)
+		}
+		setVisibility(dbVisibilityShared)
 	default:
 		t.Fatalf("no corpus audience setup for %s; add one", shape.Audience)
 	}
@@ -158,7 +167,7 @@ func TestPagedReadParityCorpus(t *testing.T) {
 		if fixture.StateReads[state.String()] == "unreachable" {
 			continue
 		}
-		want := map[transcriptAudienceKind]int64{audiencePublic: 1, audienceOwner: int64(len(allTranscriptAudienceKinds())), audienceCollectiveMember: 1, audienceCollectiveOwnerPreview: 1}
+		want := map[transcriptAudienceKind]int64{audiencePublic: 1, audienceOwner: int64(len(allTranscriptAudienceKinds())), audienceCollectiveMember: 1, audienceCollectiveOwnerPreview: 1, audienceCollectivePublic: 1}
 		for _, audience := range allTranscriptAudienceKinds() {
 			shape := transcriptReadShape{State: state, Audience: audience}
 			if got := after.Shapes[shape] - before.Shapes[shape]; got != want[audience] {

@@ -19,16 +19,26 @@
 - name: detail-transcript-read-failure-not-known-negative
   query: transcript
   route: detail
+# The public collective grant is read first and opens this world's share,
+# which was submitted while the collective was public; the member grant's group
+# and member lookups are reached through a members-only collective.
 - name: dedicated-grant-group-failure-not-known-negative
   query: grant-groups
   route: dedicated
   visibility: shared
+  data_access: members_only
 - name: detail-grant-group-failure-not-known-negative
   query: grant-groups
   route: detail
   visibility: shared
+  data_access: members_only
 - name: dedicated-grant-member-failure-not-known-negative
   query: grant-member
+  route: dedicated
+  visibility: shared
+  data_access: members_only
+- name: dedicated-grant-collective-failure-not-known-negative
+  query: grant-collective
   route: dedicated
   visibility: shared
 - name: dedicated-review-grant-failure-not-known-negative

@@ -13,6 +13,7 @@ import { useCollectiveReadBinding } from "@/lib/queries/groups";
 import type { ContributedCollective, Group } from "@/lib/types";
 import { useShareTranscript, useTranscript, useUnshareTranscript } from "@/lib/queries/transcripts";
 import { listedTranscriptTitle } from "@/lib/untitledTranscript";
+import { PublicReadNotice, readsPublicly } from "@/components/collective/publicReadNotice";
 
 type AccessItem = ComponentProps<typeof AccessList>["items"][number];
 type Suggestion = ComponentProps<typeof CollectivePicker>["suggestions"][number];
@@ -131,7 +132,11 @@ export default function ManageAccessDialog({ open, onClose, transcriptId }: Mana
         id: g.id,
         name: g.name,
         members: g.member_count ?? undefined,
-        note: ACCEPTANCE_NOTE[g.acceptance_mode],
+        // A public collective says so before `add`: the submission is the
+        // contributor's consent to be read by anyone.
+        note: [readsPublicly(g.data_access) ? PublicReadNotice.Note.wire : null, ACCEPTANCE_NOTE[g.acceptance_mode]]
+          .filter((note): note is string => Boolean(note))
+          .join(" · ") || undefined,
       }));
   })();
 
@@ -263,7 +268,12 @@ export default function ManageAccessDialog({ open, onClose, transcriptId }: Mana
       onClose={() => setConsent(null)}
       onConfirm={() => { if (consent) submit(consent); }}
       transcripts={[{ id: transcriptId, title: listedTranscriptTitle(transcript.data?.transcript.title) }]}
-      collectives={consent ? [{ id: consent.id, name: consent.name, memberCount: memberCounts.get(consent.id) }] : []}
+      collectives={consent ? [{
+        id: consent.id,
+        name: consent.name,
+        memberCount: memberCounts.get(consent.id),
+        readsPublicly: groups.data?.some((g) => g.id === consent.id && readsPublicly(g.data_access)) ?? false,
+      }] : []}
       isSubmitting={busy}
     />
     </>

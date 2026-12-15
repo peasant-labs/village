@@ -9,7 +9,7 @@ import { ClipboardCheck, FileStack, Github, Lock, LogIn, LogOut, MoreHorizontal,
 import { Menu, RepoPicker, Toast } from "@/lib/ft-ui";
 import { ON_HEAD_STACKED, OnCrumb, OnEmpty, OnHead, OnPage } from "@/components/online/Page";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
-import { CollectiveHeadLabel } from "@/components/collective/page/collectiveHeadLabel";
+import { CollectiveHeadLabel, CollectivePageTestId } from "@/components/collective/page/collectiveHeadLabel";
 import { useGroup, useGroupTranscripts, useJoinGroup, useMyGroupShares, useRemoveGroupMember } from "@/lib/queries/groups";
 import { usePendingShares } from "@/lib/queries/groupReview";
 import { githubInstallURL } from "@/lib/githubInstall";
@@ -31,6 +31,8 @@ import {
   settingsSectionHref,
   type CollectiveTabId,
 } from "@/lib/collectiveSections";
+import { collectiveTranscriptRow as collectiveTranscriptRowFromWire } from "@/lib/format";
+import { childSessionsByParentID, groupChildSessions } from "@/lib/childSessions";
 import LeaveCollectiveDialog from "@/components/group/LeaveCollectiveDialog";
 import CollectiveTranscriptLibrary from "@/components/group/CollectiveTranscriptLibrary";
 import JoinConsentDialog from "@/components/group/JoinConsentDialog";
@@ -164,8 +166,15 @@ export default function GroupDetailPage({
     ? (data.transcripts ?? [])
     : !transcriptPage.isPlaceholderData && !pageError ? (transcriptPage.data ?? []) : [];
   const cells = pullRequestCells(readable);
-  const rows = readable.map((t) => collectiveTranscriptRow(t, cells, now));
-  const total = stats?.total_transcripts ?? rows.length;
+  // A session another session started folds under the row that started it,
+  // exactly as the transcript library and home fold it. A row folds only when
+  // its starter is in this same response; otherwise it keeps its own row.
+  // Roots keep the server's order (newest submission first).
+  const folded = groupChildSessions(readable.map(collectiveTranscriptRowFromWire));
+  const childSessions = childSessionsByParentID(folded);
+  const rootIDs = new Set(folded.rootItems.map((item) => item.transcript.id));
+  const rows = readable.filter((t) => rootIDs.has(t.id)).map((t) => collectiveTranscriptRow(t, cells, now));
+  const total = stats?.total_transcripts ?? readable.length;
 
   const policy: PolicyInput = {
     name: group.name,
@@ -247,7 +256,7 @@ export default function GroupDetailPage({
     ) : null,
     offerSignIn && joinable ? (
       <Link key="sign-in" href={signInHere} className="btn btn-primary">
-        <LogIn size={16} aria-hidden="true" /> sign in to join
+        <LogIn size={16} aria-hidden="true" /> {CollectiveHeadLabel.SignInToJoin.wire}
       </Link>
     ) : null,
     // A curated collective takes people only by an owner's invitation, which
@@ -297,6 +306,8 @@ export default function GroupDetailPage({
         <CollectiveTranscriptsTable
           collectiveId={id}
           rows={rows}
+          childSessions={childSessions}
+          pageRowCount={readable.length}
           pullRequestHref={(label) => cells.hrefs.get(label)}
           total={total}
           page={page + 1}
@@ -362,7 +373,7 @@ export default function GroupDetailPage({
 
   return (
     <>
-    <OnPage tight testId="collective-page">
+    <OnPage tight testId={CollectivePageTestId.Page.wire}>
       <OnCrumb items={[CRUMB_ROOT, { label: group.name }]} />
       <OnHead
         title={<span className="on-keep-case">{group.name}</span>}

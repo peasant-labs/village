@@ -13,6 +13,10 @@ import { test, expect } from './lib/fixtures.mjs'
 import { setScenario } from './lib/scenario.mjs'
 import { scanAxe, seriousViolations, expectTheme, expectComputedTokens } from './lib/assertions.mjs'
 import { DISCOVER_COLLECTIVES, JOURNEY_COLLECTIVES } from './lib/collective-fixtures.mjs'
+import { HttpMethod } from '../visual/httpMethod.mjs'
+import { VillageCollectiveAcceptanceMode, VillageCollectiveDataAccess } from '@peasant-labs/schema'
+import { CollectivePolicyLabel, ReadChoiceLabel } from '../../src/lib/collectivePolicyLabel.ts'
+import { NewCollectiveLabel } from '../../src/components/collectives/newCollectiveLabel.ts'
 
 async function still(page, testInfo, name) {
   const path = testInfo.outputPath(`${name}.png`)
@@ -86,8 +90,10 @@ test.describe('discover and new collective', () => {
     await dialog.getByRole('button', { name: 'next', exact: true }).click()
 
     const publish = dialog.getByRole('radiogroup', { name: 'who can publish' })
-    await expect(publish.getByRole('radio', { name: 'anyone who joins' })).toBeFocused()
-    // Arrow keys move the choice, as in any radio group.
+    // The dialog starts on the least permissive card, the first one.
+    await expect(publish.getByRole('radio', { name: 'sessions you approve' })).toBeFocused()
+    // Arrow keys move the choice, as in any radio group. The cards run from
+    // least to most permissive, so the org is the next card.
     await page.keyboard.press('ArrowRight')
     await expect(publish.getByRole('radio', { name: 'your github org' })).toBeChecked()
     await expect(dialog.getByRole('combobox', { name: 'which github org' })).toHaveValue('acme')
@@ -120,5 +126,36 @@ test.describe('discover and new collective', () => {
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
     await expect(page.getByRole('table', { name: 'collectives you belong to' }).getByRole('link', { name: 'Eval Crowd', exact: true })).toBeVisible()
+  })
+
+  test('creates a public collective', async ({ page, request, theme }, testInfo) => {
+    const name = 'Open Workshop'
+    await setScenario(request, 'default')
+    await page.goto('/collectives')
+    await expectTheme(page, theme)
+    await page.getByRole('button', { name: NewCollectiveLabel.Open.wire }).click()
+    const dialog = page.getByRole('dialog', { name: NewCollectiveLabel.Open.wire })
+    const next = dialog.getByRole('button', { name: NewCollectiveLabel.Next.wire, exact: true })
+    await dialog.getByRole('textbox', { name: NewCollectiveLabel.Name.wire }).fill(name)
+    await next.click()
+
+    const read = dialog.getByRole('radiogroup', { name: CollectivePolicyLabel.WhoCanRead.wire })
+    await expect(read.getByRole('radio')).toHaveCount(3)
+    const publicChoice = read.getByRole('radio', { name: ReadChoiceLabel.Public.wire })
+    await publicChoice.click()
+    await expect(publicChoice).toBeChecked()
+    await expect(read).toContainText('the public can read what is contributed while this is chosen, signed in or not')
+    await still(page, testInfo, 'new-collective-public')
+    await next.click()
+
+    const created = page.waitForResponse((r) => r.request().method() === HttpMethod.Post && r.url().endsWith('/collectives'))
+    await dialog.getByRole('button', { name: NewCollectiveLabel.Create.wire }).click()
+    expect((await created).request().postDataJSON()).toEqual({
+      name,
+      description: '',
+      acceptance_mode: VillageCollectiveAcceptanceMode.Curated,
+      data_access: VillageCollectiveDataAccess.Public,
+    })
+    await expect(dialog).toContainText(`${name} is ready`)
   })
 })

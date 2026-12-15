@@ -37,6 +37,7 @@ import { Button, Input, Select } from "@/lib/ft-ui";
 import MetaItems from "@/components/MetaItems";
 import RequestFailureState from "@/components/RequestFailureState";
 import { listedTranscriptTitle } from "@/lib/untitledTranscript";
+import { PublicReadNotice, readsPublicly } from "@/components/collective/publicReadNotice";
 
 /**
  * The consent step. Before a run it lists every private session of the
@@ -285,6 +286,9 @@ export default function GroupContributePage({
             contribute to <span className="normal-case">{group.group.name}</span>
           </>
         }
+        lede={readsPublicly(group.group.data_access) ? (
+          <span data-testid={ContributePageTestId.PublicRead.wire}>{PublicReadNotice.Line.wire}</span>
+        ) : undefined}
       />
 
       {nothingToContribute ? (
@@ -517,6 +521,7 @@ export default function GroupContributePage({
             id: group.group.id,
             name: group.group.name,
             memberCount: group.members.length,
+            readsPublicly: readsPublicly(group.group.data_access),
           },
         ]}
       />

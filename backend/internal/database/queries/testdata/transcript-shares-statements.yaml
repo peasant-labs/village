@@ -54,3 +54,5 @@
 
 - {name: ListIntegrityCandidates, file: integrity.sql, kind: read}
 - {name: IsInIntegrityCheckedSet, file: integrity.sql, kind: read}
+
+- {name: TranscriptOpenToEveryReader, file: shares_pull.sql, kind: read}

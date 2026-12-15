@@ -9,6 +9,7 @@ import {
   installCollectivePagesTeardown,
   installCollectiveREST,
   mountCollectivePage,
+  mountCollectivePageRecordingDeclarations,
   renderCollectivePage,
   renderCollectivesList,
   renderCollectiveSettings,
@@ -61,6 +62,35 @@ function transcriptRows(): number {
   const table = screen.queryByRole("table", { name: /^transcripts/ });
   return table ? table.querySelectorAll("tbody tr a.is-title").length : 0;
 }
+
+describe("the collective page read by a visitor the API answers for", () => {
+  it.each(fixtures.signedOutCases.map((c) => [c.name, c] as const))("%s", async (_name, c) => {
+    const world = fixtures.signedOutWorld(c);
+    installCollectiveREST(world);
+    const declarations = await mountCollectivePageRecordingDeclarations(world);
+
+    if (c.expectRestricted !== null) {
+      // A signed-in viewer is not sent anywhere: the page draws the refusal.
+      expect(await screen.findByRole("heading", { name: c.expectRestricted }), c.why).toBeInTheDocument();
+    } else {
+      // The page says nothing until the session and the read have answered,
+      // then gives the API's answer.
+      await waitFor(() => expect(declarations.at(-1)?.readable, c.why).toBe(c.expectDeclared));
+    }
+    if (c.expectDeclared === null) {
+      expect(declarations, "a signed-in viewer's page declares nothing").toEqual([]);
+    } else {
+      expect(declarations.every((d) => d.pathname === `/collectives/${world.group.id}`)).toBe(true);
+      expect(new Set(declarations.map((d) => d.readable)), "the page never changes its word").toEqual(new Set([c.expectDeclared]));
+    }
+
+    const links = [...document.querySelectorAll<HTMLAnchorElement>("tbody tr a.is-title")];
+    expect(links.map((a) => (a.getAttribute("href") ?? "").split("?")[0]), c.why).toEqual(
+      world.transcripts.slice(0, c.expectRowLinks).map((t) => `/transcripts/${t.id}`),
+    );
+    if (c.expectDeclared === true) await waitFor(() => expect(headerActions()).toEqual(["sign in to join"]));
+  });
+});
 
 describe("the collective page", () => {
   it.each(fixtures.cases.map((c) => [c.name, c] as const))("%s", async (_name, pageCase) => {

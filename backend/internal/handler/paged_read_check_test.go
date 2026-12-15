@@ -290,7 +290,9 @@ type audienceKindCase struct {
 	Shared       bool     `yaml:"shared"`
 	MemberRoles  []string `yaml:"member_roles"`
 	PreviewOwner bool     `yaml:"preview_owner"`
-	Kinds        []string `yaml:"kinds"`
+	// PublicCollective: an approved share's collective has data_access public.
+	PublicCollective bool     `yaml:"public_collective"`
+	Kinds            []string `yaml:"kinds"`
 }
 
 // TestAudienceKindsOfRow pins which audience kinds the census counts a row
@@ -306,7 +308,7 @@ func TestAudienceKindsOfRow(t *testing.T) {
 			reached[kind] = true
 		}
 		t.Run(c.Name, func(t *testing.T) {
-			facts := rowShapeFacts{Present: true, Public: c.Public, Shared: c.Shared, MemberRoles: c.MemberRoles, PreviewOwner: c.PreviewOwner}
+			facts := rowShapeFacts{Present: true, Public: c.Public, Shared: c.Shared, MemberRoles: c.MemberRoles, PreviewOwner: c.PreviewOwner, PublicCollective: c.PublicCollective}
 			var got []string
 			for _, kind := range facts.audienceKinds() {
 				got = append(got, kind.String())

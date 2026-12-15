@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useId, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { Building2, Check, CircleAlert, DoorOpen, Eye, ShieldCheck, UserPlus, Users, X } from "lucide-react";
+import { Building2, Check, CircleAlert, DoorOpen, Eye, Globe, ShieldCheck, UserPlus, Users, X } from "lucide-react";
 import type { VillageCollective } from "@peasant-labs/schema";
 import { Dialog } from "@/lib/ft-ui";
 import { ApiError } from "@/lib/api";
@@ -13,7 +13,10 @@ import { createGroupRequest } from "@/lib/queries/groupRequests";
 import { useMyOrgs } from "@/lib/queries/orgs";
 import { useAuth } from "@/providers/AuthProvider";
 import { readyLine, type AcceptanceMode, type NewCollectiveAccess } from "@/lib/collectivePolicyCopy";
+import { whoCanPublishChoices, whoCanReadChoices } from "@/lib/adapters/collective";
+import { CollectivePolicyLabel } from "@/lib/collectivePolicyLabel";
 import { ChoiceCards, type Choice } from "./ChoiceCards";
+import { NewCollectiveLabel } from "./newCollectiveLabel";
 
 const STEPS = ["name and purpose", "access", "invite"] as const;
 
@@ -22,36 +25,30 @@ type Step = 1 | 2 | 3 | 4;
 /** What happened to one invitation once the collective existed. */
 export type InviteOutcome = { username: string; invited: true } | { username: string; invited: false; reason: string };
 
-const PUBLISH_CHOICES: Choice<AcceptanceMode>[] = [
-  {
-    value: "open",
-    label: "anyone who joins",
-    help: "anyone can join and publish straight away.",
-    icon: <DoorOpen />,
-  },
-  {
-    value: "verified_only",
-    label: "your github org",
-    help: "only members of your github organization join and publish.",
-    icon: <Building2 />,
-  },
-  {
-    value: "curated",
-    label: "sessions you approve",
-    help: "people you invite publish; each session waits for you.",
-    icon: <ShieldCheck />,
-  },
-];
+// The settings page's own choice lists, so the order (least permissive first:
+// the most approval comes first, the public last) is defined once. The dialog
+// names no org yet, so the org card reads "your github org".
+const PUBLISH_ICONS: Record<AcceptanceMode, ReactNode> = {
+  curated: <ShieldCheck />,
+  verified_only: <Building2 />,
+  open: <DoorOpen />,
+};
 
-const READ_CHOICES: Choice<NewCollectiveAccess>[] = [
-  { value: "members_only", label: "members", help: "only members read what is published.", icon: <Eye /> },
-  {
-    value: "contributors",
-    label: "members and contributors",
-    help: "everyone who publishes can also read the rest.",
-    icon: <Users />,
-  },
-];
+const READ_ICONS: Record<NewCollectiveAccess, ReactNode> = {
+  members_only: <Eye />,
+  contributors: <Users />,
+  public: <Globe />,
+};
+
+const PUBLISH_CHOICES: Choice<AcceptanceMode>[] = whoCanPublishChoices(null).map((card) => {
+  const value = card.value as AcceptanceMode;
+  return { value, label: card.label, help: card.help, icon: PUBLISH_ICONS[value] };
+});
+
+const READ_CHOICES: Choice<NewCollectiveAccess>[] = whoCanReadChoices().map((card) => {
+  const value = card.value as NewCollectiveAccess;
+  return { value, label: card.label, help: card.help, icon: READ_ICONS[value] };
+});
 
 function messageOf(error: unknown): string {
   if (error instanceof Error && error.message) return error.message;
@@ -104,7 +101,9 @@ export default function NewCollectiveDialog({ onClose }: { onClose: () => void }
   const [step, setStep] = useState<Step>(1);
   const [name, setName] = useState("");
   const [purpose, setPurpose] = useState("");
-  const [mode, setMode] = useState<AcceptanceMode>("open");
+  // The least permissive choice is the default: the creator approves each
+  // session until they choose to open the collective further.
+  const [mode, setMode] = useState<AcceptanceMode>("curated");
   const [access, setAccess] = useState<NewCollectiveAccess>("members_only");
   const [org, setOrg] = useState("");
   const [invitees, setInvitees] = useState<string[]>([]);
@@ -248,7 +247,7 @@ export default function NewCollectiveDialog({ onClose }: { onClose: () => void }
           </button>
         )}
         <button type="submit" form={formId} className="btn btn-primary" disabled={busy !== null} aria-busy={busy !== null || undefined}>
-          {step === 3 ? (busy === "creating" ? "creating" : busy === "inviting" ? "inviting people" : "create collective") : "next"}
+          {step === 3 ? (busy === "creating" ? "creating" : busy === "inviting" ? "inviting people" : NewCollectiveLabel.Create.wire) : NewCollectiveLabel.Next.wire}
         </button>
       </>
     );
@@ -260,7 +259,7 @@ export default function NewCollectiveDialog({ onClose }: { onClose: () => void }
     <Dialog
       open
       onClose={onClose}
-      title="new collective"
+      title={NewCollectiveLabel.Open.wire}
       labelId={`${ids}-title`}
       size="wide"
       className="on-newcoll"
@@ -284,7 +283,7 @@ export default function NewCollectiveDialog({ onClose }: { onClose: () => void }
         {step === 1 ? (
           <form id={formId} onSubmit={onSubmit} noValidate className="on-section" style={{ gap: "var(--sp-5)" }}>
             <div className="on-field">
-              <label htmlFor={nameId}>name</label>
+              <label htmlFor={nameId}>{NewCollectiveLabel.Name.wire}</label>
               <input
                 id={nameId}
                 data-autofocus
@@ -325,7 +324,7 @@ export default function NewCollectiveDialog({ onClose }: { onClose: () => void }
         {step === 2 ? (
           <form id={formId} onSubmit={onSubmit} noValidate className="on-section" style={{ gap: "var(--sp-6)" }}>
             <ChoiceCards
-              label="who can publish"
+              label={CollectivePolicyLabel.WhoCanPublish.wire}
               labelId={`${ids}-publish`}
               value={mode}
               focusSelected
@@ -380,7 +379,7 @@ export default function NewCollectiveDialog({ onClose }: { onClose: () => void }
               </div>
             ) : null}
             <ChoiceCards
-              label="who can read"
+              label={CollectivePolicyLabel.WhoCanRead.wire}
               labelId={`${ids}-read`}
               value={access}
               onChange={setAccess}

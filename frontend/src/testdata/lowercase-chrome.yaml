@@ -155,6 +155,12 @@ cases:
     state: contributed
     expectContent: [collective]
 
+  # A public collective's notice is chrome: lowercase, shown once picked.
+  - name: the-contribute-picker-with-a-public-collective-selected
+    surface: contribute-picker
+    state: public-selected
+    expectContent: [collective]
+
   - name: the-pending-approval-bar
     surface: pending-approval-bar
     state: pending

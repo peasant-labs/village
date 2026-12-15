@@ -7,6 +7,7 @@ import { useTheme } from "@/hooks/useTheme";
 import PeasantWordmark from "@/components/online/PeasantWordmark";
 import { loginHref } from "@/lib/signIn";
 import { MARKETING_URL } from "@/lib/marketing";
+import { PublicTopBarLabel } from "@/components/shell/shellNames";
 
 /**
  * The bar above a page somebody reads without being signed in: a shared
@@ -43,7 +44,7 @@ export default function PublicTopBar({ offerSignIn }: { offerSignIn: boolean }) 
           </button>
           {offerSignIn && (
             <Link href={loginHref(here)} className="btn btn-secondary">
-              sign in
+              {PublicTopBarLabel.SignIn.wire}
             </Link>
           )}
         </nav>

@@ -25,6 +25,9 @@ WHERE ts.transcript_id = $1 AND ts.status = 'approved'
 // Direct reads and pulls check member grants only against APPROVED shares.
 // Pending/rejected submissions grant no member access; the web read separately
 // permits collective owners to preview submissions awaiting their review.
+// Web reads also admit any reader, signed in or not, through an approved share
+// that share_opens_to_every_reader opens (TranscriptOpenToEveryReader); pulls
+// do not.
 func (q *Queries) ListApprovedTranscriptShareGroups(ctx context.Context, transcriptID pgtype.UUID) ([]pgtype.UUID, error) {
 	rows, err := q.db.Query(ctx, listApprovedTranscriptShareGroups, transcriptID)
 	if err != nil {
@@ -43,4 +46,23 @@ func (q *Queries) ListApprovedTranscriptShareGroups(ctx context.Context, transcr
 		return nil, err
 	}
 	return items, nil
+}
+
+const transcriptOpenToEveryReader = `-- name: TranscriptOpenToEveryReader :one
+SELECT EXISTS (
+    SELECT 1 FROM transcript_shares ts
+    WHERE ts.transcript_id = $1 AND ts.status = 'approved'
+      AND share_opens_to_every_reader(ts.transcript_id, ts.group_id)
+)::boolean AS open
+`
+
+// Whether any approved share of the transcript opens it to every reader, signed
+// in or not: submitted while its collective was public, which it still is
+// (share_opens_to_every_reader, migration 058). The caller checks that the
+// transcript is shared. Web reads only; the pull policy excludes this grant.
+func (q *Queries) TranscriptOpenToEveryReader(ctx context.Context, transcriptID pgtype.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, transcriptOpenToEveryReader, transcriptID)
+	var open bool
+	err := row.Scan(&open)
+	return open, err
 }

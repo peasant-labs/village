@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { parse } from "yaml";
-import { VillageContributableView } from "@peasant-labs/schema";
+import { VillageCollectiveDataAccess, VillageContributableView } from "@peasant-labs/schema";
 import type { Group } from "@/lib/types";
 import { AuthProvider } from "@/providers/AuthProvider";
 import { makeUser } from "@/test/mountedGroupRoute";
@@ -57,6 +57,8 @@ type SubmitAnswer =
 
 interface PageCase {
   name: string;
+  /** The collective's read policy; members_only when absent. */
+  data_access?: VillageCollectiveDataAccess;
   projects: ProjectToken[];
   searches?: Record<string, ProjectToken[]>;
   families?: Record<string, FamilyToken[]>;
@@ -88,6 +90,7 @@ const REQUIRED_CASES = [
   "stopping-a-run-leaves-the-rest-unattempted",
   "a-session-that-turned-private-is-asked-about-again",
   "rows-outside-the-contract-are-left-out-and-named",
+  "a-public-collective-says-anyone-can-read-before-a-submission",
 ];
 
 {
@@ -126,7 +129,7 @@ function summaryOf(token: ProjectToken) {
   };
 }
 
-function makeGroup(id: string): Group {
+function makeGroup(id: string, dataAccess: VillageCollectiveDataAccess = VillageCollectiveDataAccess.MembersOnly): Group {
   return {
     id,
     name: "paged collective",
@@ -138,7 +141,7 @@ function makeGroup(id: string): Group {
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
     acceptance_mode: "open",
-    data_access: "members_only",
+    data_access: dataAccess,
     role: "member",
     member_since: "2026-01-01T00:00:00Z",
   };
@@ -225,7 +228,7 @@ function installLibrary(testCase: PageCase): RecordedRequest[] {
       }
       if (path.endsWith(base)) {
         return json({
-          group: makeGroup(GROUP_ID),
+          group: makeGroup(GROUP_ID, testCase.data_access),
           members: [{ user_id: "someone-else", role: "owner" }],
           transcripts: [],
           stats: {},
@@ -492,6 +495,44 @@ describe("the paged contribute route", () => {
     });
     await waitFor(() => expect(shareBodies(requests)).toHaveLength(1));
     expectRequest(shareBodies(requests)[0], expected);
+  });
+
+  it("a-public-collective-says-anyone-can-read-before-a-submission", async () => {
+    const c = caseNamed("a-public-collective-says-anyone-can-read-before-a-submission");
+    const requests = installLibrary(c);
+    await renderRoute();
+
+    // The page says it before anything is selected, and the confirmation says
+    // it again before anything is sent: the submission is the consent.
+    expect(textOf(await screen.findByTestId(ContributePageTestId.PublicRead.wire))).toBe(c.expect.notice);
+    await openSection("pA");
+    await waitFor(() => expect(sessionRow(c.expect.tick as string)).toBeInTheDocument());
+    act(() => {
+      fireEvent.click(checkboxOf(sessionRow(c.expect.tick as string)));
+    });
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: contributeLabel(1) }));
+    });
+    expect(textOf(await screen.findByTestId(ConfirmContributeTestId.PublicRead.wire))).toBe(c.expect.notice);
+    expect(screen.getByText(c.expect.axis as string)).toBeInTheDocument();
+    expect(shareBodies(requests)).toHaveLength(0);
+  });
+
+  it("a-members-only-collective-says-nothing-about-public-reads", async () => {
+    const c = caseNamed("a-private-selection-opens-the-consent-dialog");
+    installLibrary(c);
+    await renderRoute();
+    await openSection("pA");
+    await waitFor(() => expect(sessionRow(c.expect.tick as string)).toBeInTheDocument());
+    expect(screen.queryByTestId(ContributePageTestId.PublicRead.wire)).toBeNull();
+    act(() => {
+      fireEvent.click(checkboxOf(sessionRow(c.expect.tick as string)));
+    });
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: contributeLabel(1) }));
+    });
+    expect(await screen.findByText(new RegExp(c.expect.dialog as string))).toBeInTheDocument();
+    expect(screen.queryByTestId(ConfirmContributeTestId.PublicRead.wire)).toBeNull();
   });
 
   it("a-mixed-selection-names-what-keeps-its-visibility", async () => {

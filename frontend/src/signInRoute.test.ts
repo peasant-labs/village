@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { proxy } from "@/proxy";
-import { readPublicTranscript } from "@/lib/server/loadPublicTranscript";
+import { readAnonymousTranscript } from "@/lib/server/loadPublicTranscript";
 import { decideTranscriptPage, searchString } from "@/lib/server/transcriptPageAccess";
 import type { Transcript } from "@/lib/types";
 import { loginHref, rememberNextPath, safeNextPath, takeNextPath } from "@/lib/signIn";
@@ -42,7 +42,7 @@ function apiAnswering(api: TranscriptPageCase["api"]) {
     switch (api) {
       case "public":
         return transcript("public");
-      case "non-public-body":
+      case "shared-body":
         return transcript("shared");
       case "error":
         return new Response("{}", { status: 500 });
@@ -68,9 +68,9 @@ describe("the transcript page: who it serves without a session", () => {
       const { fetchFn, calls } = apiAnswering(c.api);
       const decision = await decideTranscriptPage(
         { id: c.id, search: searchString(c.searchParams), hasSession: c.session, fetchDest: c.fetchDest },
-        c.api === "non-public-read"
+        c.api === "shared-read"
           ? async (id) => ({ id, title: "a transcript", visibility: "shared" }) as Transcript
-          : (id) => readPublicTranscript(id, { fetch: fetchFn }),
+          : (id) => readAnonymousTranscript(id, { fetch: fetchFn }),
       );
       expect(decision, c.why).toEqual(
         c.expect.serve
@@ -96,7 +96,7 @@ describe("the transcript page: who it serves without a session", () => {
     );
     expect(new Set(refused.map((c) => c.expect.location)).size).toBe(1);
     expect(new Set(refused.map((c) => c.api))).toEqual(
-      new Set(["not-found", "non-public-body", "error", "unreachable", "no-config", "non-public-read"]),
+      new Set(["not-found", "error", "unreachable", "no-config"]),
     );
   });
 });

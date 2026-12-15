@@ -6,6 +6,7 @@ import { Button } from "@/lib/ft-ui";
 import { useGroups } from "@/lib/queries/groups";
 import { useBulkShareTranscripts } from "@/lib/queries/transcripts";
 import ConfirmContributeDialog from "@/components/transcript/ConfirmContributeDialog";
+import { PublicReadNotice, PublicReadTestId, readsPublicly } from "@/components/collective/publicReadNotice";
 
 interface ContributePickerProps {
   open: boolean;
@@ -67,6 +68,9 @@ export default function ContributePicker({
   }
 
   const selectedGroup = groups?.find((g) => g.id === selected);
+  // A public collective says so before `contribute`, whatever the transcript's
+  // visibility: the submission is the contributor's consent to be read by anyone.
+  const selectedReadsPublicly = selectedGroup ? readsPublicly(selectedGroup.data_access) : false;
 
   if (!open) return null;
 
@@ -128,6 +132,11 @@ export default function ContributePicker({
               </div>
             )}
 
+            {selectedReadsPublicly && (
+              <p className="text-[length:var(--fs-body)] text-ink-2" data-testid={PublicReadTestId.ContributePicker.wire}>
+                {PublicReadNotice.Line.wire}
+              </p>
+            )}
             {share.isError && (
               <p className="text-[length:var(--fs-body)] text-danger">
                 could not contribute. try again.
@@ -160,7 +169,7 @@ export default function ContributePicker({
         transcripts={[{ id: transcriptId, title: transcriptTitle ?? "untitled" }]}
         collectives={
           selectedGroup
-            ? [{ id: selectedGroup.id, name: selectedGroup.name }]
+            ? [{ id: selectedGroup.id, name: selectedGroup.name, readsPublicly: selectedReadsPublicly }]
             : []
         }
         isSubmitting={share.isPending}

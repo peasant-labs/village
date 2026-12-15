@@ -134,6 +134,10 @@ type rowShapeFacts struct {
 	Shared       bool
 	MemberRoles  []string // roles of non-owner members of approved-share collectives
 	PreviewOwner bool     // a non-owner owns a collective the transcript is submitted to
+	// PublicCollective: an approved share opens the row to every reader
+	// (share_opens_to_every_reader: submitted while its collective was
+	// public, which it still is).
+	PublicCollective bool
 }
 
 // audienceKinds is every audience kind through which some viewer reaches the
@@ -143,6 +147,9 @@ func (f rowShapeFacts) audienceKinds() []transcriptAudienceKind {
 		return []transcriptAudienceKind{audiencePublic, audienceOwner}
 	}
 	kinds := []transcriptAudienceKind{audienceOwner}
+	if f.Shared && f.PublicCollective {
+		kinds = append(kinds, audienceCollectivePublic)
+	}
 	if f.Shared {
 		for _, role := range f.MemberRoles {
 			if canReadData(role, "contributors") {
@@ -179,13 +186,15 @@ const shapeFactColumns = `
 		FROM transcript_shares ts JOIN group_members gm ON gm.group_id = ts.group_id
 		WHERE ts.transcript_id = t.id AND ts.status = $5 AND gm.user_id <> t.owner_id), '{}'::text[]),
 	EXISTS (SELECT 1 FROM transcript_shares ts JOIN group_members gm ON gm.group_id = ts.group_id
-		WHERE ts.transcript_id = t.id AND gm.role = $6 AND gm.user_id <> t.owner_id)`
+		WHERE ts.transcript_id = t.id AND gm.role = $6 AND gm.user_id <> t.owner_id),
+	EXISTS (SELECT 1 FROM transcript_shares ts
+		WHERE ts.transcript_id = t.id AND ts.status = $5 AND share_opens_to_every_reader(ts.transcript_id, ts.group_id))`
 
-const shapeFactCount = 12
+const shapeFactCount = 13
 
 // pagedReadCensusQuery is the one GROUP BY over the shape facts. It returns
 // counts only.
-const pagedReadCensusQuery = `SELECT ` + shapeFactColumns + `, count(*) FROM transcripts t GROUP BY 1,2,3,4,5,6,7,8,9,10,11,12`
+const pagedReadCensusQuery = `SELECT ` + shapeFactColumns + `, count(*) FROM transcripts t GROUP BY 1,2,3,4,5,6,7,8,9,10,11,12,13`
 
 // pagedReadSampleQuery streams the same facts per row, with the row's id, owner
 // and plaintext size for the sample bounds.
@@ -199,7 +208,7 @@ func scanShapeFacts(dest []any, f *rowShapeFacts) []any {
 	var size int32
 	var revision int64
 	f.Identity = rowIdentityFacts{}
-	return append(dest, &f.Identity.HashNull, &f.Identity.HashCanonical, &size, &f.Identity.SegmentedHash, &f.Identity.SegmentedSize, &revision, &f.Identity.Metadata, &f.Present, &f.Public, &f.Shared, &f.MemberRoles, &f.PreviewOwner)
+	return append(dest, &f.Identity.HashNull, &f.Identity.HashCanonical, &size, &f.Identity.SegmentedHash, &f.Identity.SegmentedSize, &revision, &f.Identity.Metadata, &f.Present, &f.Public, &f.Shared, &f.MemberRoles, &f.PreviewOwner, &f.PublicCollective)
 }
 
 // finishShapeFacts copies the scanned size class and revision into f. The scan
@@ -336,9 +345,10 @@ func selectPagedReadSample(ctx context.Context, pool *pgxpool.Pool) ([]pagedRead
 // it as; the subject is reported skipped, not compared.
 var errNoAudienceViewer = errors.New("no viewer currently reaches this transcript through its audience kind")
 
-// audienceViewer chooses who reads a subject: nobody for public, the owner for
-// owner, one current member or collective owner for the collective kinds. The
-// choice is confirmed against transcriptViewAccess before any read.
+// audienceViewer chooses who reads a subject: nobody for public and
+// collective-public, the owner for owner, one current member or collective
+// owner for the collective kinds. The choice is confirmed against
+// transcriptViewAccess before any read.
 func (h *Handler) audienceViewer(ctx context.Context, subject pagedReadSubject) (*AuthUser, error) {
 	row, err := h.queries.GetTranscriptByID(ctx, toPgUUID(subject.ID))
 	if err != nil {
@@ -346,7 +356,8 @@ func (h *Handler) audienceViewer(ctx context.Context, subject pagedReadSubject) 
 	}
 	var viewer *AuthUser
 	switch subject.Shape.Audience {
-	case audiencePublic:
+	case audiencePublic, audienceCollectivePublic:
+		// anyone reads: confirmed as a signed-out viewer
 	case audienceOwner:
 		viewer = &AuthUser{ID: subject.Owner}
 	case audienceCollectiveMember:
@@ -380,7 +391,8 @@ func (h *Handler) audienceViewer(ctx context.Context, subject pagedReadSubject) 
 			}
 		}
 	}
-	if (subject.Shape.Audience != audiencePublic && viewer == nil) || !h.canViewTranscript(ctx, viewer, row) {
+	anyoneReads := subject.Shape.Audience == audiencePublic || subject.Shape.Audience == audienceCollectivePublic
+	if (!anyoneReads && viewer == nil) || !h.canViewTranscript(ctx, viewer, row) {
 		return nil, errNoAudienceViewer
 	}
 	return viewer, nil

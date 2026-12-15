@@ -5,7 +5,9 @@ import { describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "@/providers/AuthProvider";
 import { providerDisplayName } from "@peasant-labs/fairtrade/ui";
 import LinkedRepositories from "@/components/group/LinkedRepositories";
+import { VillageCollectiveDataAccess } from "@peasant-labs/schema";
 import ContributePicker from "@/components/transcript/ContributePicker";
+import { PublicReadNotice, PublicReadTestId } from "@/components/collective/publicReadNotice";
 import PendingApprovalBar from "@/components/transcript/PendingApprovalBar";
 import {
   installHomeRouteREST,
@@ -447,7 +449,7 @@ async function mountSurface(c: LowercaseChromeCase): Promise<Element> {
                       created_at: WHEN,
                       updated_at: WHEN,
                       acceptance_mode: "open",
-                      data_access: "members_only",
+                      data_access: c.state === "public-selected" ? VillageCollectiveDataAccess.Public : VillageCollectiveDataAccess.MembersOnly,
                       role: "member",
                       member_since: WHEN,
                     },
@@ -475,6 +477,12 @@ async function mountSurface(c: LowercaseChromeCase): Promise<Element> {
         return document.body;
       }
       await screen.findByText(content.collective);
+      if (c.state === "public-selected") {
+        expect(screen.queryByTestId(PublicReadTestId.ContributePicker.wire)).toBeNull();
+        fireEvent.click(screen.getByRole("button", { name: new RegExp(content.collective) }));
+        expect(screen.getByTestId(PublicReadTestId.ContributePicker.wire).textContent).toBe(PublicReadNotice.Line.wire);
+        expect(shared).toEqual([]);
+      }
       if (c.state === "contributed") {
         fireEvent.click(screen.getByRole("button", { name: new RegExp(content.collective) }));
         fireEvent.click(screen.getByRole("button", { name: "contribute" }));

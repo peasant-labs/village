@@ -1145,6 +1145,11 @@ WHERE t.id = ANY($1::uuid[])
         OR t.owner_id = $2::uuid
         OR (t.visibility = 'shared' AND EXISTS (
             SELECT 1 FROM transcript_shares ts
+            WHERE ts.transcript_id = t.id AND ts.status = 'approved'
+              AND share_opens_to_every_reader(ts.transcript_id, ts.group_id)
+        ))
+        OR (t.visibility = 'shared' AND EXISTS (
+            SELECT 1 FROM transcript_shares ts
             JOIN group_members gm ON gm.group_id = ts.group_id
             WHERE ts.transcript_id = t.id AND ts.status = 'approved'
               AND gm.user_id = $2::uuid
@@ -1170,8 +1175,10 @@ type ListReadableTranscriptIDsParams struct {
 // statement: public; or the viewer owns it; or it is collective-shared with an
 // approved share to a collective where the viewer holds an accepted role
 // (owner, member, contributor); or the viewer owns a collective holding any
-// share of it (the review preview). A test holds the two equal per viewer and
-// transcript. A NULL viewer reads public transcripts only.
+// share of it (the review preview); or, for any viewer including a NULL one,
+// it is collective-shared with an approved share that share_opens_to_every_reader
+// opens: submitted while its collective was public, which it still is
+// (migration 058). A test holds the two equal per viewer and transcript.
 func (q *Queries) ListReadableTranscriptIDs(ctx context.Context, arg ListReadableTranscriptIDsParams) ([]pgtype.UUID, error) {
 	rows, err := q.db.Query(ctx, listReadableTranscriptIDs, arg.TranscriptIds, arg.ViewerID)
 	if err != nil {

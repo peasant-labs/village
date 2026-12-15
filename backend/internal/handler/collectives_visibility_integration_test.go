@@ -102,7 +102,8 @@ var requiredCollectiveVisibilityCases = []string{
 	"collective_with_retracted_and_revoked_shares",
 	"approved_count_counts_transcripts_not_attempts",
 	"collective_with_approved_and_pending_transcripts",
-	"shared_transcript_hidden_from_anonymous_viewer",
+	"shared_transcript_in_public_collective_is_listed_to_anonymous_viewer",
+	"shared_transcript_in_members_only_collective_hidden_from_anonymous_viewer",
 	"opted_out_owner_hidden_from_other_viewer_though_collective_is_public",
 	"opted_out_owner_still_sees_their_own_memberships",
 }
