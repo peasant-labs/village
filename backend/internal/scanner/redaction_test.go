@@ -61,7 +61,7 @@ func TestSecretDiagnosticsContainRulesNotPayload(t *testing.T) {
 			}
 		})
 	}
-	for _, name := range strings.Fields("raw_credential_returns_rule_only assignment_returns_rule_only unexpected_finding_cannot_inject_diagnostics") {
+	for _, name := range strings.Fields("raw_credential_returns_rule_only assignment_returns_rule_only redacted_placeholder_passes short_placeholder_values_pass json_colon_form_finding yaml_colon_form_finding quoted_equals_form_finding rejoined_retained_unknown_finding unexpected_finding_cannot_inject_diagnostics") {
 		if !seen[name] {
 			t.Fatalf("missing diagnostic fixture %q", name)
 		}

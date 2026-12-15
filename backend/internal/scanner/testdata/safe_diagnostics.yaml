@@ -9,6 +9,36 @@ cases:
     rules: ['AWS Secret Key']
     forbidden: ['wJalrXUtnFEMI', 'aws_secret_access_key']
     message: 'AWS Secret Key'
+  - name: redacted_placeholder_passes
+    content: 'aws_secret_access_key = <AWS_SECRET_KEY>'
+    rules: []
+    forbidden: ['<AWS_SECRET_KEY>', 'aws_secret_access_key']
+    message: 'Sensitive content'
+  - name: short_placeholder_values_pass
+    content: 'aws_secret_access_key = changeme aws_secret_access_key=${VAR} aws_secret_access_key = your-key-here'
+    rules: []
+    forbidden: ['changeme', '${VAR}', 'your-key-here', 'aws_secret_access_key']
+    message: 'Sensitive content'
+  - name: json_colon_form_finding
+    content: '{"aws_secret_access_key": "FAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE"}'
+    rules: ['AWS Secret Key']
+    forbidden: ['FAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE', 'aws_secret_access_key']
+    message: 'AWS Secret Key'
+  - name: yaml_colon_form_finding
+    content: 'aws_secret_access_key: FAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE'
+    rules: ['AWS Secret Key']
+    forbidden: ['FAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE', 'aws_secret_access_key']
+    message: 'AWS Secret Key'
+  - name: quoted_equals_form_finding
+    content: 'aws_secret_access_key = "FAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE"'
+    rules: ['AWS Secret Key']
+    forbidden: ['FAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE', 'aws_secret_access_key']
+    message: 'AWS Secret Key'
+  - name: rejoined_retained_unknown_finding
+    content: '{"aws_secret_access_key":"FAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE"}'
+    rules: ['AWS Secret Key']
+    forbidden: ['FAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE', 'aws_secret_access_key']
+    message: 'AWS Secret Key'
   - name: unexpected_finding_cannot_inject_diagnostics
     findings: ['private-native-key=private-fixture-secret']
     forbidden: ['private-native-key', 'private-fixture-secret']
