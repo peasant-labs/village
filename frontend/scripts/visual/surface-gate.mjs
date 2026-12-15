@@ -20,7 +20,7 @@
 
    Thresholds are calibrated against measured populations (both themes):
      blank capture : nonbg 0.00%, 1 distinct colour, ~5.9KB full-size
-     real content  : nonbg 2.46%..23.2%, 9..161 colours, 35KB..176KB full / 491..645B scrubber
+     real content  : nonbg 2.46%..23.2%, 9..161 colours, 35KB..176KB full / 491..645B pinned strip (measured on the earlier tick strip)
    each bound sits strictly between the two populations, so the gate fails every blank and passes
    every real surface. */
 
@@ -33,11 +33,11 @@ export const DEFAULT_MIN_BYTES = 16 * 1024 // a full-size background-only PNG is
 // content signal is the nonbg ratio + colour count, not byte size. Each floor sits below the measured
 // real capture but above a same-size blank.
 export const BYTE_FLOORS = {
-  'txn-scrubber': 250,       // the scrub bar is a tiny, faint ~409x24 tick strip (~0.3KB real)
+  'txn-timeline': 250,       // the pinned minimap is a thin strip; floor kept from the earlier ~409x24 tick strip (~0.3KB real)
   'txn-label-popover': 1500, // the label popover is a small ~256x186 dialog (~4.7KB real)
 }
 export const MIN_NONBG_RATIO = 0.012 // blank = 0.00%; the least-busy real surface diverges from its background by >= 2.46%
-export const MIN_DISTINCT_COLORS = 6 // a flat fill resolves to 1 colour; the sparsest real surface (the scrubber) has 9
+export const MIN_DISTINCT_COLORS = 6 // a flat fill resolves to 1 colour; the sparsest real surface (the pinned strip) has 9
 
 /* decode a PNG and measure: non-background-pixel ratio, dominant-colour share, distinct colours.
    the dominant colour is the mode over a 4-bit-per-channel quantization — for a blank capture that is
