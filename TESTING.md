@@ -1041,6 +1041,53 @@ Titles and head branches come from GitHub through the pull request fake in
 `pull_request_reads_github_fake_test.go`; a pull request it does not describe is
 served with both null.
 
+### The collective read rule: one matrix, one router proof, one plan check
+
+The read rule of a collective has two sources: the decision table in the doc
+comment of `backend/internal/collectiveaccess`, and the matrix
+`backend/internal/collectiveaccess/testdata/collective-read-matrix.yaml`. The
+Go policy and the SQL function `collective_share_rule` (migration 059) both read
+the matrix and must give each cell's answer. Change a rule in the matrix first.
+
+- **Router proof.** `TestReaderSurfacesThroughProductionRouter`
+  (`handler/reader_surfaces_integration_test.go`, fixture
+  `handler/testdata/reader-surfaces.yaml`) seeds each world on one migrated
+  database and reads every surface (each transcript route, the page of ids, the
+  collective page and its counts, the global lists, the pull, the repository
+  reads) as each of seven viewers through `router.New`. The fixture is the one
+  source of the expected answers; the driver fails on a missing world, viewer or
+  surface by name, and computes the derived checks from the server's answers.
+  Set `READER_SURFACES_FAILURES_TSV=<file>` to write each failing
+  world, viewer and surface as one line.
+- **Public collective cases.** `TestPublicCollectiveReads`
+  (`handler/testdata/public-collective-reads.yaml`) keeps one named case per
+  answer; its required-name list is `requiredPublicCollectiveReads`.
+- **Which statements apply the rule.** The key `rule` (`share`, `member`,
+  `facts`) of `database/queries/testdata/transcript-shares-statements.yaml` and
+  `rule_statements` of `handler/testdata/typed-access-files.yaml` (for SQL built
+  in Go) list them. `TestReadRuleStatementsAreDeclared` and
+  `TestReadRuleStatementsBuiltInGo` fail when a statement names a rule function
+  without a line, or when any other place names `share_opens_to_every_reader`.
+- **The rule is inlined.** `TestReadRuleStatementsInlineTheRule` (generated
+  package) and `TestGoBuiltReadRuleStatementsInlineTheRule` (handler) prepare
+  each listed statement on a migrated database and read its generic plan: no
+  call of a function of 059 may show, a `share` or `facts` statement shows the
+  call of `share_opens_to_every_reader`, and a `member` statement does not. A
+  probe function with a `SET` clause is the control. Both need the integration
+  tag and a migrated database (`go run ./cmd/server -migrate-only` first for the
+  generated package); both plan in well under a second. When PostgreSQL cannot
+  infer a parameter type, give the types in `param_types` of the manifest line.
+  Both read plans through `backend/internal/database/queryplan`, the one plan
+  reader of these tests.
+- **Closed-set literals.** `TestNoPlainStringForAClosedSet` reads every
+  production file of the handler package; `excluded_files` of
+  `handler/testdata/typed-access-files.yaml` lists a file it skips, with the
+  reason. `rule_samples` and `samples` prove that each check can fail.
+- **The gate requires these tests by name.** The `access` group of
+  `scripts/gate-required-tests.yaml` (handler package) and the `rule-plan`
+  group (generated package) fail the integration gate when one of them did not
+  run and pass, so a renamed or deleted access test cannot drop out silently.
+
 ### Pull, skip-gate, publish-idempotency, and explicit-backfill families
 
 Newer real-Postgres families worth knowing when touching those paths:
