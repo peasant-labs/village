@@ -1,0 +1,1025 @@
+# The read rule of one collective, cell by cell: who asks (keyed by the stored
+# role of their membership row) against the stored read setting.
+#
+# Two drivers read this file and must agree with every cell:
+#   - Go: collectiveaccess.Allows (collectiveaccess_test.go);
+#   - SQL: collective_member_reads on a migrated PostgreSQL
+#     (sql_rule_integration_test.go, integration build tag).
+# Both drivers decode it strictly (an unknown key fails) and both assert the
+# required names below.
+#
+# read is the web read (ActionRead): the member grant OR the public grant;
+#   SQL: read_setting = 'public' OR collective_member_reads(read_setting, role).
+# member_read is the member grant alone (ActionMemberRead);
+#   SQL: collective_member_reads(read_setting, role).
+# role is absent when the viewer has no row (SQL NULL); signed_in false never
+# has a role. Values outside the sets: the roles "steward", "Owner" (wrong
+# case) and "" (empty); the read values "owners_only", "Members_only" (wrong
+# case), " public " (surrounding spaces) and "" (empty).
+# The SQL answers yes or no; the reason is checked by the Go driver only.
+#
+# A cell's name is derived from its content and the drivers assert it:
+#   <who>-reads-<slug(read_setting)>, where <who> is signed-out, no-row or
+#   role-<slug(role)>; slug keeps lower-case letters and digits, writes "_" as
+#   "-", any other byte as "x" and two hex digits, and "" as "empty".
+# The test also requires a cell for every role and read value of the contract
+# (schema.AllVillageCollectiveRoles x AllVillageCollectiveDataAccessPolicies).
+#
+# share_cells is the rule of one approved share (ActionReadShare); SQL:
+# collective_share_rule(read_setting, role, visibility, fact). A share cell has
+# two more inputs: visibility, the stored transcript visibility ("unlisted" is
+# a value outside the set), and fact, the answer of
+# share_opens_to_every_reader: "opens", "closed", or "null" (SQL only: the
+# fourth argument is NULL; the Go driver skips the cell and its reason is
+# absent). A share cell's name is
+#   <who>-reads-<slug(read_setting)>-row-<slug(visibility)>-<fact>.
+# The test requires a share cell for every viewer kind of the contract x every
+# read value x every visibility of the contract x opens and closed.
+# Extra share cells: "opens" with a read setting that is not public (a pair the
+# database cannot give; Go and SQL refuse it), "null" for the fourth fact, and
+# a visibility outside the set for every viewer, the owner included.
+# The required list holds those examples and each cell that a mutation of the
+# rule must turn red.
+required:
+  - signed-out-reads-members-only
+  - signed-out-reads-contributors
+  - signed-out-reads-public
+  - signed-out-reads-owners-only
+  - signed-out-reads-x4dembers-only
+  - signed-out-reads-x20publicx20
+  - signed-out-reads-empty
+  - no-row-reads-members-only
+  - no-row-reads-contributors
+  - no-row-reads-public
+  - no-row-reads-owners-only
+  - no-row-reads-x4dembers-only
+  - no-row-reads-x20publicx20
+  - no-row-reads-empty
+  - role-pending-reads-members-only
+  - role-pending-reads-contributors
+  - role-pending-reads-public
+  - role-pending-reads-owners-only
+  - role-pending-reads-x4dembers-only
+  - role-pending-reads-x20publicx20
+  - role-pending-reads-empty
+  - role-member-reads-members-only
+  - role-member-reads-contributors
+  - role-member-reads-public
+  - role-member-reads-owners-only
+  - role-member-reads-x4dembers-only
+  - role-member-reads-x20publicx20
+  - role-member-reads-empty
+  - role-contributor-reads-members-only
+  - role-contributor-reads-contributors
+  - role-contributor-reads-public
+  - role-contributor-reads-owners-only
+  - role-contributor-reads-x4dembers-only
+  - role-contributor-reads-x20publicx20
+  - role-contributor-reads-empty
+  - role-owner-reads-members-only
+  - role-owner-reads-contributors
+  - role-owner-reads-public
+  - role-owner-reads-owners-only
+  - role-owner-reads-x4dembers-only
+  - role-owner-reads-x20publicx20
+  - role-owner-reads-empty
+  - role-steward-reads-members-only
+  - role-steward-reads-contributors
+  - role-steward-reads-public
+  - role-steward-reads-owners-only
+  - role-steward-reads-x4dembers-only
+  - role-steward-reads-x20publicx20
+  - role-steward-reads-empty
+  - role-x4fwner-reads-members-only
+  - role-x4fwner-reads-contributors
+  - role-x4fwner-reads-public
+  - role-x4fwner-reads-owners-only
+  - role-x4fwner-reads-x4dembers-only
+  - role-x4fwner-reads-x20publicx20
+  - role-x4fwner-reads-empty
+  - role-empty-reads-members-only
+  - role-empty-reads-contributors
+  - role-empty-reads-public
+  - role-empty-reads-owners-only
+  - role-empty-reads-x4dembers-only
+  - role-empty-reads-x20publicx20
+  - role-empty-reads-empty
+  - no-row-reads-members-only-row-shared-opens
+  - no-row-reads-public-row-shared-null
+  - role-owner-reads-public-row-unlisted-opens
+  - role-member-reads-members-only-row-shared-closed
+  - role-member-reads-members-only-row-private-closed
+  - no-row-reads-members-only-row-public-closed
+  - no-row-reads-public-row-shared-closed
+  - no-row-reads-public-row-shared-opens
+  - signed-out-reads-members-only-row-shared-closed
+  - role-member-reads-public-row-unlisted-opens
+  - role-member-reads-members-only-row-unlisted-closed
+  - signed-out-reads-public-row-shared-opens
+  - role-pending-reads-public-row-shared-closed
+cells:
+  - name: signed-out-reads-members-only
+    signed_in: false
+    read_setting: "members_only"
+    read: {allowed: false, reason: not_signed_in}
+    member_read: {allowed: false, reason: not_signed_in}
+  - name: signed-out-reads-contributors
+    signed_in: false
+    read_setting: "contributors"
+    read: {allowed: false, reason: not_signed_in}
+    member_read: {allowed: false, reason: not_signed_in}
+  - name: signed-out-reads-public
+    signed_in: false
+    read_setting: "public"
+    read: {allowed: true, reason: public_setting}
+    member_read: {allowed: false, reason: not_signed_in}
+  - name: signed-out-reads-owners-only
+    signed_in: false
+    read_setting: "owners_only"
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: not_signed_in}
+  - name: signed-out-reads-x4dembers-only
+    signed_in: false
+    read_setting: "Members_only"
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: not_signed_in}
+  - name: signed-out-reads-x20publicx20
+    signed_in: false
+    read_setting: " public "
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: not_signed_in}
+  - name: signed-out-reads-empty
+    signed_in: false
+    read_setting: ""
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: not_signed_in}
+  - name: no-row-reads-members-only
+    signed_in: true
+    read_setting: "members_only"
+    read: {allowed: false, reason: not_a_member}
+    member_read: {allowed: false, reason: not_a_member}
+  - name: no-row-reads-contributors
+    signed_in: true
+    read_setting: "contributors"
+    read: {allowed: false, reason: not_a_member}
+    member_read: {allowed: false, reason: not_a_member}
+  - name: no-row-reads-public
+    signed_in: true
+    read_setting: "public"
+    read: {allowed: true, reason: public_setting}
+    member_read: {allowed: false, reason: not_a_member}
+  - name: no-row-reads-owners-only
+    signed_in: true
+    read_setting: "owners_only"
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: not_a_member}
+  - name: no-row-reads-x4dembers-only
+    signed_in: true
+    read_setting: "Members_only"
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: not_a_member}
+  - name: no-row-reads-x20publicx20
+    signed_in: true
+    read_setting: " public "
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: not_a_member}
+  - name: no-row-reads-empty
+    signed_in: true
+    read_setting: ""
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: not_a_member}
+  - name: role-pending-reads-members-only
+    signed_in: true
+    role: "pending"
+    read_setting: "members_only"
+    read: {allowed: false, reason: join_request}
+    member_read: {allowed: false, reason: join_request}
+  - name: role-pending-reads-contributors
+    signed_in: true
+    role: "pending"
+    read_setting: "contributors"
+    read: {allowed: false, reason: join_request}
+    member_read: {allowed: false, reason: join_request}
+  - name: role-pending-reads-public
+    signed_in: true
+    role: "pending"
+    read_setting: "public"
+    read: {allowed: true, reason: public_setting}
+    member_read: {allowed: false, reason: join_request}
+  - name: role-pending-reads-owners-only
+    signed_in: true
+    role: "pending"
+    read_setting: "owners_only"
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: join_request}
+  - name: role-pending-reads-x4dembers-only
+    signed_in: true
+    role: "pending"
+    read_setting: "Members_only"
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: join_request}
+  - name: role-pending-reads-x20publicx20
+    signed_in: true
+    role: "pending"
+    read_setting: " public "
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: join_request}
+  - name: role-pending-reads-empty
+    signed_in: true
+    role: "pending"
+    read_setting: ""
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: join_request}
+  - name: role-member-reads-members-only
+    signed_in: true
+    role: "member"
+    read_setting: "members_only"
+    read: {allowed: true, reason: member_standing}
+    member_read: {allowed: true, reason: member_standing}
+  - name: role-member-reads-contributors
+    signed_in: true
+    role: "member"
+    read_setting: "contributors"
+    read: {allowed: true, reason: member_standing}
+    member_read: {allowed: true, reason: member_standing}
+  - name: role-member-reads-public
+    signed_in: true
+    role: "member"
+    read_setting: "public"
+    read: {allowed: true, reason: member_standing}
+    member_read: {allowed: true, reason: member_standing}
+  - name: role-member-reads-owners-only
+    signed_in: true
+    role: "member"
+    read_setting: "owners_only"
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: unknown_setting}
+  - name: role-member-reads-x4dembers-only
+    signed_in: true
+    role: "member"
+    read_setting: "Members_only"
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: unknown_setting}
+  - name: role-member-reads-x20publicx20
+    signed_in: true
+    role: "member"
+    read_setting: " public "
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: unknown_setting}
+  - name: role-member-reads-empty
+    signed_in: true
+    role: "member"
+    read_setting: ""
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: unknown_setting}
+  - name: role-contributor-reads-members-only
+    signed_in: true
+    role: "contributor"
+    read_setting: "members_only"
+    read: {allowed: true, reason: member_standing}
+    member_read: {allowed: true, reason: member_standing}
+  - name: role-contributor-reads-contributors
+    signed_in: true
+    role: "contributor"
+    read_setting: "contributors"
+    read: {allowed: true, reason: member_standing}
+    member_read: {allowed: true, reason: member_standing}
+  - name: role-contributor-reads-public
+    signed_in: true
+    role: "contributor"
+    read_setting: "public"
+    read: {allowed: true, reason: member_standing}
+    member_read: {allowed: true, reason: member_standing}
+  - name: role-contributor-reads-owners-only
+    signed_in: true
+    role: "contributor"
+    read_setting: "owners_only"
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: unknown_setting}
+  - name: role-contributor-reads-x4dembers-only
+    signed_in: true
+    role: "contributor"
+    read_setting: "Members_only"
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: unknown_setting}
+  - name: role-contributor-reads-x20publicx20
+    signed_in: true
+    role: "contributor"
+    read_setting: " public "
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: unknown_setting}
+  - name: role-contributor-reads-empty
+    signed_in: true
+    role: "contributor"
+    read_setting: ""
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: unknown_setting}
+  - name: role-owner-reads-members-only
+    signed_in: true
+    role: "owner"
+    read_setting: "members_only"
+    read: {allowed: true, reason: owner_authority}
+    member_read: {allowed: true, reason: owner_authority}
+  - name: role-owner-reads-contributors
+    signed_in: true
+    role: "owner"
+    read_setting: "contributors"
+    read: {allowed: true, reason: owner_authority}
+    member_read: {allowed: true, reason: owner_authority}
+  - name: role-owner-reads-public
+    signed_in: true
+    role: "owner"
+    read_setting: "public"
+    read: {allowed: true, reason: owner_authority}
+    member_read: {allowed: true, reason: owner_authority}
+  - name: role-owner-reads-owners-only
+    signed_in: true
+    role: "owner"
+    read_setting: "owners_only"
+    read: {allowed: true, reason: owner_authority}
+    member_read: {allowed: true, reason: owner_authority}
+  - name: role-owner-reads-x4dembers-only
+    signed_in: true
+    role: "owner"
+    read_setting: "Members_only"
+    read: {allowed: true, reason: owner_authority}
+    member_read: {allowed: true, reason: owner_authority}
+  - name: role-owner-reads-x20publicx20
+    signed_in: true
+    role: "owner"
+    read_setting: " public "
+    read: {allowed: true, reason: owner_authority}
+    member_read: {allowed: true, reason: owner_authority}
+  - name: role-owner-reads-empty
+    signed_in: true
+    role: "owner"
+    read_setting: ""
+    read: {allowed: true, reason: owner_authority}
+    member_read: {allowed: true, reason: owner_authority}
+  - name: role-steward-reads-members-only
+    signed_in: true
+    role: "steward"
+    read_setting: "members_only"
+    read: {allowed: false, reason: not_a_member}
+    member_read: {allowed: false, reason: not_a_member}
+  - name: role-steward-reads-contributors
+    signed_in: true
+    role: "steward"
+    read_setting: "contributors"
+    read: {allowed: false, reason: not_a_member}
+    member_read: {allowed: false, reason: not_a_member}
+  - name: role-steward-reads-public
+    signed_in: true
+    role: "steward"
+    read_setting: "public"
+    read: {allowed: true, reason: public_setting}
+    member_read: {allowed: false, reason: not_a_member}
+  - name: role-steward-reads-owners-only
+    signed_in: true
+    role: "steward"
+    read_setting: "owners_only"
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: not_a_member}
+  - name: role-steward-reads-x4dembers-only
+    signed_in: true
+    role: "steward"
+    read_setting: "Members_only"
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: not_a_member}
+  - name: role-steward-reads-x20publicx20
+    signed_in: true
+    role: "steward"
+    read_setting: " public "
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: not_a_member}
+  - name: role-steward-reads-empty
+    signed_in: true
+    role: "steward"
+    read_setting: ""
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: not_a_member}
+  - name: role-x4fwner-reads-members-only
+    signed_in: true
+    role: "Owner"
+    read_setting: "members_only"
+    read: {allowed: false, reason: not_a_member}
+    member_read: {allowed: false, reason: not_a_member}
+  - name: role-x4fwner-reads-contributors
+    signed_in: true
+    role: "Owner"
+    read_setting: "contributors"
+    read: {allowed: false, reason: not_a_member}
+    member_read: {allowed: false, reason: not_a_member}
+  - name: role-x4fwner-reads-public
+    signed_in: true
+    role: "Owner"
+    read_setting: "public"
+    read: {allowed: true, reason: public_setting}
+    member_read: {allowed: false, reason: not_a_member}
+  - name: role-x4fwner-reads-owners-only
+    signed_in: true
+    role: "Owner"
+    read_setting: "owners_only"
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: not_a_member}
+  - name: role-x4fwner-reads-x4dembers-only
+    signed_in: true
+    role: "Owner"
+    read_setting: "Members_only"
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: not_a_member}
+  - name: role-x4fwner-reads-x20publicx20
+    signed_in: true
+    role: "Owner"
+    read_setting: " public "
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: not_a_member}
+  - name: role-x4fwner-reads-empty
+    signed_in: true
+    role: "Owner"
+    read_setting: ""
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: not_a_member}
+  - name: role-empty-reads-members-only
+    signed_in: true
+    role: ""
+    read_setting: "members_only"
+    read: {allowed: false, reason: not_a_member}
+    member_read: {allowed: false, reason: not_a_member}
+  - name: role-empty-reads-contributors
+    signed_in: true
+    role: ""
+    read_setting: "contributors"
+    read: {allowed: false, reason: not_a_member}
+    member_read: {allowed: false, reason: not_a_member}
+  - name: role-empty-reads-public
+    signed_in: true
+    role: ""
+    read_setting: "public"
+    read: {allowed: true, reason: public_setting}
+    member_read: {allowed: false, reason: not_a_member}
+  - name: role-empty-reads-owners-only
+    signed_in: true
+    role: ""
+    read_setting: "owners_only"
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: not_a_member}
+  - name: role-empty-reads-x4dembers-only
+    signed_in: true
+    role: ""
+    read_setting: "Members_only"
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: not_a_member}
+  - name: role-empty-reads-x20publicx20
+    signed_in: true
+    role: ""
+    read_setting: " public "
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: not_a_member}
+  - name: role-empty-reads-empty
+    signed_in: true
+    role: ""
+    read_setting: ""
+    read: {allowed: false, reason: unknown_setting}
+    member_read: {allowed: false, reason: not_a_member}
+share_cells:
+  - {name: signed-out-reads-members-only-row-private-closed, signed_in: false, read_setting: "members_only", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: signed-out-reads-members-only-row-private-opens, signed_in: false, read_setting: "members_only", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: signed-out-reads-members-only-row-shared-closed, signed_in: false, read_setting: "members_only", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_signed_in}}
+  - {name: signed-out-reads-members-only-row-shared-opens, signed_in: false, read_setting: "members_only", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_signed_in}}
+  - {name: signed-out-reads-members-only-row-public-closed, signed_in: false, read_setting: "members_only", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_signed_in}}
+  - {name: signed-out-reads-members-only-row-public-opens, signed_in: false, read_setting: "members_only", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_signed_in}}
+  - {name: signed-out-reads-members-only-row-unlisted-closed, signed_in: false, read_setting: "members_only", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: signed-out-reads-members-only-row-unlisted-opens, signed_in: false, read_setting: "members_only", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: signed-out-reads-contributors-row-private-closed, signed_in: false, read_setting: "contributors", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: signed-out-reads-contributors-row-private-opens, signed_in: false, read_setting: "contributors", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: signed-out-reads-contributors-row-shared-closed, signed_in: false, read_setting: "contributors", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_signed_in}}
+  - {name: signed-out-reads-contributors-row-shared-opens, signed_in: false, read_setting: "contributors", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_signed_in}}
+  - {name: signed-out-reads-contributors-row-public-closed, signed_in: false, read_setting: "contributors", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_signed_in}}
+  - {name: signed-out-reads-contributors-row-public-opens, signed_in: false, read_setting: "contributors", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_signed_in}}
+  - {name: signed-out-reads-contributors-row-unlisted-closed, signed_in: false, read_setting: "contributors", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: signed-out-reads-contributors-row-unlisted-opens, signed_in: false, read_setting: "contributors", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: signed-out-reads-public-row-private-closed, signed_in: false, read_setting: "public", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: signed-out-reads-public-row-private-opens, signed_in: false, read_setting: "public", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: signed-out-reads-public-row-shared-closed, signed_in: false, read_setting: "public", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_signed_in}}
+  - {name: signed-out-reads-public-row-shared-opens, signed_in: false, read_setting: "public", visibility: "shared", fact: "opens", share_read: {allowed: true, reason: public_consent}}
+  - {name: signed-out-reads-public-row-public-closed, signed_in: false, read_setting: "public", visibility: "public", fact: "closed", share_read: {allowed: true, reason: public_setting}}
+  - {name: signed-out-reads-public-row-public-opens, signed_in: false, read_setting: "public", visibility: "public", fact: "opens", share_read: {allowed: true, reason: public_setting}}
+  - {name: signed-out-reads-public-row-unlisted-closed, signed_in: false, read_setting: "public", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: signed-out-reads-public-row-unlisted-opens, signed_in: false, read_setting: "public", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: signed-out-reads-owners-only-row-private-closed, signed_in: false, read_setting: "owners_only", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: signed-out-reads-owners-only-row-private-opens, signed_in: false, read_setting: "owners_only", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: signed-out-reads-owners-only-row-shared-closed, signed_in: false, read_setting: "owners_only", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_signed_in}}
+  - {name: signed-out-reads-owners-only-row-shared-opens, signed_in: false, read_setting: "owners_only", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_signed_in}}
+  - {name: signed-out-reads-owners-only-row-public-closed, signed_in: false, read_setting: "owners_only", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_signed_in}}
+  - {name: signed-out-reads-owners-only-row-public-opens, signed_in: false, read_setting: "owners_only", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_signed_in}}
+  - {name: signed-out-reads-owners-only-row-unlisted-closed, signed_in: false, read_setting: "owners_only", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: signed-out-reads-owners-only-row-unlisted-opens, signed_in: false, read_setting: "owners_only", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: signed-out-reads-x4dembers-only-row-private-closed, signed_in: false, read_setting: "Members_only", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: signed-out-reads-x4dembers-only-row-private-opens, signed_in: false, read_setting: "Members_only", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: signed-out-reads-x4dembers-only-row-shared-closed, signed_in: false, read_setting: "Members_only", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_signed_in}}
+  - {name: signed-out-reads-x4dembers-only-row-shared-opens, signed_in: false, read_setting: "Members_only", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_signed_in}}
+  - {name: signed-out-reads-x4dembers-only-row-public-closed, signed_in: false, read_setting: "Members_only", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_signed_in}}
+  - {name: signed-out-reads-x4dembers-only-row-public-opens, signed_in: false, read_setting: "Members_only", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_signed_in}}
+  - {name: signed-out-reads-x4dembers-only-row-unlisted-closed, signed_in: false, read_setting: "Members_only", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: signed-out-reads-x4dembers-only-row-unlisted-opens, signed_in: false, read_setting: "Members_only", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: signed-out-reads-x20publicx20-row-private-closed, signed_in: false, read_setting: " public ", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: signed-out-reads-x20publicx20-row-private-opens, signed_in: false, read_setting: " public ", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: signed-out-reads-x20publicx20-row-shared-closed, signed_in: false, read_setting: " public ", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_signed_in}}
+  - {name: signed-out-reads-x20publicx20-row-shared-opens, signed_in: false, read_setting: " public ", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_signed_in}}
+  - {name: signed-out-reads-x20publicx20-row-public-closed, signed_in: false, read_setting: " public ", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_signed_in}}
+  - {name: signed-out-reads-x20publicx20-row-public-opens, signed_in: false, read_setting: " public ", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_signed_in}}
+  - {name: signed-out-reads-x20publicx20-row-unlisted-closed, signed_in: false, read_setting: " public ", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: signed-out-reads-x20publicx20-row-unlisted-opens, signed_in: false, read_setting: " public ", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: signed-out-reads-empty-row-private-closed, signed_in: false, read_setting: "", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: signed-out-reads-empty-row-private-opens, signed_in: false, read_setting: "", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: signed-out-reads-empty-row-shared-closed, signed_in: false, read_setting: "", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_signed_in}}
+  - {name: signed-out-reads-empty-row-shared-opens, signed_in: false, read_setting: "", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_signed_in}}
+  - {name: signed-out-reads-empty-row-public-closed, signed_in: false, read_setting: "", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_signed_in}}
+  - {name: signed-out-reads-empty-row-public-opens, signed_in: false, read_setting: "", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_signed_in}}
+  - {name: signed-out-reads-empty-row-unlisted-closed, signed_in: false, read_setting: "", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: signed-out-reads-empty-row-unlisted-opens, signed_in: false, read_setting: "", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: no-row-reads-members-only-row-private-closed, signed_in: true, read_setting: "members_only", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: no-row-reads-members-only-row-private-opens, signed_in: true, read_setting: "members_only", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: no-row-reads-members-only-row-shared-closed, signed_in: true, read_setting: "members_only", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: no-row-reads-members-only-row-shared-opens, signed_in: true, read_setting: "members_only", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: no-row-reads-members-only-row-public-closed, signed_in: true, read_setting: "members_only", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: no-row-reads-members-only-row-public-opens, signed_in: true, read_setting: "members_only", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: no-row-reads-members-only-row-unlisted-closed, signed_in: true, read_setting: "members_only", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: no-row-reads-members-only-row-unlisted-opens, signed_in: true, read_setting: "members_only", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: no-row-reads-contributors-row-private-closed, signed_in: true, read_setting: "contributors", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: no-row-reads-contributors-row-private-opens, signed_in: true, read_setting: "contributors", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: no-row-reads-contributors-row-shared-closed, signed_in: true, read_setting: "contributors", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: no-row-reads-contributors-row-shared-opens, signed_in: true, read_setting: "contributors", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: no-row-reads-contributors-row-public-closed, signed_in: true, read_setting: "contributors", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: no-row-reads-contributors-row-public-opens, signed_in: true, read_setting: "contributors", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: no-row-reads-contributors-row-unlisted-closed, signed_in: true, read_setting: "contributors", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: no-row-reads-contributors-row-unlisted-opens, signed_in: true, read_setting: "contributors", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: no-row-reads-public-row-private-closed, signed_in: true, read_setting: "public", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: no-row-reads-public-row-private-opens, signed_in: true, read_setting: "public", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: no-row-reads-public-row-shared-closed, signed_in: true, read_setting: "public", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: no-row-reads-public-row-shared-opens, signed_in: true, read_setting: "public", visibility: "shared", fact: "opens", share_read: {allowed: true, reason: public_consent}}
+  - {name: no-row-reads-public-row-public-closed, signed_in: true, read_setting: "public", visibility: "public", fact: "closed", share_read: {allowed: true, reason: public_setting}}
+  - {name: no-row-reads-public-row-public-opens, signed_in: true, read_setting: "public", visibility: "public", fact: "opens", share_read: {allowed: true, reason: public_setting}}
+  - {name: no-row-reads-public-row-unlisted-closed, signed_in: true, read_setting: "public", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: no-row-reads-public-row-unlisted-opens, signed_in: true, read_setting: "public", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: no-row-reads-owners-only-row-private-closed, signed_in: true, read_setting: "owners_only", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: no-row-reads-owners-only-row-private-opens, signed_in: true, read_setting: "owners_only", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: no-row-reads-owners-only-row-shared-closed, signed_in: true, read_setting: "owners_only", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: no-row-reads-owners-only-row-shared-opens, signed_in: true, read_setting: "owners_only", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: no-row-reads-owners-only-row-public-closed, signed_in: true, read_setting: "owners_only", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: no-row-reads-owners-only-row-public-opens, signed_in: true, read_setting: "owners_only", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: no-row-reads-owners-only-row-unlisted-closed, signed_in: true, read_setting: "owners_only", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: no-row-reads-owners-only-row-unlisted-opens, signed_in: true, read_setting: "owners_only", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: no-row-reads-x4dembers-only-row-private-closed, signed_in: true, read_setting: "Members_only", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: no-row-reads-x4dembers-only-row-private-opens, signed_in: true, read_setting: "Members_only", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: no-row-reads-x4dembers-only-row-shared-closed, signed_in: true, read_setting: "Members_only", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: no-row-reads-x4dembers-only-row-shared-opens, signed_in: true, read_setting: "Members_only", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: no-row-reads-x4dembers-only-row-public-closed, signed_in: true, read_setting: "Members_only", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: no-row-reads-x4dembers-only-row-public-opens, signed_in: true, read_setting: "Members_only", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: no-row-reads-x4dembers-only-row-unlisted-closed, signed_in: true, read_setting: "Members_only", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: no-row-reads-x4dembers-only-row-unlisted-opens, signed_in: true, read_setting: "Members_only", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: no-row-reads-x20publicx20-row-private-closed, signed_in: true, read_setting: " public ", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: no-row-reads-x20publicx20-row-private-opens, signed_in: true, read_setting: " public ", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: no-row-reads-x20publicx20-row-shared-closed, signed_in: true, read_setting: " public ", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: no-row-reads-x20publicx20-row-shared-opens, signed_in: true, read_setting: " public ", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: no-row-reads-x20publicx20-row-public-closed, signed_in: true, read_setting: " public ", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: no-row-reads-x20publicx20-row-public-opens, signed_in: true, read_setting: " public ", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: no-row-reads-x20publicx20-row-unlisted-closed, signed_in: true, read_setting: " public ", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: no-row-reads-x20publicx20-row-unlisted-opens, signed_in: true, read_setting: " public ", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: no-row-reads-empty-row-private-closed, signed_in: true, read_setting: "", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: no-row-reads-empty-row-private-opens, signed_in: true, read_setting: "", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: no-row-reads-empty-row-shared-closed, signed_in: true, read_setting: "", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: no-row-reads-empty-row-shared-opens, signed_in: true, read_setting: "", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: no-row-reads-empty-row-public-closed, signed_in: true, read_setting: "", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: no-row-reads-empty-row-public-opens, signed_in: true, read_setting: "", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: no-row-reads-empty-row-unlisted-closed, signed_in: true, read_setting: "", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: no-row-reads-empty-row-unlisted-opens, signed_in: true, read_setting: "", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-pending-reads-members-only-row-private-closed, signed_in: true, role: "pending", read_setting: "members_only", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-pending-reads-members-only-row-private-opens, signed_in: true, role: "pending", read_setting: "members_only", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-pending-reads-members-only-row-shared-closed, signed_in: true, role: "pending", read_setting: "members_only", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: join_request}}
+  - {name: role-pending-reads-members-only-row-shared-opens, signed_in: true, role: "pending", read_setting: "members_only", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: join_request}}
+  - {name: role-pending-reads-members-only-row-public-closed, signed_in: true, role: "pending", read_setting: "members_only", visibility: "public", fact: "closed", share_read: {allowed: false, reason: join_request}}
+  - {name: role-pending-reads-members-only-row-public-opens, signed_in: true, role: "pending", read_setting: "members_only", visibility: "public", fact: "opens", share_read: {allowed: false, reason: join_request}}
+  - {name: role-pending-reads-members-only-row-unlisted-closed, signed_in: true, role: "pending", read_setting: "members_only", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-pending-reads-members-only-row-unlisted-opens, signed_in: true, role: "pending", read_setting: "members_only", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-pending-reads-contributors-row-private-closed, signed_in: true, role: "pending", read_setting: "contributors", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-pending-reads-contributors-row-private-opens, signed_in: true, role: "pending", read_setting: "contributors", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-pending-reads-contributors-row-shared-closed, signed_in: true, role: "pending", read_setting: "contributors", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: join_request}}
+  - {name: role-pending-reads-contributors-row-shared-opens, signed_in: true, role: "pending", read_setting: "contributors", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: join_request}}
+  - {name: role-pending-reads-contributors-row-public-closed, signed_in: true, role: "pending", read_setting: "contributors", visibility: "public", fact: "closed", share_read: {allowed: false, reason: join_request}}
+  - {name: role-pending-reads-contributors-row-public-opens, signed_in: true, role: "pending", read_setting: "contributors", visibility: "public", fact: "opens", share_read: {allowed: false, reason: join_request}}
+  - {name: role-pending-reads-contributors-row-unlisted-closed, signed_in: true, role: "pending", read_setting: "contributors", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-pending-reads-contributors-row-unlisted-opens, signed_in: true, role: "pending", read_setting: "contributors", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-pending-reads-public-row-private-closed, signed_in: true, role: "pending", read_setting: "public", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-pending-reads-public-row-private-opens, signed_in: true, role: "pending", read_setting: "public", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-pending-reads-public-row-shared-closed, signed_in: true, role: "pending", read_setting: "public", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: join_request}}
+  - {name: role-pending-reads-public-row-shared-opens, signed_in: true, role: "pending", read_setting: "public", visibility: "shared", fact: "opens", share_read: {allowed: true, reason: public_consent}}
+  - {name: role-pending-reads-public-row-public-closed, signed_in: true, role: "pending", read_setting: "public", visibility: "public", fact: "closed", share_read: {allowed: true, reason: public_setting}}
+  - {name: role-pending-reads-public-row-public-opens, signed_in: true, role: "pending", read_setting: "public", visibility: "public", fact: "opens", share_read: {allowed: true, reason: public_setting}}
+  - {name: role-pending-reads-public-row-unlisted-closed, signed_in: true, role: "pending", read_setting: "public", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-pending-reads-public-row-unlisted-opens, signed_in: true, role: "pending", read_setting: "public", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-pending-reads-owners-only-row-private-closed, signed_in: true, role: "pending", read_setting: "owners_only", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-pending-reads-owners-only-row-private-opens, signed_in: true, role: "pending", read_setting: "owners_only", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-pending-reads-owners-only-row-shared-closed, signed_in: true, role: "pending", read_setting: "owners_only", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: join_request}}
+  - {name: role-pending-reads-owners-only-row-shared-opens, signed_in: true, role: "pending", read_setting: "owners_only", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: join_request}}
+  - {name: role-pending-reads-owners-only-row-public-closed, signed_in: true, role: "pending", read_setting: "owners_only", visibility: "public", fact: "closed", share_read: {allowed: false, reason: join_request}}
+  - {name: role-pending-reads-owners-only-row-public-opens, signed_in: true, role: "pending", read_setting: "owners_only", visibility: "public", fact: "opens", share_read: {allowed: false, reason: join_request}}
+  - {name: role-pending-reads-owners-only-row-unlisted-closed, signed_in: true, role: "pending", read_setting: "owners_only", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-pending-reads-owners-only-row-unlisted-opens, signed_in: true, role: "pending", read_setting: "owners_only", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-pending-reads-x4dembers-only-row-private-closed, signed_in: true, role: "pending", read_setting: "Members_only", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-pending-reads-x4dembers-only-row-private-opens, signed_in: true, role: "pending", read_setting: "Members_only", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-pending-reads-x4dembers-only-row-shared-closed, signed_in: true, role: "pending", read_setting: "Members_only", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: join_request}}
+  - {name: role-pending-reads-x4dembers-only-row-shared-opens, signed_in: true, role: "pending", read_setting: "Members_only", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: join_request}}
+  - {name: role-pending-reads-x4dembers-only-row-public-closed, signed_in: true, role: "pending", read_setting: "Members_only", visibility: "public", fact: "closed", share_read: {allowed: false, reason: join_request}}
+  - {name: role-pending-reads-x4dembers-only-row-public-opens, signed_in: true, role: "pending", read_setting: "Members_only", visibility: "public", fact: "opens", share_read: {allowed: false, reason: join_request}}
+  - {name: role-pending-reads-x4dembers-only-row-unlisted-closed, signed_in: true, role: "pending", read_setting: "Members_only", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-pending-reads-x4dembers-only-row-unlisted-opens, signed_in: true, role: "pending", read_setting: "Members_only", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-pending-reads-x20publicx20-row-private-closed, signed_in: true, role: "pending", read_setting: " public ", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-pending-reads-x20publicx20-row-private-opens, signed_in: true, role: "pending", read_setting: " public ", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-pending-reads-x20publicx20-row-shared-closed, signed_in: true, role: "pending", read_setting: " public ", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: join_request}}
+  - {name: role-pending-reads-x20publicx20-row-shared-opens, signed_in: true, role: "pending", read_setting: " public ", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: join_request}}
+  - {name: role-pending-reads-x20publicx20-row-public-closed, signed_in: true, role: "pending", read_setting: " public ", visibility: "public", fact: "closed", share_read: {allowed: false, reason: join_request}}
+  - {name: role-pending-reads-x20publicx20-row-public-opens, signed_in: true, role: "pending", read_setting: " public ", visibility: "public", fact: "opens", share_read: {allowed: false, reason: join_request}}
+  - {name: role-pending-reads-x20publicx20-row-unlisted-closed, signed_in: true, role: "pending", read_setting: " public ", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-pending-reads-x20publicx20-row-unlisted-opens, signed_in: true, role: "pending", read_setting: " public ", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-pending-reads-empty-row-private-closed, signed_in: true, role: "pending", read_setting: "", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-pending-reads-empty-row-private-opens, signed_in: true, role: "pending", read_setting: "", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-pending-reads-empty-row-shared-closed, signed_in: true, role: "pending", read_setting: "", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: join_request}}
+  - {name: role-pending-reads-empty-row-shared-opens, signed_in: true, role: "pending", read_setting: "", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: join_request}}
+  - {name: role-pending-reads-empty-row-public-closed, signed_in: true, role: "pending", read_setting: "", visibility: "public", fact: "closed", share_read: {allowed: false, reason: join_request}}
+  - {name: role-pending-reads-empty-row-public-opens, signed_in: true, role: "pending", read_setting: "", visibility: "public", fact: "opens", share_read: {allowed: false, reason: join_request}}
+  - {name: role-pending-reads-empty-row-unlisted-closed, signed_in: true, role: "pending", read_setting: "", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-pending-reads-empty-row-unlisted-opens, signed_in: true, role: "pending", read_setting: "", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-member-reads-members-only-row-private-closed, signed_in: true, role: "member", read_setting: "members_only", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-member-reads-members-only-row-private-opens, signed_in: true, role: "member", read_setting: "members_only", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-member-reads-members-only-row-shared-closed, signed_in: true, role: "member", read_setting: "members_only", visibility: "shared", fact: "closed", share_read: {allowed: true, reason: member_standing}}
+  - {name: role-member-reads-members-only-row-shared-opens, signed_in: true, role: "member", read_setting: "members_only", visibility: "shared", fact: "opens", share_read: {allowed: true, reason: member_standing}}
+  - {name: role-member-reads-members-only-row-public-closed, signed_in: true, role: "member", read_setting: "members_only", visibility: "public", fact: "closed", share_read: {allowed: true, reason: member_standing}}
+  - {name: role-member-reads-members-only-row-public-opens, signed_in: true, role: "member", read_setting: "members_only", visibility: "public", fact: "opens", share_read: {allowed: true, reason: member_standing}}
+  - {name: role-member-reads-members-only-row-unlisted-closed, signed_in: true, role: "member", read_setting: "members_only", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-member-reads-members-only-row-unlisted-opens, signed_in: true, role: "member", read_setting: "members_only", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-member-reads-contributors-row-private-closed, signed_in: true, role: "member", read_setting: "contributors", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-member-reads-contributors-row-private-opens, signed_in: true, role: "member", read_setting: "contributors", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-member-reads-contributors-row-shared-closed, signed_in: true, role: "member", read_setting: "contributors", visibility: "shared", fact: "closed", share_read: {allowed: true, reason: member_standing}}
+  - {name: role-member-reads-contributors-row-shared-opens, signed_in: true, role: "member", read_setting: "contributors", visibility: "shared", fact: "opens", share_read: {allowed: true, reason: member_standing}}
+  - {name: role-member-reads-contributors-row-public-closed, signed_in: true, role: "member", read_setting: "contributors", visibility: "public", fact: "closed", share_read: {allowed: true, reason: member_standing}}
+  - {name: role-member-reads-contributors-row-public-opens, signed_in: true, role: "member", read_setting: "contributors", visibility: "public", fact: "opens", share_read: {allowed: true, reason: member_standing}}
+  - {name: role-member-reads-contributors-row-unlisted-closed, signed_in: true, role: "member", read_setting: "contributors", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-member-reads-contributors-row-unlisted-opens, signed_in: true, role: "member", read_setting: "contributors", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-member-reads-public-row-private-closed, signed_in: true, role: "member", read_setting: "public", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-member-reads-public-row-private-opens, signed_in: true, role: "member", read_setting: "public", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-member-reads-public-row-shared-closed, signed_in: true, role: "member", read_setting: "public", visibility: "shared", fact: "closed", share_read: {allowed: true, reason: member_standing}}
+  - {name: role-member-reads-public-row-shared-opens, signed_in: true, role: "member", read_setting: "public", visibility: "shared", fact: "opens", share_read: {allowed: true, reason: member_standing}}
+  - {name: role-member-reads-public-row-public-closed, signed_in: true, role: "member", read_setting: "public", visibility: "public", fact: "closed", share_read: {allowed: true, reason: member_standing}}
+  - {name: role-member-reads-public-row-public-opens, signed_in: true, role: "member", read_setting: "public", visibility: "public", fact: "opens", share_read: {allowed: true, reason: member_standing}}
+  - {name: role-member-reads-public-row-unlisted-closed, signed_in: true, role: "member", read_setting: "public", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-member-reads-public-row-unlisted-opens, signed_in: true, role: "member", read_setting: "public", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-member-reads-owners-only-row-private-closed, signed_in: true, role: "member", read_setting: "owners_only", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-member-reads-owners-only-row-private-opens, signed_in: true, role: "member", read_setting: "owners_only", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-member-reads-owners-only-row-shared-closed, signed_in: true, role: "member", read_setting: "owners_only", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-member-reads-owners-only-row-shared-opens, signed_in: true, role: "member", read_setting: "owners_only", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-member-reads-owners-only-row-public-closed, signed_in: true, role: "member", read_setting: "owners_only", visibility: "public", fact: "closed", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-member-reads-owners-only-row-public-opens, signed_in: true, role: "member", read_setting: "owners_only", visibility: "public", fact: "opens", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-member-reads-owners-only-row-unlisted-closed, signed_in: true, role: "member", read_setting: "owners_only", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-member-reads-owners-only-row-unlisted-opens, signed_in: true, role: "member", read_setting: "owners_only", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-member-reads-x4dembers-only-row-private-closed, signed_in: true, role: "member", read_setting: "Members_only", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-member-reads-x4dembers-only-row-private-opens, signed_in: true, role: "member", read_setting: "Members_only", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-member-reads-x4dembers-only-row-shared-closed, signed_in: true, role: "member", read_setting: "Members_only", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-member-reads-x4dembers-only-row-shared-opens, signed_in: true, role: "member", read_setting: "Members_only", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-member-reads-x4dembers-only-row-public-closed, signed_in: true, role: "member", read_setting: "Members_only", visibility: "public", fact: "closed", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-member-reads-x4dembers-only-row-public-opens, signed_in: true, role: "member", read_setting: "Members_only", visibility: "public", fact: "opens", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-member-reads-x4dembers-only-row-unlisted-closed, signed_in: true, role: "member", read_setting: "Members_only", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-member-reads-x4dembers-only-row-unlisted-opens, signed_in: true, role: "member", read_setting: "Members_only", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-member-reads-x20publicx20-row-private-closed, signed_in: true, role: "member", read_setting: " public ", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-member-reads-x20publicx20-row-private-opens, signed_in: true, role: "member", read_setting: " public ", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-member-reads-x20publicx20-row-shared-closed, signed_in: true, role: "member", read_setting: " public ", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-member-reads-x20publicx20-row-shared-opens, signed_in: true, role: "member", read_setting: " public ", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-member-reads-x20publicx20-row-public-closed, signed_in: true, role: "member", read_setting: " public ", visibility: "public", fact: "closed", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-member-reads-x20publicx20-row-public-opens, signed_in: true, role: "member", read_setting: " public ", visibility: "public", fact: "opens", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-member-reads-x20publicx20-row-unlisted-closed, signed_in: true, role: "member", read_setting: " public ", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-member-reads-x20publicx20-row-unlisted-opens, signed_in: true, role: "member", read_setting: " public ", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-member-reads-empty-row-private-closed, signed_in: true, role: "member", read_setting: "", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-member-reads-empty-row-private-opens, signed_in: true, role: "member", read_setting: "", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-member-reads-empty-row-shared-closed, signed_in: true, role: "member", read_setting: "", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-member-reads-empty-row-shared-opens, signed_in: true, role: "member", read_setting: "", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-member-reads-empty-row-public-closed, signed_in: true, role: "member", read_setting: "", visibility: "public", fact: "closed", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-member-reads-empty-row-public-opens, signed_in: true, role: "member", read_setting: "", visibility: "public", fact: "opens", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-member-reads-empty-row-unlisted-closed, signed_in: true, role: "member", read_setting: "", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-member-reads-empty-row-unlisted-opens, signed_in: true, role: "member", read_setting: "", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-contributor-reads-members-only-row-private-closed, signed_in: true, role: "contributor", read_setting: "members_only", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-contributor-reads-members-only-row-private-opens, signed_in: true, role: "contributor", read_setting: "members_only", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-contributor-reads-members-only-row-shared-closed, signed_in: true, role: "contributor", read_setting: "members_only", visibility: "shared", fact: "closed", share_read: {allowed: true, reason: member_standing}}
+  - {name: role-contributor-reads-members-only-row-shared-opens, signed_in: true, role: "contributor", read_setting: "members_only", visibility: "shared", fact: "opens", share_read: {allowed: true, reason: member_standing}}
+  - {name: role-contributor-reads-members-only-row-public-closed, signed_in: true, role: "contributor", read_setting: "members_only", visibility: "public", fact: "closed", share_read: {allowed: true, reason: member_standing}}
+  - {name: role-contributor-reads-members-only-row-public-opens, signed_in: true, role: "contributor", read_setting: "members_only", visibility: "public", fact: "opens", share_read: {allowed: true, reason: member_standing}}
+  - {name: role-contributor-reads-members-only-row-unlisted-closed, signed_in: true, role: "contributor", read_setting: "members_only", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-contributor-reads-members-only-row-unlisted-opens, signed_in: true, role: "contributor", read_setting: "members_only", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-contributor-reads-contributors-row-private-closed, signed_in: true, role: "contributor", read_setting: "contributors", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-contributor-reads-contributors-row-private-opens, signed_in: true, role: "contributor", read_setting: "contributors", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-contributor-reads-contributors-row-shared-closed, signed_in: true, role: "contributor", read_setting: "contributors", visibility: "shared", fact: "closed", share_read: {allowed: true, reason: member_standing}}
+  - {name: role-contributor-reads-contributors-row-shared-opens, signed_in: true, role: "contributor", read_setting: "contributors", visibility: "shared", fact: "opens", share_read: {allowed: true, reason: member_standing}}
+  - {name: role-contributor-reads-contributors-row-public-closed, signed_in: true, role: "contributor", read_setting: "contributors", visibility: "public", fact: "closed", share_read: {allowed: true, reason: member_standing}}
+  - {name: role-contributor-reads-contributors-row-public-opens, signed_in: true, role: "contributor", read_setting: "contributors", visibility: "public", fact: "opens", share_read: {allowed: true, reason: member_standing}}
+  - {name: role-contributor-reads-contributors-row-unlisted-closed, signed_in: true, role: "contributor", read_setting: "contributors", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-contributor-reads-contributors-row-unlisted-opens, signed_in: true, role: "contributor", read_setting: "contributors", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-contributor-reads-public-row-private-closed, signed_in: true, role: "contributor", read_setting: "public", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-contributor-reads-public-row-private-opens, signed_in: true, role: "contributor", read_setting: "public", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-contributor-reads-public-row-shared-closed, signed_in: true, role: "contributor", read_setting: "public", visibility: "shared", fact: "closed", share_read: {allowed: true, reason: member_standing}}
+  - {name: role-contributor-reads-public-row-shared-opens, signed_in: true, role: "contributor", read_setting: "public", visibility: "shared", fact: "opens", share_read: {allowed: true, reason: member_standing}}
+  - {name: role-contributor-reads-public-row-public-closed, signed_in: true, role: "contributor", read_setting: "public", visibility: "public", fact: "closed", share_read: {allowed: true, reason: member_standing}}
+  - {name: role-contributor-reads-public-row-public-opens, signed_in: true, role: "contributor", read_setting: "public", visibility: "public", fact: "opens", share_read: {allowed: true, reason: member_standing}}
+  - {name: role-contributor-reads-public-row-unlisted-closed, signed_in: true, role: "contributor", read_setting: "public", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-contributor-reads-public-row-unlisted-opens, signed_in: true, role: "contributor", read_setting: "public", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-contributor-reads-owners-only-row-private-closed, signed_in: true, role: "contributor", read_setting: "owners_only", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-contributor-reads-owners-only-row-private-opens, signed_in: true, role: "contributor", read_setting: "owners_only", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-contributor-reads-owners-only-row-shared-closed, signed_in: true, role: "contributor", read_setting: "owners_only", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-contributor-reads-owners-only-row-shared-opens, signed_in: true, role: "contributor", read_setting: "owners_only", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-contributor-reads-owners-only-row-public-closed, signed_in: true, role: "contributor", read_setting: "owners_only", visibility: "public", fact: "closed", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-contributor-reads-owners-only-row-public-opens, signed_in: true, role: "contributor", read_setting: "owners_only", visibility: "public", fact: "opens", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-contributor-reads-owners-only-row-unlisted-closed, signed_in: true, role: "contributor", read_setting: "owners_only", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-contributor-reads-owners-only-row-unlisted-opens, signed_in: true, role: "contributor", read_setting: "owners_only", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-contributor-reads-x4dembers-only-row-private-closed, signed_in: true, role: "contributor", read_setting: "Members_only", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-contributor-reads-x4dembers-only-row-private-opens, signed_in: true, role: "contributor", read_setting: "Members_only", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-contributor-reads-x4dembers-only-row-shared-closed, signed_in: true, role: "contributor", read_setting: "Members_only", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-contributor-reads-x4dembers-only-row-shared-opens, signed_in: true, role: "contributor", read_setting: "Members_only", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-contributor-reads-x4dembers-only-row-public-closed, signed_in: true, role: "contributor", read_setting: "Members_only", visibility: "public", fact: "closed", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-contributor-reads-x4dembers-only-row-public-opens, signed_in: true, role: "contributor", read_setting: "Members_only", visibility: "public", fact: "opens", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-contributor-reads-x4dembers-only-row-unlisted-closed, signed_in: true, role: "contributor", read_setting: "Members_only", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-contributor-reads-x4dembers-only-row-unlisted-opens, signed_in: true, role: "contributor", read_setting: "Members_only", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-contributor-reads-x20publicx20-row-private-closed, signed_in: true, role: "contributor", read_setting: " public ", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-contributor-reads-x20publicx20-row-private-opens, signed_in: true, role: "contributor", read_setting: " public ", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-contributor-reads-x20publicx20-row-shared-closed, signed_in: true, role: "contributor", read_setting: " public ", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-contributor-reads-x20publicx20-row-shared-opens, signed_in: true, role: "contributor", read_setting: " public ", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-contributor-reads-x20publicx20-row-public-closed, signed_in: true, role: "contributor", read_setting: " public ", visibility: "public", fact: "closed", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-contributor-reads-x20publicx20-row-public-opens, signed_in: true, role: "contributor", read_setting: " public ", visibility: "public", fact: "opens", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-contributor-reads-x20publicx20-row-unlisted-closed, signed_in: true, role: "contributor", read_setting: " public ", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-contributor-reads-x20publicx20-row-unlisted-opens, signed_in: true, role: "contributor", read_setting: " public ", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-contributor-reads-empty-row-private-closed, signed_in: true, role: "contributor", read_setting: "", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-contributor-reads-empty-row-private-opens, signed_in: true, role: "contributor", read_setting: "", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-contributor-reads-empty-row-shared-closed, signed_in: true, role: "contributor", read_setting: "", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-contributor-reads-empty-row-shared-opens, signed_in: true, role: "contributor", read_setting: "", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-contributor-reads-empty-row-public-closed, signed_in: true, role: "contributor", read_setting: "", visibility: "public", fact: "closed", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-contributor-reads-empty-row-public-opens, signed_in: true, role: "contributor", read_setting: "", visibility: "public", fact: "opens", share_read: {allowed: false, reason: unknown_setting}}
+  - {name: role-contributor-reads-empty-row-unlisted-closed, signed_in: true, role: "contributor", read_setting: "", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-contributor-reads-empty-row-unlisted-opens, signed_in: true, role: "contributor", read_setting: "", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-owner-reads-members-only-row-private-closed, signed_in: true, role: "owner", read_setting: "members_only", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-owner-reads-members-only-row-private-opens, signed_in: true, role: "owner", read_setting: "members_only", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-owner-reads-members-only-row-shared-closed, signed_in: true, role: "owner", read_setting: "members_only", visibility: "shared", fact: "closed", share_read: {allowed: true, reason: owner_authority}}
+  - {name: role-owner-reads-members-only-row-shared-opens, signed_in: true, role: "owner", read_setting: "members_only", visibility: "shared", fact: "opens", share_read: {allowed: true, reason: owner_authority}}
+  - {name: role-owner-reads-members-only-row-public-closed, signed_in: true, role: "owner", read_setting: "members_only", visibility: "public", fact: "closed", share_read: {allowed: true, reason: owner_authority}}
+  - {name: role-owner-reads-members-only-row-public-opens, signed_in: true, role: "owner", read_setting: "members_only", visibility: "public", fact: "opens", share_read: {allowed: true, reason: owner_authority}}
+  - {name: role-owner-reads-members-only-row-unlisted-closed, signed_in: true, role: "owner", read_setting: "members_only", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-owner-reads-members-only-row-unlisted-opens, signed_in: true, role: "owner", read_setting: "members_only", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-owner-reads-contributors-row-private-closed, signed_in: true, role: "owner", read_setting: "contributors", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-owner-reads-contributors-row-private-opens, signed_in: true, role: "owner", read_setting: "contributors", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-owner-reads-contributors-row-shared-closed, signed_in: true, role: "owner", read_setting: "contributors", visibility: "shared", fact: "closed", share_read: {allowed: true, reason: owner_authority}}
+  - {name: role-owner-reads-contributors-row-shared-opens, signed_in: true, role: "owner", read_setting: "contributors", visibility: "shared", fact: "opens", share_read: {allowed: true, reason: owner_authority}}
+  - {name: role-owner-reads-contributors-row-public-closed, signed_in: true, role: "owner", read_setting: "contributors", visibility: "public", fact: "closed", share_read: {allowed: true, reason: owner_authority}}
+  - {name: role-owner-reads-contributors-row-public-opens, signed_in: true, role: "owner", read_setting: "contributors", visibility: "public", fact: "opens", share_read: {allowed: true, reason: owner_authority}}
+  - {name: role-owner-reads-contributors-row-unlisted-closed, signed_in: true, role: "owner", read_setting: "contributors", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-owner-reads-contributors-row-unlisted-opens, signed_in: true, role: "owner", read_setting: "contributors", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-owner-reads-public-row-private-closed, signed_in: true, role: "owner", read_setting: "public", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-owner-reads-public-row-private-opens, signed_in: true, role: "owner", read_setting: "public", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-owner-reads-public-row-shared-closed, signed_in: true, role: "owner", read_setting: "public", visibility: "shared", fact: "closed", share_read: {allowed: true, reason: owner_authority}}
+  - {name: role-owner-reads-public-row-shared-opens, signed_in: true, role: "owner", read_setting: "public", visibility: "shared", fact: "opens", share_read: {allowed: true, reason: owner_authority}}
+  - {name: role-owner-reads-public-row-public-closed, signed_in: true, role: "owner", read_setting: "public", visibility: "public", fact: "closed", share_read: {allowed: true, reason: owner_authority}}
+  - {name: role-owner-reads-public-row-public-opens, signed_in: true, role: "owner", read_setting: "public", visibility: "public", fact: "opens", share_read: {allowed: true, reason: owner_authority}}
+  - {name: role-owner-reads-public-row-unlisted-closed, signed_in: true, role: "owner", read_setting: "public", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-owner-reads-public-row-unlisted-opens, signed_in: true, role: "owner", read_setting: "public", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-owner-reads-owners-only-row-private-closed, signed_in: true, role: "owner", read_setting: "owners_only", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-owner-reads-owners-only-row-private-opens, signed_in: true, role: "owner", read_setting: "owners_only", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-owner-reads-owners-only-row-shared-closed, signed_in: true, role: "owner", read_setting: "owners_only", visibility: "shared", fact: "closed", share_read: {allowed: true, reason: owner_authority}}
+  - {name: role-owner-reads-owners-only-row-shared-opens, signed_in: true, role: "owner", read_setting: "owners_only", visibility: "shared", fact: "opens", share_read: {allowed: true, reason: owner_authority}}
+  - {name: role-owner-reads-owners-only-row-public-closed, signed_in: true, role: "owner", read_setting: "owners_only", visibility: "public", fact: "closed", share_read: {allowed: true, reason: owner_authority}}
+  - {name: role-owner-reads-owners-only-row-public-opens, signed_in: true, role: "owner", read_setting: "owners_only", visibility: "public", fact: "opens", share_read: {allowed: true, reason: owner_authority}}
+  - {name: role-owner-reads-owners-only-row-unlisted-closed, signed_in: true, role: "owner", read_setting: "owners_only", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-owner-reads-owners-only-row-unlisted-opens, signed_in: true, role: "owner", read_setting: "owners_only", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-owner-reads-x4dembers-only-row-private-closed, signed_in: true, role: "owner", read_setting: "Members_only", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-owner-reads-x4dembers-only-row-private-opens, signed_in: true, role: "owner", read_setting: "Members_only", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-owner-reads-x4dembers-only-row-shared-closed, signed_in: true, role: "owner", read_setting: "Members_only", visibility: "shared", fact: "closed", share_read: {allowed: true, reason: owner_authority}}
+  - {name: role-owner-reads-x4dembers-only-row-shared-opens, signed_in: true, role: "owner", read_setting: "Members_only", visibility: "shared", fact: "opens", share_read: {allowed: true, reason: owner_authority}}
+  - {name: role-owner-reads-x4dembers-only-row-public-closed, signed_in: true, role: "owner", read_setting: "Members_only", visibility: "public", fact: "closed", share_read: {allowed: true, reason: owner_authority}}
+  - {name: role-owner-reads-x4dembers-only-row-public-opens, signed_in: true, role: "owner", read_setting: "Members_only", visibility: "public", fact: "opens", share_read: {allowed: true, reason: owner_authority}}
+  - {name: role-owner-reads-x4dembers-only-row-unlisted-closed, signed_in: true, role: "owner", read_setting: "Members_only", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-owner-reads-x4dembers-only-row-unlisted-opens, signed_in: true, role: "owner", read_setting: "Members_only", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-owner-reads-x20publicx20-row-private-closed, signed_in: true, role: "owner", read_setting: " public ", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-owner-reads-x20publicx20-row-private-opens, signed_in: true, role: "owner", read_setting: " public ", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-owner-reads-x20publicx20-row-shared-closed, signed_in: true, role: "owner", read_setting: " public ", visibility: "shared", fact: "closed", share_read: {allowed: true, reason: owner_authority}}
+  - {name: role-owner-reads-x20publicx20-row-shared-opens, signed_in: true, role: "owner", read_setting: " public ", visibility: "shared", fact: "opens", share_read: {allowed: true, reason: owner_authority}}
+  - {name: role-owner-reads-x20publicx20-row-public-closed, signed_in: true, role: "owner", read_setting: " public ", visibility: "public", fact: "closed", share_read: {allowed: true, reason: owner_authority}}
+  - {name: role-owner-reads-x20publicx20-row-public-opens, signed_in: true, role: "owner", read_setting: " public ", visibility: "public", fact: "opens", share_read: {allowed: true, reason: owner_authority}}
+  - {name: role-owner-reads-x20publicx20-row-unlisted-closed, signed_in: true, role: "owner", read_setting: " public ", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-owner-reads-x20publicx20-row-unlisted-opens, signed_in: true, role: "owner", read_setting: " public ", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-owner-reads-empty-row-private-closed, signed_in: true, role: "owner", read_setting: "", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-owner-reads-empty-row-private-opens, signed_in: true, role: "owner", read_setting: "", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-owner-reads-empty-row-shared-closed, signed_in: true, role: "owner", read_setting: "", visibility: "shared", fact: "closed", share_read: {allowed: true, reason: owner_authority}}
+  - {name: role-owner-reads-empty-row-shared-opens, signed_in: true, role: "owner", read_setting: "", visibility: "shared", fact: "opens", share_read: {allowed: true, reason: owner_authority}}
+  - {name: role-owner-reads-empty-row-public-closed, signed_in: true, role: "owner", read_setting: "", visibility: "public", fact: "closed", share_read: {allowed: true, reason: owner_authority}}
+  - {name: role-owner-reads-empty-row-public-opens, signed_in: true, role: "owner", read_setting: "", visibility: "public", fact: "opens", share_read: {allowed: true, reason: owner_authority}}
+  - {name: role-owner-reads-empty-row-unlisted-closed, signed_in: true, role: "owner", read_setting: "", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-owner-reads-empty-row-unlisted-opens, signed_in: true, role: "owner", read_setting: "", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-steward-reads-members-only-row-private-closed, signed_in: true, role: "steward", read_setting: "members_only", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-steward-reads-members-only-row-private-opens, signed_in: true, role: "steward", read_setting: "members_only", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-steward-reads-members-only-row-shared-closed, signed_in: true, role: "steward", read_setting: "members_only", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-steward-reads-members-only-row-shared-opens, signed_in: true, role: "steward", read_setting: "members_only", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-steward-reads-members-only-row-public-closed, signed_in: true, role: "steward", read_setting: "members_only", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-steward-reads-members-only-row-public-opens, signed_in: true, role: "steward", read_setting: "members_only", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-steward-reads-members-only-row-unlisted-closed, signed_in: true, role: "steward", read_setting: "members_only", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-steward-reads-members-only-row-unlisted-opens, signed_in: true, role: "steward", read_setting: "members_only", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-steward-reads-contributors-row-private-closed, signed_in: true, role: "steward", read_setting: "contributors", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-steward-reads-contributors-row-private-opens, signed_in: true, role: "steward", read_setting: "contributors", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-steward-reads-contributors-row-shared-closed, signed_in: true, role: "steward", read_setting: "contributors", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-steward-reads-contributors-row-shared-opens, signed_in: true, role: "steward", read_setting: "contributors", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-steward-reads-contributors-row-public-closed, signed_in: true, role: "steward", read_setting: "contributors", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-steward-reads-contributors-row-public-opens, signed_in: true, role: "steward", read_setting: "contributors", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-steward-reads-contributors-row-unlisted-closed, signed_in: true, role: "steward", read_setting: "contributors", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-steward-reads-contributors-row-unlisted-opens, signed_in: true, role: "steward", read_setting: "contributors", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-steward-reads-public-row-private-closed, signed_in: true, role: "steward", read_setting: "public", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-steward-reads-public-row-private-opens, signed_in: true, role: "steward", read_setting: "public", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-steward-reads-public-row-shared-closed, signed_in: true, role: "steward", read_setting: "public", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-steward-reads-public-row-shared-opens, signed_in: true, role: "steward", read_setting: "public", visibility: "shared", fact: "opens", share_read: {allowed: true, reason: public_consent}}
+  - {name: role-steward-reads-public-row-public-closed, signed_in: true, role: "steward", read_setting: "public", visibility: "public", fact: "closed", share_read: {allowed: true, reason: public_setting}}
+  - {name: role-steward-reads-public-row-public-opens, signed_in: true, role: "steward", read_setting: "public", visibility: "public", fact: "opens", share_read: {allowed: true, reason: public_setting}}
+  - {name: role-steward-reads-public-row-unlisted-closed, signed_in: true, role: "steward", read_setting: "public", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-steward-reads-public-row-unlisted-opens, signed_in: true, role: "steward", read_setting: "public", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-steward-reads-owners-only-row-private-closed, signed_in: true, role: "steward", read_setting: "owners_only", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-steward-reads-owners-only-row-private-opens, signed_in: true, role: "steward", read_setting: "owners_only", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-steward-reads-owners-only-row-shared-closed, signed_in: true, role: "steward", read_setting: "owners_only", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-steward-reads-owners-only-row-shared-opens, signed_in: true, role: "steward", read_setting: "owners_only", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-steward-reads-owners-only-row-public-closed, signed_in: true, role: "steward", read_setting: "owners_only", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-steward-reads-owners-only-row-public-opens, signed_in: true, role: "steward", read_setting: "owners_only", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-steward-reads-owners-only-row-unlisted-closed, signed_in: true, role: "steward", read_setting: "owners_only", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-steward-reads-owners-only-row-unlisted-opens, signed_in: true, role: "steward", read_setting: "owners_only", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-steward-reads-x4dembers-only-row-private-closed, signed_in: true, role: "steward", read_setting: "Members_only", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-steward-reads-x4dembers-only-row-private-opens, signed_in: true, role: "steward", read_setting: "Members_only", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-steward-reads-x4dembers-only-row-shared-closed, signed_in: true, role: "steward", read_setting: "Members_only", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-steward-reads-x4dembers-only-row-shared-opens, signed_in: true, role: "steward", read_setting: "Members_only", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-steward-reads-x4dembers-only-row-public-closed, signed_in: true, role: "steward", read_setting: "Members_only", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-steward-reads-x4dembers-only-row-public-opens, signed_in: true, role: "steward", read_setting: "Members_only", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-steward-reads-x4dembers-only-row-unlisted-closed, signed_in: true, role: "steward", read_setting: "Members_only", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-steward-reads-x4dembers-only-row-unlisted-opens, signed_in: true, role: "steward", read_setting: "Members_only", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-steward-reads-x20publicx20-row-private-closed, signed_in: true, role: "steward", read_setting: " public ", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-steward-reads-x20publicx20-row-private-opens, signed_in: true, role: "steward", read_setting: " public ", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-steward-reads-x20publicx20-row-shared-closed, signed_in: true, role: "steward", read_setting: " public ", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-steward-reads-x20publicx20-row-shared-opens, signed_in: true, role: "steward", read_setting: " public ", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-steward-reads-x20publicx20-row-public-closed, signed_in: true, role: "steward", read_setting: " public ", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-steward-reads-x20publicx20-row-public-opens, signed_in: true, role: "steward", read_setting: " public ", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-steward-reads-x20publicx20-row-unlisted-closed, signed_in: true, role: "steward", read_setting: " public ", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-steward-reads-x20publicx20-row-unlisted-opens, signed_in: true, role: "steward", read_setting: " public ", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-steward-reads-empty-row-private-closed, signed_in: true, role: "steward", read_setting: "", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-steward-reads-empty-row-private-opens, signed_in: true, role: "steward", read_setting: "", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-steward-reads-empty-row-shared-closed, signed_in: true, role: "steward", read_setting: "", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-steward-reads-empty-row-shared-opens, signed_in: true, role: "steward", read_setting: "", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-steward-reads-empty-row-public-closed, signed_in: true, role: "steward", read_setting: "", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-steward-reads-empty-row-public-opens, signed_in: true, role: "steward", read_setting: "", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-steward-reads-empty-row-unlisted-closed, signed_in: true, role: "steward", read_setting: "", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-steward-reads-empty-row-unlisted-opens, signed_in: true, role: "steward", read_setting: "", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-x4fwner-reads-members-only-row-private-closed, signed_in: true, role: "Owner", read_setting: "members_only", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-x4fwner-reads-members-only-row-private-opens, signed_in: true, role: "Owner", read_setting: "members_only", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-x4fwner-reads-members-only-row-shared-closed, signed_in: true, role: "Owner", read_setting: "members_only", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-x4fwner-reads-members-only-row-shared-opens, signed_in: true, role: "Owner", read_setting: "members_only", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-x4fwner-reads-members-only-row-public-closed, signed_in: true, role: "Owner", read_setting: "members_only", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-x4fwner-reads-members-only-row-public-opens, signed_in: true, role: "Owner", read_setting: "members_only", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-x4fwner-reads-members-only-row-unlisted-closed, signed_in: true, role: "Owner", read_setting: "members_only", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-x4fwner-reads-members-only-row-unlisted-opens, signed_in: true, role: "Owner", read_setting: "members_only", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-x4fwner-reads-contributors-row-private-closed, signed_in: true, role: "Owner", read_setting: "contributors", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-x4fwner-reads-contributors-row-private-opens, signed_in: true, role: "Owner", read_setting: "contributors", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-x4fwner-reads-contributors-row-shared-closed, signed_in: true, role: "Owner", read_setting: "contributors", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-x4fwner-reads-contributors-row-shared-opens, signed_in: true, role: "Owner", read_setting: "contributors", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-x4fwner-reads-contributors-row-public-closed, signed_in: true, role: "Owner", read_setting: "contributors", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-x4fwner-reads-contributors-row-public-opens, signed_in: true, role: "Owner", read_setting: "contributors", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-x4fwner-reads-contributors-row-unlisted-closed, signed_in: true, role: "Owner", read_setting: "contributors", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-x4fwner-reads-contributors-row-unlisted-opens, signed_in: true, role: "Owner", read_setting: "contributors", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-x4fwner-reads-public-row-private-closed, signed_in: true, role: "Owner", read_setting: "public", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-x4fwner-reads-public-row-private-opens, signed_in: true, role: "Owner", read_setting: "public", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-x4fwner-reads-public-row-shared-closed, signed_in: true, role: "Owner", read_setting: "public", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-x4fwner-reads-public-row-shared-opens, signed_in: true, role: "Owner", read_setting: "public", visibility: "shared", fact: "opens", share_read: {allowed: true, reason: public_consent}}
+  - {name: role-x4fwner-reads-public-row-public-closed, signed_in: true, role: "Owner", read_setting: "public", visibility: "public", fact: "closed", share_read: {allowed: true, reason: public_setting}}
+  - {name: role-x4fwner-reads-public-row-public-opens, signed_in: true, role: "Owner", read_setting: "public", visibility: "public", fact: "opens", share_read: {allowed: true, reason: public_setting}}
+  - {name: role-x4fwner-reads-public-row-unlisted-closed, signed_in: true, role: "Owner", read_setting: "public", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-x4fwner-reads-public-row-unlisted-opens, signed_in: true, role: "Owner", read_setting: "public", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-x4fwner-reads-owners-only-row-private-closed, signed_in: true, role: "Owner", read_setting: "owners_only", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-x4fwner-reads-owners-only-row-private-opens, signed_in: true, role: "Owner", read_setting: "owners_only", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-x4fwner-reads-owners-only-row-shared-closed, signed_in: true, role: "Owner", read_setting: "owners_only", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-x4fwner-reads-owners-only-row-shared-opens, signed_in: true, role: "Owner", read_setting: "owners_only", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-x4fwner-reads-owners-only-row-public-closed, signed_in: true, role: "Owner", read_setting: "owners_only", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-x4fwner-reads-owners-only-row-public-opens, signed_in: true, role: "Owner", read_setting: "owners_only", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-x4fwner-reads-owners-only-row-unlisted-closed, signed_in: true, role: "Owner", read_setting: "owners_only", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-x4fwner-reads-owners-only-row-unlisted-opens, signed_in: true, role: "Owner", read_setting: "owners_only", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-x4fwner-reads-x4dembers-only-row-private-closed, signed_in: true, role: "Owner", read_setting: "Members_only", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-x4fwner-reads-x4dembers-only-row-private-opens, signed_in: true, role: "Owner", read_setting: "Members_only", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-x4fwner-reads-x4dembers-only-row-shared-closed, signed_in: true, role: "Owner", read_setting: "Members_only", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-x4fwner-reads-x4dembers-only-row-shared-opens, signed_in: true, role: "Owner", read_setting: "Members_only", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-x4fwner-reads-x4dembers-only-row-public-closed, signed_in: true, role: "Owner", read_setting: "Members_only", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-x4fwner-reads-x4dembers-only-row-public-opens, signed_in: true, role: "Owner", read_setting: "Members_only", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-x4fwner-reads-x4dembers-only-row-unlisted-closed, signed_in: true, role: "Owner", read_setting: "Members_only", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-x4fwner-reads-x4dembers-only-row-unlisted-opens, signed_in: true, role: "Owner", read_setting: "Members_only", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-x4fwner-reads-x20publicx20-row-private-closed, signed_in: true, role: "Owner", read_setting: " public ", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-x4fwner-reads-x20publicx20-row-private-opens, signed_in: true, role: "Owner", read_setting: " public ", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-x4fwner-reads-x20publicx20-row-shared-closed, signed_in: true, role: "Owner", read_setting: " public ", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-x4fwner-reads-x20publicx20-row-shared-opens, signed_in: true, role: "Owner", read_setting: " public ", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-x4fwner-reads-x20publicx20-row-public-closed, signed_in: true, role: "Owner", read_setting: " public ", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-x4fwner-reads-x20publicx20-row-public-opens, signed_in: true, role: "Owner", read_setting: " public ", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-x4fwner-reads-x20publicx20-row-unlisted-closed, signed_in: true, role: "Owner", read_setting: " public ", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-x4fwner-reads-x20publicx20-row-unlisted-opens, signed_in: true, role: "Owner", read_setting: " public ", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-x4fwner-reads-empty-row-private-closed, signed_in: true, role: "Owner", read_setting: "", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-x4fwner-reads-empty-row-private-opens, signed_in: true, role: "Owner", read_setting: "", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-x4fwner-reads-empty-row-shared-closed, signed_in: true, role: "Owner", read_setting: "", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-x4fwner-reads-empty-row-shared-opens, signed_in: true, role: "Owner", read_setting: "", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-x4fwner-reads-empty-row-public-closed, signed_in: true, role: "Owner", read_setting: "", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-x4fwner-reads-empty-row-public-opens, signed_in: true, role: "Owner", read_setting: "", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-x4fwner-reads-empty-row-unlisted-closed, signed_in: true, role: "Owner", read_setting: "", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-x4fwner-reads-empty-row-unlisted-opens, signed_in: true, role: "Owner", read_setting: "", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-empty-reads-members-only-row-private-closed, signed_in: true, role: "", read_setting: "members_only", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-empty-reads-members-only-row-private-opens, signed_in: true, role: "", read_setting: "members_only", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-empty-reads-members-only-row-shared-closed, signed_in: true, role: "", read_setting: "members_only", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-empty-reads-members-only-row-shared-opens, signed_in: true, role: "", read_setting: "members_only", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-empty-reads-members-only-row-public-closed, signed_in: true, role: "", read_setting: "members_only", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-empty-reads-members-only-row-public-opens, signed_in: true, role: "", read_setting: "members_only", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-empty-reads-members-only-row-unlisted-closed, signed_in: true, role: "", read_setting: "members_only", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-empty-reads-members-only-row-unlisted-opens, signed_in: true, role: "", read_setting: "members_only", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-empty-reads-contributors-row-private-closed, signed_in: true, role: "", read_setting: "contributors", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-empty-reads-contributors-row-private-opens, signed_in: true, role: "", read_setting: "contributors", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-empty-reads-contributors-row-shared-closed, signed_in: true, role: "", read_setting: "contributors", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-empty-reads-contributors-row-shared-opens, signed_in: true, role: "", read_setting: "contributors", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-empty-reads-contributors-row-public-closed, signed_in: true, role: "", read_setting: "contributors", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-empty-reads-contributors-row-public-opens, signed_in: true, role: "", read_setting: "contributors", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-empty-reads-contributors-row-unlisted-closed, signed_in: true, role: "", read_setting: "contributors", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-empty-reads-contributors-row-unlisted-opens, signed_in: true, role: "", read_setting: "contributors", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-empty-reads-public-row-private-closed, signed_in: true, role: "", read_setting: "public", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-empty-reads-public-row-private-opens, signed_in: true, role: "", read_setting: "public", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-empty-reads-public-row-shared-closed, signed_in: true, role: "", read_setting: "public", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-empty-reads-public-row-shared-opens, signed_in: true, role: "", read_setting: "public", visibility: "shared", fact: "opens", share_read: {allowed: true, reason: public_consent}}
+  - {name: role-empty-reads-public-row-public-closed, signed_in: true, role: "", read_setting: "public", visibility: "public", fact: "closed", share_read: {allowed: true, reason: public_setting}}
+  - {name: role-empty-reads-public-row-public-opens, signed_in: true, role: "", read_setting: "public", visibility: "public", fact: "opens", share_read: {allowed: true, reason: public_setting}}
+  - {name: role-empty-reads-public-row-unlisted-closed, signed_in: true, role: "", read_setting: "public", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-empty-reads-public-row-unlisted-opens, signed_in: true, role: "", read_setting: "public", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-empty-reads-owners-only-row-private-closed, signed_in: true, role: "", read_setting: "owners_only", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-empty-reads-owners-only-row-private-opens, signed_in: true, role: "", read_setting: "owners_only", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-empty-reads-owners-only-row-shared-closed, signed_in: true, role: "", read_setting: "owners_only", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-empty-reads-owners-only-row-shared-opens, signed_in: true, role: "", read_setting: "owners_only", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-empty-reads-owners-only-row-public-closed, signed_in: true, role: "", read_setting: "owners_only", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-empty-reads-owners-only-row-public-opens, signed_in: true, role: "", read_setting: "owners_only", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-empty-reads-owners-only-row-unlisted-closed, signed_in: true, role: "", read_setting: "owners_only", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-empty-reads-owners-only-row-unlisted-opens, signed_in: true, role: "", read_setting: "owners_only", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-empty-reads-x4dembers-only-row-private-closed, signed_in: true, role: "", read_setting: "Members_only", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-empty-reads-x4dembers-only-row-private-opens, signed_in: true, role: "", read_setting: "Members_only", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-empty-reads-x4dembers-only-row-shared-closed, signed_in: true, role: "", read_setting: "Members_only", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-empty-reads-x4dembers-only-row-shared-opens, signed_in: true, role: "", read_setting: "Members_only", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-empty-reads-x4dembers-only-row-public-closed, signed_in: true, role: "", read_setting: "Members_only", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-empty-reads-x4dembers-only-row-public-opens, signed_in: true, role: "", read_setting: "Members_only", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-empty-reads-x4dembers-only-row-unlisted-closed, signed_in: true, role: "", read_setting: "Members_only", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-empty-reads-x4dembers-only-row-unlisted-opens, signed_in: true, role: "", read_setting: "Members_only", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-empty-reads-x20publicx20-row-private-closed, signed_in: true, role: "", read_setting: " public ", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-empty-reads-x20publicx20-row-private-opens, signed_in: true, role: "", read_setting: " public ", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-empty-reads-x20publicx20-row-shared-closed, signed_in: true, role: "", read_setting: " public ", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-empty-reads-x20publicx20-row-shared-opens, signed_in: true, role: "", read_setting: " public ", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-empty-reads-x20publicx20-row-public-closed, signed_in: true, role: "", read_setting: " public ", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-empty-reads-x20publicx20-row-public-opens, signed_in: true, role: "", read_setting: " public ", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-empty-reads-x20publicx20-row-unlisted-closed, signed_in: true, role: "", read_setting: " public ", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-empty-reads-x20publicx20-row-unlisted-opens, signed_in: true, role: "", read_setting: " public ", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-empty-reads-empty-row-private-closed, signed_in: true, role: "", read_setting: "", visibility: "private", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-empty-reads-empty-row-private-opens, signed_in: true, role: "", read_setting: "", visibility: "private", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-empty-reads-empty-row-shared-closed, signed_in: true, role: "", read_setting: "", visibility: "shared", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-empty-reads-empty-row-shared-opens, signed_in: true, role: "", read_setting: "", visibility: "shared", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-empty-reads-empty-row-public-closed, signed_in: true, role: "", read_setting: "", visibility: "public", fact: "closed", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-empty-reads-empty-row-public-opens, signed_in: true, role: "", read_setting: "", visibility: "public", fact: "opens", share_read: {allowed: false, reason: not_a_member}}
+  - {name: role-empty-reads-empty-row-unlisted-closed, signed_in: true, role: "", read_setting: "", visibility: "unlisted", fact: "closed", share_read: {allowed: false, reason: not_shared}}
+  - {name: role-empty-reads-empty-row-unlisted-opens, signed_in: true, role: "", read_setting: "", visibility: "unlisted", fact: "opens", share_read: {allowed: false, reason: not_shared}}
+  - {name: signed-out-reads-public-row-shared-null, signed_in: false, read_setting: "public", visibility: "shared", fact: "null", share_read: {allowed: false}}
+  - {name: signed-out-reads-public-row-public-null, signed_in: false, read_setting: "public", visibility: "public", fact: "null", share_read: {allowed: true}}
+  - {name: signed-out-reads-members-only-row-shared-null, signed_in: false, read_setting: "members_only", visibility: "shared", fact: "null", share_read: {allowed: false}}
+  - {name: signed-out-reads-members-only-row-public-null, signed_in: false, read_setting: "members_only", visibility: "public", fact: "null", share_read: {allowed: false}}
+  - {name: no-row-reads-public-row-shared-null, signed_in: true, read_setting: "public", visibility: "shared", fact: "null", share_read: {allowed: false}}
+  - {name: no-row-reads-public-row-public-null, signed_in: true, read_setting: "public", visibility: "public", fact: "null", share_read: {allowed: true}}
+  - {name: no-row-reads-members-only-row-shared-null, signed_in: true, read_setting: "members_only", visibility: "shared", fact: "null", share_read: {allowed: false}}
+  - {name: no-row-reads-members-only-row-public-null, signed_in: true, read_setting: "members_only", visibility: "public", fact: "null", share_read: {allowed: false}}
+  - {name: role-pending-reads-public-row-shared-null, signed_in: true, role: "pending", read_setting: "public", visibility: "shared", fact: "null", share_read: {allowed: false}}
+  - {name: role-pending-reads-public-row-public-null, signed_in: true, role: "pending", read_setting: "public", visibility: "public", fact: "null", share_read: {allowed: true}}
+  - {name: role-pending-reads-members-only-row-shared-null, signed_in: true, role: "pending", read_setting: "members_only", visibility: "shared", fact: "null", share_read: {allowed: false}}
+  - {name: role-pending-reads-members-only-row-public-null, signed_in: true, role: "pending", read_setting: "members_only", visibility: "public", fact: "null", share_read: {allowed: false}}
+  - {name: role-member-reads-public-row-shared-null, signed_in: true, role: "member", read_setting: "public", visibility: "shared", fact: "null", share_read: {allowed: true}}
+  - {name: role-member-reads-public-row-public-null, signed_in: true, role: "member", read_setting: "public", visibility: "public", fact: "null", share_read: {allowed: true}}
+  - {name: role-member-reads-members-only-row-shared-null, signed_in: true, role: "member", read_setting: "members_only", visibility: "shared", fact: "null", share_read: {allowed: true}}
+  - {name: role-member-reads-members-only-row-public-null, signed_in: true, role: "member", read_setting: "members_only", visibility: "public", fact: "null", share_read: {allowed: true}}
+  - {name: role-contributor-reads-public-row-shared-null, signed_in: true, role: "contributor", read_setting: "public", visibility: "shared", fact: "null", share_read: {allowed: true}}
+  - {name: role-contributor-reads-public-row-public-null, signed_in: true, role: "contributor", read_setting: "public", visibility: "public", fact: "null", share_read: {allowed: true}}
+  - {name: role-contributor-reads-members-only-row-shared-null, signed_in: true, role: "contributor", read_setting: "members_only", visibility: "shared", fact: "null", share_read: {allowed: true}}
+  - {name: role-contributor-reads-members-only-row-public-null, signed_in: true, role: "contributor", read_setting: "members_only", visibility: "public", fact: "null", share_read: {allowed: true}}
+  - {name: role-owner-reads-public-row-shared-null, signed_in: true, role: "owner", read_setting: "public", visibility: "shared", fact: "null", share_read: {allowed: true}}
+  - {name: role-owner-reads-public-row-public-null, signed_in: true, role: "owner", read_setting: "public", visibility: "public", fact: "null", share_read: {allowed: true}}
+  - {name: role-owner-reads-members-only-row-shared-null, signed_in: true, role: "owner", read_setting: "members_only", visibility: "shared", fact: "null", share_read: {allowed: true}}
+  - {name: role-owner-reads-members-only-row-public-null, signed_in: true, role: "owner", read_setting: "members_only", visibility: "public", fact: "null", share_read: {allowed: true}}
+  - {name: role-steward-reads-public-row-shared-null, signed_in: true, role: "steward", read_setting: "public", visibility: "shared", fact: "null", share_read: {allowed: false}}
+  - {name: role-steward-reads-public-row-public-null, signed_in: true, role: "steward", read_setting: "public", visibility: "public", fact: "null", share_read: {allowed: true}}
+  - {name: role-steward-reads-members-only-row-shared-null, signed_in: true, role: "steward", read_setting: "members_only", visibility: "shared", fact: "null", share_read: {allowed: false}}
+  - {name: role-steward-reads-members-only-row-public-null, signed_in: true, role: "steward", read_setting: "members_only", visibility: "public", fact: "null", share_read: {allowed: false}}
+  - {name: role-x4fwner-reads-public-row-shared-null, signed_in: true, role: "Owner", read_setting: "public", visibility: "shared", fact: "null", share_read: {allowed: false}}
+  - {name: role-x4fwner-reads-public-row-public-null, signed_in: true, role: "Owner", read_setting: "public", visibility: "public", fact: "null", share_read: {allowed: true}}
+  - {name: role-x4fwner-reads-members-only-row-shared-null, signed_in: true, role: "Owner", read_setting: "members_only", visibility: "shared", fact: "null", share_read: {allowed: false}}
+  - {name: role-x4fwner-reads-members-only-row-public-null, signed_in: true, role: "Owner", read_setting: "members_only", visibility: "public", fact: "null", share_read: {allowed: false}}
+  - {name: role-empty-reads-public-row-shared-null, signed_in: true, role: "", read_setting: "public", visibility: "shared", fact: "null", share_read: {allowed: false}}
+  - {name: role-empty-reads-public-row-public-null, signed_in: true, role: "", read_setting: "public", visibility: "public", fact: "null", share_read: {allowed: true}}
+  - {name: role-empty-reads-members-only-row-shared-null, signed_in: true, role: "", read_setting: "members_only", visibility: "shared", fact: "null", share_read: {allowed: false}}
+  - {name: role-empty-reads-members-only-row-public-null, signed_in: true, role: "", read_setting: "members_only", visibility: "public", fact: "null", share_read: {allowed: false}}

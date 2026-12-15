@@ -1,0 +1,25 @@
+# The expected answers of the lifecycle case of migration 059
+# (TestMigration059CollectiveReadRuleLifecycle). One public collective holds
+# three approved shares of three shared transcripts. The seed, in Go, gets the
+# consent of each share from the order of its statements; it never writes the
+# consent column of migration 058.
+#
+#   consented              submitted while the collective was public
+#   submitted-before-switch submitted while it was members_only; then the
+#                          collective was set to public
+#   before-consent-record  inserted with the trigger of 058 off, as a row from
+#                          before migration 058
+#
+# For each pair: collective_share_reads for a reader with no role (NULL) and
+# for an accepted member ('member'). The answers hold after the up step and
+# again after down and up.
+pairs:
+  - name: consented
+    no_role: true
+    member: true
+  - name: submitted-before-switch
+    no_role: false
+    member: true
+  - name: before-consent-record
+    no_role: false
+    member: true

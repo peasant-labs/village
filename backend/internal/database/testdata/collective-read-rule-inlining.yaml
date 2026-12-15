@@ -1,0 +1,17 @@
+# The predicates of TestCollectiveReadRuleIsInlined. Each one calls one
+# function of migration 059 over a join of a transcript, its share attempt, the
+# collective and one viewer's membership row. The plan of each must show no
+# call of a function of 059. consent_call says whether the plan keeps the call
+# of share_opens_to_every_reader (migration 058), which reads two tables and is
+# never inlined: only the function that takes the fact from the consent record
+# reaches it.
+predicates:
+  - name: member-grant
+    predicate: "collective_member_reads(g.data_access, gm.role)"
+    consent_call: false
+  - name: share-rule-with-a-fact
+    predicate: "collective_share_rule(g.data_access, gm.role, t.visibility, true)"
+    consent_call: false
+  - name: share-rule-from-the-consent-record
+    predicate: "collective_share_reads(g.data_access, gm.role, t.visibility, t.id, g.id)"
+    consent_call: true
