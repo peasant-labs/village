@@ -18,5 +18,21 @@
     "TestBuildAdmission/build-admission-refusal-reserves-nothing",
     "TestBuildAdmission/build-admission-release-is-idempotent"
   ],
+  "access": [
+    "TestPull_AuthorizationEquivalence_RealPostgres", "TestPull_MemberGrant_RealPostgres",
+    "TestReaderSurfacesThroughProductionRouter", "TestPublicCollectiveReads", "TestAbsenteeReads",
+    "TestGoBuiltReadRuleStatementsInlineTheRule"
+  ],
+  "rule-plan": ["TestReadRuleStatementsInlineTheRule"],
+  "read-rule-db": [
+    "TestMigration059CollectiveReadRuleLifecycle", "TestCollectiveReadRuleIsInlined",
+    "TestCollectiveShareReadsTakesTheFactFromTheConsentRecord", "TestReadRuleStatementsAreDeclared"
+  ],
+  "read-rule-matrix": [
+    "TestReadMatrixGoAgreesWithFixture", "TestShareMatrixGoAgreesWithFixture",
+    "TestReadMatrixSQLAgreesWithFixture", "TestShareMatrixSQLAgreesWithFixture",
+    "TestSQLRuleAgreesWithAllowsOverTheContractSets", "TestReadMatrixCoversTheContractSets",
+    "TestOnlyThroughPublicSettingIsExact"
+  ],
   "schema": ["TestTranscriptCaptureDifferential"]
 }

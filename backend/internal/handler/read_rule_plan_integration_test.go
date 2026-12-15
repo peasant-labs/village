@@ -1,0 +1,154 @@
+//go:build integration
+
+package handler
+
+// The plan test of the read rule for the statements that Go builds. Each entry
+// of rule_statements in testdata/typed-access-files.yaml is planned here on a
+// migrated database: the census and its sample with the text of their package
+// constants, and the flat list with each text that buildTranscriptListQuery
+// returns for a signed-in viewer, with no filter and with each filter. The
+// functions of migration 059 must not show as calls in a plan. A share
+// statement keeps the call of share_opens_to_every_reader; a member statement
+// does not have it. The SQL statements of the query files have the same test
+// in the generated package (TestReadRuleStatementsInlineTheRule).
+//
+// Exit: when the consent becomes a column and no statement calls the function
+// of migration 058, delete this test, rule_statements and its check.
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/peasant-labs/village/backend/internal/database"
+	"github.com/peasant-labs/village/backend/internal/database/queryplan"
+	"github.com/peasant-labs/village/backend/internal/sessionorigin"
+)
+
+// goBuiltListFilters are the query parameters of GET /api/v1/transcripts that
+// change the built text, one at a time, plus the two filters that are not
+// query parameters (the owner filter and the origin scope).
+var goBuiltListFilters = []string{"", "q", "provider", "project", "repo", "tags", "sort", "owner-filter", "origin-scope"}
+
+// goBuiltRuleTexts returns each text that the declaration of one entry of
+// rule_statements gives. A new entry needs a case here.
+func goBuiltRuleTexts(t *testing.T, declaration string) map[string]string {
+	t.Helper()
+	switch declaration {
+	case "pagedReadCensusQuery":
+		return map[string]string{declaration: pagedReadCensusQuery}
+	case "pagedReadSampleQuery":
+		return map[string]string{declaration: pagedReadSampleQuery}
+	case "buildTranscriptListQuery":
+		texts := map[string]string{}
+		viewer := &AuthUser{ID: uuid.MustParse("00000000-0000-0000-0000-000000000001"), Username: "plan-viewer"}
+		for _, filter := range goBuiltListFilters {
+			in := transcriptListQueryInput{Viewer: viewer, Query: url.Values{}, Paging: transcriptListPage{page: 1, perPage: 20}}
+			switch filter {
+			case "":
+			case "owner-filter":
+				in.OwnerFilter = ownerFilter{Active: true, OwnerIDs: []pgtype.UUID{viewer.PgID()}}
+			case "origin-scope":
+				in.OriginScoped, in.RequestedOrigin = true, sessionorigin.Agent
+			case "tags":
+				in.Query.Set("tags", "a,b")
+			default:
+				in.Query.Set(filter, "x")
+			}
+			built := buildTranscriptListQuery(in)
+			label := declaration + "/" + filter
+			if filter == "" {
+				label = declaration + "/no-filter"
+			}
+			texts[label+"/count"] = built.countQuery
+			texts[label+"/agent-count"] = built.agentCountQuery
+			texts[label+"/page"] = built.selectQuery
+		}
+		return texts
+	default:
+		t.Fatalf("rule_statements lists %s, and the plan test has no text for it; add a case to goBuiltRuleTexts", declaration)
+		return nil
+	}
+}
+
+func TestGoBuiltReadRuleStatementsInlineTheRule(t *testing.T) {
+	fixture := loadTypedAccessFixture(t)
+	databaseURL := os.Getenv("TEST_DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("set TEST_DATABASE_URL to plan the Go-built read rule statements")
+	}
+	ctx := context.Background()
+	poolConfig, err := database.PoolConfig(databaseURL)
+	if err != nil {
+		t.Fatalf("build the pool config: %v", err)
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
+	if err != nil {
+		t.Fatalf("reach the test database: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	if err := database.RunMigrations(pool); err != nil {
+		t.Fatalf("run migrations: %v", err)
+	}
+	start := time.Now()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // the transaction only plans
+	if _, err := tx.Exec(ctx, `SET LOCAL plan_cache_mode = force_generic_plan`); err != nil {
+		t.Fatal(err)
+	}
+
+	planned := 0
+	for _, statement := range fixture.RuleStatements {
+		for label, text := range goBuiltRuleTexts(t, statement.Declaration) {
+			plan, err := queryplan.ExplainGeneric(ctx, tx, fmt.Sprintf("go_rule_%d", planned), text, nil)
+			if err != nil {
+				t.Fatalf("plan %s: %v", label, err)
+			}
+			planned++
+			for _, fn := range ruleFunctionNames {
+				if strings.Contains(plan, fn+"(") {
+					t.Errorf("the plan of %s calls %s instead of inlining it. Pass a column, a parameter or a constant for each argument (no sub-select), "+
+						"and keep the functions of migration 059 free of a SET clause:\n%s", label, fn, plan)
+				}
+			}
+			hasConsent := strings.Contains(plan, consentLookupName+"(")
+			switch statement.Rule {
+			case statementRuleShare:
+				if !hasConsent {
+					t.Errorf("the plan of %s (rule share) has no call of %s; the consent lookup is missing:\n%s", label, consentLookupName, plan)
+				}
+			case statementRuleMember:
+				if hasConsent {
+					t.Errorf("the plan of %s (rule member) calls %s; a member statement keeps out the public grant:\n%s", label, consentLookupName, plan)
+				}
+			}
+		}
+	}
+
+	// Control: a function with a SET clause is never inlined, so its call must show.
+	if _, err := tx.Exec(ctx, `CREATE FUNCTION pinned_go_plan_probe(read_setting text, member_role text)
+		RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public
+		AS $$ SELECT collective_member_reads(read_setting, member_role) $$`); err != nil {
+		t.Fatalf("create the pinned probe function: %v", err)
+	}
+	probe, err := queryplan.ExplainGeneric(ctx, tx, "go_rule_probe",
+		`SELECT g.id FROM groups g LEFT JOIN group_members gm ON gm.group_id = g.id AND gm.user_id = $1::uuid WHERE pinned_go_plan_probe(g.data_access, gm.role)`, nil)
+	if err != nil {
+		t.Fatalf("plan the probe: %v", err)
+	}
+	if !strings.Contains(probe, "pinned_go_plan_probe(") {
+		t.Fatalf("the plan inlined a function with a SET clause, so this test cannot see a call:\n%s", probe)
+	}
+	t.Logf("planned %d Go-built texts and the control in %s", planned, time.Since(start))
+}
