@@ -29,13 +29,11 @@ JOIN groups g ON g.id = $1
 LEFT JOIN group_members gm ON gm.group_id = g.id AND gm.user_id = $2
 LEFT JOIN transcript_shares ts ON ts.transcript_id = t.id AND ts.group_id = g.id
 WHERE (
+    -- The collective arm asks the read rule of one approved share for this
+    -- viewer: gm.role is NULL for a signed-out viewer and for a viewer with no
+    -- row, so they get only the rows the public grant opens.
     ($3::text = 'collective' AND ts.status = 'approved'
-        AND t.visibility IN ('public', 'shared') AND (
-        (g.data_access = 'public' AND (NOT $4::boolean
-            OR t.visibility = 'public' OR share_opens_to_every_reader(t.id, g.id)))
-        OR (g.data_access = 'contributors' AND gm.role IN ('contributor', 'member', 'owner'))
-        OR (g.data_access = 'members_only' AND gm.role IN ('member', 'owner'))
-    ))
+        AND collective_share_reads(g.data_access, gm.role, t.visibility, t.id, g.id))
     OR ($3::text = 'pending' AND ts.status = 'pending' AND gm.role = 'owner')
     OR ($3::text = 'my-shares' AND ts.transcript_id IS NOT NULL AND t.owner_id = $2)
     OR ($3::text = 'contributable' AND gm.user_id IS NOT NULL AND t.owner_id = $2
@@ -49,18 +47,17 @@ WHERE (
               )
         ))
 )
-AND ($5::text = '' OR t.project_hash = $5)
-AND ($6::text = '' OR t.title ILIKE '%' || $6 || '%' OR t.description ILIKE '%' || $6 || '%')
+AND ($4::text = '' OR t.project_hash = $4)
+AND ($5::text = '' OR t.title ILIKE '%' || $5 || '%' OR t.description ILIKE '%' || $5 || '%')
 ORDER BY COALESCE(t.session_start, t.published_at) DESC, t.id ASC
 `
 
 type ListCollectiveGroupedCandidatesParams struct {
-	GroupID         pgtype.UUID `db:"group_id" json:"group_id"`
-	ViewerID        pgtype.UUID `db:"viewer_id" json:"viewer_id"`
-	RouteKind       string      `db:"route_kind" json:"route_kind"`
-	PublicGrantOnly bool        `db:"public_grant_only" json:"public_grant_only"`
-	ProjectHash     string      `db:"project_hash" json:"project_hash"`
-	Search          string      `db:"search" json:"search"`
+	GroupID     pgtype.UUID `db:"group_id" json:"group_id"`
+	ViewerID    pgtype.UUID `db:"viewer_id" json:"viewer_id"`
+	RouteKind   string      `db:"route_kind" json:"route_kind"`
+	ProjectHash string      `db:"project_hash" json:"project_hash"`
+	Search      string      `db:"search" json:"search"`
 }
 
 type ListCollectiveGroupedCandidatesRow struct {
@@ -78,7 +75,6 @@ func (q *Queries) ListCollectiveGroupedCandidates(ctx context.Context, arg ListC
 		arg.GroupID,
 		arg.ViewerID,
 		arg.RouteKind,
-		arg.PublicGrantOnly,
 		arg.ProjectHash,
 		arg.Search,
 	)

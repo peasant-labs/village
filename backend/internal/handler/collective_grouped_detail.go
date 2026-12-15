@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/peasant-labs/schema"
+
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 )
 
@@ -19,7 +20,7 @@ func (h *Handler) getCollectiveGrouped(w http.ResponseWriter, r *http.Request) {
 		writeCollectiveGroupedError(w, err)
 		return
 	}
-	canRead := canReadData(role, group.DataAccess)
+	canRead := collectivePageDecision(GetUser(r.Context()) != nil, group, role).Allowed
 	list := schema.VillageSessionListPayload{Items: []schema.VillageSessionListItem{}, Page: page, Limit: limit}
 	if canRead {
 		list, err = h.GroupedList(r.Context(), request, page, limit)
@@ -72,8 +73,9 @@ func (h *Handler) collectiveGroupedDetail(r *http.Request, group sqlc.Group, rol
 		return failure()
 	}
 	response.Group.Creator = creator
-	publicGrantOnly := readsOnlyThroughPublicGrant(role, group.DataAccess)
-	people, err := h.collectivePeopleFor(ctx, GetUser(ctx), group.ID, role == "owner", publicGrantOnly)
+	// The same page decision as the handler made: the counts follow its reason.
+	publicGrantOnly := collectivePageDecision(GetUser(ctx) != nil, group, role).OnlyThroughPublicSetting()
+	people, err := h.collectivePeopleFor(ctx, GetUser(ctx), group.ID, schema.VillageCollectiveRole(role) == schema.VillageCollectiveRoleOwner, publicGrantOnly)
 	if err != nil {
 		return failure()
 	}

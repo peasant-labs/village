@@ -1,0 +1,83 @@
+# collectiveReadRequest: the rows a handler read, and the policy question it
+# must build from them. role is the stored group_members.role; absent means no
+# row. signed_in false means no session (nil user). want.read is the read
+# setting the built request must carry, written out so the expectation does
+# not reuse the production conversion.
+cases:
+  - name: signed-out-without-a-row
+    signed_in: false
+    read_setting: public
+    action: read
+    want: {signed_in: false, standing: none, authority: none, read: public}
+  - name: signed-out-row-is-ignored
+    signed_in: false
+    role: owner
+    read_setting: members_only
+    action: member_read
+    want: {signed_in: false, standing: none, authority: none, read: members_only}
+  - name: signed-in-without-a-row
+    signed_in: true
+    read_setting: contributors
+    action: read
+    want: {signed_in: true, standing: none, authority: none, read: contributors}
+  - name: join-request
+    signed_in: true
+    role: pending
+    read_setting: members_only
+    action: member_read
+    want: {signed_in: true, standing: join_request, authority: none, read: members_only}
+  - name: contributor-is-a-member
+    signed_in: true
+    role: contributor
+    read_setting: members_only
+    action: read
+    want: {signed_in: true, standing: member, authority: none, read: members_only}
+  - name: owner-under-a-stray-read-value
+    signed_in: true
+    role: owner
+    read_setting: owners_only
+    action: read
+    want: {signed_in: true, standing: member, authority: owner, read: owners_only}
+  - name: stray-role
+    signed_in: true
+    role: steward
+    read_setting: public
+    action: member_read
+    want: {signed_in: true, standing: none, authority: none, read: public}
+  - name: empty-role
+    signed_in: true
+    role: ""
+    read_setting: members_only
+    action: read
+    want: {signed_in: true, standing: none, authority: none, read: members_only}
+  # share_read: collectiveShareReadRequest also carries the transcript's
+  # stored visibility and the consent fact of the pair.
+  - name: share-signed-out-consented-shared
+    signed_in: false
+    read_setting: public
+    action: share_read
+    visibility: shared
+    opens: true
+    want: {signed_in: false, standing: none, authority: none, read: public, visibility: shared, opens: true}
+  - name: share-member-private-not-opened
+    signed_in: true
+    role: member
+    read_setting: members_only
+    action: share_read
+    visibility: private
+    want: {signed_in: true, standing: member, authority: none, read: members_only, visibility: private, opens: false}
+  - name: share-stray-visibility-refuses
+    signed_in: true
+    role: owner
+    read_setting: public
+    action: share_read
+    visibility: unlisted
+    opens: true
+    want: {signed_in: true, standing: member, authority: owner, read: public, visibility: outside, opens: true}
+  - name: share-signed-out-row-is-ignored
+    signed_in: false
+    role: owner
+    read_setting: public
+    action: share_read
+    visibility: public
+    want: {signed_in: false, standing: none, authority: none, read: public, visibility: public, opens: false}

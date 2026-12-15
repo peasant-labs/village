@@ -34,6 +34,12 @@ type declaredStatement struct {
 	Name string `yaml:"name"`
 	File string `yaml:"file"`
 	Kind string `yaml:"kind"`
+	// Rule names the read rule the statement applies; empty when it calls no
+	// rule function. See TestReadRuleStatementsAreDeclared.
+	Rule ReadRule `yaml:"rule"`
+	// ParamTypes gives PostgreSQL the type of each parameter, in order, when it
+	// cannot infer one while the plan test prepares the statement.
+	ParamTypes []string `yaml:"param_types"`
 }
 
 // parsedStatement is one `-- name: X :kind` block. Verb is the statement's

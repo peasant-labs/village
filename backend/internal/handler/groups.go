@@ -245,27 +245,6 @@ func (h *Handler) SearchCollectives(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"collectives": out})
 }
 
-// canReadData determines whether a user with the given role can browse the
-// group's pooled dataset based on the group's data_access policy.
-// readsOnlyThroughPublicGrant reports whether a viewer reads a collective's
-// transcripts only because its data_access is public: they hold no accepted
-// role, so its lists and counts give them only the rows they can open, the
-// public ones and those share_opens_to_every_reader opens (migration 058).
-func readsOnlyThroughPublicGrant(role string, dataAccess string) bool {
-	return dataAccess == string(schema.VillageCollectiveDataAccessPublic) && !canReadData(role, "contributors")
-}
-
-func canReadData(role string, dataAccess string) bool {
-	switch dataAccess {
-	case "public":
-		return true
-	case "contributors":
-		return role == "contributor" || role == "member" || role == "owner"
-	default: // "members_only"
-		return role == "member" || role == "owner"
-	}
-}
-
 func (h *Handler) GetGroup(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("view") == "grouped" {
 		h.getCollectiveGrouped(w, r)
@@ -302,10 +281,14 @@ func (h *Handler) GetGroup(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	canRead := canReadData(yourRole, group.DataAccess)
-	publicGrantOnly := readsOnlyThroughPublicGrant(yourRole, group.DataAccess)
+	// The page decision: the member grant, or the public setting. A viewer who
+	// reads the page only through the public setting is listed and counted only
+	// the rows the share rule opens to them.
+	pageDecision := collectivePageDecision(user != nil, group, yourRole)
+	canRead := pageDecision.Allowed
+	publicGrantOnly := pageDecision.OnlyThroughPublicSetting()
 
-	people, err := h.collectivePeopleFor(r.Context(), user, pgID, yourRole == "owner", publicGrantOnly)
+	people, err := h.collectivePeopleFor(r.Context(), user, pgID, schema.VillageCollectiveRole(yourRole) == schema.VillageCollectiveRoleOwner, publicGrantOnly)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Collective members could not be loaded because the roster or profile visibility lookup failed. No collective was returned; retry the request.")
 		return
@@ -341,7 +324,7 @@ func (h *Handler) GetGroup(w http.ResponseWriter, r *http.Request) {
 		"your_role":    yourRole,
 	}
 
-	if yourRole == "owner" {
+	if schema.VillageCollectiveRole(yourRole) == schema.VillageCollectiveRoleOwner {
 		resp["pending_members"] = people.PendingMembers
 	}
 
@@ -356,10 +339,10 @@ func (h *Handler) GetGroup(w http.ResponseWriter, r *http.Request) {
 			offset = int32(o)
 		}
 		transcriptRows, _ := h.queries.ListGroupTranscripts(r.Context(), sqlc.ListGroupTranscriptsParams{
-			GroupID:         pgID,
-			Limit:           limit,
-			Offset:          offset,
-			PublicGrantOnly: publicGrantOnly,
+			GroupID:  pgID,
+			ViewerID: viewerID(user),
+			Limit:    limit,
+			Offset:   offset,
 		})
 		ids := make([]pgtype.UUID, 0, len(transcriptRows))
 		for _, row := range transcriptRows {
@@ -420,7 +403,7 @@ func (h *Handler) updateGroupLocked(w http.ResponseWriter, r *http.Request) {
 		GroupID: pgID,
 		UserID:  user.PgID(),
 	})
-	if err != nil || member.Role != "owner" {
+	if err != nil || schema.VillageCollectiveRole(member.Role) != schema.VillageCollectiveRoleOwner {
 		writeError(w, http.StatusForbidden, "Owner access required")
 		return
 	}
@@ -567,7 +550,7 @@ func (h *Handler) deleteGroupLocked(w http.ResponseWriter, r *http.Request) {
 		GroupID: pgID,
 		UserID:  user.PgID(),
 	})
-	if err != nil || member.Role != "owner" {
+	if err != nil || schema.VillageCollectiveRole(member.Role) != schema.VillageCollectiveRoleOwner {
 		writeError(w, http.StatusForbidden, "Owner access required")
 		return
 	}
@@ -599,7 +582,7 @@ func (h *Handler) ListPendingShares(w http.ResponseWriter, r *http.Request) {
 		GroupID: pgID,
 		UserID:  user.PgID(),
 	})
-	if err != nil || member.Role != "owner" {
+	if err != nil || schema.VillageCollectiveRole(member.Role) != schema.VillageCollectiveRoleOwner {
 		writeError(w, http.StatusForbidden, "Owner access required")
 		return
 	}
@@ -711,7 +694,7 @@ func (h *Handler) reviewShareLocked(w http.ResponseWriter, r *http.Request) {
 		GroupID: pgID,
 		UserID:  user.PgID(),
 	})
-	if err != nil || member.Role != "owner" {
+	if err != nil || schema.VillageCollectiveRole(member.Role) != schema.VillageCollectiveRoleOwner {
 		writeError(w, http.StatusForbidden, "Owner access required")
 		return
 	}
@@ -926,7 +909,7 @@ func (h *Handler) joinGroupLocked(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]string{"status": "joined", "role": "contributor"})
+	writeJSON(w, http.StatusOK, map[string]string{"status": "joined", "role": string(schema.VillageCollectiveRoleContributor)})
 }
 
 // PromoteMember changes a member's role. Only owners can promote/demote.
@@ -955,7 +938,7 @@ func (h *Handler) promoteMemberLocked(w http.ResponseWriter, r *http.Request) {
 		GroupID: pgID,
 		UserID:  user.PgID(),
 	})
-	if err != nil || member.Role != "owner" {
+	if err != nil || schema.VillageCollectiveRole(member.Role) != schema.VillageCollectiveRoleOwner {
 		writeError(w, http.StatusForbidden, "Owner access required")
 		return
 	}
@@ -966,7 +949,7 @@ func (h *Handler) promoteMemberLocked(w http.ResponseWriter, r *http.Request) {
 	if !h.decodeContractBody(w, r, opUpdateGroupMemberRole, &req) {
 		return
 	}
-	if req.Role != "contributor" && req.Role != "member" {
+	if role := schema.VillageCollectiveRole(req.Role); role != schema.VillageCollectiveRoleContributor && role != schema.VillageCollectiveRoleMember {
 		writeError(w, http.StatusBadRequest, "Role must be 'contributor' or 'member'")
 		return
 	}
@@ -1027,7 +1010,7 @@ func (h *Handler) removeGroupTranscriptLocked(w http.ResponseWriter, r *http.Req
 		GroupID: pgID,
 		UserID:  user.PgID(),
 	})
-	if err != nil || member.Role != "owner" {
+	if err != nil || schema.VillageCollectiveRole(member.Role) != schema.VillageCollectiveRoleOwner {
 		writeError(w, http.StatusForbidden, "Owner access required")
 		return
 	}
@@ -1068,7 +1051,7 @@ func (h *Handler) removeGroupMemberLocked(w http.ResponseWriter, r *http.Request
 			GroupID: pgID,
 			UserID:  user.PgID(),
 		})
-		if err != nil || member.Role != "owner" {
+		if err != nil || schema.VillageCollectiveRole(member.Role) != schema.VillageCollectiveRoleOwner {
 			writeError(w, http.StatusForbidden, "Owner access required")
 			return
 		}

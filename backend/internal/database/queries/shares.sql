@@ -37,19 +37,23 @@ FROM transcript_shares ts
 JOIN groups g ON ts.group_id = g.id
 WHERE ts.transcript_id = $1;
 
--- The pull-share query ListApprovedTranscriptShareGroups lives in the sibling
--- source file queries/shares_pull.sql, mirroring the
--- annotations_push convention so sqlc round-trips it into shares_pull.sql.go
--- without colliding with this file's generated shares.sql.go.
+-- The pull-share queries live in the sibling source file
+-- queries/shares_pull.sql, mirroring the annotations_push convention so sqlc
+-- round-trips them into shares_pull.sql.go without colliding with this file's
+-- generated shares.sql.go.
 
 -- name: ListGroupTranscripts :many
 -- A collective's list and its aggregates (GetGroupTranscriptStats,
 -- ListGroupModelBreakdown, ListGroupContributors) count only public and shared
 -- transcripts, for every viewer: a private row with an approved share cannot be
 -- read through the collective, so it is neither listed nor counted.
--- public_grant_only is set for a viewer who reads a public collective without
--- an accepted role: they are listed and counted only the rows they can open,
--- the public ones and those share_opens_to_every_reader opens (migration 058).
+-- The list asks the read rule of one approved share for the viewer, with the
+-- viewer's own membership row (none for a signed-out viewer): it lists exactly
+-- the rows that viewer can open. A call with no viewer lists only the rows the
+-- public grant opens. The aggregates take public_grant_only instead, because a
+-- viewer who cannot read the page still gets the collective's totals: it is set
+-- for a viewer who reads the page only through the public setting, and then
+-- they count only the rows a reader with no role can open.
 SELECT t.id, t.owner_id, t.local_id, t.title, t.description, t.visibility,
        t.model_provider, t.model_name, t.harness_version, t.session_start, t.session_end,
        t.turn_count, t.token_count, t.blob_key, t.blob_size_bytes, t.schema_version,
@@ -73,12 +77,13 @@ SELECT t.id, t.owner_id, t.local_id, t.title, t.description, t.visibility,
     t.content_revision, t.segmented_identity_hash, t.segmented_identity_size, t.content_state, t.annotation_identity_revision
 FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
-WHERE ts.group_id = $1 AND ts.status = 'approved'
+JOIN groups g ON g.id = ts.group_id
+LEFT JOIN group_members gm ON gm.group_id = g.id AND gm.user_id = sqlc.narg(viewer_id)::uuid
+WHERE ts.group_id = sqlc.arg(group_id) AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
-  AND (NOT @public_grant_only::boolean OR t.visibility = 'public'
-       OR share_opens_to_every_reader(t.id, ts.group_id))
+  AND collective_share_reads(g.data_access, gm.role, t.visibility, t.id, g.id)
 ORDER BY ts.shared_at DESC NULLS LAST, t.id DESC
-LIMIT $2 OFFSET $3;
+LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
 
 -- name: RemoveGroupTranscript :exec
 -- The collective removes a contribution. 'revoked' is kept distinct from
@@ -236,19 +241,21 @@ SELECT
   COALESCE(SUM(COALESCE(t.tokens_in, 0) + COALESCE(t.tokens_out, 0)), 0)::bigint AS total_tokens
 FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
+JOIN groups g ON g.id = ts.group_id
 WHERE ts.group_id = @group_id AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
-  AND (NOT @public_grant_only::boolean OR t.visibility = 'public'
-       OR share_opens_to_every_reader(t.id, ts.group_id));
+  AND (NOT @public_grant_only::boolean
+       OR collective_share_reads(g.data_access, NULL, t.visibility, t.id, g.id));
 
 -- name: ListGroupModelBreakdown :many
 SELECT t.model_provider, COUNT(*)::int AS transcript_count
 FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
+JOIN groups g ON g.id = ts.group_id
 WHERE ts.group_id = @group_id AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
-  AND (NOT @public_grant_only::boolean OR t.visibility = 'public'
-       OR share_opens_to_every_reader(t.id, ts.group_id))
+  AND (NOT @public_grant_only::boolean
+       OR collective_share_reads(g.data_access, NULL, t.visibility, t.id, g.id))
 GROUP BY t.model_provider
 ORDER BY transcript_count DESC;
 
@@ -256,11 +263,12 @@ ORDER BY transcript_count DESC;
 SELECT u.id, u.github_username, u.avatar_url, COUNT(*)::int AS transcript_count
 FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
+JOIN groups g ON g.id = ts.group_id
 JOIN users u ON t.owner_id = u.id
 WHERE ts.group_id = $1 AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
-  AND (NOT @public_grant_only::boolean OR t.visibility = 'public'
-       OR share_opens_to_every_reader(t.id, ts.group_id))
+  AND (NOT @public_grant_only::boolean
+       OR collective_share_reads(g.data_access, NULL, t.visibility, t.id, g.id))
   -- Listed to the collective's owners and to the person themselves when not
   -- discoverable; a person always sees their own row.
   AND (u.is_discoverable = TRUE OR @viewer_is_owner::boolean OR u.id = sqlc.narg(viewer_id)::uuid)

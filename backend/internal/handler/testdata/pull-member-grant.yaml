@@ -1,0 +1,111 @@
+# The member grant on the pull routes and the repository reads.
+#
+# Each case is one viewer in one collective. The collective holds one approved,
+# shared transcript that a different user owns, so the viewer can pull it only
+# through the member grant. role is the viewer's stored group_members.role;
+# an absent role means no row. read_setting is the stored groups.data_access,
+# written as a plain value so a value outside the set can be seeded. A role
+# outside the role set is not a case here: group_members has a CHECK on role.
+#
+# signed_out: the request carries no session.
+# fault: a read that fails, for the fail-closed paths (mock tests only; the
+#   database test cannot seed a fault):
+#   collective_row_missing  the viewer's row exists, the collective row does not
+#   collective_row_error    the collective row cannot be read
+#   membership_row_error    the membership row cannot be read
+# share_status: the status of the share of the transcript: approved (the
+#   default) or pending. The pull reads approved shares only.
+# pull: true when every pull route of that transcript serves it. false when
+#   each pull route of one transcript answers exactly as a missing id, and
+#   the lists, the counts and the batch read omit it.
+# repositories: the answer of the repository list and the repository commits.
+#   allowed                 the gate admits the caller
+#   membership_required     403 "Collective membership required"
+#   unknown_setting         403 with the text of an unknown read setting
+#   authentication_required 401, no session
+#   server_error            500, a read failed
+cases:
+  - name: no-row-cannot-pull
+    read_setting: members_only
+    pull: false
+    repositories: membership_required
+  - name: no-row-public-setting-admits-nobody
+    read_setting: public
+    pull: false
+    repositories: membership_required
+  - name: join-request-pulls-nothing
+    role: pending
+    read_setting: members_only
+    pull: false
+    repositories: membership_required
+  - name: join-request-public-setting-pulls-nothing
+    role: pending
+    read_setting: public
+    pull: false
+    repositories: membership_required
+  - name: accepted-member-still-pulls
+    role: contributor
+    read_setting: members_only
+    pull: true
+    repositories: allowed
+  - name: stored-contributors-collective-is-unchanged
+    role: contributor
+    read_setting: contributors
+    pull: true
+    repositories: allowed
+  - name: member-of-a-public-collective-pulls
+    role: member
+    read_setting: public
+    pull: true
+    repositories: allowed
+  - name: stray-read-value-refuses-a-member
+    role: member
+    read_setting: everyone-maybe
+    pull: false
+    repositories: unknown_setting
+  - name: stray-read-value-admits-the-owner
+    role: owner
+    read_setting: everyone-maybe
+    pull: true
+    repositories: allowed
+  - name: stray-read-value-refuses-a-non-member
+    read_setting: everyone-maybe
+    pull: false
+    repositories: membership_required
+  - name: stray-read-value-refuses-a-signed-out-caller
+    signed_out: true
+    read_setting: everyone-maybe
+    pull: false
+    repositories: authentication_required
+  - name: signed-out-caller-of-a-public-collective-pulls-nothing
+    signed_out: true
+    read_setting: public
+    pull: false
+    repositories: authentication_required
+  - name: collective-row-missing-fails-closed
+    role: member
+    read_setting: members_only
+    fault: collective_row_missing
+    pull: false
+    repositories: membership_required
+  - name: collective-row-error-fails-closed
+    role: member
+    read_setting: members_only
+    fault: collective_row_error
+    pull: false
+    repositories: server_error
+  - name: membership-row-error-fails-closed
+    role: member
+    read_setting: members_only
+    fault: membership_row_error
+    pull: false
+    repositories: server_error
+  # A member whose collective holds only a pending share of the transcript
+  # pulls nothing: the one-transcript pull and the lists read approved shares
+  # only. The repository reads do not depend on the share.
+  - name: member-with-a-pending-share-pulls-nothing
+    role: member
+    read_setting: members_only
+    share_status: pending
+    pull: false
+    repositories: allowed

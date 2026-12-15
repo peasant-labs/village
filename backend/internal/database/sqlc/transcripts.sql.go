@@ -632,6 +632,39 @@ func (q *Queries) GetTranscriptIDByOwnerAndLocalID(ctx context.Context, arg GetT
 	return id, err
 }
 
+const listCollectiveReadSettings = `-- name: ListCollectiveReadSettings :many
+SELECT g.id, g.data_access
+FROM groups g
+WHERE g.id = ANY($1::uuid[])
+`
+
+type ListCollectiveReadSettingsRow struct {
+	ID         pgtype.UUID `db:"id" json:"id"`
+	DataAccess string      `db:"data_access" json:"data_access"`
+}
+
+// The stored read setting of each named collective, in one round trip. The
+// retracted notice asks the member grant of each audience collective with it.
+func (q *Queries) ListCollectiveReadSettings(ctx context.Context, groupIds []pgtype.UUID) ([]ListCollectiveReadSettingsRow, error) {
+	rows, err := q.db.Query(ctx, listCollectiveReadSettings, groupIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCollectiveReadSettingsRow{}
+	for rows.Next() {
+		var i ListCollectiveReadSettingsRow
+		if err := rows.Scan(&i.ID, &i.DataAccess); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOwnerContributableTranscripts = `-- name: ListOwnerContributableTranscripts :many
 SELECT t.id, t.local_id, t.title, t.visibility, t.project_hash, t.git_branch,
        t.parent_session_id, t.session_origin, t.model_provider, t.published_at,
@@ -926,18 +959,19 @@ WHERE ($1::text = '' OR t.project_name ILIKE $1::text)
         OR t.owner_id = $4::uuid
         OR (t.visibility = 'shared' AND EXISTS (
             SELECT 1 FROM transcript_shares ts
+            JOIN groups g ON g.id = ts.group_id
             JOIN group_members gm ON gm.group_id = ts.group_id
             WHERE ts.transcript_id = t.id AND ts.status = 'approved'
               AND gm.user_id = $4::uuid
-              AND gm.role IN ('owner', 'member', 'contributor')
+              AND collective_member_reads(g.data_access, gm.role)
         ))
-        OR EXISTS (
+        OR (t.visibility = 'shared' AND EXISTS (
             SELECT 1 FROM transcript_shares ts
             JOIN group_members gm ON gm.group_id = ts.group_id
             WHERE ts.transcript_id = t.id
               AND gm.user_id = $4::uuid
               AND gm.role = 'owner'
-        )
+        ))
       )
 `
 
@@ -950,11 +984,17 @@ type ListOwnersMatchingRepositoryFilterParams struct {
 
 // The owners with at least one transcript matching the transcript lists'
 // repository filters (project name, repository, project hash), counting only
-// transcripts the viewer may read (the read policy of
-// ListReadableTranscriptIDs). The handler keeps only the owners the viewer may
-// see as a profile before filtering, so a repository filter never matches a
-// transcript whose repository is withheld from this viewer. An empty filter
-// matches every value.
+// transcripts the global lists may show this viewer: public; the viewer's own;
+// shared with an approved share to a collective whose member grant
+// (collective_member_reads) is true for the viewer; or shared in any state to a
+// collective the viewer owns. The public grant of a collective is not part of
+// the rule of the global lists.
+// The member and owner-preview arms are the rule of the global lists; the
+// full reason for the separate preview arm is on
+// ListProjectTranscriptsForViewer. This site has no difference.
+// The handler keeps only the owners the viewer may see as a profile before
+// filtering, so a repository filter never matches a transcript whose repository
+// is withheld from this viewer. An empty filter matches every value.
 func (q *Queries) ListOwnersMatchingRepositoryFilter(ctx context.Context, arg ListOwnersMatchingRepositoryFilterParams) ([]pgtype.UUID, error) {
 	rows, err := q.db.Query(ctx, listOwnersMatchingRepositoryFilter,
 		arg.ProjectPattern,
@@ -1007,10 +1047,20 @@ WHERE t.owner_id = $1
         t.visibility = 'public'
         OR t.owner_id = $3
         OR (t.visibility = 'shared' AND EXISTS (
-                SELECT 1
-                FROM transcript_shares ts
-                JOIN group_members gm ON gm.group_id = ts.group_id
-                WHERE ts.transcript_id = t.id AND gm.user_id = $3))
+            SELECT 1 FROM transcript_shares ts
+            JOIN groups g ON g.id = ts.group_id
+            JOIN group_members gm ON gm.group_id = ts.group_id
+            WHERE ts.transcript_id = t.id AND ts.status = 'approved'
+              AND gm.user_id = $3
+              AND collective_member_reads(g.data_access, gm.role)
+        ))
+        OR (t.visibility = 'shared' AND EXISTS (
+            SELECT 1 FROM transcript_shares ts
+            JOIN group_members gm ON gm.group_id = ts.group_id
+            WHERE ts.transcript_id = t.id
+              AND gm.user_id = $3
+              AND gm.role = 'owner'
+        ))
       )
 ORDER BY t.published_at DESC, t.id DESC
 `
@@ -1021,16 +1071,28 @@ type ListProjectTranscriptsForViewerParams struct {
 	ViewerID    pgtype.UUID `db:"viewer_id" json:"viewer_id"`
 }
 
-// The transcripts of one owner's project that one viewer may see. The predicate is
-// the SHIPPED web read policy, character-for-character the same disjunction the
-// discovery listing applies (public, or the viewer's own, or shared into a
-// collective the viewer belongs to); this route deliberately introduces no new
-// visibility rule of its own. An anonymous viewer passes a NULL id, which makes the
-// owner and membership arms unsatisfiable and leaves only the public arm.
+// The transcripts of one owner's project that one viewer may see. The predicate
+// is the rule of the global lists, the same disjunction the flat list and its
+// grouped view apply: public; or the viewer's own; or shared with an approved
+// share to a collective whose member grant (collective_member_reads) is true
+// for the viewer; or shared in any state to a collective the viewer owns. A
+// join request lists nothing, and the public grant of a collective is not part
+// of a global list. This route introduces no visibility rule of its own. An
+// anonymous viewer passes a NULL id, which makes the owner and membership arms
+// unsatisfiable and leaves only the public arm.
 //
-// The membership arm is an EXISTS rather than a join so a transcript shared into
+// The membership arms are EXISTS rather than joins so a transcript shared into
 // several of the viewer's collectives is still returned exactly once, with no
 // DISTINCT over the whole wide row.
+// The owner preview is a separate arm on purpose: the member grant
+// (collective_member_reads) answers for an APPROVED share only, while an owner
+// of the collective also sees a share that is pending or rejected, so the owner
+// can review it. A global list writes the preview for a shared transcript only.
+// The same arms are written at every global list: ListTranscripts builds them
+// as Go-built SQL in handler/transcripts.go, and
+// ListGroupedTranscriptCandidates, ListProjectTranscriptsForViewer and
+// ListOwnersMatchingRepositoryFilter write them here. The fixtures
+// public-collective-reads.yaml and reader-surfaces.yaml read each one.
 func (q *Queries) ListProjectTranscriptsForViewer(ctx context.Context, arg ListProjectTranscriptsForViewerParams) ([]Transcript, error) {
 	rows, err := q.db.Query(ctx, listProjectTranscriptsForViewer, arg.OwnerID, arg.ProjectHash, arg.ViewerID)
 	if err != nil {
@@ -1145,15 +1207,11 @@ WHERE t.id = ANY($1::uuid[])
         OR t.owner_id = $2::uuid
         OR (t.visibility = 'shared' AND EXISTS (
             SELECT 1 FROM transcript_shares ts
+            JOIN groups g ON g.id = ts.group_id
+            LEFT JOIN group_members gm
+              ON gm.group_id = ts.group_id AND gm.user_id = $2::uuid
             WHERE ts.transcript_id = t.id AND ts.status = 'approved'
-              AND share_opens_to_every_reader(ts.transcript_id, ts.group_id)
-        ))
-        OR (t.visibility = 'shared' AND EXISTS (
-            SELECT 1 FROM transcript_shares ts
-            JOIN group_members gm ON gm.group_id = ts.group_id
-            WHERE ts.transcript_id = t.id AND ts.status = 'approved'
-              AND gm.user_id = $2::uuid
-              AND gm.role IN ('owner', 'member', 'contributor')
+              AND collective_share_reads(g.data_access, gm.role, t.visibility, ts.transcript_id, ts.group_id)
         ))
         OR EXISTS (
             SELECT 1 FROM transcript_shares ts
@@ -1172,13 +1230,15 @@ type ListReadableTranscriptIDsParams struct {
 
 // Which of the named transcripts a viewer may read, for a whole page at once.
 // It is the transcript read policy (handler.transcriptViewAccess) in one
-// statement: public; or the viewer owns it; or it is collective-shared with an
-// approved share to a collective where the viewer holds an accepted role
-// (owner, member, contributor); or the viewer owns a collective holding any
-// share of it (the review preview); or, for any viewer including a NULL one,
-// it is collective-shared with an approved share that share_opens_to_every_reader
-// opens: submitted while its collective was public, which it still is
-// (migration 058). A test holds the two equal per viewer and transcript.
+// statement: public; or the viewer owns it; or it is shared with an approved
+// share that the read rule of one approved share (collective_share_reads,
+// migration 059) opens for this viewer, with the collective's stored read
+// setting and the viewer's own row in it (absent for a NULL viewer or a viewer
+// with no row); or the viewer owns a collective holding any share of it (the
+// review preview, which also covers a private submission). The rule is asked
+// in one EXISTS with a LEFT JOIN to the viewer's row, so a reader with no row
+// is still asked: the public grant needs no membership. A test holds the two
+// equal per viewer and transcript.
 func (q *Queries) ListReadableTranscriptIDs(ctx context.Context, arg ListReadableTranscriptIDsParams) ([]pgtype.UUID, error) {
 	rows, err := q.db.Query(ctx, listReadableTranscriptIDs, arg.TranscriptIds, arg.ViewerID)
 	if err != nil {
@@ -1239,6 +1299,49 @@ func (q *Queries) ListTranscriptsByOwnerLocalIDs(ctx context.Context, arg ListTr
 			&i.LocalID,
 			&i.Visibility,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listViewerCollectiveRoles = `-- name: ListViewerCollectiveRoles :many
+SELECT gm.group_id, gm.role
+FROM group_members gm
+WHERE gm.group_id = ANY($1::uuid[])
+  AND gm.user_id = $2
+`
+
+type ListViewerCollectiveRolesParams struct {
+	GroupIds []pgtype.UUID `db:"group_ids" json:"group_ids"`
+	ViewerID pgtype.UUID   `db:"viewer_id" json:"viewer_id"`
+}
+
+type ListViewerCollectiveRolesRow struct {
+	GroupID pgtype.UUID `db:"group_id" json:"group_id"`
+	Role    string      `db:"role" json:"role"`
+}
+
+// The viewer's own stored role in each named collective that holds a row for
+// them, in one round trip. The one-transcript read reads it only when the
+// share facts alone refused. It is a second query on purpose, not a join into
+// ListTranscriptShareReadFacts: a read through the public grant must not
+// depend on the membership read, so a failed membership read cannot refuse
+// it. Do not merge the two.
+func (q *Queries) ListViewerCollectiveRoles(ctx context.Context, arg ListViewerCollectiveRolesParams) ([]ListViewerCollectiveRolesRow, error) {
+	rows, err := q.db.Query(ctx, listViewerCollectiveRoles, arg.GroupIds, arg.ViewerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListViewerCollectiveRolesRow{}
+	for rows.Next() {
+		var i ListViewerCollectiveRolesRow
+		if err := rows.Scan(&i.GroupID, &i.Role); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

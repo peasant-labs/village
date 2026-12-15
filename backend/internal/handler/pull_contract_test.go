@@ -333,7 +333,7 @@ func TestPullEnvelopesNeverLeakAHiddenOwner(t *testing.T) {
 
 		for _, route := range pullRoutes() {
 			t.Run(c.Name+"/"+route.name, func(t *testing.T) {
-				member, tid, group := uuid.New(), uuid.New(), uuid.New()
+				member, tid := uuid.New(), uuid.New()
 				transcript := pullTestTranscript(tid, owner.id, dbVisibilityShared)
 				transcript.ProjectName = pgText(projectName)
 				transcript.BlobSizeBytes = pgtype.Int8{}
@@ -342,13 +342,8 @@ func TestPullEnvelopesNeverLeakAHiddenOwner(t *testing.T) {
 					listPullableTranscripts: func(context.Context, sqlc.ListPullableTranscriptsParams) ([]sqlc.ListPullableTranscriptsRow, error) {
 						return []sqlc.ListPullableTranscriptsRow{{ID: pgUUIDFrom(tid), OwnerID: pgUUIDFrom(owner.id), ProjectName: pgText(projectName), Visibility: dbVisibilityShared}}, nil
 					},
-					countPullableTranscripts: func(context.Context, pgtype.UUID) (int64, error) { return 1, nil },
-					listApprovedTranscriptShareGroups: func(context.Context, pgtype.UUID) ([]pgtype.UUID, error) {
-						return []pgtype.UUID{pgUUIDFrom(group)}, nil
-					},
-					getGroupMember: func(_ context.Context, arg sqlc.GetGroupMemberParams) (sqlc.GroupMember, error) {
-						return sqlc.GroupMember{GroupID: arg.GroupID, UserID: arg.UserID, Role: "member"}, nil
-					},
+					countPullableTranscripts:   func(context.Context, pgtype.UUID) (int64, error) { return 1, nil },
+					listApprovedShareReadFacts: shareReadFacts(schema.VillageCollectiveDataAccessMembersOnly, schema.VillageCollectiveRoleMember),
 					listAnnotationsByTranscriptID: func(context.Context, pgtype.UUID) ([]sqlc.Annotation, error) {
 						stored := make([]sqlc.Annotation, 0, len(c.StoredTargets))
 						for _, kind := range c.StoredTargets {

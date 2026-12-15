@@ -9,6 +9,14 @@
 # declared - rewrite it against transcript_share_attempts instead.
 #
 # Adding a statement: add its name, its file, and kind: read.
+#
+# The key `rule` names the read rule that a statement applies, by the SQL function
+# that states it (migration 059): `share` calls collective_share_reads, `member`
+# calls collective_member_reads, and `facts` is the one statement that reads the
+# consent lookup share_opens_to_every_reader for the Go policy to decide from.
+# A statement names a rule function if and only if its line has `rule`. The plan
+# test in the generated package (TestReadRuleStatementsInlineTheRule) prepares
+# each such statement and checks that the rule is inlined into its plan.
 
 - {name: ListUserGroups, file: groups.sql, kind: read}
 - {name: ListVisibleGroups, file: groups.sql, kind: read}
@@ -20,39 +28,42 @@
 - {name: ListTranscriptCollectivesForViewer, file: groups.sql, kind: read}
 
 - {name: ListTranscriptShares, file: shares.sql, kind: read}
-- {name: ListGroupTranscripts, file: shares.sql, kind: read}
-- {name: ListCollectiveGroupedCandidates, file: collective_grouped.sql, kind: read}
+- {name: ListGroupTranscripts, file: shares.sql, kind: read, rule: share}
+- {name: ListCollectiveGroupedCandidates, file: collective_grouped.sql, kind: read, rule: share}
 - {name: ListSharesByTranscriptIDs, file: shares.sql, kind: read}
 - {name: ListPendingGroupShares, file: shares.sql, kind: read}
-- {name: GetGroupTranscriptStats, file: shares.sql, kind: read}
-- {name: ListGroupModelBreakdown, file: shares.sql, kind: read}
-- {name: ListGroupContributors, file: shares.sql, kind: read}
+- {name: GetGroupTranscriptStats, file: shares.sql, kind: read, rule: share}
+- {name: ListGroupModelBreakdown, file: shares.sql, kind: read, rule: share}
+- {name: ListGroupContributors, file: shares.sql, kind: read, rule: share}
 - {name: ListUserSharesInGroup, file: shares.sql, kind: read}
 - {name: ListGroupOwnersForTranscript, file: shares.sql, kind: read}
 - {name: ListSubmittedCollectiveOwnersForTranscript, file: shares.sql, kind: read}
 
-- {name: ListApprovedTranscriptShareGroups, file: shares_pull.sql, kind: read}
+- {name: ListTranscriptShareReadFacts, file: shares_pull.sql, kind: read, rule: facts}
 
-- {name: ListAttachedPullRequestCandidatesByGroup, file: pull_request_attachments.sql, kind: read}
+- {name: ListAttachedPullRequestCandidatesByGroup, file: pull_request_attachments.sql, kind: read, rule: share}
 - {name: ListCollectiveSharedRemotes, file: collective_repositories.sql, kind: read}
 
-- {name: ListPullableTranscripts, file: transcripts_pull.sql, kind: read}
-- {name: CountPullableTranscripts, file: transcripts_pull.sql, kind: read}
-- {name: ListPullableTranscriptsInCollective, file: transcripts_pull.sql, kind: read}
-- {name: CountPullableTranscriptsInCollective, file: transcripts_pull.sql, kind: read}
-- {name: ListPullableTranscriptsByIDs, file: transcripts_pull.sql, kind: read}
+- {name: ListPullableTranscripts, file: transcripts_pull.sql, kind: read, rule: member}
+- {name: CountPullableTranscripts, file: transcripts_pull.sql, kind: read, rule: member}
+- {name: ListPullableTranscriptsInCollective, file: transcripts_pull.sql, kind: read, rule: member}
+- {name: CountPullableTranscriptsInCollective, file: transcripts_pull.sql, kind: read, rule: member}
+- {name: ListPullableTranscriptsByIDs, file: transcripts_pull.sql, kind: read, rule: member}
+# ListApprovedShareReadFactsForViewer has no rule: it calls no rule function.
+# It reads the viewer's role and the stored read setting, and the Go policy
+# decides the one-transcript pull with the member grant alone.
+- {name: ListApprovedShareReadFactsForViewer, file: transcripts_pull.sql, kind: read}
 
-- {name: ListProjectTranscriptsForViewer, file: transcripts.sql, kind: read}
-- {name: ListGroupedTranscriptCandidates, file: grouped_transcripts.sql, kind: read}
+- {name: ListProjectTranscriptsForViewer, file: transcripts.sql, kind: read, rule: member}
+- {name: ListGroupedTranscriptCandidates, file: grouped_transcripts.sql, kind: read, rule: member}
 
 - {name: ListAttachmentsForCollectiveGrants, file: pull_request_attachments.sql, kind: read}
 
 - {name: ListPublicOwnersForViewer, file: users.sql, kind: read}
 - {name: ListTranscriptsCollectivesForViewer, file: groups.sql, kind: read}
-- {name: ListReadableTranscriptIDs, file: transcripts.sql, kind: read}
-- {name: ListOwnersMatchingRepositoryFilter, file: transcripts.sql, kind: read}
+- {name: ListReadableTranscriptIDs, file: transcripts.sql, kind: read, rule: share}
+- {name: ListOwnersMatchingRepositoryFilter, file: transcripts.sql, kind: read, rule: member}
 
 - {name: ListIntegrityCandidates, file: integrity.sql, kind: read}
 - {name: IsInIntegrityCheckedSet, file: integrity.sql, kind: read}
 
-- {name: TranscriptOpenToEveryReader, file: shares_pull.sql, kind: read}

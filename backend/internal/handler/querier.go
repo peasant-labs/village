@@ -88,8 +88,10 @@ type Querier interface {
 	ReplaceTranscriptPublishMetadataObject(ctx context.Context, arg sqlc.ReplaceTranscriptPublishMetadataObjectParams) (int64, error)
 	RecordTranscriptContentRewrite(ctx context.Context, arg sqlc.RecordTranscriptContentRewriteParams) error
 	ListTranscriptDescriptorsForRewrap(ctx context.Context, arg sqlc.ListTranscriptDescriptorsForRewrapParams) ([]sqlc.ListTranscriptDescriptorsForRewrapRow, error)
-	ListApprovedTranscriptShareGroups(ctx context.Context, transcriptID pgtype.UUID) ([]pgtype.UUID, error)
-	TranscriptOpenToEveryReader(ctx context.Context, transcriptID pgtype.UUID) (bool, error)
+	ListTranscriptShareReadFacts(ctx context.Context, transcriptID pgtype.UUID) ([]sqlc.ListTranscriptShareReadFactsRow, error)
+	ListCollectiveReadSettings(ctx context.Context, groupIds []pgtype.UUID) ([]sqlc.ListCollectiveReadSettingsRow, error)
+	ListViewerCollectiveRoles(ctx context.Context, arg sqlc.ListViewerCollectiveRolesParams) ([]sqlc.ListViewerCollectiveRolesRow, error)
+	ListApprovedShareReadFactsForViewer(ctx context.Context, arg sqlc.ListApprovedShareReadFactsForViewerParams) ([]sqlc.ListApprovedShareReadFactsForViewerRow, error)
 
 	// Transcript integrity methods
 	InsertIntegrityResult(ctx context.Context, arg sqlc.InsertIntegrityResultParams) error

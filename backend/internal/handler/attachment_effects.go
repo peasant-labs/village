@@ -12,6 +12,7 @@ import (
 
 	"github.com/peasant-labs/schema"
 
+	"github.com/peasant-labs/village/backend/internal/collectiveaccess"
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 	"github.com/peasant-labs/village/backend/internal/digest"
 	"github.com/peasant-labs/village/backend/internal/github"
@@ -197,7 +198,9 @@ func listedOnPullRequest(visibility string) bool {
 
 // readableBeyondItsAuthor asks the same grant sources as canViewTranscript.
 // A shared label alone grants nothing: an accepted member or a collective owner
-// with review access must actually exist besides the transcript's owner.
+// with review access must actually exist besides the transcript's owner. A
+// share to a public collective counts only when it opens to every reader: a
+// submission from before the collective became public does not.
 func (h *Handler) readableBeyondItsAuthor(ctx context.Context, transcript sqlc.Transcript) (bool, error) {
 	if transcript.Visibility == dbVisibilityPublic {
 		return true, nil
@@ -214,24 +217,26 @@ func (h *Handler) readableBeyondItsAuthor(ctx context.Context, transcript sqlc.T
 	if transcript.Visibility != dbVisibilityShared {
 		return false, nil
 	}
-	everyone, err := h.queries.TranscriptOpenToEveryReader(ctx, transcript.ID)
+	// The read rule of one approved share (ActionReadShare), as the
+	// transcript read asks it: first with no session, from the facts of each
+	// approved share; then for each person other than the author.
+	facts, err := h.transcriptShareReadFacts(ctx, transcript.ID)
 	if err != nil {
-		return false, fmt.Errorf("could not read the public collective grant for a prompt check: %w", err)
+		return false, fmt.Errorf("could not read the approved shares of the transcript for the prompt check, so it is unknown whether anyone besides the author can read it; the caller stops the attach (or treats the audience as moved on a repost) instead of guessing, and a retry reads it again: %w", err)
 	}
-	if everyone {
+	if shareFactsOpenWithoutMembership(false, transcript.Visibility, facts) {
 		return true, nil
 	}
-	groups, err := h.queries.ListApprovedTranscriptShareGroups(ctx, transcript.ID)
-	if err != nil {
-		return false, fmt.Errorf("could not read accepted grants for a prompt check: %w", err)
-	}
-	for _, group := range groups {
-		members, err := h.queries.ListGroupMembers(ctx, sqlc.ListGroupMembersParams{GroupID: group, ViewerIsOwner: true})
+	for _, fact := range facts {
+		members, err := h.queries.ListGroupMembers(ctx, sqlc.ListGroupMembersParams{GroupID: fact.GroupID, ViewerIsOwner: true})
 		if err != nil {
 			return false, fmt.Errorf("could not read accepted members for a prompt check: %w", err)
 		}
 		for _, member := range members {
-			if member.ID != transcript.OwnerID && canReadData(member.Role, "contributors") {
+			if member.ID == transcript.OwnerID {
+				continue
+			}
+			if collectiveaccess.Allows(collectiveShareReadRequest(true, fact.DataAccess, member.Role, transcript.Visibility, fact.OpensToEveryReader)).Allowed {
 				return true, nil
 			}
 		}

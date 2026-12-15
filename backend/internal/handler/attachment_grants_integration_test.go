@@ -28,7 +28,12 @@ type attachmentGrantCase struct {
 	After      string `yaml:"after"`
 	DuringPost string `yaml:"during_post"`
 	// CollectiveAccess is the collective's data_access; empty means members_only.
+	// verified_only is a stored value outside the read setting set.
 	CollectiveAccess string `yaml:"collective_access"`
+	// SubmittedUnder is the collective's data_access while the share attempt
+	// is inserted; empty means collective_access. The collective is set to
+	// collective_access after the insert.
+	SubmittedUnder string `yaml:"submitted_under"`
 }
 
 func TestPromptChecksFollowActualTranscriptGrants_RealPostgres(t *testing.T) {
@@ -42,13 +47,14 @@ func TestPromptChecksFollowActualTranscriptGrants_RealPostgres(t *testing.T) {
 			t.Fatalf("empty or duplicate grant case %q", c.Name)
 		}
 		present[c.Name] = struct{}{}
-		if !containsString([]string{"private", "shared"}, c.Visibility) || !containsString([]string{"", "pending", "approved"}, c.Share) || !containsString([]string{"owner", "member", "pending", "absent"}, c.Member) || !containsString([]string{"none", "approve", "batch-approve", "reject", "remove-transcript", "remove-member", "accept-invitation", "promote-member", "join"}, c.Action) || !containsString([]string{"success", "neutral"}, c.Before) || !containsString([]string{"success", "neutral"}, c.After) || !containsString([]string{"", "members_only", "public"}, c.CollectiveAccess) {
+		if !containsString([]string{"private", "shared"}, c.Visibility) || !containsString([]string{"", "pending", "approved"}, c.Share) || !containsString([]string{"owner", "member", "pending", "absent"}, c.Member) || !containsString([]string{"none", "approve", "batch-approve", "reject", "remove-transcript", "remove-member", "accept-invitation", "promote-member", "join"}, c.Action) || !containsString([]string{"success", "neutral"}, c.Before) || !containsString([]string{"success", "neutral"}, c.After) || !containsString([]string{"", "members_only", "public", "verified_only"}, c.CollectiveAccess) || !containsString([]string{"", "members_only", "public"}, c.SubmittedUnder) {
 			t.Fatalf("invalid grant fixture %q", c.Name)
 		}
 	}
 	assertExactTitleFixtureNames(t, "attachment-grants", present, []string{
 		"shared_without_an_accepted_grant_is_neutral", "a_pending_member_cannot_satisfy_the_check", "an_accepted_member_satisfies_the_check", "a_review_owner_can_read_a_private_submission", "approval_refreshes_the_check_without_a_visibility_change", "batch_approval_refreshes_the_check_without_a_visibility_change", "rejection_refreshes_the_unaccepted_check", "removing_the_contribution_revokes_the_check", "the_last_member_leaving_revokes_the_check", "shared_to_private_during_post_revokes_check_success", "accepting_an_invitation_refreshes_the_check", "accepting_a_pending_member_refreshes_the_check", "an_open_join_refreshes_the_check",
 		"a_public_collective_satisfies_the_check_without_a_member", "a_pending_share_to_a_public_collective_is_neutral",
+		"a_member_under_a_stray_read_value_cannot_satisfy_the_check", "a_share_from_before_the_switch_does_not_satisfy_the_check",
 	})
 	for i, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
@@ -76,7 +82,15 @@ func TestPromptChecksFollowActualTranscriptGrants_RealPostgres(t *testing.T) {
 				}
 			}
 			if c.Share != "" {
+				if c.SubmittedUnder != "" {
+					if _, err := w.pool.Exec(ctx, `UPDATE groups SET data_access = $2 WHERE id = $1`, w.groupID, c.SubmittedUnder); err != nil {
+						t.Fatal(err)
+					}
+				}
 				if _, err := w.pool.Exec(ctx, `INSERT INTO transcript_share_attempts (transcript_id,group_id,event_num,status) VALUES ($1,$2,1,$3)`, w.transcriptID, w.groupID, c.Share); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := w.pool.Exec(ctx, `UPDATE groups SET data_access = $2 WHERE id = $1`, w.groupID, collectiveAccess); err != nil {
 					t.Fatal(err)
 				}
 			}

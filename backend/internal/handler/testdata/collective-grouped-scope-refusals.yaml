@@ -1,0 +1,13 @@
+# The grouped scope of the collective page (resolveCollectiveGroupedScope,
+# variant collective) asks the read rule with the stored read setting. A
+# refused viewer gets 403. An allowed viewer passes the gate and reaches the
+# next check, which on a handler with no database is a 500 whose message
+# names the missing pool; the message proves the gate was passed and not that
+# another step failed. message is a part the error text must contain.
+# role is the viewer's stored role; empty means no membership row.
+- {name: no-row-in-a-members-only-collective-is-refused, read_setting: members_only, role: "", status: 403, message: current collective data access does not permit this read}
+- {name: join-request-in-a-contributors-collective-is-refused, read_setting: contributors, role: pending, status: 403, message: current collective data access does not permit this read}
+- {name: member-under-a-stray-read-setting-is-refused, read_setting: verified_only, role: member, status: 403, message: current collective data access does not permit this read}
+- {name: self-joiner-in-a-members-only-collective-passes-the-gate, read_setting: members_only, role: contributor, status: 500, message: PostgreSQL is not configured}
+- {name: owner-under-a-stray-read-setting-passes-the-gate, read_setting: verified_only, role: owner, status: 500, message: PostgreSQL is not configured}
+- {name: no-row-in-a-public-collective-passes-the-gate, read_setting: public, role: "", status: 500, message: PostgreSQL is not configured}

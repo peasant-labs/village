@@ -6,6 +6,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/peasant-labs/schema"
 	"github.com/peasant-labs/village/backend/internal/config"
+	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 )
 
 // Reads through a collective whose data_access is public, on real PostgreSQL
@@ -52,6 +54,11 @@ type publicCollectiveListExpect struct {
 	Rows             []string `yaml:"rows"`
 	Count            int32    `yaml:"count"`
 	PullRequestCount int32    `yaml:"pull_request_count"`
+	// UnreadableAggregates, when set, asserts the base behaviour kept for a
+	// viewer the read rule refuses: can_read is false, no row is listed, and
+	// the stats, models and contributors aggregates are still served, each
+	// counting this many transcripts.
+	UnreadableAggregates *int32 `yaml:"unreadable_aggregates"`
 }
 
 // The fixture's own closed vocabularies. Each case field decodes into one of
@@ -65,6 +72,23 @@ const (
 	familyPull        publicCollectiveFamily = "pull"
 	familyList        publicCollectiveFamily = "list"
 	familyPendingList publicCollectiveFamily = "pending-list"
+	// familyGlobalList reads the global lists: the flat list, its grouped
+	// view and the project page. They carry the member grant only, and only
+	// for an approved share, plus the collective owner's view of any share.
+	familyGlobalList publicCollectiveFamily = "global-list"
+)
+
+// publicCollectiveGlobalRoute is one read of a global list, narrowed to the
+// subject's owner, repository or project so the rows of other tests sharing
+// the database never appear.
+type publicCollectiveGlobalRoute string
+
+const (
+	globalFlatByOwner         publicCollectiveGlobalRoute = "flat-by-owner"
+	globalGroupedByOwner      publicCollectiveGlobalRoute = "grouped-by-owner"
+	globalFlatByRepository    publicCollectiveGlobalRoute = "flat-by-repository"
+	globalGroupedByRepository publicCollectiveGlobalRoute = "grouped-by-repository"
+	globalProjectPage         publicCollectiveGlobalRoute = "project-page"
 )
 
 // publicCollectiveRouteSet selects which web read routes a read case reads:
@@ -77,10 +101,13 @@ const routeSetAll publicCollectiveRouteSet = "all"
 type publicCollectiveViewer string
 
 const (
-	viewerAnonymous       publicCollectiveViewer = "anonymous"
-	viewerNonmember       publicCollectiveViewer = "nonmember"
-	viewerPendingMember   publicCollectiveViewer = "pending-member"
-	viewerMember          publicCollectiveViewer = "member"
+	viewerAnonymous     publicCollectiveViewer = "anonymous"
+	viewerNonmember     publicCollectiveViewer = "nonmember"
+	viewerPendingMember publicCollectiveViewer = "pending-member"
+	viewerMember        publicCollectiveViewer = "member"
+	// viewerSelfJoiner holds role contributor: a member who joined by their
+	// own act.
+	viewerSelfJoiner      publicCollectiveViewer = "self-joiner"
 	viewerCollectiveOwner publicCollectiveViewer = "collective-owner"
 )
 
@@ -110,6 +137,9 @@ type publicCollectiveStep string
 const (
 	stepPatchMembersOnly  publicCollectiveStep = "patch-data-access-members-only"
 	stepAttachPullRequest publicCollectiveStep = "attach-pull-request"
+	// stepFailMembershipRead makes every membership read of the collective
+	// page fail with a database fault, as a lost connection would.
+	stepFailMembershipRead publicCollectiveStep = "fail-membership-read"
 )
 
 type publicCollectiveCase struct {
@@ -128,11 +158,12 @@ type publicCollectiveCase struct {
 }
 
 type publicCollectiveFixture struct {
-	ReadRoutes []publicCollectiveRoute `yaml:"read_routes"`
-	CoreRoutes []string                `yaml:"core_routes"`
-	PullRoutes []publicCollectiveRoute `yaml:"pull_routes"`
-	ListRoutes []string                `yaml:"list_routes"`
-	Cases      []publicCollectiveCase  `yaml:"cases"`
+	ReadRoutes   []publicCollectiveRoute       `yaml:"read_routes"`
+	CoreRoutes   []string                      `yaml:"core_routes"`
+	PullRoutes   []publicCollectiveRoute       `yaml:"pull_routes"`
+	ListRoutes   []string                      `yaml:"list_routes"`
+	GlobalRoutes []publicCollectiveGlobalRoute `yaml:"global_routes"`
+	Cases        []publicCollectiveCase        `yaml:"cases"`
 }
 
 var requiredPublicCollectiveReads = []string{
@@ -157,6 +188,28 @@ var requiredPublicCollectiveReads = []string{
 	"public-list-anonymous-excludes-approval-before-switch", "public-list-pending-member-excludes-approval-before-switch",
 	"public-list-member-lists-approval-before-switch", "public-list-anonymous-excludes-old-approval-at-deploy",
 	"public-list-anonymous-lists-public-row-approved-before-switch",
+	"public-list-member-counts-the-pull-request-of-an-approval-before-switch",
+	// the member grant on the web reads and the collective page
+	"own-join-member-sees-the-members-list", "members-only-approved-self-joiner-reads",
+	"contributors-list-self-joiner-lists-shared-row", "members-only-approved-pending-member-404",
+	"collective-owner-still-previews",
+	"stray-read-value-anonymous-404", "stray-read-value-nonmember-404", "stray-read-value-pending-member-404",
+	"stray-read-value-member-404", "stray-read-value-self-joiner-404", "stray-read-value-collective-owner-reads",
+	"stray-read-value-list-member-lists-nothing", "stray-read-value-list-self-joiner-lists-nothing",
+	"stray-read-value-list-collective-owner-lists-shared-row",
+	// the global lists
+	"global-lists-member-lists-an-approved-row", "global-lists-self-joiner-lists-an-approved-row",
+	"join-request-lists-nothing", "join-request-in-a-public-collective-lists-nothing",
+	"global-lists-hide-a-pending-submission", "global-lists-hide-a-rejected-submission",
+	"global-lists-keep-the-collective-owners-view", "global-lists-keep-the-collective-owners-view-of-a-rejected-submission",
+	"global-lists-do-not-carry-the-public-grant-anonymous", "global-lists-do-not-carry-the-public-grant-nonmember",
+	"global-lists-public-collective-member-lists-an-approved-row",
+	"stray-read-value-global-member-lists-nothing", "stray-read-value-global-collective-owner-lists-the-row",
+	"contributors-approved-self-joiner-reads", "global-lists-self-joiner-in-a-contributors-collective-lists-an-approved-row",
+	"stray-read-value-global-anonymous-lists-nothing", "stray-read-value-global-nonmember-lists-nothing",
+	"unreadable-page-serves-aggregates-and-no-rows",
+	"membership-fault-serves-the-page-unreadable",
+	"global-lists-anonymous-members-only-lists-nothing", "global-lists-anonymous-contributors-lists-nothing",
 }
 
 func TestPublicCollectiveReads(t *testing.T) {
@@ -204,6 +257,7 @@ func TestPublicCollectiveReads(t *testing.T) {
 			member := newUser(2, "member")
 			pending := newUser(3, "pending")
 			stranger := newUser(4, "stranger")
+			selfJoiner := newUser(5, "self-joiner")
 			var groups []pgtype.UUID
 			for i, spec := range c.Collectives {
 				group := pullInsertGroup(t, ctx, pool, curator, fmt.Sprintf("pcr-%d-%s", i, uuid.NewString()[:8]))
@@ -217,6 +271,7 @@ func TestPublicCollectiveReads(t *testing.T) {
 				pullAddMember(t, ctx, pool, group, curator, "owner")
 				pullAddMember(t, ctx, pool, group, member, "member")
 				pullAddMember(t, ctx, pool, group, pending, "pending")
+				pullAddMember(t, ctx, pool, group, selfJoiner, "contributor")
 				membersOnly := string(schema.VillageCollectiveDataAccessMembersOnly)
 				switch spec.Submitted {
 				case submittedUnderPolicy:
@@ -283,6 +338,13 @@ func TestPublicCollectiveReads(t *testing.T) {
 			mux.Get("/collectives/{id}", lists.GetGroup)
 			mux.Get("/collectives/{id}/pending", lists.ListPendingShares)
 			mux.Patch("/collectives/{id}", lists.UpdateGroup)
+			for _, variant := range []GroupedRouteVariant{GroupedRouteTranscripts, GroupedRouteProfile, GroupedRouteProject} {
+				if err := lists.RegisterGroupedScope(variant, lists.resolveGroupedTranscripts); err != nil {
+					t.Fatal(err)
+				}
+			}
+			mux.Get("/transcripts", lists.ListTranscripts)
+			mux.Get("/users/{username}/projects/{projectHash}", lists.GetUserProject)
 
 			serve := func(method, target, body string, viewer *AuthUser) *httptest.ResponseRecorder {
 				req := httptest.NewRequest(method, target, strings.NewReader(body))
@@ -305,6 +367,8 @@ func TestPublicCollectiveReads(t *testing.T) {
 				viewer = &AuthUser{ID: uuidFromPg(pending)}
 			case viewerMember:
 				viewer = &AuthUser{ID: uuidFromPg(member)}
+			case viewerSelfJoiner:
+				viewer = &AuthUser{ID: uuidFromPg(selfJoiner)}
 			case viewerCollectiveOwner:
 				viewer = &AuthUser{ID: uuidFromPg(curator)}
 			default:
@@ -323,6 +387,8 @@ func TestPublicCollectiveReads(t *testing.T) {
 					if out.Code != http.StatusOK {
 						t.Fatalf("PATCH data_access answered %d: %s", out.Code, out.Body.String())
 					}
+				case stepFailMembershipRead:
+					lists.queries = failingMembershipQueries{Querier: lists.queries}
 				case stepAttachPullRequest:
 					attachPublicPullRequest(t, ctx, w, groups[0], curator)
 				default:
@@ -400,6 +466,8 @@ func TestPublicCollectiveReads(t *testing.T) {
 					}
 					requireCollectiveList(t, suffix, out.Body.Bytes(), c.ExpectList, rowNames)
 				}
+			case familyGlobalList:
+				readGlobalLists(t, ctx, w, fixture.GlobalRoutes, serve, viewer, c.ExpectList, rowNames)
 			case familyPendingList:
 				out := serve(http.MethodGet, "/collectives/"+uuidFromPg(groups[0]).String()+"/pending?view=grouped", "", viewer)
 				if out.Code != http.StatusOK {
@@ -535,13 +603,10 @@ func requireCollectiveList(t *testing.T, suffix string, body []byte, expect *pub
 	if expect == nil {
 		t.Fatal("a list case needs expect_list")
 	}
-	type counted struct {
-		TranscriptCount int32 `json:"transcript_count"`
-	}
 	var common struct {
 		Stats        schema.VillageCollectiveTranscriptStats `json:"stats"`
-		Models       []counted                               `json:"models"`
-		Contributors []counted                               `json:"contributors"`
+		Models       []collectivePageCount                   `json:"models"`
+		Contributors []collectivePageCount                   `json:"contributors"`
 		CanRead      bool                                    `json:"can_read"`
 		Transcripts  []struct {
 			ID string `json:"id"`
@@ -567,20 +632,123 @@ func requireCollectiveList(t *testing.T, suffix string, body []byte, expect *pub
 	if common.Stats.PullRequestCount != expect.PullRequestCount {
 		t.Fatalf("%s stats.pull_request_count = %d, want %d", where, common.Stats.PullRequestCount, expect.PullRequestCount)
 	}
+	if expect.UnreadableAggregates != nil {
+		want := *expect.UnreadableAggregates
+		if common.CanRead || len(rows) != 0 {
+			t.Fatalf("%s can_read=%v with %d rows, want can_read false and no row", where, common.CanRead, len(rows))
+		}
+		if common.Stats.TotalTranscripts != want || sumCounted(common.Models) != want || sumCounted(common.Contributors) != want {
+			t.Fatalf("%s serves stats %d, models %d, contributors %d; the base serves all three (%d) when can_read is false",
+				where, common.Stats.TotalTranscripts, sumCounted(common.Models), sumCounted(common.Contributors), want)
+		}
+		return
+	}
 	if !common.CanRead {
 		return
 	}
-	sum := func(items []counted) int32 {
-		var total int32
-		for _, item := range items {
-			total += item.TranscriptCount
-		}
-		return total
-	}
-	if got := sum(common.Models); got != int32(len(expect.Rows)) {
+	if got := sumCounted(common.Models); got != int32(len(expect.Rows)) {
 		t.Fatalf("%s models count %d transcripts, want the %d listed rows", where, got, len(expect.Rows))
 	}
-	if got := sum(common.Contributors); got != int32(len(expect.Rows)) {
+	if got := sumCounted(common.Contributors); got != int32(len(expect.Rows)) {
 		t.Fatalf("%s contributors count %d transcripts, want the %d listed rows", where, got, len(expect.Rows))
 	}
+}
+
+// readGlobalLists gives the subject a project and a repository unique to this
+// case, then reads every global list route as the viewer and requires exactly
+// the expected rows. A route is narrowed to the subject's owner, repository or
+// project, so rows of other tests in the same database never appear.
+func readGlobalLists(t *testing.T, ctx context.Context, w *orderingWorld, routes []publicCollectiveGlobalRoute,
+	serve func(method, target, body string, viewer *AuthUser) *httptest.ResponseRecorder,
+	viewer *AuthUser, expect *publicCollectiveListExpect, rowNames map[string]string) {
+	t.Helper()
+	if expect == nil {
+		t.Fatal("a global-list case needs expect_list")
+	}
+	if len(routes) == 0 {
+		t.Fatal("public-collective-reads.yaml names no global_routes")
+	}
+	suffix := strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+	projectHash := strings.Repeat("b", 52) + suffix
+	repository := "github.com/pcr-" + suffix + "/global"
+	execAsSystem(t, ctx, w.pool, "UPDATE transcripts SET project_hash=$2, project_name=$3, git_remote=$4 WHERE id=$1",
+		w.id, projectHash, "pcr-project-"+suffix, repository)
+	var ownerName string
+	if err := w.pool.QueryRow(ctx, "SELECT github_username FROM users WHERE id=$1", w.owner.PgID()).Scan(&ownerName); err != nil {
+		t.Fatal(err)
+	}
+	for _, route := range routes {
+		var target string
+		switch route {
+		case globalFlatByOwner:
+			target = "/transcripts?owner=" + ownerName
+		case globalGroupedByOwner:
+			target = "/transcripts?view=grouped&owner=" + ownerName
+		case globalFlatByRepository:
+			target = "/transcripts?repo=pcr-" + suffix
+		case globalGroupedByRepository:
+			target = "/transcripts?view=grouped&repo=pcr-" + suffix
+		case globalProjectPage:
+			target = "/users/" + ownerName + "/projects/" + projectHash
+		default:
+			t.Fatalf("unknown global route %q", route)
+		}
+		out := serve(http.MethodGet, target, "", viewer)
+		if out.Code != http.StatusOK {
+			t.Fatalf("GET %s answered %d: %s", route, out.Code, out.Body.String())
+		}
+		var rows []string
+		switch route {
+		case globalGroupedByOwner, globalGroupedByRepository:
+			var list schema.VillageSessionListPayload
+			if err := json.Unmarshal(out.Body.Bytes(), &list); err != nil {
+				t.Fatal(err)
+			}
+			rows = groupedRowIDs(list)
+		case globalFlatByOwner, globalFlatByRepository:
+			var list schema.VillageTranscriptListResponse
+			if err := json.Unmarshal(out.Body.Bytes(), &list); err != nil {
+				t.Fatal(err)
+			}
+			for _, row := range list.Transcripts {
+				rows = append(rows, row.Transcript.ID.String())
+			}
+		default:
+			var page struct {
+				Transcripts []struct {
+					ID string `json:"id"`
+				} `json:"transcripts"`
+			}
+			if err := json.Unmarshal(out.Body.Bytes(), &page); err != nil {
+				t.Fatal(err)
+			}
+			for _, row := range page.Transcripts {
+				rows = append(rows, row.ID)
+			}
+		}
+		requireListedRows(t, string(route), rows, expect.Rows, rowNames)
+	}
+}
+
+// collectivePageCount is one aggregate row of the collective page.
+type collectivePageCount struct {
+	TranscriptCount int32 `json:"transcript_count"`
+}
+
+func sumCounted(items []collectivePageCount) int32 {
+	var total int32
+	for _, item := range items {
+		total += item.TranscriptCount
+	}
+	return total
+}
+
+// failingMembershipQueries fails the viewer's membership read with a database
+// fault and passes every other query through.
+type failingMembershipQueries struct{ Querier }
+
+var errMembershipFault = errors.New("membership read fault")
+
+func (failingMembershipQueries) GetGroupMember(context.Context, sqlc.GetGroupMemberParams) (sqlc.GroupMember, error) {
+	return sqlc.GroupMember{}, errMembershipFault
 }

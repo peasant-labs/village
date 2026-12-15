@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/peasant-labs/village/backend/internal/collectiveaccess"
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 
 	"github.com/peasant-labs/schema"
@@ -32,13 +34,16 @@ const (
 	maxPullListPageSize = 200
 )
 
-// canPullTranscript is the pull-surface authorization policy and future ABAC
-// seam. Owners may pull their own transcripts. Other callers may pull only when
-// the transcript has an approved share to a group they belong to. Public
-// visibility, collective-owner preview, and pending or rejected shares do not
-// grant pull access even when the web viewing policy would allow a preview.
-// Group acceptance modes determine how a share reaches approved status; they do
-// not replace the approved-share membership check here.
+// canPullTranscript is the pull-surface authorization policy. Owners may pull
+// their own transcripts. Other callers may pull only when the transcript has an
+// approved share to a collective that gives them the member grant
+// (collectiveaccess.ActionMemberRead): an owner of that collective, or an
+// accepted member when the collective's read setting is in its set. A join
+// request grants nothing, and a read setting outside the set admits only an
+// owner. Public visibility, the public read setting, collective-owner preview,
+// and pending or rejected shares do not grant pull access even when the web
+// viewing policy would allow a read. The SQL of the pull list, the counts and
+// the batch read ask the same question through collective_member_reads.
 //
 // AuthRequired runs upstream, so user is always non-nil here; the nil guard is
 // defensive only.
@@ -50,22 +55,33 @@ func (h *Handler) canPullTranscript(ctx context.Context, user *AuthUser, t sqlc.
 	if t.OwnerID == user.PgID() {
 		return true
 	}
-	// Group-shared with an APPROVED share to a group the requester belongs to.
-	if t.Visibility == dbVisibilityShared {
-		groupIDs, err := h.queries.ListApprovedTranscriptShareGroups(ctx, t.ID)
-		if err != nil {
-			return false
-		}
-		for _, gid := range groupIDs {
-			if _, err := h.queries.GetGroupMember(ctx, sqlc.GetGroupMemberParams{
-				GroupID: gid,
-				UserID:  user.PgID(),
-			}); err == nil {
-				return true
-			}
+	if t.Visibility != dbVisibilityShared {
+		// PUBLIC and collective-owner preview are DELIBERATELY excluded.
+		return false
+	}
+	// One round trip: the read setting and the viewer's role for each
+	// approved share where the viewer has a row.
+	facts, err := h.queries.ListApprovedShareReadFactsForViewer(ctx, sqlc.ListApprovedShareReadFactsForViewerParams{
+		UserID:       user.PgID(),
+		TranscriptID: t.ID,
+	})
+	if err != nil {
+		// Fail closed: a database fault during the grant read refuses the
+		// transcript, so every pull route answers the 404 of a missing id, and
+		// the fault is logged. The log names no user and no transcript content.
+		slog.Error("pull authorization could not read the collective read facts",
+			"operation", "pull_authorization", "stage", "read_share_facts",
+			"consequence", "the transcript was refused with the answer of a missing id",
+			"remediation", "check database connectivity, then retry the pull",
+			"cause_type", fmt.Sprintf("%T", err))
+		return false
+	}
+	for _, fact := range facts {
+		req := collectiveReadRequestForRole(true, fact.DataAccess, fact.Role, collectiveaccess.ActionMemberRead)
+		if collectiveaccess.Allows(req).Allowed {
+			return true
 		}
 	}
-	// PUBLIC and collective-owner preview are DELIBERATELY excluded (divergence).
 	return false
 }
 

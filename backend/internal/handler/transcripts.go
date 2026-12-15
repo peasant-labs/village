@@ -2260,40 +2260,65 @@ func parseTranscriptListPage(q url.Values) (transcriptListPage, error) {
 	return transcriptListPage{page: page, perPage: perPage, offset: (page - 1) * int(perPage)}, nil
 }
 
-func (h *Handler) ListTranscripts(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Query().Get("view") == "grouped" {
-		h.listGroupedTranscripts(w, r)
-		return
-	}
-	user := GetUser(r.Context())
-	q := r.URL.Query()
+// transcriptListQueryInput is everything the flat list's SQL depends on,
+// already read and parsed: the viewer (nil when signed out), the request's
+// query values, the resolved owner filter, the origin scope and the page.
+type transcriptListQueryInput struct {
+	Viewer          *AuthUser
+	Query           url.Values
+	OwnerFilter     ownerFilter
+	RequestedOrigin sessionorigin.Origin
+	OriginScoped    bool
+	Paging          transcriptListPage
+}
 
-	paging, err := parseTranscriptListPage(q)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	page, perPage, offset := paging.page, paging.perPage, paging.offset
-
+// buildTranscriptListQuery builds the three statements of GET
+// /api/v1/transcripts (the total, the agent tally and the page) with their
+// arguments. It reads no database: ListTranscripts runs exactly what it
+// returns, and the query plan test plans the same text.
+func buildTranscriptListQuery(in transcriptListQueryInput) discoverySnapshotRequest {
+	q := in.Query
 	baseFrom := `FROM transcripts t
 		LEFT JOIN transcript_tags tt ON t.id = tt.transcript_id
-		LEFT JOIN tags tg ON tt.tag_id = tg.id
-		LEFT JOIN transcript_shares ts ON t.id = ts.transcript_id
-		LEFT JOIN group_members gm ON ts.group_id = gm.group_id`
+		LEFT JOIN tags tg ON tt.tag_id = tg.id`
 
 	conditions := []string{}
 	args := []any{}
 	argIdx := 1
 
-	if user != nil {
-		conditions = append(conditions, fmt.Sprintf(
-			`(t.visibility = 'public' OR t.owner_id = $%d OR (t.visibility = 'shared' AND gm.user_id = $%d))`,
-			argIdx, argIdx,
-		))
-		args = append(args, user.PgID())
+	// The rule of the global lists, as Go-built SQL: the same arms that
+	// ListProjectTranscriptsForViewer, ListGroupedTranscriptCandidates and
+	// ListOwnersMatchingRepositoryFilter write in their query files. Public; the
+	// viewer's own; shared with an approved share where the member grant
+	// (collective_member_reads, with the collective's stored data_access) is
+	// true; or shared in any state to a collective the viewer owns. The owner
+	// preview is a separate arm because the member grant answers for an
+	// approved share only. A join request lists nothing, and the public grant
+	// of a collective is not part of a global list. Every closed-set value is a
+	// typed argument.
+	if in.Viewer == nil {
+		conditions = append(conditions, fmt.Sprintf(`t.visibility = $%d`, argIdx))
+		args = append(args, dbVisibilityPublic)
 		argIdx++
 	} else {
-		conditions = append(conditions, `t.visibility = 'public'`)
+		public, viewer, shared, approved, owner := argIdx, argIdx+1, argIdx+2, argIdx+3, argIdx+4
+		conditions = append(conditions, fmt.Sprintf(`(t.visibility = $%d OR t.owner_id = $%d
+			OR (t.visibility = $%d AND EXISTS (
+				SELECT 1 FROM transcript_shares ts
+				JOIN groups g ON g.id = ts.group_id
+				JOIN group_members gm ON gm.group_id = ts.group_id
+				WHERE ts.transcript_id = t.id AND ts.status = $%d
+				  AND gm.user_id = $%d
+				  AND collective_member_reads(g.data_access, gm.role)))
+			OR (t.visibility = $%d AND EXISTS (
+				SELECT 1 FROM transcript_shares ts
+				JOIN group_members gm ON gm.group_id = ts.group_id
+				WHERE ts.transcript_id = t.id
+				  AND gm.user_id = $%d
+				  AND gm.role = $%d)))`,
+			public, viewer, shared, approved, viewer, shared, viewer, owner))
+		args = append(args, dbVisibilityPublic, in.Viewer.PgID(), dbVisibilityShared, string(ShareStatusApproved), string(schema.VillageCollectiveRoleOwner))
+		argIdx += 5
 	}
 
 	if search := q.Get("q"); search != "" {
@@ -2310,24 +2335,9 @@ func (h *Handler) ListTranscripts(w http.ResponseWriter, r *http.Request) {
 		argIdx++
 	}
 
-	// The owner, org, project and repo filters match only owners this viewer
-	// may see as a profile, so a filter cannot tie anonymous rows to a person,
-	// an organization, or a repository.
-	filters := listFilterRequest{OwnerName: q.Get("owner"), Org: q.Get("org")}
-	if project := q.Get("project"); project != "" {
-		filters.Project = "%" + project + "%"
-	}
-	if repo := q.Get("repo"); repo != "" {
-		filters.Repository = "%" + repo + "%"
-	}
-	ownerFilter, err := h.resolveOwnerFilter(r.Context(), user, filters)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to list transcripts: the owner or organization filter could not be resolved, so no transcript page was returned; retry the request")
-		return
-	}
-	if ownerFilter.Active {
+	if in.OwnerFilter.Active {
 		conditions = append(conditions, fmt.Sprintf(`t.owner_id = ANY($%d::uuid[])`, argIdx))
-		args = append(args, ownerFilter.OwnerIDs)
+		args = append(args, in.OwnerFilter.OwnerIDs)
 		argIdx++
 	}
 
@@ -2369,14 +2379,9 @@ func (h *Handler) ListTranscripts(w http.ResponseWriter, r *http.Request) {
 	// could not classify is never hidden. An explicit origin returns exactly
 	// that one class, which is how the collapsed group fetches its rows. Either
 	// way GET /api/v1/transcripts/{id} still resolves every transcript.
-	requestedOrigin, originScoped, err := parseListOriginScope(q.Get("origin"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if originScoped {
+	if in.OriginScoped {
 		conditions = append(conditions, fmt.Sprintf(`t.session_origin = $%d`, argIdx))
-		args = append(args, requestedOrigin.String())
+		args = append(args, in.RequestedOrigin.String())
 		argIdx++
 	} else {
 		conditions = append(conditions, fmt.Sprintf(`t.session_origin <> $%d`, argIdx))
@@ -2419,16 +2424,63 @@ func (h *Handler) ListTranscripts(w http.ResponseWriter, r *http.Request) {
 	// `next_items` can state the following page's group keys without a second
 	// read. The bound is 2*perPage, so a full second page still proves another
 	// page follows it.
-	scanLimit := 2 * int(perPage)
-	selectArgs := append(append([]any{}, args...), scanLimit, offset)
-	snapshot, err := h.listDiscoverySnapshot(r.Context(), discoverySnapshotRequest{
+	scanLimit := 2 * int(in.Paging.perPage)
+	selectArgs := append(append([]any{}, args...), scanLimit, in.Paging.offset)
+	return discoverySnapshotRequest{
 		countQuery:      countQuery,
 		countArgs:       args,
 		agentCountQuery: agentCountQuery,
 		agentCountArgs:  agentCountArgs,
 		selectQuery:     selectQuery,
 		selectArgs:      selectArgs,
-	})
+	}
+}
+
+func (h *Handler) ListTranscripts(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("view") == "grouped" {
+		h.listGroupedTranscripts(w, r)
+		return
+	}
+	user := GetUser(r.Context())
+	q := r.URL.Query()
+
+	paging, err := parseTranscriptListPage(q)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	page, perPage := paging.page, paging.perPage
+
+	// The owner, org, project and repo filters match only owners this viewer
+	// may see as a profile, so a filter cannot tie anonymous rows to a person,
+	// an organization, or a repository.
+	filters := listFilterRequest{OwnerName: q.Get("owner"), Org: q.Get("org")}
+	if project := q.Get("project"); project != "" {
+		filters.Project = "%" + project + "%"
+	}
+	if repo := q.Get("repo"); repo != "" {
+		filters.Repository = "%" + repo + "%"
+	}
+	ownerFilter, err := h.resolveOwnerFilter(r.Context(), user, filters)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Failed to list transcripts: the owner or organization filter could not be resolved, so no transcript page was returned; retry the request")
+		return
+	}
+
+	requestedOrigin, originScoped, err := parseListOriginScope(q.Get("origin"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	snapshot, err := h.listDiscoverySnapshot(r.Context(), buildTranscriptListQuery(transcriptListQueryInput{
+		Viewer:          user,
+		Query:           q,
+		OwnerFilter:     ownerFilter,
+		RequestedOrigin: requestedOrigin,
+		OriginScoped:    originScoped,
+		Paging:          paging,
+	}))
 	total, listed := snapshot.total, snapshot.rows
 	if err != nil {
 		// Preserve the stage-tagged snapshot error (open / count / page / scan /
@@ -2779,29 +2831,16 @@ func (h *Handler) canViewTranscript(ctx context.Context, user *AuthUser, t sqlc.
 // snapshots must distinguish failed grant reads from known nondisclosure; older
 // boolean callers still fail closed through canViewTranscript.
 func (h *Handler) transcriptViewAccess(ctx context.Context, user *AuthUser, t sqlc.Transcript) (bool, error) {
-	if t.Visibility == "public" {
+	if t.Visibility == dbVisibilityPublic {
 		return true, nil
 	}
 	if user != nil && t.OwnerID == user.PgID() {
 		return true, nil
 	}
-	if t.Visibility == "shared" {
-		// An approved share its contributor submitted while the collective was
-		// public, which it still is, grants every reader, signed in or not, so
-		// this runs before the anonymous refusal (migration 058).
-		open, err := h.queries.TranscriptOpenToEveryReader(ctx, t.ID)
-		if err != nil || open {
-			return open, err
-		}
-		if user != nil {
-			shares, err := h.queries.ListApprovedTranscriptShareGroups(ctx, t.ID)
-			if err != nil {
-				return false, err
-			}
-			allowed, err := h.canReadTranscriptGroups(ctx, user, shares)
-			if err != nil || allowed {
-				return allowed, err
-			}
+	if t.Visibility == dbVisibilityShared {
+		allowed, err := h.sharedTranscriptReadable(ctx, user, t)
+		if err != nil || allowed {
+			return allowed, err
 		}
 	}
 	if user == nil {
@@ -2820,6 +2859,31 @@ func (h *Handler) transcriptViewAccess(ctx context.Context, user *AuthUser, t sq
 		}
 	}
 	return false, nil
+}
+
+// sharedTranscriptReadable asks the read rule of one approved share
+// (ActionReadShare) for a shared transcript, in at most two queries whatever
+// the number of collectives. First the facts of each approved share, read
+// with no membership: a share that opens to every reader grants without any
+// membership read, so a failed membership read cannot refuse it. Then, only
+// for a signed-in viewer and only when every share refused, the viewer's own
+// roles. Keep the two reads separate and in this order.
+func (h *Handler) sharedTranscriptReadable(ctx context.Context, user *AuthUser, t sqlc.Transcript) (bool, error) {
+	facts, err := h.transcriptShareReadFacts(ctx, t.ID)
+	if err != nil {
+		return false, err
+	}
+	if shareFactsOpenWithoutMembership(user != nil, t.Visibility, facts) {
+		return true, nil
+	}
+	if user == nil || len(facts) == 0 {
+		return false, nil
+	}
+	roles, err := h.viewerCollectiveRoles(ctx, shareFactGroups(facts), user.PgID())
+	if err != nil {
+		return false, err
+	}
+	return shareFactsOpenForRoles(t.Visibility, facts, roles), nil
 }
 
 // persistCommits replaces a transcript's stored git commits with the payload's

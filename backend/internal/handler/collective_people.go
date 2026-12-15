@@ -26,7 +26,8 @@ type collectivePeople struct {
 // not discoverable unless the viewer owns the collective or is that person,
 // and join requests are read for an owner only. publicGrantOnly counts a
 // contributor's transcripts the way the collective's list shows them to a viewer
-// who reads it only through its public policy (readsOnlyThroughPublicGrant).
+// who reads the page only through its public setting (the OnlyThroughPublicSetting
+// answer of the page decision).
 func (h *Handler) collectivePeopleFor(ctx context.Context, viewer *AuthUser, groupID pgtype.UUID, viewerIsOwner, publicGrantOnly bool) (collectivePeople, error) {
 	people := collectivePeople{Members: []schema.VillageCollectiveMember{}, Contributors: []schema.VillageCollectiveContributor{}}
 	members, err := h.queries.ListGroupMembers(ctx, sqlc.ListGroupMembersParams{GroupID: groupID, ViewerIsOwner: viewerIsOwner, ViewerID: viewerID(viewer)})
