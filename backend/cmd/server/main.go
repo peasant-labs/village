@@ -264,7 +264,7 @@ func withTranscriptStorage(cfg *config.Config, keyring *config.TranscriptKeyring
 
 func serve(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, blobs storage.TranscriptBlobStore, titles *redact.TitlePipeline) error {
 	routes, drain := router.NewWithDrain(cfg, pool, blobs, titles)
-	srv := &http.Server{Addr: ":" + cfg.Port, Handler: routes, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	srv := &http.Server{Addr: ":" + cfg.Port, Handler: routes, ReadHeaderTimeout: router.ReadHeaderTimeout, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.ListenAndServe() }()
 	signals := make(chan os.Signal, 1)

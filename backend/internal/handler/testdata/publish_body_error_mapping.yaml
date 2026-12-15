@@ -1,0 +1,64 @@
+# Error mapping for the publish request body.
+#
+# Each case feeds the real PublishTranscript handler a multipart request whose
+# body reader fails with the named error. The handler must map an oversized body
+# to 413, a read timeout to 408 with an accurate message, and only a genuinely
+# malformed multipart body to 400 "Invalid multipart form".
+required_names:
+  - idle_read_timeout
+  - overall_read_timeout
+  - wrapped_network_timeout
+  - max_bytes_error
+  - wrapped_max_bytes_error
+  - malformed_multipart
+  - truncated_body
+
+cases:
+  - name: idle_read_timeout
+    kind: idle_read_timeout
+    status: 408
+    want_error_contains:
+      - "stalled past the 30s read idle deadline"
+      - "no transcript was written"
+    why: a body read that times out with the idle deadline already passed maps to 408, never a malformed-form 400.
+  - name: overall_read_timeout
+    kind: overall_read_timeout
+    status: 408
+    want_error_contains:
+      - "maximum upload duration"
+      - "1 Mbit/s"
+      - "no transcript was written"
+    why: a body read cut off by the overall duration budget maps to 408 and names the supported rate and total budget.
+  - name: wrapped_network_timeout
+    kind: wrapped_network_timeout
+    status: 408
+    want_error_contains:
+      - "timed out while reading the request body"
+      - "no transcript was written"
+    why: a timeout error wrapped by another reader or parser still maps to 408 rather than being blamed on the multipart form.
+  - name: max_bytes_error
+    kind: max_bytes_error
+    status: 413
+    want_error_contains:
+      - "Request body too large"
+      - "268435456-byte limit"
+    why: an *http.MaxBytesError maps to 413 with the publish request cap, not a malformed-form 400.
+  - name: wrapped_max_bytes_error
+    kind: wrapped_max_bytes_error
+    status: 413
+    want_error_contains:
+      - "Request body too large"
+      - "268435456-byte limit"
+    why: an *http.MaxBytesError wrapped by the parser still maps to 413.
+  - name: malformed_multipart
+    kind: malformed_multipart
+    status: 400
+    want_error_contains:
+      - "Invalid multipart form"
+    why: a genuinely malformed multipart body keeps the 400 refusal.
+  - name: truncated_body
+    kind: truncated_body
+    status: 400
+    want_error_contains:
+      - "Invalid multipart form"
+    why: an unexpected EOF from the multipart parser is a malformed body, not a timeout or size refusal.
