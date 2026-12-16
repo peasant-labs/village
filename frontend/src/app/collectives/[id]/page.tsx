@@ -14,8 +14,10 @@ import { useGroup, useGroupTranscripts, useJoinGroup, useMyGroupShares, useRemov
 import { usePendingShares } from "@/lib/queries/groupReview";
 import { githubInstallURL } from "@/lib/githubInstall";
 import { isApiErrorStatus } from "@/lib/api";
-import { loginHref } from "@/lib/signIn";
+import { isCollectiveId, loginHref } from "@/lib/signIn";
 import { useAuth } from "@/providers/AuthProvider";
+import { PublicReadEmpty, PublicReadTestId, readsPublicly } from "@/components/collective/publicReadNotice";
+import { useDeclareSignedOutReadable } from "@/components/shell/signedOutDeclaration";
 import {
   collectiveMembers,
   collectiveStats,
@@ -74,7 +76,10 @@ export default function GroupDetailPage({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { user, isLoading: authLoading } = useAuth();
-  const collective = useGroup(id);
+  // An id that is not a collective id is never put into an API path (an
+  // encoded slash would read another route): it is not found, with no request.
+  const validId = isCollectiveId(id);
+  const collective = useGroup(id, { enabled: validId });
   const { data } = collective;
 
   const role = data?.your_role ?? "";
@@ -134,6 +139,24 @@ export default function GroupDetailPage({
   // the heading reads the same before and after the read lands.
   const knownName = useKnownCollectiveName(id);
 
+  // Signed out, this page decides whether the visitor may stay: the API's
+  // `can_read` answer to an anonymous read is the decision (a public
+  // collective). A missing collective or a failed read sends them to sign
+  // in; nothing is said while the session or the read is still pending.
+  const signedOutAnswer =
+    authLoading || user
+      ? null
+      : !validId
+        ? false
+        : collective.isPending
+          ? null
+          : collective.isSuccess
+            ? data?.can_read === true
+            : false;
+  useDeclareSignedOutReadable(signedOutAnswer);
+
+  if (!validId) return <CollectiveNotFound />;
+
   // Pending covers the wait for the session too: the read is not sent until the
   // viewer is known, and "not found" must never show before it has answered.
   if (collective.isPending) return <CollectiveSkeleton crumb={[CRUMB_ROOT]} title={knownName} />;
@@ -183,13 +206,17 @@ export default function GroupDetailPage({
     linkedOrg,
     role,
     canRead,
+    signedIn: !!user,
   };
 
   const joinable = group.acceptance_mode !== VillageCollectiveAcceptanceMode.Curated;
   const canJoin = !!user && role === "" && joinable;
   // Somebody reading without an account is asked to sign in where joining
-  // would need one, and comes back here afterwards.
-  const signInHere = loginHref(pathname);
+  // would need one, and comes back here afterwards, to the same tab: the
+  // query goes with the path, and `loginHref` keeps it only when it is a path
+  // of this app.
+  const query = searchParams.toString();
+  const signInHere = loginHref(query ? `${pathname}?${query}` : pathname);
   const offerSignIn = !authLoading && !user;
 
   const handleJoin = () => {
@@ -294,6 +321,16 @@ export default function GroupDetailPage({
     <div className="on-section on-cpanel">
       {!canRead ? (
         restricted
+      ) : total === 0 && !isMember && readsPublicly(group.data_access) ? (
+        // The server sent no row. The words restate its rule as conditions;
+        // whether a row is open is the server's answer, not the page's.
+        <OnEmpty
+          icon={<FileStack />}
+          title={PublicReadEmpty.Title.wire}
+          body={PublicReadEmpty.Body.wire}
+          headingLevel={3}
+          testId={PublicReadTestId.CollectiveEmpty.wire}
+        />
       ) : total === 0 ? (
         <OnEmpty
           icon={<FileStack />}
@@ -354,7 +391,7 @@ export default function GroupDetailPage({
           ),
         };
       case "repositories":
-        return { id: def.id, label: def.label, panel: <CollectiveRepositories github={github} onResult={setNotice} /> };
+        return { id: def.id, label: def.label, panel: <CollectiveRepositories github={github} canReadLinks={isMember} onResult={setNotice} /> };
       case "stats":
         return {
           id: def.id,

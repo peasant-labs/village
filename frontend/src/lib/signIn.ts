@@ -35,8 +35,8 @@ export const PROVIDER_PARAM = "provider";
  * The pages served to somebody without a session: the steps of signing in, the
  * privacy notice the log-in popup links to, and the one-click unsubscribe an
  * invitation email links to. The development-only routes are left alone too; a
- * production build answers them 404. A transcript page decides for itself
- * (`isTranscriptPage`). Every other page sends a signed-out visitor to the
+ * production build answers them 404. A transcript page and a collective page
+ * decide for themselves (`pageDecidesSignedOut`). Every other page sends a signed-out visitor to the
  * marketing site's log-in popup.
  */
 const OPEN_SIGNED_OUT = new Set(["/auth/callback", SIGN_IN_START_PATH, "/privacy", "/email/unsubscribe"]);
@@ -55,6 +55,37 @@ export function isOpenSignedOut(pathname: string): boolean {
  */
 export function isTranscriptPage(pathname: string): boolean {
   return /^\/transcripts\/[^/]+$/.test(pathname.replace(/\/+$/, ""));
+}
+
+/**
+ * Whether a collective id has the form the API's route parses: a UUID in its
+ * 36-character form, in either case. Anything else (an encoded slash, a dot
+ * segment, a word) is never put into an API path: the page answers "not
+ * found" without a request, and a signed-out visitor is sent to sign in.
+ */
+export function isCollectiveId(id: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+}
+
+/**
+ * Whether a page is a collective (`/collectives/<id>`, one segment that is a
+ * collective id; never its settings or other subpages). The API's `can_read`
+ * answer to an anonymous read decides it: a public collective opens signed
+ * out, and anything else (not readable, missing, an API failure) is sent to
+ * sign in.
+ */
+export function isCollectivePage(pathname: string): boolean {
+  const match = /^\/collectives\/([^/]+)$/.exec(pathname.replace(/\/+$/, ""));
+  return match !== null && isCollectiveId(match[1]);
+}
+
+/**
+ * Whether a page decides for itself whether a visitor without a session may
+ * stay on it. The app frame takes the page's word for it
+ * (`useDeclareSignedOutReadable`).
+ */
+export function pageDecidesSignedOut(pathname: string): boolean {
+  return isTranscriptPage(pathname) || isCollectivePage(pathname);
 }
 
 /**

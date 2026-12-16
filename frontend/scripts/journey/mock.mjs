@@ -22,6 +22,10 @@
  *                          wait for their approval (lib/collective-fixtures.mjs)
  *   signed-out-public-collective - signed out, and the collective the viewer has
  *                          not joined is public, so it reads with no account
+ *   signed-out-public-collective-paged - as signed-out-public-collective, but the
+ *                          server's total is larger than the rows it sends
+ *   signed-out-public-collective-empty - as signed-out-public-collective, but the
+ *                          server's answer holds no row the reader can open
  *   positioned           - `/schema/version` advertises positioned reads, and the
  *                          positioned transcripts (lib/positioned-transcript-fixtures.mjs)
  *                          answer them; the curated collective's review queue lists
@@ -180,7 +184,7 @@ const server = createServer(async (req, res) => {
     }
   }
 
-  if ((scenario === 'signed-out' || scenario === 'signed-out-public-collective') && req.method === 'GET' && path === '/auth/me') {
+  if ((scenario === 'signed-out' || scenario === 'signed-out-public-collective' || scenario === 'signed-out-public-collective-empty' || scenario === 'signed-out-public-collective-paged') && req.method === 'GET' && path === '/auth/me') {
     return send(res, 401, { error: 'not signed in' })
   }
 

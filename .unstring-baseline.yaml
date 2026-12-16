@@ -801,7 +801,6 @@ rules:
     frontend/src/components/collective/ProfileCollectives.tsx: 2
     frontend/src/components/collective/ShareEventLog.tsx: 3
     frontend/src/components/collective/page/CollectiveMembers.tsx: 1
-    frontend/src/components/collective/page/CollectiveRepositories.tsx: 1
     frontend/src/components/collective/page/CollectiveTranscriptsTable.tsx: 1
     frontend/src/components/collective/page/CollectiveWaiting.tsx: 1
     frontend/src/components/collective/settings/SettingsSections.tsx: 5
@@ -844,7 +843,7 @@ rules:
     frontend/src/app/discover/discover.test.tsx: 3
     frontend/src/app/sessionPageOrchestration.test.tsx: 8
     frontend/src/collectiveInviteSearch.test.tsx: 1
-    frontend/src/collectivePage.test.tsx: 5
+    frontend/src/collectivePage.test.tsx: 4
     frontend/src/collectiveSettings.test.tsx: 1
     frontend/src/components/contribute/TranscriptPreview.test.tsx: 6
     frontend/src/components/transcript/ScopedHelperGroups.test.tsx: 2

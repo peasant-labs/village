@@ -9,7 +9,7 @@ import OnlineSidebar from "@/components/shell/OnlineSidebar";
 import PublicTopBar from "@/components/shell/PublicTopBar";
 import { AppFrameTestId } from "@/components/shell/shellNames";
 import { SignedOutDeclarationContext, type SignedOutDeclaration } from "@/components/shell/signedOutDeclaration";
-import { LOGIN_PATH, SIGN_IN_START_PATH, isOpenSignedOut, isTranscriptPage, returnAddressFor } from "@/lib/signIn";
+import { LOGIN_PATH, SIGN_IN_START_PATH, isOpenSignedOut, isTranscriptPage, pageDecidesSignedOut, returnAddressFor } from "@/lib/signIn";
 import { MARKETING_URL, leaveForSignIn, reloadPage } from "@/lib/marketing";
 import { clearAuthTokenCookie, hasAuthTokenCookie } from "@/lib/api";
 
@@ -30,7 +30,8 @@ const BARE = new Set([LOGIN_PATH, SIGN_IN_START_PATH, "/auth/callback"]);
  * steps in no chrome at all. `/login` hands the visitor over itself, with the
  * address it was asked to return to.
  *
- * A transcript page decides for itself on the server, and tells this frame
+ * A transcript page decides for itself on the server, and a collective page
+ * from the API's `can_read` answer; each tells this frame
  * (`useDeclareSignedOutReadable`). One the API lets anybody read is drawn for a
  * signed-out visitor in the public bar, with its way to sign in; any other is
  * left for sign-in like every other page. Until the page has said which, the
@@ -39,10 +40,12 @@ const BARE = new Set([LOGIN_PATH, SIGN_IN_START_PATH, "/auth/callback"]);
  * stale session cookie or an older browser.
  *
  * A stale session cookie hid the visitor from that decision: the server
- * served the page to the cookie without reading the transcript. So on a
- * transcript page, once the session read answers 401, the frame drops the
- * cookie and loads the page again, and the server decides as for anybody
- * signed out: a public transcript opens, anything else is sent to sign in.
+ * served the page to the cookie without reading the transcript or the
+ * collective. So on a transcript page or a collective page, once the session
+ * read answers 401, the frame drops the cookie and loads the page again, and
+ * the page is decided as for anybody signed out: a public transcript or a
+ * collective the API lets anybody read opens, anything else is sent to sign
+ * in.
  * The reload happens only once the cookie is gone, so it cannot repeat.
  */
 export default function AppFrame({ children }: { children: ReactNode }) {
@@ -61,7 +64,7 @@ export default function AppFrame({ children }: { children: ReactNode }) {
   // it was made on: forgetting it as the page unmounts would bring the page
   // back to say it again.
   const [declared, setDeclared] = useState<SignedOutDeclaration | null>(null);
-  const pageDecides = isTranscriptPage(pathname);
+  const pageDecides = pageDecidesSignedOut(pathname);
   const pageAnswer = pageDecides && declared?.pathname === pathname ? declared.readable : null;
   const leaving =
     !isLoading &&
@@ -103,8 +106,9 @@ export default function AppFrame({ children }: { children: ReactNode }) {
   }
 
   // Only the transcript viewer scrolls inside itself, so only it binds the
-  // shell to the viewport. Every other page scrolls in a normal main.
-  const boundsToViewport = pageDecides;
+  // shell to the viewport. A collective page decides its signed-out answer but
+  // scrolls in a normal main, signed in or not.
+  const boundsToViewport = isTranscriptPage(pathname);
   const page = (
     <SignedOutDeclarationContext.Provider value={setDeclared}>{children}</SignedOutDeclarationContext.Provider>
   );

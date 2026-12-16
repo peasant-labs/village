@@ -43,7 +43,7 @@ const content = fixtures.content;
 
 installHomeRouteTeardown();
 
-const GROUP_ID = "acme-platform";
+const GROUP_ID = "0c0c0000-0000-4000-8000-000000000104";
 const TRANSCRIPT_ID = "transcript-flaky-ingest";
 // Midday, so the formatted day is the same in every timezone the suite runs in.
 const WHEN = "2026-01-02T12:00:00.000Z";
