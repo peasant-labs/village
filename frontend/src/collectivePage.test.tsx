@@ -4,6 +4,7 @@ import { pullRequestCells } from "@/lib/adapters/collective";
 import type { GroupTranscript } from "@/lib/types";
 import { pushedRoutes } from "@/test/nextNavigationMock";
 import { PublicReadEmpty, PublicReadTestId } from "@/components/collective/publicReadNotice";
+import { RoleChipLabel } from "@/lib/collectivePolicyLabel";
 import { CollectiveRepositoriesLabel, CollectiveRepositoriesTestId } from "@/components/collective/page/collectiveRepositoriesLabel";
 import { leaveForSignIn } from "@/lib/marketing";
 import { AppFrameTestId, PublicTopBarLabel } from "@/components/shell/shellNames";
@@ -113,6 +114,14 @@ describe("the collective page read by a visitor the API answers for", () => {
     }
     if (c.expectEmpty !== null) {
       expect(await screen.findByRole("heading", { name: c.expectEmpty }), c.why).toBeInTheDocument();
+    }
+    if (c.signedIn && c.role === "" && readable) {
+      // A signed-in non-member: the chip names the missing membership, and the
+      // repositories tab says who sees the links.
+      expect(policyChips()["your role"], c.why).toBe(RoleChipLabel.NotMember.wire);
+      const repositories = openTab("repositories");
+      expect(within(repositories).getByTestId(CollectiveRepositoriesTestId.MembersOnly.wire), c.why).toBeInTheDocument();
+      openTab("transcripts");
     }
     if (c.expectPublicEmpty) {
       expect(screen.getByTestId(PublicReadTestId.CollectiveEmpty.wire)).toHaveTextContent(PublicReadEmpty.Body.wire);

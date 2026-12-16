@@ -161,6 +161,7 @@ const REQUIRED_SIGNED_OUT_CASES = [
   "a-missing-collective-is-not-declared-readable-signed-out",
   "a-signed-out-reader-of-a-public-collective-with-no-open-row-sees-it-empty",
   "a-member-of-a-public-collective-with-no-row-sees-the-ordinary-empty-state",
+  "a-signed-in-non-member-of-a-public-collective-with-no-open-row-sees-it-empty",
   "a-non-member-under-a-members-only-setting-never-sees-the-public-empty-state",
   "a-failed-read-sends-a-signed-out-visitor-to-sign-in",
   "a-malformed-answer-sends-a-signed-out-visitor-to-sign-in",

@@ -520,6 +520,26 @@ signedOutCases:
     sendsRows: false
     expectEmpty: no transcripts yet
     expectPublicEmpty: false
+  - name: a-signed-in-non-member-of-a-public-collective-with-no-open-row-sees-it-empty
+    why: >-
+      a signed-in person who has not joined reads a public collective only
+      through the public grant, as a visitor with no session does; with no row
+      sent they get the same empty state that restates the rule, the role chip
+      says they are not a member, and the repositories tab says who sees links.
+    signedIn: true
+    role: ""
+    group: { acceptance_mode: open, data_access: public }
+    canRead: true
+    readStatus: 200
+    malformedBody: false
+    serverTotal: null
+    search: ""
+    expectDeclared: null
+    expectRowLinks: 0
+    expectRestricted: null
+    sendsRows: false
+    expectEmpty: nothing open to read yet
+    expectPublicEmpty: true
   - name: a-non-member-under-a-members-only-setting-never-sees-the-public-empty-state
     why: >-
       the words of the public read rule restate the public setting; under a
