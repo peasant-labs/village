@@ -65,7 +65,11 @@ export function useVisibleGroups() {
   });
 }
 
-export function useGroup(id: string) {
+/**
+ * Reads one collective. `enabled: false` keeps the read from being sent, for
+ * a page that refuses the id before any request.
+ */
+export function useGroup(id: string, { enabled = true }: { enabled?: boolean } = {}) {
   const { viewer, version, isLoading, read } = useCollectiveReadBinding();
   return useQuery({
     queryKey: ["group", id, "flat", viewer, version],
@@ -81,7 +85,7 @@ export function useGroup(id: string) {
         your_role: string;
         pending_members?: GroupMember[];
       }>(`/collectives/${id}`, signal),
-    enabled: !isLoading && !!id,
+    enabled: enabled && !isLoading && !!id,
   });
 }
 

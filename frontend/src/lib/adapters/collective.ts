@@ -9,7 +9,7 @@
  * nothing: if the server's rule changes, this copy is what has to move with it.
  */
 import type { ComponentProps } from "react";
-import { ReadChoiceLabel } from "@/lib/collectivePolicyLabel";
+import { ReadChoiceLabel, RoleChipLabel } from "@/lib/collectivePolicyLabel";
 import {
   zVillageUpdateGroupRequest,
   type VillageAvailableRepository,
@@ -149,6 +149,8 @@ export interface PolicyInput {
   linkedOrg: string | null;
   role: string;
   canRead: boolean;
+  /** Whether the viewer has a session. */
+  signedIn: boolean;
 }
 
 /**
@@ -183,7 +185,7 @@ export function whoCanPublishText({ acceptanceMode, linkedOrg, role }: PolicyInp
 }
 
 /** The caller's role in words (`your_role`, and `can_read` for a contributor). */
-export function yourRoleText({ role, canRead, acceptanceMode }: PolicyInput): string {
+export function yourRoleText({ role, canRead, acceptanceMode, signedIn }: PolicyInput): string {
   switch (role) {
     case "owner":
       return "you are the owner";
@@ -194,7 +196,8 @@ export function yourRoleText({ role, canRead, acceptanceMode }: PolicyInput): st
     case "pending":
       return "your request is waiting for the owner";
     default:
-      return acceptanceMode === "curated" ? "the owner invites members" : "you are not a member";
+      if (!signedIn) return RoleChipLabel.NotSignedIn.wire;
+      return acceptanceMode === "curated" ? "the owner invites members" : RoleChipLabel.NotMember.wire;
   }
 }
 

@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { isMemberRole } from "@/lib/adapters/collective";
 import { resolve } from "node:path";
 import { parse } from "yaml";
 import type { VillageCollectiveSearchResult } from "@peasant-labs/schema";
@@ -32,8 +33,14 @@ export interface PageCaseExpect {
   /** The tabs offered, in order, by label. */
   tabs: string[];
   transcriptRows: number;
-  /** The repositories tab's github org line. */
-  orgLine: string;
+  /** The repositories tab's github org line, or null when none is drawn. */
+  orgLine: string | null;
+  /**
+   * Whether the repositories tab says linked repositories are visible to
+   * members: for a viewer the page does not read the links for, in place of
+   * any claim about what is linked.
+   */
+  repositoriesMembersOnly: boolean;
   manage: boolean;
   /** The members tab's summary, or null when the owner keeps the list private. */
   memberBreakdown: string | null;
@@ -90,9 +97,18 @@ export interface SignedOutCase {
   name: string;
   why: string;
   signedIn: boolean;
+  /** The viewer's role, as the server answers it (`your_role`); "" for none. */
+  role: string;
   group: { acceptance_mode: string; data_access: string };
   canRead: boolean;
-  readStatus: 200 | 404;
+  /** How the API answers the read: 200, 404 for a missing collective, 500 for a failure. */
+  readStatus: 200 | 404 | 500;
+  /** Whether the 200 body is not JSON: a malformed answer. */
+  malformedBody: boolean;
+  /** The server's `total_transcripts` when it differs from the rows it sends; null when it equals them. */
+  serverTotal: number | null;
+  /** The query the visitor arrived with, which the sign-in link must keep. */
+  search: string;
   expectDeclared: boolean | null;
   expectRowLinks: number;
   expectRestricted: string | null;
@@ -104,6 +120,8 @@ export interface SignedOutCase {
   sendsRows: boolean;
   /** The empty state's heading the page draws, or null when it draws none. */
   expectEmpty: string | null;
+  /** Whether that empty state is the public-read one (its rule restated), not the ordinary one. */
+  expectPublicEmpty: boolean;
 }
 
 export interface CollectivePageFixtures {
@@ -133,6 +151,7 @@ const REQUIRED_PAGE_CASES = [
   "a-non-member-of-an-open-collective-can-join",
   "a-non-member-of-a-curated-collective-is-offered-no-join",
   "a-signed-out-reader-of-a-public-collective-reads-and-is-asked-to-sign-in-to-join",
+  "a-signed-in-non-member-of-a-public-collective-is-told-links-are-for-members",
   "a-member-of-a-collective-with-a-private-member-list-sees-no-members",
 ];
 
@@ -141,6 +160,11 @@ const REQUIRED_SIGNED_OUT_CASES = [
   "a-signed-out-reader-of-a-members-collective-is-not-declared-readable",
   "a-missing-collective-is-not-declared-readable-signed-out",
   "a-signed-out-reader-of-a-public-collective-with-no-open-row-sees-it-empty",
+  "a-member-of-a-public-collective-with-no-row-sees-the-ordinary-empty-state",
+  "a-non-member-under-a-members-only-setting-never-sees-the-public-empty-state",
+  "a-failed-read-sends-a-signed-out-visitor-to-sign-in",
+  "a-malformed-answer-sends-a-signed-out-visitor-to-sign-in",
+  "the-transcripts-count-is-the-servers-total-not-the-rows",
   "a-signed-in-non-member-of-a-members-collective-is-shown-no-transcripts",
 ];
 
@@ -199,7 +223,7 @@ export function loadCollectivePageFixtures(): CollectivePageFixtures {
     assertExactKeys(c.group, ["acceptance_mode", "data_access", "linked_github_org", "display_members"], `case ${c.name} group`);
     assertExactKeys(
       c.expect,
-      ["whoCanPublish", "whoCanRead", "yourRole", "actions", "overflow", "tabs", "transcriptRows", "orgLine", "manage", "memberBreakdown", "memberCount"],
+      ["whoCanPublish", "whoCanRead", "yourRole", "actions", "overflow", "tabs", "transcriptRows", "orgLine", "repositoriesMembersOnly", "manage", "memberBreakdown", "memberCount"],
       `case ${c.name} expect`,
     );
     if (!c.why?.trim()) fail(`case "${c.name}"`, "states no reason it exists");
@@ -212,6 +236,9 @@ export function loadCollectivePageFixtures(): CollectivePageFixtures {
     if (c.expect.actions.includes("settings") !== owner) fail(`case "${c.name}"`, "expects settings for a viewer who is not the owner, or none for the owner");
     if (c.expect.actions.includes("sign in to join") !== (!c.signedIn && !curated)) {
       fail(`case "${c.name}"`, "offers a sign-in to join where joining needs no account, or withholds it where it does");
+    }
+    if (c.expect.repositoriesMembersOnly !== !isMemberRole(c.role)) {
+      fail(`case "${c.name}"`, "expects the members-only repositories note for a member, or none for a viewer the page reads no links for");
     }
     if (c.expect.manage && !(owner && c.group.linked_github_org)) {
       fail(`case "${c.name}"`, "expects manage without an owner and a linked org");
@@ -230,19 +257,26 @@ export function loadCollectivePageFixtures(): CollectivePageFixtures {
   for (const c of signedOutCases) {
     assertExactKeys(
       c,
-      ["name", "why", "signedIn", "group", "canRead", "readStatus", "expectDeclared", "expectRowLinks", "expectRestricted", "sendsRows", "expectEmpty"],
+      ["name", "why", "signedIn", "role", "group", "canRead", "readStatus", "malformedBody", "serverTotal", "search", "expectDeclared", "expectRowLinks", "expectRestricted", "sendsRows", "expectEmpty", "expectPublicEmpty"],
       `signed-out case ${c.name}`,
     );
     assertExactKeys(c.group, ["acceptance_mode", "data_access"], `signed-out case ${c.name} group`);
     if (!c.why?.trim()) fail(`signed-out case "${c.name}"`, "states no reason it exists");
-    if (c.readStatus !== 200 && c.readStatus !== 404) fail(`signed-out case "${c.name}"`, `answers ${c.readStatus}, not 200 or 404`);
+    if (c.readStatus !== 200 && c.readStatus !== 404 && c.readStatus !== 500) fail(`signed-out case "${c.name}"`, `answers ${c.readStatus}, not 200, 404 or 500`);
+    if (c.malformedBody && c.readStatus !== 200) fail(`signed-out case "${c.name}"`, "sends a malformed body with a status other than 200");
+    if (!ROLES.has(c.role)) fail(`signed-out case "${c.name}"`, `names an unknown role "${c.role}"`);
+    if (!c.signedIn && c.role !== "") fail(`signed-out case "${c.name}"`, "gives a role to somebody who is not signed in");
+    if (c.search !== "" && !c.search.startsWith("?")) fail(`signed-out case "${c.name}"`, `names a search "${c.search}" that does not start with ?`);
+    if (c.expectPublicEmpty && c.expectEmpty === null) fail(`signed-out case "${c.name}"`, "expects the public empty state with no heading");
     // The page takes the API's word: it declares readable exactly when the
     // read succeeded with can_read, and draws rows only then.
-    const readable = c.readStatus === 200 && c.canRead;
+    const readable = c.readStatus === 200 && !c.malformedBody && c.canRead;
     if (c.signedIn ? c.expectDeclared !== null : c.expectDeclared !== readable) fail(`signed-out case "${c.name}"`, "expects a declaration the API's answer does not give");
     if (!readable && c.expectRowLinks !== 0) fail(`signed-out case "${c.name}"`, "expects rows the API does not let the visitor read");
     if (typeof c.sendsRows !== "boolean") fail(`signed-out case "${c.name}"`, `names sendsRows ${String(c.sendsRows)}, not true or false`);
     if (!c.sendsRows && c.expectRowLinks !== 0) fail(`signed-out case "${c.name}"`, "expects rows the API's answer does not hold");
+    // The server sends no row to a reader it refuses, so a refused case sends none.
+    if (!readable && c.sendsRows) fail(`signed-out case "${c.name}"`, "sends rows in an answer that does not let the reader read");
   }
 
   const tabCases = root.tabCases as TabCase[];
@@ -350,13 +384,18 @@ export function loadCollectivePageFixtures(): CollectivePageFixtures {
       ...baseWorld(),
       viewer: c.signedIn ? viewer : null,
       group: makeGroup({ id: collective.id, name: collective.name, description: collective.description, ...c.group } as never),
-      role: "",
+      role: c.role,
       canRead: c.canRead,
       transcripts: c.sendsRows ? baseWorld().transcripts : [],
+      ...(c.serverTotal === null ? {} : { totalTranscripts: c.serverTotal }),
       failures:
         c.readStatus === 404
           ? [{ method: "GET", path: `/collectives/${collective.id}`, status: 404, error: "collective not found" }]
-          : [],
+          : c.readStatus === 500
+            ? [{ method: "GET", path: `/collectives/${collective.id}`, status: 500, error: "internal error" }]
+            : c.malformedBody
+              ? [{ method: "GET", path: `/collectives/${collective.id}`, status: 200, error: "", rawBody: "<html>not the collective</html>" }]
+              : [],
     }),
     tabWorld: (c) => ({
       ...baseWorld(),

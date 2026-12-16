@@ -63,7 +63,7 @@ proxyCases:
       only the collective page can tell a public collective from
       one that is not (the API's can_read), so it reads the collective and
       decides itself; one it refuses sends the visitor to sign in from there.
-    path: /collectives/abc
+    path: /collectives/c011ec71-0000-4000-8000-000000000003
     cookie: null
     fetchDest: document
     expect: { status: null, location: null }
@@ -71,16 +71,38 @@ proxyCases:
     why: >-
       the proxy and the app frame share one collective-page rule, which ignores
       a trailing slash, so both treat the link the same way.
-    path: /collectives/abc/
+    path: /collectives/c011ec71-0000-4000-8000-000000000003/
     cookie: null
     fetchDest: document
     expect: { status: null, location: null }
   - name: a-crawler-on-a-collective-link-is-left-to-its-page
     why: a client that sends no Sec-Fetch-Dest is served the collective page too, which decides itself.
-    path: /collectives/abc
+    path: /collectives/c011ec71-0000-4000-8000-000000000003
     cookie: null
     fetchDest: null
     expect: { status: null, location: null }
+  - name: an-uppercase-collective-id-is-left-to-its-page
+    why: the API parses a collective id in either case, so the page reads it and decides itself.
+    path: /collectives/C011EC71-0000-4000-8000-000000000003
+    cookie: null
+    fetchDest: document
+    expect: { status: null, location: null }
+  - name: a-collective-link-with-an-encoded-slash-stays-behind-sign-in
+    why: >-
+      an encoded slash is not a collective id, so the link is never left to
+      the page, which would put it into an API path.
+    path: /collectives/c011ec71-0000-4000-8000-000000000003%2F..%2Fsettings
+    cookie: null
+    fetchDest: document
+    expect: { status: 307, location: "https://peasantlabs.org/?login&next=%2Fcollectives%2Fc011ec71-0000-4000-8000-000000000003%252F..%252Fsettings" }
+  - name: a-collective-link-of-encoded-dot-segments-stays-behind-sign-in
+    why: >-
+      encoded dot segments are folded by URL parsing to the root, which is not
+      a collective page, so the visitor goes to sign in with no return path.
+    path: /collectives/%2E%2E
+    cookie: null
+    fetchDest: document
+    expect: { status: 307, location: "https://peasantlabs.org/?login" }
   - name: the-collectives-list-stays-behind-sign-in
     why: the list of collectives names no collective, so it stays behind sign-in.
     path: /collectives

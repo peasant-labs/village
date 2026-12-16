@@ -40,10 +40,12 @@ const BARE = new Set([LOGIN_PATH, SIGN_IN_START_PATH, "/auth/callback"]);
  * stale session cookie or an older browser.
  *
  * A stale session cookie hid the visitor from that decision: the server
- * served the page to the cookie without reading the transcript. So on a
- * transcript page, once the session read answers 401, the frame drops the
- * cookie and loads the page again, and the server decides as for anybody
- * signed out: a public transcript opens, anything else is sent to sign in.
+ * served the page to the cookie without reading the transcript or the
+ * collective. So on a transcript page or a collective page, once the session
+ * read answers 401, the frame drops the cookie and loads the page again, and
+ * the page is decided as for anybody signed out: a public transcript or a
+ * collective the API lets anybody read opens, anything else is sent to sign
+ * in.
  * The reload happens only once the cookie is gone, so it cannot repeat.
  */
 export default function AppFrame({ children }: { children: ReactNode }) {

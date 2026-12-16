@@ -4,12 +4,16 @@ import { pullRequestCells } from "@/lib/adapters/collective";
 import type { GroupTranscript } from "@/lib/types";
 import { pushedRoutes } from "@/test/nextNavigationMock";
 import { PublicReadEmpty, PublicReadTestId } from "@/components/collective/publicReadNotice";
-import { CollectiveHeadLabel } from "@/components/collective/page/collectiveHeadLabel";
+import { CollectiveRepositoriesLabel, CollectiveRepositoriesTestId } from "@/components/collective/page/collectiveRepositoriesLabel";
+import { leaveForSignIn } from "@/lib/marketing";
+import { AppFrameTestId, PublicTopBarLabel } from "@/components/shell/shellNames";
+import { CollectiveHeadLabel, CollectivePageTestId } from "@/components/collective/page/collectiveHeadLabel";
 import { loadCollectivePageFixtures, loadCollectiveRecoveryFixtures } from "@/test/collectivePageFixtures";
 import {
   installCollectivePagesTeardown,
   installCollectiveREST,
   mountCollectivePage,
+  mountCollectivePageInFrame,
   mountCollectivePageRecordingDeclarations,
   renderCollectivePage,
   renderCollectivesList,
@@ -68,9 +72,13 @@ describe("the collective page read by a visitor the API answers for", () => {
   it.each(fixtures.signedOutCases.map((c) => [c.name, c] as const))("%s", async (_name, c) => {
     const world = fixtures.signedOutWorld(c);
     installCollectiveREST(world);
+    window.history.replaceState(null, "", `/${c.search}`);
     const declarations = await mountCollectivePageRecordingDeclarations(world);
 
-    if (c.expectRestricted !== null) {
+    if (c.expectDeclared === null && c.expectRestricted === null) {
+      // A signed-in viewer who may read: the page draws, and declares nothing.
+      expect(await screen.findByRole("heading", { level: 1, name: world.group.name }), c.why).toBeInTheDocument();
+    } else if (c.expectRestricted !== null) {
       // A signed-in viewer is not sent anywhere: the page draws the refusal.
       expect(await screen.findByRole("heading", { name: c.expectRestricted }), c.why).toBeInTheDocument();
     } else {
@@ -91,16 +99,54 @@ describe("the collective page read by a visitor the API answers for", () => {
     );
     if (c.expectDeclared === true) {
       await waitFor(() => expect(headerActions()).toEqual(["sign in to join"]));
-      // The transcripts tab, open by default, counts exactly the rows of the
-      // server's answer.
-      const tab = screen.getByRole("tab", { selected: true });
-      expect(tab.querySelector(".on-k")?.textContent, c.why).toBe(String(world.transcripts.length));
+      // The way in comes back to this collective, query and all.
+      expect(screen.getByRole("link", { name: CollectiveHeadLabel.SignInToJoin.wire })).toHaveAttribute(
+        "href",
+        `/login?next=${encodeURIComponent(`/collectives/${world.group.id}${c.search}`)}`,
+      );
+    }
+    const readable = c.readStatus === 200 && !c.malformedBody && c.canRead;
+    if (readable) {
+      // The transcripts tab, open by default, shows the server's total.
+      const tab = await screen.findByRole("tab", { selected: true });
+      expect(tab.querySelector(".on-k")?.textContent, c.why).toBe(String(c.serverTotal ?? world.transcripts.length));
     }
     if (c.expectEmpty !== null) {
       expect(await screen.findByRole("heading", { name: c.expectEmpty }), c.why).toBeInTheDocument();
+    }
+    if (c.expectPublicEmpty) {
       expect(screen.getByTestId(PublicReadTestId.CollectiveEmpty.wire)).toHaveTextContent(PublicReadEmpty.Body.wire);
     } else {
-      expect(screen.queryByTestId(PublicReadTestId.CollectiveEmpty.wire)).toBeNull();
+      expect(screen.queryByTestId(PublicReadTestId.CollectiveEmpty.wire), c.why).toBeNull();
+    }
+  });
+});
+
+describe("the collective page inside the app frame, for a visitor with no session", () => {
+  const cases = fixtures.signedOutCases.filter((c) => !c.signedIn);
+  it.each(cases.map((c) => [c.name, c] as const))("%s", async (_name, c) => {
+    vi.mocked(leaveForSignIn).mockClear();
+    const world = fixtures.signedOutWorld(c);
+    installCollectiveREST(world);
+    window.history.replaceState(null, "", "/");
+    const frame = await mountCollectivePageInFrame(world);
+    try {
+      if (c.expectDeclared === true) {
+        // The page stays in the public bar and draws exactly the server's rows.
+        await waitFor(() => expect(screen.getByRole("link", { name: PublicTopBarLabel.SignIn.wire })).toBeInTheDocument());
+        await screen.findByRole("heading", { level: 1, name: world.group.name });
+        await waitFor(() => expect(transcriptRows(), c.why).toBe(c.expectRowLinks));
+        expect(screen.queryByTestId(AppFrameTestId.LeavingForSignIn.wire)).toBeNull();
+        expect(vi.mocked(leaveForSignIn)).not.toHaveBeenCalled();
+      } else {
+        // Sent to sign in, and no row was ever in the document.
+        await waitFor(() => expect(screen.getByTestId(AppFrameTestId.LeavingForSignIn.wire)).toBeInTheDocument());
+        await waitFor(() => expect(vi.mocked(leaveForSignIn)).toHaveBeenCalledTimes(1));
+        expect(frame.sawRow(), c.why).toBe(false);
+        expect(screen.queryByTestId(CollectivePageTestId.Page.wire)).toBeNull();
+      }
+    } finally {
+      frame.stop();
     }
   });
 });
@@ -184,7 +230,18 @@ describe("the collective page", () => {
       "pull requests linked": "7",
     });
     const repositories = openTab("repositories");
-    await waitFor(() => expect(textOf(within(repositories).getByTestId("collective-org-line").querySelector(".on-orgline-text"))).toBe(expected.orgLine));
+    if (expected.orgLine === null) {
+      expect(within(repositories).queryByTestId(CollectiveRepositoriesTestId.OrgLine.wire)).toBeNull();
+    } else {
+      await waitFor(() => expect(textOf(within(repositories).getByTestId(CollectiveRepositoriesTestId.OrgLine.wire).querySelector(".on-orgline-text"))).toBe(expected.orgLine));
+    }
+    // A viewer the page reads no links for is told who sees them, never that none are linked.
+    expect(within(repositories).queryByTestId(CollectiveRepositoriesTestId.MembersOnly.wire) !== null, pageCase.why).toBe(expected.repositoriesMembersOnly);
+    if (expected.repositoriesMembersOnly) {
+      expect(within(repositories).getByRole("heading", { name: CollectiveRepositoriesLabel.MembersOnly.wire })).toBeInTheDocument();
+      expect(textOf(repositories)).not.toContain("no repositories linked yet");
+      expect(textOf(repositories)).not.toContain("nothing linked");
+    }
     expect(within(repositories).queryByRole("searchbox", { name: "search repos" }) !== null, "manage").toBe(expected.manage);
 
     const more = screen.queryByRole("button", { name: CollectiveHeadLabel.More.wire });

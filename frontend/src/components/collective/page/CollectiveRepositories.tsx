@@ -2,21 +2,53 @@
 
 import { useState } from "react";
 import { BrandMark, RepoPicker } from "@/lib/ft-ui";
+import { OnEmpty } from "@/components/online/Page";
+import { CollectiveRepositoriesLabel, CollectiveRepositoriesTestId } from "./collectiveRepositoriesLabel";
 import type { CollectiveGithub } from "./useCollectiveGithub";
 
 /** The GitHub connection belongs beside the repositories it controls. */
-export default function CollectiveRepositories({ github, onResult }: { github: CollectiveGithub; onResult?: (result: { ok: boolean; title: string; detail: string }) => void }) {
+export default function CollectiveRepositories({
+  github,
+  canReadLinks,
+  onResult,
+}: {
+  github: CollectiveGithub;
+  /** Whether the page read the linked repositories for this viewer (a member). */
+  canReadLinks: boolean;
+  onResult?: (result: { ok: boolean; title: string; detail: string }) => void;
+}) {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string>();
   const [error, setError] = useState<string>();
   const linked = new Set(github.linkedIds);
   const repositories = github.owners.flatMap((owner) => owner.repos).filter((repo) => linked.has(repo.id));
 
+  // The links were not read for this viewer: keep the org the server sent,
+  // and say who sees the links rather than that none exist.
+  if (!canReadLinks) {
+    return (
+      <div className="on-section on-repositories">
+        {github.org ? (
+          <div className="on-row" data-testid={CollectiveRepositoriesTestId.OrgLine.wire}>
+            <BrandMark name="github" />
+            <span className="on-keep-case on-orgline-text">{github.org.login}</span>
+          </div>
+        ) : null}
+        <OnEmpty
+          icon={<BrandMark name="github" />}
+          title={CollectiveRepositoriesLabel.MembersOnly.wire}
+          headingLevel={3}
+          testId={CollectiveRepositoriesTestId.MembersOnly.wire}
+        />
+      </div>
+    );
+  }
+
   if (!github.configured) return <p className="on-muted">github connection isn&apos;t set up on this server.</p>;
 
   return (
     <div className="on-section on-repositories">
-      <div className="on-row" data-testid="collective-org-line">
+      <div className="on-row" data-testid={CollectiveRepositoriesTestId.OrgLine.wire}>
         <BrandMark name="github" />
         <span className="on-keep-case on-orgline-text">{github.org ? (typeof github.org.total === "number" ? `${github.org.login}: ${github.org.linked ?? 0} of ${github.org.total} repos linked` : github.org.login) : "nothing linked"}</span>
       </div>

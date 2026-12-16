@@ -309,7 +309,7 @@ export function GithubSection({
       </Panel>
     );
   }
-  if (onManage) return <div data-testid="settings-github"><CollectiveRepositories github={github} /></div>;
+  if (onManage) return <div data-testid="settings-github"><CollectiveRepositories github={github} canReadLinks /></div>;
   const org = github.org;
   return (
     <Panel testId="settings-github">
