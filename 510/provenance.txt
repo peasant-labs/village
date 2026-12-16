@@ -1,0 +1,2 @@
+Screenshots for peasant-labs/village#510 (signed-out page of a public collective).
+Mounted production build (next build, next start) of branch village-510--feat--signed-out-public-collective-page at f16e2e4b, against the journey mock of the backend answer. Provenance: the served chunk contained three strings only this change adds (the empty-state body, the repositories note, the signed-out role chip), checked by the author before capture.
