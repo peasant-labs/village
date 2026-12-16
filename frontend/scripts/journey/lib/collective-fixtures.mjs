@@ -462,6 +462,10 @@ export function handleCollectiveRequest(req, res) {
 //                                  sessions wait for their approval
 //   signed-out-public-collective - the collective the viewer has not joined is
 //                                  public, so a reader with no account reads it
+//   signed-out-public-collective-paged - the same public collective, whose
+//                                  total (54) is larger than the rows of its
+//                                  first page (3): the page shows the server's
+//                                  total, not a count of the rows
 //   signed-out-public-collective-empty - the same public collective, whose
 //                                  answer to a reader with no account holds no
 //                                  row: every row was contributed before it
@@ -500,6 +504,12 @@ export function applyCollectivePageScenario(name) {
     entry.group.data_access = 'public'
     entry.transcripts = PLATFORM_TRANSCRIPTS.slice(2, 5)
     entry.stats = countsOfRows(entry.transcripts)
+  }
+  if (name === 'signed-out-public-collective-paged') {
+    const entry = world.collectives[visitor.id]
+    entry.group.data_access = 'public'
+    entry.transcripts = PLATFORM_TRANSCRIPTS.slice(2, 5)
+    entry.stats = { ...countsOfRows(entry.transcripts), total_transcripts: 54 }
   }
   if (name === 'signed-out-public-collective-empty') {
     const entry = world.collectives[visitor.id]
