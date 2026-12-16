@@ -393,7 +393,7 @@ test.describe('collectives', () => {
         route.fulfill({
           status: 200,
           contentType: 'text/html',
-          body: `<title>marketing</title><p>marketing log-in stand-in: ${route.request().url().replace(/[<>&"]/g, '')}</p>`,
+          body: `<title>marketing</title><p>marketing log-in stand-in: ${route.request().url().replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`,
         }),
       )
       await page.goto(`/collectives/${VISITOR.id}`)

@@ -499,12 +499,23 @@ export function applyCollectivePageScenario(name) {
     const entry = world.collectives[visitor.id]
     entry.group.data_access = 'public'
     entry.transcripts = PLATFORM_TRANSCRIPTS.slice(2, 5)
+    entry.stats = countsOfRows(entry.transcripts)
   }
   if (name === 'signed-out-public-collective-empty') {
     const entry = world.collectives[visitor.id]
     entry.group.data_access = 'public'
     entry.transcripts = []
+    entry.stats = countsOfRows(entry.transcripts)
   }
+}
+
+/**
+ * The counts the API answers a reader who reads a public collective only
+ * because it is public: each count equals the rows it sends that reader.
+ */
+function countsOfRows(rows) {
+  const n = rows.length
+  return { total_transcripts: n, contributor_count: new Set(rows.map((row) => row.owner?.id)).size, total_turns: n * 30, total_duration_ms: 3_600_000 * n, total_tokens: n * 400_000, pull_request_count: 0 }
 }
 
 /**
