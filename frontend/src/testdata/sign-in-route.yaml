@@ -51,13 +51,48 @@ proxyCases:
     expect: { status: null, location: null }
   - name: a-signed-out-deep-link-comes-back-to-its-page
     why: >-
-      the app's one signed-out view is a public transcript: a link to any other
-      page sends a signed-out visitor to the log-in popup, which returns them
-      to that page, query and all, once signed in.
-    path: /collectives/abc?tab=members
+      only a transcript page and a collective page decide for themselves: a
+      link to any other page sends a signed-out visitor to the log-in popup,
+      which returns them to that page, query and all, once signed in.
+    path: /collectives/abc/settings?section=access
     cookie: null
     fetchDest: document
-    expect: { status: 307, location: "https://peasantlabs.org/?login&next=%2Fcollectives%2Fabc%3Ftab%3Dmembers" }
+    expect: { status: 307, location: "https://peasantlabs.org/?login&next=%2Fcollectives%2Fabc%2Fsettings%3Fsection%3Daccess" }
+  - name: a-collective-link-is-left-to-its-page
+    why: >-
+      only the collective page can tell a public collective from
+      one that is not (the API's can_read), so it reads the collective and
+      decides itself; one it refuses sends the visitor to sign in from there.
+    path: /collectives/abc
+    cookie: null
+    fetchDest: document
+    expect: { status: null, location: null }
+  - name: a-collective-link-with-a-trailing-slash-is-left-to-its-page
+    why: >-
+      the proxy and the app frame share one collective-page rule, which ignores
+      a trailing slash, so both treat the link the same way.
+    path: /collectives/abc/
+    cookie: null
+    fetchDest: document
+    expect: { status: null, location: null }
+  - name: a-crawler-on-a-collective-link-is-left-to-its-page
+    why: a client that sends no Sec-Fetch-Dest is served the collective page too, which decides itself.
+    path: /collectives/abc
+    cookie: null
+    fetchDest: null
+    expect: { status: null, location: null }
+  - name: the-collectives-list-stays-behind-sign-in
+    why: the list of collectives names no collective, so it stays behind sign-in.
+    path: /collectives
+    cookie: null
+    fetchDest: document
+    expect: { status: 307, location: "https://peasantlabs.org/?login&next=%2Fcollectives" }
+  - name: a-collective-subpage-stays-behind-sign-in
+    why: only the collective page itself decides; its subpages stay behind sign-in.
+    path: /collectives/abc/contribute
+    cookie: null
+    fetchDest: document
+    expect: { status: 307, location: "https://peasantlabs.org/?login&next=%2Fcollectives%2Fabc%2Fcontribute" }
   - name: a-transcript-link-is-left-to-its-page
     why: >-
       only the transcript page can tell a public transcript from one that is
@@ -155,11 +190,11 @@ proxyCases:
     fetchDest: null
     expect: { status: 307, location: "https://peasantlabs.org/?login&next=%2Ftranscripts" }
   - name: a-crawler-on-another-app-page-is-redirected
-    why: only transcript links are left to their page; every other page sends a signed-out visitor to sign in.
-    path: /collectives/abc
+    why: only transcript and collective links are left to their page; every other page sends a signed-out visitor to sign in.
+    path: /settings
     cookie: null
     fetchDest: null
-    expect: { status: 307, location: "https://peasantlabs.org/?login&next=%2Fcollectives%2Fabc" }
+    expect: { status: 307, location: "https://peasantlabs.org/?login&next=%2Fsettings" }
 
 # The transcript page's own decision for a request (`decideTranscriptPage`),
 # made on the server before anything is served. `session` is whether the

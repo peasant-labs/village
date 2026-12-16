@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { pullRequestCells } from "@/lib/adapters/collective";
 import type { GroupTranscript } from "@/lib/types";
 import { pushedRoutes } from "@/test/nextNavigationMock";
+import { PublicReadEmpty, PublicReadTestId } from "@/components/collective/publicReadNotice";
 import { CollectiveHeadLabel } from "@/components/collective/page/collectiveHeadLabel";
 import { loadCollectivePageFixtures, loadCollectiveRecoveryFixtures } from "@/test/collectivePageFixtures";
 import {
@@ -88,7 +89,19 @@ describe("the collective page read by a visitor the API answers for", () => {
     expect(links.map((a) => (a.getAttribute("href") ?? "").split("?")[0]), c.why).toEqual(
       world.transcripts.slice(0, c.expectRowLinks).map((t) => `/transcripts/${t.id}`),
     );
-    if (c.expectDeclared === true) await waitFor(() => expect(headerActions()).toEqual(["sign in to join"]));
+    if (c.expectDeclared === true) {
+      await waitFor(() => expect(headerActions()).toEqual(["sign in to join"]));
+      // The transcripts tab, open by default, counts exactly the rows of the
+      // server's answer.
+      const tab = screen.getByRole("tab", { selected: true });
+      expect(tab.querySelector(".on-k")?.textContent, c.why).toBe(String(world.transcripts.length));
+    }
+    if (c.expectEmpty !== null) {
+      expect(await screen.findByRole("heading", { name: c.expectEmpty }), c.why).toBeInTheDocument();
+      expect(screen.getByTestId(PublicReadTestId.CollectiveEmpty.wire)).toHaveTextContent(PublicReadEmpty.Body.wire);
+    } else {
+      expect(screen.queryByTestId(PublicReadTestId.CollectiveEmpty.wire)).toBeNull();
+    }
   });
 });
 

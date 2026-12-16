@@ -96,6 +96,14 @@ export interface SignedOutCase {
   expectDeclared: boolean | null;
   expectRowLinks: number;
   expectRestricted: string | null;
+  /**
+   * Whether the server's answer holds the world's rows (true) or none (false):
+   * a public collective whose every row was contributed before it was public
+   * sends a reader who is not a member no row and counts of 0.
+   */
+  sendsRows: boolean;
+  /** The empty state's heading the page draws, or null when it draws none. */
+  expectEmpty: string | null;
 }
 
 export interface CollectivePageFixtures {
@@ -129,6 +137,10 @@ const REQUIRED_PAGE_CASES = [
 ];
 
 const REQUIRED_SIGNED_OUT_CASES = [
+  "a-signed-out-reader-of-a-public-collective-reads-its-transcripts",
+  "a-signed-out-reader-of-a-members-collective-is-not-declared-readable",
+  "a-missing-collective-is-not-declared-readable-signed-out",
+  "a-signed-out-reader-of-a-public-collective-with-no-open-row-sees-it-empty",
   "a-signed-in-non-member-of-a-members-collective-is-shown-no-transcripts",
 ];
 
@@ -218,7 +230,7 @@ export function loadCollectivePageFixtures(): CollectivePageFixtures {
   for (const c of signedOutCases) {
     assertExactKeys(
       c,
-      ["name", "why", "signedIn", "group", "canRead", "readStatus", "expectDeclared", "expectRowLinks", "expectRestricted"],
+      ["name", "why", "signedIn", "group", "canRead", "readStatus", "expectDeclared", "expectRowLinks", "expectRestricted", "sendsRows", "expectEmpty"],
       `signed-out case ${c.name}`,
     );
     assertExactKeys(c.group, ["acceptance_mode", "data_access"], `signed-out case ${c.name} group`);
@@ -229,6 +241,8 @@ export function loadCollectivePageFixtures(): CollectivePageFixtures {
     const readable = c.readStatus === 200 && c.canRead;
     if (c.signedIn ? c.expectDeclared !== null : c.expectDeclared !== readable) fail(`signed-out case "${c.name}"`, "expects a declaration the API's answer does not give");
     if (!readable && c.expectRowLinks !== 0) fail(`signed-out case "${c.name}"`, "expects rows the API does not let the visitor read");
+    if (typeof c.sendsRows !== "boolean") fail(`signed-out case "${c.name}"`, `names sendsRows ${String(c.sendsRows)}, not true or false`);
+    if (!c.sendsRows && c.expectRowLinks !== 0) fail(`signed-out case "${c.name}"`, "expects rows the API's answer does not hold");
   }
 
   const tabCases = root.tabCases as TabCase[];
@@ -338,6 +352,7 @@ export function loadCollectivePageFixtures(): CollectivePageFixtures {
       group: makeGroup({ id: collective.id, name: collective.name, description: collective.description, ...c.group } as never),
       role: "",
       canRead: c.canRead,
+      transcripts: c.sendsRows ? baseWorld().transcripts : [],
       failures:
         c.readStatus === 404
           ? [{ method: "GET", path: `/collectives/${collective.id}`, status: 404, error: "collective not found" }]

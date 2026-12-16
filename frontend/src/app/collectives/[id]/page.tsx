@@ -16,6 +16,8 @@ import { githubInstallURL } from "@/lib/githubInstall";
 import { isApiErrorStatus } from "@/lib/api";
 import { loginHref } from "@/lib/signIn";
 import { useAuth } from "@/providers/AuthProvider";
+import { PublicReadEmpty, PublicReadTestId, readsPublicly } from "@/components/collective/publicReadNotice";
+import { useDeclareSignedOutReadable } from "@/components/shell/signedOutDeclaration";
 import {
   collectiveMembers,
   collectiveStats,
@@ -133,6 +135,14 @@ export default function GroupDetailPage({
   // The page's title, the collective's name, when the app already holds it, so
   // the heading reads the same before and after the read lands.
   const knownName = useKnownCollectiveName(id);
+
+  // Signed out, this page decides whether the visitor may stay: the API's
+  // `can_read` answer to an anonymous read is the decision (a public
+  // collective). A missing collective or a failed read sends them to sign
+  // in; nothing is said while the session or the read is still pending.
+  const signedOutAnswer =
+    authLoading || user || collective.isPending ? null : collective.isSuccess ? data?.can_read === true : false;
+  useDeclareSignedOutReadable(signedOutAnswer);
 
   // Pending covers the wait for the session too: the read is not sent until the
   // viewer is known, and "not found" must never show before it has answered.
@@ -294,6 +304,16 @@ export default function GroupDetailPage({
     <div className="on-section on-cpanel">
       {!canRead ? (
         restricted
+      ) : total === 0 && !isMember && readsPublicly(group.data_access) ? (
+        // The server sent this reader no row it lets them open. The words
+        // restate its rule; whether a row is open is the server's answer.
+        <OnEmpty
+          icon={<FileStack />}
+          title={PublicReadEmpty.Title.wire}
+          body={PublicReadEmpty.Body.wire}
+          headingLevel={3}
+          testId={PublicReadTestId.CollectiveEmpty.wire}
+        />
       ) : total === 0 ? (
         <OnEmpty
           icon={<FileStack />}

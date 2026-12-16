@@ -17,16 +17,18 @@ export const SignedOutDeclarationContext = createContext<(declaration: SignedOut
 /**
  * Tells the app frame whether the server marked this page open to a visitor
  * without a session. Only a page whose route the frame leaves to the page
- * (`isTranscriptPage`) is listened to.
+ * (`pageDecidesSignedOut`) is listened to. `null` declares nothing yet: the
+ * frame keeps waiting, as before any declaration.
  *
  * It runs as a layout effect, before the browser paints: when the page is not
  * open and nobody is signed in, the frame swaps the page for its "taking you to
  * log in" note before anything of the page is shown.
  */
-export function useDeclareSignedOutReadable(readable: boolean): void {
+export function useDeclareSignedOutReadable(readable: boolean | null): void {
   const declare = useContext(SignedOutDeclarationContext);
   const pathname = usePathname();
   useLayoutEffect(() => {
+    if (readable === null) return;
     declare({ pathname, readable });
   }, [declare, pathname, readable]);
 }

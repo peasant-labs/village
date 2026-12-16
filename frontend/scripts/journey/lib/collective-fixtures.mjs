@@ -456,13 +456,16 @@ export function handleCollectiveRequest(req, res) {
 
 // ── a collective's own page: its waiting queue and its public reading ───────
 //
-// Kept apart from the list world above. Two scenarios reshape the world after
+// Kept apart from the list world above. These scenarios reshape the world after
 // `resetCollectiveWorld` (scripts/journey/mock.mjs calls `applyCollectivePageScenario`):
 //   curated-owner                - the viewer's own collective is curated, and two
 //                                  sessions wait for their approval
 //   signed-out-public-collective - the collective the viewer has not joined is
-//                                  public; a reader with no account is still
-//                                  sent to sign in by the app
+//                                  public, so a reader with no account reads it
+//   signed-out-public-collective-empty - the same public collective, whose
+//                                  answer to a reader with no account holds no
+//                                  row: every row was contributed before it
+//                                  was public, so the server opens none
 //   public-collective-nonmember  - the same public collective, read by the
 //                                  signed-in viewer, who is not a member
 
@@ -496,6 +499,11 @@ export function applyCollectivePageScenario(name) {
     const entry = world.collectives[visitor.id]
     entry.group.data_access = 'public'
     entry.transcripts = PLATFORM_TRANSCRIPTS.slice(2, 5)
+  }
+  if (name === 'signed-out-public-collective-empty') {
+    const entry = world.collectives[visitor.id]
+    entry.group.data_access = 'public'
+    entry.transcripts = []
   }
 }
 
