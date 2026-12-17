@@ -2,6 +2,7 @@ package handler
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -321,7 +322,7 @@ func (h *Handler) GetGroup(w http.ResponseWriter, r *http.Request) {
 	models, _ := h.queries.ListGroupModelBreakdown(r.Context(), sqlc.ListGroupModelBreakdownParams{GroupID: pgID, PublicGrantOnly: publicGrantOnly})
 
 	groupStats := schema.VillageCollectiveTranscriptStats{
-		TotalTranscripts: stats.TotalTranscripts, ContributorCount: stats.ContributorCount,
+		TotalTranscripts: stats.TotalTranscripts, TotalRootTranscripts: stats.TotalRootTranscripts, ContributorCount: stats.ContributorCount,
 		TotalTurns: stats.TotalTurns, TotalDurationMs: stats.TotalDurationMs, TotalTokens: stats.TotalTokens,
 		PullRequestCount: pullRequestCount,
 	}
@@ -355,12 +356,18 @@ func (h *Handler) GetGroup(w http.ResponseWriter, r *http.Request) {
 		if o, err := strconv.Atoi(r.URL.Query().Get("offset")); err == nil && o >= 0 {
 			offset = int32(o)
 		}
-		transcriptRows, _ := h.queries.ListGroupTranscripts(r.Context(), sqlc.ListGroupTranscriptsParams{
+		// limit and offset count root sessions; each root comes with its
+		// child sessions.
+		transcriptRows, err := h.queries.ListGroupTranscripts(r.Context(), sqlc.ListGroupTranscriptsParams{
 			GroupID:         pgID,
 			Limit:           limit,
 			Offset:          offset,
 			PublicGrantOnly: publicGrantOnly,
 		})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "Could not read the collective's transcripts; retry the request")
+			return
+		}
 		ids := make([]pgtype.UUID, 0, len(transcriptRows))
 		for _, row := range transcriptRows {
 			ids = append(ids, row.ID)
@@ -390,7 +397,12 @@ func (h *Handler) GetGroup(w http.ResponseWriter, r *http.Request) {
 		}
 		transcripts := make([]groupTranscriptResponse, 0, len(transcriptRows))
 		for _, row := range transcriptRows {
-			transcript := groupTranscriptFromRow(row, owners.of(row.OwnerID))
+			transcript, err := groupTranscriptFromRow(row, owners.of(row.OwnerID))
+			if err != nil {
+				slog.ErrorContext(r.Context(), "collective transcript row refused", "error", err)
+				writeError(w, http.StatusInternalServerError, "A transcript of this collective has no contribution time, so the list could not be ordered. No transcripts were returned; retry the request, and report it if it persists.")
+				return
+			}
 			transcript.transcriptResponse = transcript.transcriptResponse.withParent(parents.of(row.ID)).withholdRepository(transcript.Owner)
 			transcript.PullRequests = summaries[row.ID]
 			transcripts = append(transcripts, transcript)
