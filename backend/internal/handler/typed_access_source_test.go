@@ -104,7 +104,7 @@ var sqlDecidedActions = []collectiveaccess.Action{
 func (a *statementAction) UnmarshalYAML(node *yaml.Node) error {
 	i := slices.IndexFunc(sqlDecidedActions, func(x collectiveaccess.Action) bool { return x.String() == node.Value })
 	if i < 0 {
-		return fmt.Errorf("line %d: action %q is not an action that a statement decides; the actions are %v", node.Line, node.Value, sqlDecidedActions)
+		return fmt.Errorf("line %d: action %q is not an action whose row a statement asks; the actions are %v", node.Line, node.Value, sqlDecidedActions)
 	}
 	a.Action = sqlDecidedActions[i]
 	return nil
@@ -816,7 +816,7 @@ func TestEachHandlerFileAsksItsOneAction(t *testing.T) {
 			t.Error(problem)
 		}
 		if at, ok := calls["ListTranscriptGlobally"]; ok {
-			t.Errorf("%v: %s names collectiveaccess.ListTranscriptGlobally; only SQL decides list_transcript_globally (collective_allows_list_transcript_globally)", at, name)
+			t.Errorf("%v: %s names collectiveaccess.ListTranscriptGlobally; only SQL asks the list_transcript_globally row (collective_allows_list_transcript_globally)", at, name)
 		}
 		entry, isListed := listed[name]
 		if !isListed {

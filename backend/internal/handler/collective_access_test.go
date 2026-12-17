@@ -28,7 +28,7 @@ var requiredCollectiveReadRequestCases = []string{
 	"stray-role",
 	"empty-role",
 	"share-signed-out-consented-shared",
-	"share-member-private-not-opened",
+	"share-member-private-not-allowed",
 	"share-stray-visibility-refuses",
 	"share-signed-out-row-is-ignored",
 }

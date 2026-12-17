@@ -61,7 +61,7 @@ cases:
     visibility: shared
     consent: true
     want: {signed_in: false, standing: none, authority: none, read: public, visibility: shared, consent: true}
-  - name: share-member-private-not-opened
+  - name: share-member-private-not-allowed
     signed_in: true
     role: member
     read_setting: members_only

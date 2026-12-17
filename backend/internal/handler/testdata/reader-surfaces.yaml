@@ -1671,7 +1671,7 @@ cases:
       - {cell: public-switched-back/signed-out, route: can_read, collective: main, answer: "false"}
       - {cell: public-switched-back/invited-member, route: web, rows: [consented, public-row]}
       - {cell: public-switched-back/invited-member, route: page, collective: main, rows: [consented, public-row]}
-  - name: public-again-reopens-only-consented-submissions
+  - name: public-again-allows-only-consented-submissions
     expect:
       - {cell: public-again/signed-out, route: web, rows: [first-time]}
       - {cell: public-again/no-row, route: page, collective: main, rows: [first-time]}
@@ -1681,14 +1681,14 @@ cases:
       - {cell: public-resubmitted/signed-out, route: web, rows: [closed-then-consented]}
       - {cell: public-resubmitted/join-request, route: page, collective: main, rows: [closed-then-consented]}
       - {cell: public-resubmitted/invited-member, route: web, rows: [consented-then-closed, closed-then-consented]}
-  - name: signed-out-page-lists-only-open-rows-and-counts-them
+  - name: signed-out-page-lists-only-allowed-transcripts-and-counts-them
     expect:
       - {cell: public-consent-mixed/signed-out, route: can_read, collective: main, answer: "true"}
       - {cell: public-consent-mixed/signed-out, route: page, collective: main, rows: [consented, public-row]}
       - {cell: public-consent-mixed/signed-out, route: counts, collective: main, answer: "2"}
       - {cell: public-consent-mixed/no-row, route: counts, collective: main, answer: "2"}
       - {cell: public-consent-mixed/join-request, route: counts, collective: main, answer: "2"}
-  - name: a-public-collective-with-no-open-row-shows-an-empty-page
+  - name: a-public-collective-with-no-allowed-transcript-shows-an-empty-page
     expect:
       - {cell: public-no-consent-yet/signed-out, route: can_read, collective: main, answer: "true"}
       - {cell: public-no-consent-yet/signed-out, route: page, collective: main, rows: []}
@@ -1700,7 +1700,7 @@ cases:
     expect:
       - {cell: public-consent-mixed/invited-member, route: page, collective: main, rows: [consented, before-switch, approved-after-switch, before-consent-record, public-row]}
       - {cell: public-consent-mixed/invited-member, route: counts, collective: main, answer: "5"}
-  - name: a-row-opens-through-the-collective-that-holds-its-consent
+  - name: a-transcript-is-allowed-through-the-collective-that-holds-its-consent
     expect:
       - {cell: two-collectives-consent-in-one/no-row, route: web, rows: [both]}
       - {cell: two-collectives-consent-in-one/no-row, route: page, collective: a, rows: []}

@@ -365,10 +365,10 @@ var requiredReaderCases = []string{
 	"collective-owner-previews-a-private-row-on-the-web-only", "visible-ids-are-exact",
 	"a-row-allowed-by-two-collectives-is-listed-once", "owner-preview-pairs-the-owner-with-the-share",
 	"signed-out-reads-only-a-consented-share-of-a-public-collective", "approved-before-the-switch-stays-with-members",
-	"switched-back-closes-the-public-alternatives", "public-again-reopens-only-consented-submissions",
-	"the-latest-attempt-decides", "signed-out-page-lists-only-open-rows-and-counts-them",
-	"a-public-collective-with-no-open-row-shows-an-empty-page", "a-member-of-a-public-collective-lists-every-approved-row",
-	"a-row-opens-through-the-collective-that-holds-its-consent", "collective-is-public-reaches-no-pull-and-no-global-list",
+	"switched-back-closes-the-public-alternatives", "public-again-allows-only-consented-submissions",
+	"the-latest-attempt-decides", "signed-out-page-lists-only-allowed-transcripts-and-counts-them",
+	"a-public-collective-with-no-allowed-transcript-shows-an-empty-page", "a-member-of-a-public-collective-lists-every-approved-row",
+	"a-transcript-is-allowed-through-the-collective-that-holds-its-consent", "collective-is-public-reaches-no-pull-and-no-global-list",
 }
 
 func loadReaderSurfaces(t *testing.T) readerSurfacesFixture {
@@ -1355,7 +1355,7 @@ func readCell(t *testing.T, ctx context.Context, routes http.Handler, queries *s
 			for _, row := range pageRows {
 				checks++
 				if !slices.Contains(served, row) {
-					t.Errorf("%s: the page lists %s, which the one-transcript routes refuse to this viewer", where(label("D1 page row opens on the web")), row)
+					t.Errorf("%s: the page lists %s, which the one-transcript routes refuse to this viewer", where(label("D1 listed transcript is served on the web")), row)
 				}
 			}
 			// D4: in a world with one collective, for a page reader who is
@@ -1372,7 +1372,7 @@ func readCell(t *testing.T, ctx context.Context, routes http.Handler, queries *s
 					}
 				}
 				if renderRows(pageRows) != renderRows(openApproved) {
-					t.Errorf("%s: the page lists %s, the open rows with an approved share are %s", where(label("D4 page equals the open approved rows")), renderRows(pageRows), renderRows(openApproved))
+					t.Errorf("%s: the page lists %s, the allowed transcripts with an approved share are %s", where(label("D4 page equals the allowed approved transcripts")), renderRows(pageRows), renderRows(openApproved))
 				}
 			}
 		}

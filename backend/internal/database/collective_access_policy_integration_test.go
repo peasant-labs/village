@@ -450,7 +450,7 @@ func TestReadTranscriptTakesTheConsentFromTheRecord(t *testing.T) {
 	// Without one consented pair the comparison above could hold for a row
 	// that never allows a share; require exactly the consented pair to allow.
 	if opened != 1 {
-		t.Fatalf("a reader with no role opens %d shared pairs, want 1 (the consented pair); the seed or the row is wrong", opened)
+		t.Fatalf("a reader with no role is allowed %d shared pairs, want 1 (the consented pair); the seed or the row is wrong", opened)
 	}
 }
 
