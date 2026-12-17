@@ -2,23 +2,27 @@
 
 package sqlc
 
-// The plan test of the read rule. Each statement that applies a read rule
-// carries the key `rule` in queries/testdata/transcript-shares-statements.yaml.
-// This test prepares the generated text of each one on a migrated database and
-// reads its generic plan. The three functions of migration 059 must not show as
-// calls: PostgreSQL inlined them. A `share` statement and the `facts` statement
-// keep one call, share_opens_to_every_reader of migration 058, which reads two
-// tables and is never inlined. A `member` statement must not have that call.
+// The plan test of the collective policy. Each statement that asks the policy
+// carries the key `action` or `facts_for` in
+// queries/testdata/transcript-shares-statements.yaml. This test prepares the
+// generated text of each one on a migrated database and reads its generic
+// plan. No function of migration 059 may show as a call: PostgreSQL inlined
+// the row function and the fact functions inside it. A read_transcript
+// statement and the facts statement keep one call, share_opens_to_every_reader
+// of migration 058, which reads two tables and is never inlined. A
+// pull_transcript or list_transcript_globally statement must not have that
+// call.
 //
 // No behaviour test turns red when a function stops inlining; only the plan
 // shows it. Exit: when the consent becomes a column and no statement calls the
-// function of 058, delete this test, the key `rule` and its check.
+// function of 058, delete this test, the keys and their check.
 
 import (
 	"context"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -27,12 +31,13 @@ import (
 	"github.com/jackc/pgx/v5"
 	"gopkg.in/yaml.v3"
 
+	"github.com/peasant-labs/village/backend/internal/collectiveaccess"
 	"github.com/peasant-labs/village/backend/internal/database/queryplan"
 )
 
 // readRuleStatementText maps each statement name to the generated text that the
-// code runs. A renamed or removed statement is a compile error here; a rule line
-// with no entry, or an entry with no rule line, fails the test.
+// code runs. A renamed or removed statement is a compile error here; a policy
+// line with no entry, or an entry with no policy line, fails the test.
 var readRuleStatementText = map[string]string{
 	"ListReadableTranscriptIDs":                listReadableTranscriptIDs,
 	"ListCollectiveGroupedCandidates":          listCollectiveGroupedCandidates,
@@ -53,19 +58,41 @@ var readRuleStatementText = map[string]string{
 }
 
 type readRuleLine struct {
-	Name       string   `yaml:"name"`
-	File       string   `yaml:"file"`
-	Kind       string   `yaml:"kind"`
-	Rule       string   `yaml:"rule"`
-	ParamTypes []string `yaml:"param_types"`
+	Name       string     `yaml:"name"`
+	File       string     `yaml:"file"`
+	Kind       string     `yaml:"kind"`
+	Action     planAction `yaml:"action"`
+	FactsFor   planAction `yaml:"facts_for"`
+	ParamTypes []string   `yaml:"param_types"`
 }
 
-// The rule values; the database package's manifest guard refuses any other.
-const (
-	planRuleShare  = "share"
-	planRuleMember = "member"
-	planRuleFacts  = "facts"
-)
+// planAction is an action of the collective policy named by a manifest line;
+// the database package's manifest guard refuses any action that SQL does not
+// decide.
+type planAction struct{ collectiveaccess.Action }
+
+// UnmarshalYAML refuses a name that is not an action.
+func (a *planAction) UnmarshalYAML(node *yaml.Node) error {
+	i := slices.IndexFunc(collectiveaccess.AllActions, func(x collectiveaccess.Action) bool { return x.String() == node.Value })
+	if i < 0 {
+		return fmt.Errorf("line %d: %q is not an action of the collective policy", node.Line, node.Value)
+	}
+	a.Action = collectiveaccess.AllActions[i]
+	return nil
+}
+
+// planFunctionNames are the functions of migration 059 whose call must not
+// show in a plan: every fact that SQL reads and every row function.
+func planFunctionNames() []string {
+	names := []string{"collective_allows_read_transcript_from_facts"}
+	for _, a := range collectiveaccess.AllActions {
+		names = append(names, "collective_allows_"+a.String())
+	}
+	for _, f := range collectiveaccess.AllFacts {
+		names = append(names, f.String())
+	}
+	return names
+}
 
 func loadReadRuleLines(t *testing.T) []readRuleLine {
 	t.Helper()
@@ -80,7 +107,7 @@ func loadReadRuleLines(t *testing.T) []readRuleLine {
 	}
 	var lines []readRuleLine
 	for _, line := range all {
-		if line.Rule != "" {
+		if line.Action.Action != 0 || line.FactsFor.Action != 0 {
 			lines = append(lines, line)
 		}
 	}
@@ -126,8 +153,8 @@ func TestReadRuleStatementsInlineTheRule(t *testing.T) {
 	sort.Strings(missing)
 	sort.Strings(extra)
 	if len(missing) > 0 || len(extra) > 0 {
-		t.Fatalf("readRuleStatementText and the manifest lines with rule differ: lines with no text %v, text with no line %v. "+
-			"Add the generated constant of each new rule line here, and remove each one whose line lost its rule.", missing, extra)
+		t.Fatalf("readRuleStatementText and the manifest lines with action or facts_for differ: lines with no text %v, text with no line %v. "+
+			"Add the generated constant of each new policy line here, and remove each one whose line lost its key.", missing, extra)
 	}
 
 	for i, line := range lines {
@@ -135,24 +162,17 @@ func TestReadRuleStatementsInlineTheRule(t *testing.T) {
 		if err != nil {
 			t.Fatalf("plan %s: %v", line.Name, err)
 		}
-		for _, fn := range []string{"collective_member_reads(", "collective_share_rule(", "collective_share_reads("} {
-			if strings.Contains(plan, fn) {
+		for _, name := range planFunctionNames() {
+			if fn := name + "("; strings.Contains(plan, fn) {
 				t.Errorf("the plan of %s calls %s instead of inlining it. Pass a column, a parameter or a constant for each "+
 					"argument (no sub-select), and keep the functions of migration 059 free of a SET clause:\n%s", line.Name, fn, plan)
 			}
 		}
 		hasConsent := strings.Contains(plan, "share_opens_to_every_reader(")
-		switch line.Rule {
-		case planRuleShare, planRuleFacts:
-			if !hasConsent {
-				t.Errorf("the plan of %s (rule %s) has no call of share_opens_to_every_reader; the consent lookup is missing:\n%s", line.Name, line.Rule, plan)
-			}
-		case planRuleMember:
-			if hasConsent {
-				t.Errorf("the plan of %s (rule member) calls share_opens_to_every_reader; a member statement keeps out the public grant:\n%s", line.Name, plan)
-			}
-		default:
-			t.Errorf("manifest line %s has rule %q, which is not share, member or facts", line.Name, line.Rule)
+		wantConsent := line.FactsFor.Action == collectiveaccess.ActionReadTranscript || line.Action.Action == collectiveaccess.ActionReadTranscript
+		if hasConsent != wantConsent {
+			t.Errorf("the plan of %s (action %s, facts_for %s) shows share_opens_to_every_reader = %v, want %v: only the read_transcript row and its facts read the consent record:\n%s",
+				line.Name, line.Action, line.FactsFor, hasConsent, wantConsent, plan)
 		}
 	}
 
@@ -160,7 +180,7 @@ func TestReadRuleStatementsInlineTheRule(t *testing.T) {
 	// show. If this fails on a new major version, the inlining rules changed.
 	if _, err := tx.Exec(ctx, `CREATE FUNCTION pinned_plan_probe(read_setting text, member_role text)
 		RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public
-		AS $$ SELECT collective_member_reads(read_setting, member_role) $$`); err != nil {
+		AS $$ SELECT collective_allows_pull_transcript(read_setting, member_role, 'shared') $$`); err != nil {
 		t.Fatalf("create the pinned probe function: %v", err)
 	}
 	probe, err := queryplan.ExplainGeneric(ctx, tx, "read_rule_probe",

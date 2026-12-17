@@ -217,8 +217,7 @@ func (h *Handler) readableBeyondItsAuthor(ctx context.Context, transcript sqlc.T
 	if transcript.Visibility != dbVisibilityShared {
 		return false, nil
 	}
-	// The read rule of one approved share (ActionReadShare), as the
-	// transcript read asks it: first with no session, from the facts of each
+	// The read_transcript row, as the transcript read asks it: first with no session, from the facts of each
 	// approved share; then for each person other than the author.
 	facts, err := h.transcriptShareReadFacts(ctx, transcript.ID)
 	if err != nil {
@@ -236,7 +235,8 @@ func (h *Handler) readableBeyondItsAuthor(ctx context.Context, transcript sqlc.T
 			if member.ID == transcript.OwnerID {
 				continue
 			}
-			if collectiveaccess.Allows(collectiveShareReadRequest(true, fact.DataAccess, member.Role, transcript.Visibility, fact.OpensToEveryReader)).Allowed {
+			req := collectiveaccess.ReadTranscript(collectiveSubject(true, member.Role), collectiveOf(fact.DataAccess), transcriptOf(transcript.Visibility), shareOf(fact.ShareHasPublicReadingConsent))
+			if collectiveaccess.Allows(req).Allowed {
 				return true, nil
 			}
 		}

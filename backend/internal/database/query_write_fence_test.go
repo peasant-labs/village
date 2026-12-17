@@ -34,9 +34,12 @@ type declaredStatement struct {
 	Name string `yaml:"name"`
 	File string `yaml:"file"`
 	Kind string `yaml:"kind"`
-	// Rule names the read rule the statement applies; empty when it calls no
-	// rule function. See TestReadRuleStatementsAreDeclared.
-	Rule ReadRule `yaml:"rule"`
+	// Action names the action of the collective policy that the statement
+	// decides through its row function; FactsFor names the action whose facts
+	// the statement reads for Go to decide. Both are empty when the statement
+	// calls no function of the policy. See TestReadRuleStatementsAreDeclared.
+	Action   statementAction `yaml:"action"`
+	FactsFor statementAction `yaml:"facts_for"`
 	// ParamTypes gives PostgreSQL the type of each parameter, in order, when it
 	// cannot infer one while the plan test prepares the statement.
 	ParamTypes []string `yaml:"param_types"`

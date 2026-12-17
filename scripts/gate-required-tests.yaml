@@ -21,18 +21,20 @@
   "access": [
     "TestPull_AuthorizationEquivalence_RealPostgres", "TestPull_MemberGrant_RealPostgres",
     "TestReaderSurfacesThroughProductionRouter", "TestPublicCollectiveReads", "TestAbsenteeReads",
-    "TestGoBuiltReadRuleStatementsInlineTheRule"
+    "TestGoBuiltReadRuleStatementsInlineTheRule", "TestEachHandlerFileAsksItsOneAction"
   ],
   "rule-plan": ["TestReadRuleStatementsInlineTheRule"],
   "read-rule-db": [
     "TestMigration059CollectiveReadRuleLifecycle", "TestCollectiveReadRuleIsInlined",
-    "TestCollectiveShareReadsTakesTheFactFromTheConsentRecord", "TestReadRuleStatementsAreDeclared"
+    "TestReadTranscriptTakesTheConsentFromTheRecord", "TestReadRuleStatementsAreDeclared"
   ],
   "read-rule-matrix": [
     "TestReadMatrixGoAgreesWithFixture", "TestShareMatrixGoAgreesWithFixture",
-    "TestReadMatrixSQLAgreesWithFixture", "TestShareMatrixSQLAgreesWithFixture",
+    "TestTranscriptMatrixGoAgreesWithFixture", "TestTranscriptMatrixSQLAgreesWithFixture",
+    "TestShareMatrixSQLAgreesWithFixture", "TestFactsGoAgreeWithFixture", "TestFactsSQLAgreeWithFixture",
     "TestSQLRuleAgreesWithAllowsOverTheContractSets", "TestReadMatrixCoversTheContractSets",
-    "TestOnlyThroughPublicSettingIsExact"
+    "TestOnlyThroughPublicSettingIsExact", "TestPolicyTableIsDocumented", "TestStubFactIsNeverHeldOrNamed",
+    "TestNotSharedIfAndOnlyIfNoAlternativeHasTheTranscriptFacts"
   ],
   "schema": ["TestTranscriptCaptureDifferential"]
 }

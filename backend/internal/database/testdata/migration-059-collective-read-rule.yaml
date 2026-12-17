@@ -10,7 +10,7 @@
 #   before-consent-record  inserted with the trigger of 058 off, as a row from
 #                          before migration 058
 #
-# For each pair: collective_share_reads for a reader with no role (NULL) and
+# For each pair: collective_allows_read_transcript for a reader with no role (NULL) and
 # for an accepted member ('member'). The answers hold after the up step and
 # again after down and up.
 pairs:

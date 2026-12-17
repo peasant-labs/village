@@ -39,27 +39,30 @@ type collectiveReadRequestCase struct {
 	Role        *string `yaml:"role"`
 	ReadSetting string  `yaml:"read_setting"`
 	Action      string  `yaml:"action"`
-	// Visibility and Opens are read only for the share_read action.
+	// Visibility and Consent are read only for the read_transcript action.
 	Visibility string `yaml:"visibility"`
-	Opens      bool   `yaml:"opens"`
+	Consent    bool   `yaml:"consent"`
 	Want       struct {
 		SignedIn   bool   `yaml:"signed_in"`
 		Standing   string `yaml:"standing"`
 		Authority  string `yaml:"authority"`
 		Read       string `yaml:"read"`
 		Visibility string `yaml:"visibility"`
-		Opens      bool   `yaml:"opens"`
+		Consent    bool   `yaml:"consent"`
 	} `yaml:"want"`
 }
 
+// fixtureActions maps the action of a case to the action it names; the keys
+// are the String of each action that the builders serve.
 var fixtureActions = map[string]collectiveaccess.Action{
-	"read":        collectiveaccess.ActionRead,
-	"member_read": collectiveaccess.ActionMemberRead,
-	"share_read":  collectiveaccess.ActionReadShare,
+	collectiveaccess.ActionViewCollectivePage.String(): collectiveaccess.ActionViewCollectivePage,
+	collectiveaccess.ActionReadRepositories.String():   collectiveaccess.ActionReadRepositories,
+	collectiveaccess.ActionReadTranscript.String():     collectiveaccess.ActionReadTranscript,
 }
 
-// fixtureVisibilities maps want.visibility; "" is the zero Share of a request
-// that is not a share read, and "outside" is a stored value outside the set.
+// fixtureVisibilities maps want.visibility; "" is the zero Transcript of a
+// request that reads no transcript, and "outside" is a stored value outside
+// the set.
 var fixtureVisibilities = map[string]collectiveaccess.Visibility{
 	"":        collectiveaccess.Visibility(0),
 	"outside": collectiveaccess.Visibility(0),
@@ -115,24 +118,27 @@ func TestCollectiveReadRequestBuildsThePolicyQuestion(t *testing.T) {
 			if c.Role != nil {
 				member = &sqlc.GroupMember{Role: *c.Role}
 			}
-			var got collectiveaccess.Request
-			if action == collectiveaccess.ActionReadShare {
+			wantSubject := collectiveaccess.Subject{SignedIn: c.Want.SignedIn, Standing: standing, Authority: authority}
+			wantCollective := collectiveaccess.Collective{Read: schema.VillageCollectiveDataAccess(c.Want.Read)}
+			var got, want collectiveaccess.Request
+			switch action {
+			case collectiveaccess.ActionReadTranscript:
 				role := ""
 				if c.Role != nil {
 					role = *c.Role
 				}
-				got = collectiveShareReadRequest(c.SignedIn, c.ReadSetting, role, c.Visibility, c.Opens)
-			} else {
-				got = collectiveReadRequest(user, sqlc.Group{DataAccess: c.ReadSetting}, member, action)
-			}
-			want := collectiveaccess.Request{
-				Subject:  collectiveaccess.Subject{SignedIn: c.Want.SignedIn, Standing: standing, Authority: authority},
-				Action:   action,
-				Resource: collectiveaccess.Collective{Read: schema.VillageCollectiveDataAccess(c.Want.Read)},
-				Share:    collectiveaccess.Share{Visibility: visibility, OpensToEveryReader: c.Want.Opens},
+				got = collectiveaccess.ReadTranscript(collectiveSubject(c.SignedIn, role), collectiveOf(c.ReadSetting), transcriptOf(c.Visibility), shareOf(c.Consent))
+				want = collectiveaccess.ReadTranscript(wantSubject, wantCollective,
+					collectiveaccess.Transcript{Visibility: visibility}, collectiveaccess.Share{HasPublicReadingConsent: c.Want.Consent})
+			case collectiveaccess.ActionReadRepositories:
+				got = collectiveaccess.ReadRepositories(collectiveSubjectOf(user, member), collectiveOf(c.ReadSetting))
+				want = collectiveaccess.ReadRepositories(wantSubject, wantCollective)
+			default:
+				got = collectiveaccess.ViewCollectivePage(collectiveSubjectOf(user, member), collectiveOf(c.ReadSetting))
+				want = collectiveaccess.ViewCollectivePage(wantSubject, wantCollective)
 			}
 			if got != want {
-				t.Fatalf("collectiveReadRequest = %+v, want %+v", got, want)
+				t.Fatalf("the builders built %+v, want %+v", got, want)
 			}
 		})
 	}

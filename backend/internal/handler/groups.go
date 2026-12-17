@@ -281,9 +281,9 @@ func (h *Handler) GetGroup(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// The page decision: the member grant, or the public setting. A viewer who
-	// reads the page only through the public setting is listed and counted only
-	// the rows the share rule opens to them.
+	// The view_collective_page decision. A viewer who reads the page only
+	// through the alternative collective_is_public is listed and counted only
+	// the rows that the read_transcript row opens to them.
 	pageDecision := collectivePageDecision(user != nil, group, yourRole)
 	canRead := pageDecision.Allowed
 	publicGrantOnly := pageDecision.OnlyThroughPublicSetting()

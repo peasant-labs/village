@@ -136,7 +136,7 @@ type rowShapeFacts struct {
 	MemberRoles  []string // roles of non-owner members of approved-share collectives
 	PreviewOwner bool     // a non-owner owns a collective the transcript is submitted to
 	// PublicCollective: an approved share opens the row to every reader. It
-	// is the read rule of one approved share (collective_share_reads,
+	// is the read_transcript row (collective_allows_read_transcript,
 	// migration 059) for a reader with no role, asked for the visibility
 	// shared ($4), not the row's own visibility: with the row's own, a public
 	// row in a public collective would count here, and the census groups its
@@ -202,7 +202,7 @@ const shapeFactColumns = `
 		WHERE ts.transcript_id = t.id AND gm.role = $6 AND gm.user_id <> t.owner_id),
 	EXISTS (SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
 		WHERE ts.transcript_id = t.id AND ts.status = $5
-		AND collective_share_reads(g.data_access, NULL, $4, ts.transcript_id, ts.group_id))`
+		AND collective_allows_read_transcript(g.data_access, NULL, $4, ts.transcript_id, ts.group_id))`
 
 const shapeFactCount = 13
 

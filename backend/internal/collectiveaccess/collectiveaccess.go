@@ -1,53 +1,91 @@
-// Package collectiveaccess is the one policy that decides what a viewer may
-// do with one collective. Its production code is pure: it reads no database and
-// no request. A caller reads the collective row and the viewer's membership
-// row, turns them into a Request, and asks Allows.
+// Package collectiveaccess is the one policy that decides what a subject may do
+// through one collective. It is attribute-based: an ACTION names an operation,
+// a FACT is a named predicate over one attribute of the subject, the
+// collective, the transcript or the share, and one POLICY TABLE says, for each
+// action, which conjunctions of facts allow it and which refusal answers
+// otherwise. One evaluator, Allows, reads the table. Its production code is
+// pure: it reads no database and no request. A caller reads the collective row
+// and the subject's membership row, builds a Request with the constructor of
+// its action, and asks Allows.
 //
-// The same read rules also exist in SQL, in migration 059: the member grant
-// as collective_member_reads, and the rule of one approved share as
-// collective_share_rule (see docs/database-invariants.md). A shared fixture,
+// Scope. The table decides what a transcript gets through one collective: one
+// approved share of one transcript to one collective. Three other rules also
+// open a transcript, and they are outside the table: a public transcript is
+// open to each reader; an author reads, lists and pulls their own transcript;
+// an owner of a collective previews a submission to it in any state. The test
+// of the share state ("approved") is at each call site, and collective
+// discovery is not part of the table. docs/database-invariants.md names where
+// each outside rule is written and the test that holds it.
+//
+// Actions. Each has one row and one constructor:
+//
+//	view_collective_page      ViewCollectivePage      the collective page (can_read)
+//	read_transcript           ReadTranscript          whether this collective opens the transcript
+//	pull_transcript           PullTranscript          whether this collective lets the subject pull it
+//	list_transcript_globally  ListTranscriptGlobally  whether this collective puts it in the subject's global lists
+//	read_repositories         ReadRepositories        the repository list and commits
+//	see_retracted_notice      SeeRetractedNotice      the notice of a retracted transcript
+//
+// A collective's page lists what that collective opens to the reader, so its
+// lists ask read_transcript; a global list shows a shared transcript only to an
+// owner and a member of a collective that holds it, so it asks
+// list_transcript_globally.
+//
+// Only members pull today, and that is a policy row, not a property of the
+// operation: pull_transcript has no alternative with collective_is_public. The
+// planned alternative reads the stub fact subject_agreed_to_collective_terms,
+// when the gated pull is designed. Today no row names that fact and it is never
+// held.
+//
+// The table, one line for each row: "allows" lists the alternatives in order,
+// each a conjunction of facts joined with "+"; "refuses" lists the refusal
+// entries in order, and the first entry that applies is the answer. The same
+// block is in docs/database-invariants.md, and TestPolicyTableIsDocumented
+// holds both equal to the table in this file.
+//
+//	BEGIN POLICY TABLE
+//	view_collective_page allows: subject_owns_collective | subject_is_member + collective_read_setting_is_known | collective_is_public; refuses: lacks collective_read_setting_is_known: unknown_setting; lacks subject_is_signed_in: not_signed_in; holds subject_has_join_request: join_request; else not_a_member
+//	read_transcript allows: subject_owns_collective + transcript_is_shared_or_public | subject_is_member + collective_read_setting_is_known + transcript_is_shared_or_public | collective_is_public + transcript_is_public | collective_is_public + transcript_is_shared + share_has_public_reading_consent; refuses: lacks transcript_is_shared_or_public: not_shared; holds subject_is_member, lacks collective_read_setting_is_known: unknown_setting; lacks subject_is_signed_in: not_signed_in; holds subject_has_join_request: join_request; else not_a_member
+//	pull_transcript allows: subject_owns_collective + transcript_is_shared | subject_is_member + collective_read_setting_is_known + transcript_is_shared; refuses: lacks transcript_is_shared: not_shared; holds subject_is_member, lacks collective_read_setting_is_known: unknown_setting; lacks subject_is_signed_in: not_signed_in; holds subject_has_join_request: join_request; else not_a_member
+//	list_transcript_globally allows: subject_owns_collective + transcript_is_shared | subject_is_member + collective_read_setting_is_known + transcript_is_shared; refuses: lacks transcript_is_shared: not_shared; holds subject_is_member, lacks collective_read_setting_is_known: unknown_setting; lacks subject_is_signed_in: not_signed_in; holds subject_has_join_request: join_request; else not_a_member
+//	read_repositories allows: subject_owns_collective | subject_is_member + collective_read_setting_is_known; refuses: holds subject_is_member, lacks collective_read_setting_is_known: unknown_setting; lacks subject_is_signed_in: not_signed_in; holds subject_has_join_request: join_request; else not_a_member
+//	see_retracted_notice allows: subject_owns_collective | subject_is_member + collective_read_setting_is_known; refuses: holds subject_is_member, lacks collective_read_setting_is_known: unknown_setting; lacks subject_is_signed_in: not_signed_in; holds subject_has_join_request: join_request; else not_a_member
+//	END POLICY TABLE
+//
+// Facts read by refusals only: subject_is_signed_in and
+// subject_has_join_request. They change only the reason of a refusal.
+//
+// SQL. Migration 059 writes the same policy for the three actions that a
+// statement decides: a function for each fact that SQL reads (named as the
+// Go fact), and a row function collective_allows_<action> for read_transcript,
+// pull_transcript and list_transcript_globally. A shared fixture,
 // testdata/collective-read-matrix.yaml, holds Go and SQL equal cell by cell.
 // Production code of this package reads no database; an integration-tagged
-// test file imports the database package to hold the SQL rule equal.
-//
-// The decision table of ActionReadShare, one transcript through one approved
-// share. "Member grant": an owner, or an accepted member under a read setting
-// of the set. "Opens": the share opens to every reader.
-//
-//	visibility          member grant      no grant, setting public    no grant, other setting
-//	private or unknown  no, not_shared    no, not_shared              no, not_shared
-//	shared              yes               yes only if it opens        no
-//	                                      (public_consent)
-//	public              yes               yes (public_setting)        no
-//
-// An allowed member answers member_standing or owner_authority. A refused
-// viewer with no grant answers unknown_setting (a member under a read value
-// outside the set), not_signed_in, not_a_member or join_request. ActionRead
-// (the collective page) allows the member grant or a public setting;
-// ActionMemberRead allows the member grant alone.
+// test file imports the database package to hold the SQL equal.
 package collectiveaccess
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/peasant-labs/schema"
 )
 
-// Standing is how the viewer stands in the collective. A join request grants
+// Standing is how the subject stands in the collective. A join request grants
 // nothing; it only changes the reason of a refusal.
 type Standing uint8
 
 const (
-	// StandingNone is a viewer with no membership row, or with a stored role
+	// StandingNone is a subject with no membership row, or with a stored role
 	// outside the role set.
 	StandingNone Standing = iota
-	// StandingJoinRequest is a viewer whose row is a join request.
+	// StandingJoinRequest is a subject whose row is a join request.
 	StandingJoinRequest
 	// StandingMember is an accepted member, owners included.
 	StandingMember
 )
 
-// Authority is the viewer's authority over the collective.
+// Authority is the subject's authority over the collective.
 type Authority uint8
 
 const (
@@ -72,50 +110,39 @@ func FromRole(role schema.VillageCollectiveRole) (Standing, Authority) {
 	}
 }
 
-// GrantSet holds extra grants given to one subject. Grants only add; no deny
-// rule exists.
-//
-// STUB: always empty, and no code path sets or reads it. Fill it when the
-// maintainer chooses a read grant for invited members and the server stores
-// that grant; until then Allows ignores it.
-type GrantSet struct{}
-
-// Subject is every fact that the policy reads about one viewer and one
-// collective.
+// Subject holds the attributes of one subject in one collective.
 type Subject struct {
 	SignedIn  bool
 	Standing  Standing
 	Authority Authority
 
-	// InLinkedOrg, InAnyOrg and Invited are declared for the join setting.
-	// No code path sets them and Allows does not read them yet. They are
-	// filled when the wire contract defines the join setting, the server
-	// stores it, and Allows gains the join action that reads them.
+	// InLinkedOrg, InAnyOrg and Invited are declared for the join row. No
+	// code path sets them and no fact reads them yet. They are filled when
+	// the wire contract defines the join setting, the server stores it, and
+	// the table gains the join row that reads them.
 	InLinkedOrg bool // holds the collective's linked organization on record
 	InAnyOrg    bool // holds an organization on record
 	Invited     bool // holds an open invitation to this collective
-
-	Grants GrantSet // STUB: see GrantSet.
 }
 
-// Collective is the resource: the settings of one collective.
+// Collective holds the attributes of one collective.
 type Collective struct {
 	// Read is the stored read setting (groups.data_access). The column has
 	// no CHECK, so a value outside the set can reach here.
 	Read schema.VillageCollectiveDataAccess
 
-	// HasLinkedOrg is declared for the join setting. No code path sets it
-	// and Allows does not read it yet. It is filled when the wire contract
-	// defines the join setting, the server stores it, and Allows gains the
-	// join action. The Join and Review settings are added beside it in the
-	// same change that re-pins a contract defining their typed sets; they are
-	// not declared now because the pinned contract has no such types.
+	// HasLinkedOrg is declared for the join row. No code path sets it and no
+	// fact reads it yet. It is filled when the wire contract defines the join
+	// setting, the server stores it, and the table gains the join row. The
+	// Join and Review settings are added beside it in the same change that
+	// re-pins a contract defining their typed sets; they are not declared now
+	// because the pinned contract has no such types.
 	HasLinkedOrg bool
 }
 
 // Visibility is the stored visibility of a transcript (transcripts.visibility).
 // The zero value is not a visibility: it stands for a stored value outside the
-// set, and ActionReadShare refuses it.
+// set, and no transcript fact holds for it.
 type Visibility uint8
 
 const (
@@ -127,7 +154,7 @@ const (
 
 // VisibilityFromStored is the one place that maps a stored transcript
 // visibility to Visibility. A value outside the contract set maps to the zero
-// value, which refuses.
+// value.
 func VisibilityFromStored(v schema.VillageTranscriptVisibility) Visibility {
 	switch v {
 	case schema.VillageTranscriptVisibilityPrivate:
@@ -141,230 +168,519 @@ func VisibilityFromStored(v schema.VillageTranscriptVisibility) Visibility {
 	}
 }
 
-// Share is the part of the resource that is about one approved share of one
-// transcript to the collective. Only ActionReadShare reads it.
-type Share struct {
+// Transcript holds the attributes of the transcript that read_transcript,
+// pull_transcript and list_transcript_globally read.
+type Transcript struct {
 	Visibility Visibility
-	// OpensToEveryReader is the answer of share_opens_to_every_reader
-	// (migration 058) for this transcript and collective: the latest attempt
-	// is approved, it was submitted while the collective was public, and the
-	// collective is public now.
-	OpensToEveryReader bool
 }
 
-// Action is what the subject asks to do. The zero value is not an action.
+// Share holds the attributes of one approved share of one transcript to the
+// collective. Only read_transcript reads it.
+type Share struct {
+	// HasPublicReadingConsent is the answer of share_opens_to_every_reader
+	// (migration 058) for this transcript and collective: the contributor
+	// submitted the share while the collective was public, its latest attempt
+	// is approved, and the collective is public now. So the value already
+	// includes collective_is_public; the alternative that reads this fact
+	// lists collective_is_public too, and the matrix holds the two equal.
+	HasPublicReadingConsent bool
+}
+
+// Action names an operation that a subject asks to do. The zero value is not
+// an action.
 type Action uint8
 
 const (
 	actionUnset Action = iota
-	// ActionRead is a read of one collective's transcripts on the web: one
-	// transcript, the collective page. The member grant or the public grant
-	// allows it.
-	ActionRead
-	// ActionMemberRead is the pull, the repository list and the repository
-	// commits. Only the member grant allows it; the public setting admits
-	// nobody here.
-	ActionMemberRead
-	// ActionReadShare is a read of one transcript through one approved share,
-	// on the web. It reads Request.Share. The member grant allows a shared or
-	// public transcript. Without it, a public collective allows a public
-	// transcript, and a shared transcript only when the share opens to every
-	// reader. A private transcript is never opened by a share.
-	ActionReadShare
+	// ActionViewCollectivePage is the collective page: its answer is the
+	// page's can_read.
+	ActionViewCollectivePage
+	// ActionReadTranscript is whether a transcript opens to the subject
+	// through one collective: through one approved share of it to that
+	// collective, on the web: the
+	// one-transcript read, the prompt check, and the lists and counts of the
+	// collective page. The transcript's own arms (public, its author, the
+	// owner's preview) are outside the table.
+	ActionReadTranscript
+	// ActionPullTranscript is whether this collective lets the subject pull
+	// one transcript, through one approved share of it.
+	ActionPullTranscript
+	// ActionListTranscriptGlobally is whether this collective puts one
+	// transcript in the subject's global lists: a list that is not one
+	// collective's page.
+	ActionListTranscriptGlobally
+	// ActionReadRepositories is the collective's repository list and the
+	// commits of a repository: one action.
+	ActionReadRepositories
+	// ActionSeeRetractedNotice is the notice of a transcript that was shared
+	// to the collective when it was retracted.
+	ActionSeeRetractedNotice
 )
 
-// AllActions lists every action Allows models.
-var AllActions = []Action{ActionRead, ActionMemberRead, ActionReadShare}
+// AllActions lists every action, in the order of the table.
+var AllActions = []Action{
+	ActionViewCollectivePage,
+	ActionReadTranscript,
+	ActionPullTranscript,
+	ActionListTranscriptGlobally,
+	ActionReadRepositories,
+	ActionSeeRetractedNotice,
+}
 
 // String returns the stable name of the action. The zero value and a value
 // outside the set return "".
 func (a Action) String() string {
 	switch a {
-	case ActionRead:
-		return "read"
-	case ActionMemberRead:
-		return "member_read"
-	case ActionReadShare:
-		return "share_read"
+	case ActionViewCollectivePage:
+		return "view_collective_page"
+	case ActionReadTranscript:
+		return "read_transcript"
+	case ActionPullTranscript:
+		return "pull_transcript"
+	case ActionListTranscriptGlobally:
+		return "list_transcript_globally"
+	case ActionReadRepositories:
+		return "read_repositories"
+	case ActionSeeRetractedNotice:
+		return "see_retracted_notice"
 	default:
 		return ""
 	}
 }
 
-// Request is one question: who asks, to do what, about which collective.
-type Request struct {
-	Subject  Subject
-	Action   Action
-	Resource Collective
-	Share    Share // read only by ActionReadShare
-}
-
-// Reason says why a decision was made. It is a closed set.
-type Reason uint8
+// Fact is a named predicate over one attribute. It is not a permission: the
+// table decides what a set of facts allows. The prefix of a name is the owner
+// of the attribute. The zero value is not a fact.
+type Fact uint8
 
 const (
-	reasonUnset Reason = iota
-	ReasonOwnerAuthority
-	ReasonMemberStanding
-	ReasonPublicSetting
-	ReasonNotSignedIn
-	ReasonNotAMember
-	ReasonJoinRequest
-	ReasonUnknownSetting
-	ReasonNotModelled
-	// ReasonPublicConsent allows: the collective is public and the share
-	// opens to every reader.
-	ReasonPublicConsent
-	// ReasonNotShared refuses: the transcript is private, or its stored
-	// visibility is outside the set; a share does not open it.
-	ReasonNotShared
+	factUnset Fact = iota
+	// FactSubjectIsSignedIn: the request has a session.
+	FactSubjectIsSignedIn
+	// FactSubjectHasJoinRequest: the subject is signed in and their row is a
+	// join request.
+	FactSubjectHasJoinRequest
+	// FactSubjectIsMember: the subject is signed in and is an accepted member
+	// (member, contributor or owner). It reads no setting.
+	FactSubjectIsMember
+	// FactSubjectOwnsCollective: the subject is a member with the owner role.
+	FactSubjectOwnsCollective
+	// FactCollectiveReadSettingIsKnown: the stored read setting is a value of
+	// the contract's menu. A member under a value outside the menu fails
+	// closed: only an owner reads, so that the owner can repair the setting.
+	FactCollectiveReadSettingIsKnown
+	// FactCollectiveIsPublic: the stored read setting is public.
+	FactCollectiveIsPublic
+	// FactTranscriptIsShared: the stored visibility is shared.
+	FactTranscriptIsShared
+	// FactTranscriptIsPublic: the stored visibility is public.
+	FactTranscriptIsPublic
+	// FactTranscriptIsSharedOrPublic: the stored visibility is shared or
+	// public. One fact, so that the read row does not need one alternative
+	// for each of the two visibilities.
+	FactTranscriptIsSharedOrPublic
+	// FactShareHasPublicReadingConsent: see Share.HasPublicReadingConsent.
+	FactShareHasPublicReadingConsent
+	// FactSubjectAgreedToCollectiveTerms is a STUB: it is never held, and no
+	// row names it. It is filled when the gated pull is designed: a subject
+	// who agreed to the collective's terms, as a gated dataset asks, and a
+	// stored record of that agreement.
+	FactSubjectAgreedToCollectiveTerms
 )
 
-// AllReasons lists every reason a decision can carry.
-var AllReasons = []Reason{
-	ReasonOwnerAuthority,
-	ReasonMemberStanding,
-	ReasonPublicSetting,
-	ReasonNotSignedIn,
-	ReasonNotAMember,
-	ReasonJoinRequest,
-	ReasonUnknownSetting,
-	ReasonNotModelled,
-	ReasonPublicConsent,
-	ReasonNotShared,
+// AllFacts lists every fact, in the order of the facts table. Decision.Through
+// and FactSet.List give their facts in this order.
+var AllFacts = []Fact{
+	FactSubjectIsSignedIn,
+	FactSubjectHasJoinRequest,
+	FactSubjectIsMember,
+	FactSubjectOwnsCollective,
+	FactCollectiveReadSettingIsKnown,
+	FactCollectiveIsPublic,
+	FactTranscriptIsShared,
+	FactTranscriptIsPublic,
+	FactTranscriptIsSharedOrPublic,
+	FactShareHasPublicReadingConsent,
+	FactSubjectAgreedToCollectiveTerms,
 }
 
-// String returns the stable name of the reason. The zero value returns "".
-func (r Reason) String() string {
-	switch r {
-	case ReasonOwnerAuthority:
-		return "owner_authority"
-	case ReasonMemberStanding:
-		return "member_standing"
-	case ReasonPublicSetting:
-		return "public_setting"
-	case ReasonNotSignedIn:
-		return "not_signed_in"
-	case ReasonNotAMember:
-		return "not_a_member"
-	case ReasonJoinRequest:
-		return "join_request"
-	case ReasonUnknownSetting:
-		return "unknown_setting"
-	case ReasonNotModelled:
-		return "not_modelled"
-	case ReasonPublicConsent:
-		return "public_consent"
-	case ReasonNotShared:
-		return "not_shared"
+// String returns the stable name of the fact, which is also the name of its
+// SQL function when SQL reads it. The zero value returns "".
+func (f Fact) String() string {
+	switch f {
+	case FactSubjectIsSignedIn:
+		return "subject_is_signed_in"
+	case FactSubjectHasJoinRequest:
+		return "subject_has_join_request"
+	case FactSubjectIsMember:
+		return "subject_is_member"
+	case FactSubjectOwnsCollective:
+		return "subject_owns_collective"
+	case FactCollectiveReadSettingIsKnown:
+		return "collective_read_setting_is_known"
+	case FactCollectiveIsPublic:
+		return "collective_is_public"
+	case FactTranscriptIsShared:
+		return "transcript_is_shared"
+	case FactTranscriptIsPublic:
+		return "transcript_is_public"
+	case FactTranscriptIsSharedOrPublic:
+		return "transcript_is_shared_or_public"
+	case FactShareHasPublicReadingConsent:
+		return "share_has_public_reading_consent"
+	case FactSubjectAgreedToCollectiveTerms:
+		return "subject_agreed_to_collective_terms"
 	default:
 		return ""
 	}
+}
+
+// FactSet is a set of facts.
+type FactSet uint16
+
+// Facts returns the set of the given facts.
+func Facts(facts ...Fact) FactSet {
+	var s FactSet
+	for _, f := range facts {
+		s |= 1 << f
+	}
+	return s
+}
+
+// Has reports whether f is in the set.
+func (s FactSet) Has(f Fact) bool { return s&(1<<f) != 0 }
+
+// HasAll reports whether every fact of o is in the set.
+func (s FactSet) HasAll(o FactSet) bool { return s&o == o }
+
+// HasAny reports whether one fact of o is in the set.
+func (s FactSet) HasAny(o FactSet) bool { return s&o != 0 }
+
+// List returns the facts of the set in the order of AllFacts.
+func (s FactSet) List() []Fact {
+	var out []Fact
+	for _, f := range AllFacts {
+		if s.Has(f) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// join writes the facts of the set in the order of AllFacts, joined with sep.
+func (s FactSet) join(sep string) string {
+	var names []string
+	for _, f := range s.List() {
+		names = append(names, f.String())
+	}
+	return strings.Join(names, sep)
+}
+
+// Refusal says why a request was refused. It is a closed set.
+type Refusal uint8
+
+const (
+	refusalUnset Refusal = iota
+	// RefusalNotSignedIn: the request has no session.
+	RefusalNotSignedIn
+	// RefusalJoinRequest: the subject's row is a join request.
+	RefusalJoinRequest
+	// RefusalNotAMember: the subject has no accepted membership.
+	RefusalNotAMember
+	// RefusalUnknownSetting: the stored read setting is outside its set (a
+	// fault of stored data).
+	RefusalUnknownSetting
+	// RefusalNotShared: the transcript does not have a visibility that the
+	// row opens through a share.
+	RefusalNotShared
+	// RefusalNotModelled: the request names no action of the table.
+	RefusalNotModelled
+)
+
+// AllRefusals lists every refusal.
+var AllRefusals = []Refusal{
+	RefusalNotSignedIn,
+	RefusalJoinRequest,
+	RefusalNotAMember,
+	RefusalUnknownSetting,
+	RefusalNotShared,
+	RefusalNotModelled,
+}
+
+// String returns the stable name of the refusal. The zero value returns "".
+func (r Refusal) String() string {
+	switch r {
+	case RefusalNotSignedIn:
+		return "not_signed_in"
+	case RefusalJoinRequest:
+		return "join_request"
+	case RefusalNotAMember:
+		return "not_a_member"
+	case RefusalUnknownSetting:
+		return "unknown_setting"
+	case RefusalNotShared:
+		return "not_shared"
+	case RefusalNotModelled:
+		return "not_modelled"
+	default:
+		return ""
+	}
+}
+
+// RefusalWhen is one refusal entry of a row. It applies when every fact of
+// Holds is held and no fact of Lacks is held; an entry with neither applies
+// always.
+type RefusalWhen struct {
+	Holds   FactSet
+	Lacks   FactSet
+	Refusal Refusal
+}
+
+// Rule is one row of the policy table.
+type Rule struct {
+	Action Action
+	// Alternatives allow, in order: the first whose facts are all held
+	// allows, and the decision names it.
+	Alternatives []FactSet
+	// Refusals answer, in order, when no alternative allows: the first entry
+	// that applies is the answer. The last entry applies always.
+	Refusals []RefusalWhen
+}
+
+// The refusal entries that several rows share, defined once.
+var (
+	// refusalOfUnknownSettingForMember (entry M): a member under a read
+	// setting outside the set.
+	refusalOfUnknownSettingForMember = RefusalWhen{
+		Holds: Facts(FactSubjectIsMember), Lacks: Facts(FactCollectiveReadSettingIsKnown), Refusal: RefusalUnknownSetting,
+	}
+	// refusalsOfSubject (entries S): why a subject that no alternative admits
+	// is refused.
+	refusalsOfSubject = []RefusalWhen{
+		{Lacks: Facts(FactSubjectIsSignedIn), Refusal: RefusalNotSignedIn},
+		{Holds: Facts(FactSubjectHasJoinRequest), Refusal: RefusalJoinRequest},
+		{Refusal: RefusalNotAMember},
+	}
+)
+
+// refusals concatenates refusal entries into one new slice.
+func refusals(groups ...[]RefusalWhen) []RefusalWhen {
+	var out []RefusalWhen
+	for _, g := range groups {
+		out = append(out, g...)
+	}
+	return out
+}
+
+// lacks is one refusal entry that applies when f is not held.
+func lacks(f Fact, r Refusal) []RefusalWhen {
+	return []RefusalWhen{{Lacks: Facts(f), Refusal: r}}
+}
+
+// The alternatives that several rows share.
+var (
+	altOwner  = Facts(FactSubjectOwnsCollective)
+	altMember = Facts(FactSubjectIsMember, FactCollectiveReadSettingIsKnown)
+)
+
+// policy is the one policy table. Each action has exactly one row.
+var policy = []Rule{
+	{
+		Action:       ActionViewCollectivePage,
+		Alternatives: []FactSet{altOwner, altMember, Facts(FactCollectiveIsPublic)},
+		Refusals:     refusals(lacks(FactCollectiveReadSettingIsKnown, RefusalUnknownSetting), refusalsOfSubject),
+	},
+	{
+		Action: ActionReadTranscript,
+		Alternatives: []FactSet{
+			altOwner | Facts(FactTranscriptIsSharedOrPublic),
+			altMember | Facts(FactTranscriptIsSharedOrPublic),
+			Facts(FactCollectiveIsPublic, FactTranscriptIsPublic),
+			Facts(FactCollectiveIsPublic, FactTranscriptIsShared, FactShareHasPublicReadingConsent),
+		},
+		Refusals: refusals(lacks(FactTranscriptIsSharedOrPublic, RefusalNotShared),
+			[]RefusalWhen{refusalOfUnknownSettingForMember}, refusalsOfSubject),
+	},
+	{
+		Action: ActionPullTranscript,
+		// Planned: an alternative with subject_agreed_to_collective_terms,
+		// when the gated pull is designed.
+		Alternatives: []FactSet{
+			altOwner | Facts(FactTranscriptIsShared),
+			altMember | Facts(FactTranscriptIsShared),
+		},
+		Refusals: refusals(lacks(FactTranscriptIsShared, RefusalNotShared),
+			[]RefusalWhen{refusalOfUnknownSettingForMember}, refusalsOfSubject),
+	},
+	{
+		Action: ActionListTranscriptGlobally,
+		Alternatives: []FactSet{
+			altOwner | Facts(FactTranscriptIsShared),
+			altMember | Facts(FactTranscriptIsShared),
+		},
+		Refusals: refusals(lacks(FactTranscriptIsShared, RefusalNotShared),
+			[]RefusalWhen{refusalOfUnknownSettingForMember}, refusalsOfSubject),
+	},
+	{
+		Action:       ActionReadRepositories,
+		Alternatives: []FactSet{altOwner, altMember},
+		Refusals:     refusals([]RefusalWhen{refusalOfUnknownSettingForMember}, refusalsOfSubject),
+	},
+	{
+		Action:       ActionSeeRetractedNotice,
+		Alternatives: []FactSet{altOwner, altMember},
+		Refusals:     refusals([]RefusalWhen{refusalOfUnknownSettingForMember}, refusalsOfSubject),
+	},
+}
+
+// RuleOf returns a copy of the row of the action, and false for an action
+// outside the table.
+func RuleOf(a Action) (Rule, bool) {
+	for _, r := range policy {
+		if r.Action == a {
+			return Rule{Action: r.Action, Alternatives: slices.Clone(r.Alternatives), Refusals: slices.Clone(r.Refusals)}, true
+		}
+	}
+	return Rule{}, false
+}
+
+// Line writes the row as one text line: the form of the block in the package
+// doc comment and in docs/database-invariants.md.
+func (r Rule) Line() string {
+	var alts []string
+	for _, a := range r.Alternatives {
+		alts = append(alts, a.join(" + "))
+	}
+	var refs []string
+	for _, e := range r.Refusals {
+		var cond []string
+		if e.Holds != 0 {
+			cond = append(cond, "holds "+e.Holds.join(", "))
+		}
+		if e.Lacks != 0 {
+			cond = append(cond, "lacks "+e.Lacks.join(", "))
+		}
+		if len(cond) == 0 {
+			refs = append(refs, "else "+e.Refusal.String())
+			continue
+		}
+		refs = append(refs, strings.Join(cond, ", ")+": "+e.Refusal.String())
+	}
+	return r.Action.String() + " allows: " + strings.Join(alts, " | ") + "; refuses: " + strings.Join(refs, "; ")
+}
+
+// Request is one question: an action, and the attributes its row reads. It
+// has no exported field; only the six constructors build one. The zero
+// Request is refused with not_modelled.
+type Request struct {
+	action     Action
+	subject    Subject
+	collective Collective
+	transcript Transcript
+	share      Share
+}
+
+// Action returns the action of the request.
+func (r Request) Action() Action { return r.action }
+
+// ViewCollectivePage asks whether the subject may view the collective's page.
+func ViewCollectivePage(s Subject, c Collective) Request {
+	return Request{action: ActionViewCollectivePage, subject: s, collective: c}
+}
+
+// ReadTranscript asks whether this collective opens the transcript to the
+// subject through one approved share of it.
+func ReadTranscript(s Subject, c Collective, t Transcript, sh Share) Request {
+	return Request{action: ActionReadTranscript, subject: s, collective: c, transcript: t, share: sh}
+}
+
+// PullTranscript asks whether this collective lets the subject pull the
+// transcript through one approved share of it.
+func PullTranscript(s Subject, c Collective, t Transcript) Request {
+	return Request{action: ActionPullTranscript, subject: s, collective: c, transcript: t}
+}
+
+// ListTranscriptGlobally asks whether this collective puts the transcript in
+// the subject's global lists. Only SQL asks it today; the Go row exists so
+// that the matrix holds the SQL row function equal to it.
+func ListTranscriptGlobally(s Subject, c Collective, t Transcript) Request {
+	return Request{action: ActionListTranscriptGlobally, subject: s, collective: c, transcript: t}
+}
+
+// ReadRepositories asks whether the subject may read the collective's
+// repositories.
+func ReadRepositories(s Subject, c Collective) Request {
+	return Request{action: ActionReadRepositories, subject: s, collective: c}
+}
+
+// SeeRetractedNotice asks whether the subject may see the notice of a
+// transcript that was shared to the collective when it was retracted.
+func SeeRetractedNotice(s Subject, c Collective) Request {
+	return Request{action: ActionSeeRetractedNotice, subject: s, collective: c}
+}
+
+// heldFacts computes the facts that hold for the request: one line for each
+// fact. No other code names a fact's test.
+func heldFacts(r Request) FactSet {
+	s, c, t := r.subject, r.collective, r.transcript
+	member := s.SignedIn && s.Standing == StandingMember
+	var held FactSet
+	set := func(f Fact, holds bool) {
+		if holds {
+			held |= Facts(f)
+		}
+	}
+	set(FactSubjectIsSignedIn, s.SignedIn)
+	set(FactSubjectHasJoinRequest, s.SignedIn && s.Standing == StandingJoinRequest)
+	set(FactSubjectIsMember, member)
+	set(FactSubjectOwnsCollective, member && s.Authority == AuthorityOwner)
+	set(FactCollectiveReadSettingIsKnown, slices.Contains(schema.AllVillageCollectiveDataAccessPolicies, c.Read))
+	set(FactCollectiveIsPublic, c.Read == schema.VillageCollectiveDataAccessPublic)
+	set(FactTranscriptIsShared, t.Visibility == VisibilityShared)
+	set(FactTranscriptIsPublic, t.Visibility == VisibilityPublic)
+	set(FactTranscriptIsSharedOrPublic, t.Visibility == VisibilityShared || t.Visibility == VisibilityPublic)
+	set(FactShareHasPublicReadingConsent, r.share.HasPublicReadingConsent)
+	return held
 }
 
 // Decision is the answer to a Request. The zero value refuses.
 type Decision struct {
 	Allowed bool
-	Reason  Reason
+	// Through is the alternative that allowed, when Allowed. Its facts, as
+	// FactSet.List gives them, are in the order of AllFacts.
+	Through FactSet
+	// Refusal is why the request was refused, when not Allowed.
+	Refusal Refusal
 }
 
-// OnlyThroughPublicSetting says that an ActionRead decision allowed the
-// collective page for the public setting alone: the viewer has no member
-// grant. A page served on this decision lists and counts only the rows that
-// the share rule opens to a reader with no role.
+// OnlyThroughPublicSetting says that the decision allowed through the
+// alternative collective_is_public alone: the subject is neither an owner nor
+// a member. A collective page served on this decision lists and counts only
+// the rows that read_transcript opens to a subject with no role.
 func (d Decision) OnlyThroughPublicSetting() bool {
-	return d.Allowed && d.Reason == ReasonPublicSetting
+	return d.Allowed && d.Through == Facts(FactCollectiveIsPublic)
 }
 
-func allow(r Reason) Decision  { return Decision{Allowed: true, Reason: r} }
-func refuse(r Reason) Decision { return Decision{Allowed: false, Reason: r} }
-
-// Allows is the one policy. An action outside the set gives
-// Decision{Allowed: false, Reason: ReasonNotModelled}.
+// Allows is the one evaluator. It takes the row of the request's action,
+// computes the held facts, and allows through the first alternative whose
+// facts are all held; else it answers the first refusal entry that applies.
+// A request with no action of the table is refused with not_modelled.
 func Allows(req Request) Decision {
-	switch req.Action {
-	case ActionRead:
-		return allowsRead(req.Subject, req.Resource)
-	case ActionMemberRead:
-		return allowsMemberRead(req.Subject, req.Resource)
-	case ActionReadShare:
-		return allowsReadShare(req.Subject, req.Resource, req.Share)
-	default:
-		return refuse(ReasonNotModelled)
+	i := slices.IndexFunc(policy, func(r Rule) bool { return r.Action == req.action })
+	if i < 0 {
+		return Decision{Refusal: RefusalNotModelled}
 	}
-}
-
-func knownReadSetting(read schema.VillageCollectiveDataAccess) bool {
-	return slices.Contains(schema.AllVillageCollectiveDataAccessPolicies, read)
-}
-
-// allowsRead is the member grant OR the public grant.
-func allowsRead(s Subject, c Collective) Decision {
-	if s.SignedIn && s.Standing == StandingMember && s.Authority == AuthorityOwner {
-		return allow(ReasonOwnerAuthority)
-	}
-	if !knownReadSetting(c.Read) {
-		return refuse(ReasonUnknownSetting)
-	}
-	if s.SignedIn && s.Standing == StandingMember {
-		return allow(ReasonMemberStanding)
-	}
-	if c.Read == schema.VillageCollectiveDataAccessPublic {
-		return allow(ReasonPublicSetting)
-	}
-	return refuse(refusalOfStanding(s))
-}
-
-// allowsMemberRead is the member grant alone.
-func allowsMemberRead(s Subject, c Collective) Decision {
-	if !s.SignedIn || s.Standing != StandingMember {
-		return refuse(refusalOfStanding(s))
-	}
-	if s.Authority == AuthorityOwner {
-		return allow(ReasonOwnerAuthority)
-	}
-	if !knownReadSetting(c.Read) {
-		return refuse(ReasonUnknownSetting)
-	}
-	return allow(ReasonMemberStanding)
-}
-
-// allowsReadShare is the rule of one approved share. The SQL function
-// collective_share_rule (migration 059) states the same rule.
-func allowsReadShare(s Subject, c Collective, sh Share) Decision {
-	if sh.Visibility != VisibilityShared && sh.Visibility != VisibilityPublic {
-		return refuse(ReasonNotShared)
-	}
-	member := allowsMemberRead(s, c)
-	if member.Allowed {
-		return member
-	}
-	// The test of the read setting below stays ON PURPOSE, also for the
-	// consent arm. The database never gives OpensToEveryReader true with a
-	// setting that is not public, because the lookup of migration 058 tests
-	// the same setting. This is defence in depth, not a rule of the product:
-	// the policy is a truth function of its facts and does not trust where a
-	// fact came from.
-	if c.Read == schema.VillageCollectiveDataAccessPublic {
-		if sh.Visibility == VisibilityPublic {
-			return allow(ReasonPublicSetting)
-		}
-		if sh.OpensToEveryReader {
-			return allow(ReasonPublicConsent)
+	rule := policy[i]
+	held := heldFacts(req)
+	for _, alt := range rule.Alternatives {
+		if held.HasAll(alt) {
+			return Decision{Allowed: true, Through: alt}
 		}
 	}
-	return member
-}
-
-// refusalOfStanding names why a subject that is not an accepted member is
-// refused.
-func refusalOfStanding(s Subject) Reason {
-	switch {
-	case !s.SignedIn:
-		return ReasonNotSignedIn
-	case s.Standing == StandingJoinRequest:
-		return ReasonJoinRequest
-	default:
-		return ReasonNotAMember
+	for _, e := range rule.Refusals {
+		if held.HasAll(e.Holds) && !held.HasAny(e.Lacks) {
+			return Decision{Refusal: e.Refusal}
+		}
 	}
+	return Decision{Refusal: RefusalNotModelled}
 }

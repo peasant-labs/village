@@ -1,64 +1,51 @@
 package collectiveaccess
 
 import (
+	_ "embed"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/peasant-labs/schema"
+	"gopkg.in/yaml.v3"
 )
 
-func subjectOf(c matrixCell) Subject {
-	s := Subject{SignedIn: c.SignedIn}
-	if c.SignedIn && c.Role != nil {
-		s.Standing, s.Authority = FromRole(schema.VillageCollectiveRole(*c.Role))
+func subjectOf(signedIn bool, role *string) Subject {
+	s := Subject{SignedIn: signedIn}
+	if signedIn && role != nil {
+		s.Standing, s.Authority = FromRole(schema.VillageCollectiveRole(*role))
 	}
 	return s
 }
 
+func collectiveOf(readSetting string) Collective {
+	return Collective{Read: schema.VillageCollectiveDataAccess(readSetting)}
+}
+
+func transcriptOf(visibility string) Transcript {
+	return Transcript{Visibility: VisibilityFromStored(schema.VillageTranscriptVisibility(visibility))}
+}
+
 func checkAnswer(t *testing.T, cell string, action Action, got Decision, want matrixAnswer) {
 	t.Helper()
-	if got.Allowed != want.Allowed || got.Reason.String() != want.Reason {
-		t.Errorf("cell %q, %s: Allows = {allowed %v, reason %q}, fixture wants {allowed %v, reason %q}",
-			cell, action, got.Allowed, got.Reason, want.Allowed, want.Reason)
+	if w := want.decision(); got != w {
+		t.Errorf("cell %q, %s: Allows = {allowed %v, through [%s], refusal %q}, fixture wants {allowed %v, through [%s], refusal %q}",
+			cell, action, got.Allowed, got.Through.join(", "), got.Refusal, w.Allowed, w.Through.join(", "), w.Refusal)
 	}
 }
 
-// TestReadMatrixGoAgreesWithFixture runs Allows over every cell of the shared
-// read matrix, for the web read and for the member grant alone.
+// TestReadMatrixGoAgreesWithFixture runs Allows over every cell, for the
+// three actions that read no transcript.
 func TestReadMatrixGoAgreesWithFixture(t *testing.T) {
 	for _, c := range loadReadMatrix(t).Cells {
 		t.Run(c.Name, func(t *testing.T) {
-			res := Collective{Read: schema.VillageCollectiveDataAccess(c.ReadSetting)}
-			s := subjectOf(c)
-			checkAnswer(t, c.Name, ActionRead, Allows(Request{Subject: s, Action: ActionRead, Resource: res}), c.Read)
-			checkAnswer(t, c.Name, ActionMemberRead, Allows(Request{Subject: s, Action: ActionMemberRead, Resource: res}), c.MemberRead)
+			s, col := subjectOf(c.SignedIn, c.Role), collectiveOf(c.ReadSetting)
+			checkAnswer(t, c.Name, ActionViewCollectivePage, Allows(ViewCollectivePage(s, col)), c.ViewCollectivePage)
+			checkAnswer(t, c.Name, ActionReadRepositories, Allows(ReadRepositories(s, col)), c.ReadRepositories)
+			checkAnswer(t, c.Name, ActionSeeRetractedNotice, Allows(SeeRetractedNotice(s, col)), c.SeeRetractedNotice)
 		})
-	}
-}
-
-// outOfSetAction is the first Action value after the modelled set.
-func outOfSetAction() Action { return AllActions[len(AllActions)-1] + 1 }
-
-// TestEveryDecisionHasAReason checks that no decision of the matrix, for any
-// modelled action, the zero action or one past the set, has an empty reason.
-func TestEveryDecisionHasAReason(t *testing.T) {
-	actions := append([]Action{actionUnset, outOfSetAction()}, AllActions...)
-	m := loadReadMatrix(t)
-	for _, c := range m.Cells {
-		res := Collective{Read: schema.VillageCollectiveDataAccess(c.ReadSetting)}
-		for _, a := range actions {
-			if d := Allows(Request{Subject: subjectOf(c), Action: a, Resource: res}); d.Reason.String() == "" {
-				t.Errorf("cell %q, action %d: decision %+v has an empty reason", c.Name, a, d)
-			}
-		}
-	}
-	for _, c := range goShareCells(m) {
-		req := shareRequestOf(c)
-		for _, a := range actions {
-			req.Action = a
-			if d := Allows(req); d.Reason.String() == "" {
-				t.Errorf("share cell %q, action %d: decision %+v has an empty reason", c.Name, a, d)
-			}
-		}
 	}
 }
 
@@ -74,98 +61,117 @@ func goShareCells(m readMatrix) []shareCell {
 	return out
 }
 
-// shareRequestOf builds the ActionReadShare question of one share cell.
+// shareRequestOf builds the read_transcript question of one share cell.
 func shareRequestOf(c shareCell) Request {
-	s := Subject{SignedIn: c.SignedIn}
-	if c.SignedIn && c.Role != nil {
-		s.Standing, s.Authority = FromRole(schema.VillageCollectiveRole(*c.Role))
-	}
-	return Request{
-		Subject:  s,
-		Action:   ActionReadShare,
-		Resource: Collective{Read: schema.VillageCollectiveDataAccess(c.ReadSetting)},
-		Share: Share{
-			Visibility:         VisibilityFromStored(schema.VillageTranscriptVisibility(c.Visibility)),
-			OpensToEveryReader: c.Fact == shareFactOpens,
-		},
-	}
+	return ReadTranscript(subjectOf(c.SignedIn, c.Role), collectiveOf(c.ReadSetting), transcriptOf(c.Visibility),
+		Share{HasPublicReadingConsent: c.Fact == shareFactOpens})
 }
 
-// TestShareMatrixGoAgreesWithFixture runs Allows with ActionReadShare over
+// TestShareMatrixGoAgreesWithFixture runs Allows with read_transcript over
 // every share cell that Go reads.
 func TestShareMatrixGoAgreesWithFixture(t *testing.T) {
 	for _, c := range goShareCells(loadReadMatrix(t)) {
 		t.Run(c.Name, func(t *testing.T) {
-			checkAnswer(t, c.Name, ActionReadShare, Allows(shareRequestOf(c)), c.ShareRead)
+			checkAnswer(t, c.Name, ActionReadTranscript, Allows(shareRequestOf(c)), c.ReadTranscript)
 		})
 	}
 }
 
+// TestTranscriptMatrixGoAgreesWithFixture runs Allows with pull_transcript
+// and list_transcript_globally over every transcript cell.
+func TestTranscriptMatrixGoAgreesWithFixture(t *testing.T) {
+	for _, c := range loadReadMatrix(t).TranscriptCells {
+		t.Run(c.Name, func(t *testing.T) {
+			s, col, tr := subjectOf(c.SignedIn, c.Role), collectiveOf(c.ReadSetting), transcriptOf(c.Visibility)
+			checkAnswer(t, c.Name, ActionPullTranscript, Allows(PullTranscript(s, col, tr)), c.PullTranscript)
+			checkAnswer(t, c.Name, ActionListTranscriptGlobally, Allows(ListTranscriptGlobally(s, col, tr)), c.ListTranscriptGlobally)
+		})
+	}
+}
+
+// allMatrixRequests is every request that the matrix builds, for each action.
+func allMatrixRequests(m readMatrix) []Request {
+	var out []Request
+	for _, c := range m.Cells {
+		s, col := subjectOf(c.SignedIn, c.Role), collectiveOf(c.ReadSetting)
+		out = append(out, ViewCollectivePage(s, col), ReadRepositories(s, col), SeeRetractedNotice(s, col))
+	}
+	for _, c := range goShareCells(m) {
+		out = append(out, shareRequestOf(c))
+	}
+	for _, c := range m.TranscriptCells {
+		s, col, tr := subjectOf(c.SignedIn, c.Role), collectiveOf(c.ReadSetting), transcriptOf(c.Visibility)
+		out = append(out, PullTranscript(s, col, tr), ListTranscriptGlobally(s, col, tr))
+	}
+	return out
+}
+
+// TestEveryDecisionHasAnAnswer checks that each decision of the matrix
+// either allows through a non-empty alternative or refuses with a refusal
+// other than not_modelled.
+func TestEveryDecisionHasAnAnswer(t *testing.T) {
+	for _, req := range allMatrixRequests(loadReadMatrix(t)) {
+		d := Allows(req)
+		switch {
+		case d.Allowed && (d.Through == 0 || d.Refusal != refusalUnset):
+			t.Errorf("%s: decision %+v allows with no alternative, or carries a refusal", req.Action(), d)
+		case !d.Allowed && (d.Refusal == refusalUnset || d.Refusal == RefusalNotModelled || d.Through != 0):
+			t.Errorf("%s: decision %+v refuses with no refusal of its row", req.Action(), d)
+		}
+	}
+}
+
 // TestOnlyThroughPublicSettingIsExact asks the flag of the page decision for
-// every ActionRead cell: it is true only when the decision allows with the
-// reason public_setting.
+// every cell: it is true only when the page is allowed through the
+// alternative collective_is_public alone.
 func TestOnlyThroughPublicSettingIsExact(t *testing.T) {
 	for _, c := range loadReadMatrix(t).Cells {
-		d := Allows(Request{Subject: subjectOf(c), Action: ActionRead, Resource: Collective{Read: schema.VillageCollectiveDataAccess(c.ReadSetting)}})
-		want := c.Read.Allowed && c.Read.Reason == ReasonPublicSetting.String()
+		d := Allows(ViewCollectivePage(subjectOf(c.SignedIn, c.Role), collectiveOf(c.ReadSetting)))
+		want := c.ViewCollectivePage.Allowed && slices.Equal([]Fact(c.ViewCollectivePage.Through), []Fact{FactCollectiveIsPublic})
 		if got := d.OnlyThroughPublicSetting(); got != want {
 			t.Errorf("cell %q: OnlyThroughPublicSetting = %v for decision %+v, want %v", c.Name, got, d, want)
 		}
 	}
 }
 
-// TestVisibilityFromStoredCoversEveryStoredVisibility maps each value of the
-// contract set to its own Visibility, and a value outside the set to the zero
-// value, which refuses.
-func TestVisibilityFromStoredCoversEveryStoredVisibility(t *testing.T) {
-	want := map[schema.VillageTranscriptVisibility]Visibility{
-		schema.VillageTranscriptVisibilityPrivate: VisibilityPrivate,
-		schema.VillageTranscriptVisibilityShared:  VisibilityShared,
-		schema.VillageTranscriptVisibilityPublic:  VisibilityPublic,
+// TestZeroRequestIsNotModelled: the zero Request and a request with an action
+// outside the set are refused with not_modelled.
+func TestZeroRequestIsNotModelled(t *testing.T) {
+	if d := Allows(Request{}); d != (Decision{Refusal: RefusalNotModelled}) {
+		t.Errorf("Allows(Request{}) = %+v, want a refusal with not_modelled", d)
 	}
-	for _, v := range schema.AllVillageTranscriptVisibilities {
-		w, ok := want[v]
-		if !ok {
-			t.Fatalf("the contract visibility set has %q, which VisibilityFromStored does not map on purpose; decide what a share does with it and add it here", v)
-		}
-		if got := VisibilityFromStored(v); got != w {
-			t.Errorf("VisibilityFromStored(%q) = %d, want %d", v, got, w)
-		}
-	}
-	for _, stray := range []schema.VillageTranscriptVisibility{"", "Shared", "unlisted", " public "} {
-		if got := VisibilityFromStored(stray); got != visibilityUnset {
-			t.Errorf("VisibilityFromStored(%q) = %d, want the zero value", stray, got)
-		}
-	}
-}
-
-func TestActionOutsideTheSetIsNotModelled(t *testing.T) {
 	owner := Subject{SignedIn: true, Standing: StandingMember, Authority: AuthorityOwner}
-	pub := Collective{Read: schema.VillageCollectiveDataAccessPublic}
-	for _, a := range []Action{actionUnset, outOfSetAction()} {
-		if d := Allows(Request{Subject: owner, Action: a, Resource: pub}); d != (Decision{Reason: ReasonNotModelled}) {
-			t.Errorf("action %d: Allows = %+v, want a refusal with not_modelled", a, d)
-		}
+	req := ViewCollectivePage(owner, Collective{Read: schema.VillageCollectiveDataAccessPublic})
+	req.action = AllActions[len(AllActions)-1] + 1
+	if d := Allows(req); d != (Decision{Refusal: RefusalNotModelled}) {
+		t.Errorf("an action outside the set: Allows = %+v, want a refusal with not_modelled", d)
+	}
+	if _, ok := RuleOf(req.action); ok {
+		t.Error("RuleOf found a row for an action outside the set")
 	}
 }
 
-// TestOwnerAuthorityWithoutMemberStandingIsNotAnOwnerGrant covers a pair that
+// TestOwnerAuthorityWithoutMemberStandingIsNotAnOwner covers a pair that
 // FromRole never builds: owner authority with no member standing. Authority
-// alone must grant nothing; only the public setting can admit it.
-func TestOwnerAuthorityWithoutMemberStandingIsNotAnOwnerGrant(t *testing.T) {
+// alone holds no fact; only collective_is_public can admit it.
+func TestOwnerAuthorityWithoutMemberStandingIsNotAnOwner(t *testing.T) {
 	for _, standing := range []Standing{StandingNone, StandingJoinRequest} {
 		s := Subject{SignedIn: true, Standing: standing, Authority: AuthorityOwner}
+		shared := Transcript{Visibility: VisibilityShared}
 		for _, read := range []schema.VillageCollectiveDataAccess{schema.VillageCollectiveDataAccessMembersOnly, "owners_only"} {
-			for _, a := range AllActions {
-				d := Allows(Request{Subject: s, Action: a, Resource: Collective{Read: read}})
-				if d.Allowed || d.Reason == ReasonOwnerAuthority {
-					t.Errorf("standing %d with owner authority, %s on %q: Allows = %+v, want a refusal", standing, a, read, d)
+			c := Collective{Read: read}
+			for _, req := range []Request{
+				ViewCollectivePage(s, c), ReadTranscript(s, c, shared, Share{}), PullTranscript(s, c, shared),
+				ListTranscriptGlobally(s, c, shared), ReadRepositories(s, c), SeeRetractedNotice(s, c),
+			} {
+				if d := Allows(req); d.Allowed || d.Through.Has(FactSubjectOwnsCollective) {
+					t.Errorf("standing %d with owner authority, %s on %q: Allows = %+v, want a refusal", standing, req.Action(), read, d)
 				}
 			}
 		}
-		d := Allows(Request{Subject: s, Action: ActionRead, Resource: Collective{Read: schema.VillageCollectiveDataAccessPublic}})
-		if d != (Decision{Allowed: true, Reason: ReasonPublicSetting}) {
-			t.Errorf("standing %d with owner authority, read on public: Allows = %+v, want the public grant", standing, d)
+		d := Allows(ViewCollectivePage(s, Collective{Read: schema.VillageCollectiveDataAccessPublic}))
+		if d != (Decision{Allowed: true, Through: Facts(FactCollectiveIsPublic)}) {
+			t.Errorf("standing %d with owner authority, page of a public collective: Allows = %+v, want allowed through collective_is_public", standing, d)
 		}
 	}
 }
@@ -176,55 +182,217 @@ func TestZeroDecisionRefuses(t *testing.T) {
 	}
 }
 
-// TestAllReasonsIsComplete walks the Reason values upward from the first one
-// after the zero value until String gives "". Every named value must be in
-// AllReasons, so a new Reason left out of the list fails here.
-func TestAllReasonsIsComplete(t *testing.T) {
-	listed := map[Reason]bool{}
-	for _, r := range AllReasons {
-		listed[r] = true
+// completeSet walks the values of a closed set upward from the first one
+// after the zero value until name gives "", and requires every named value to
+// be listed exactly once, with no repeated name.
+func completeSet[T ~uint8](t *testing.T, kind string, zero T, all []T, name func(T) string) {
+	t.Helper()
+	listed := map[T]bool{}
+	for _, v := range all {
+		if listed[v] {
+			t.Errorf("%s value %q is listed twice", kind, name(v))
+		}
+		listed[v] = true
 	}
-	seenNames := map[string]bool{}
+	names := map[string]bool{}
 	named := 0
-	for r := reasonUnset + 1; r.String() != ""; r++ {
+	for v := zero + 1; name(v) != ""; v++ {
 		named++
-		if !listed[r] {
-			t.Errorf("reason %q (value %d) has a name but is not in AllReasons; add it", r, r)
+		if !listed[v] {
+			t.Errorf("%s %q (value %d) has a name but is not in its All list; add it", kind, name(v), v)
 		}
-		if seenNames[r.String()] {
-			t.Errorf("reason name %q repeats", r)
+		if names[name(v)] {
+			t.Errorf("%s name %q repeats", kind, name(v))
 		}
-		seenNames[r.String()] = true
+		names[name(v)] = true
 	}
-	if named != len(AllReasons) {
-		t.Errorf("AllReasons has %d entries, but %d consecutive named reasons exist; a listed reason has no name or the list repeats one", len(AllReasons), named)
+	if named != len(all) {
+		t.Errorf("the All list of %s has %d entries, but %d consecutive named values exist", kind, len(all), named)
 	}
-	if reasonUnset.String() != "" {
-		t.Error("the zero Reason has a name; it must stay empty so an unset reason is visible")
+	if name(zero) != "" {
+		t.Errorf("the zero %s has a name; it must stay empty so an unset value is visible", kind)
 	}
 }
 
-// TestAllActionsIsComplete does the same for Action.
 func TestAllActionsIsComplete(t *testing.T) {
-	listed := map[Action]bool{}
-	for _, a := range AllActions {
-		listed[a] = true
+	completeSet(t, "action", actionUnset, AllActions, Action.String)
+}
+
+func TestAllFactsIsComplete(t *testing.T) {
+	completeSet(t, "fact", factUnset, AllFacts, Fact.String)
+	if !slices.IsSorted(AllFacts) {
+		t.Error("AllFacts is not in the order of the Fact values; Decision.Through and FactSet.List follow AllFacts, so keep the two orders equal")
 	}
-	named := 0
-	for a := actionUnset + 1; a.String() != ""; a++ {
-		named++
-		if !listed[a] {
-			t.Errorf("action %q (value %d) has a name but is not in AllActions; add it", a, a)
+}
+
+func TestAllRefusalsIsComplete(t *testing.T) {
+	completeSet(t, "refusal", refusalUnset, AllRefusals, Refusal.String)
+}
+
+// TestEveryActionHasOneRow requires exactly one row of the table for each
+// action, in the order of AllActions, each with an alternative and a last
+// refusal entry that applies always.
+func TestEveryActionHasOneRow(t *testing.T) {
+	var actions []Action
+	for _, r := range policy {
+		actions = append(actions, r.Action)
+		if len(r.Alternatives) == 0 || len(r.Refusals) == 0 {
+			t.Errorf("row %s has no alternative or no refusal entry", r.Action)
+			continue
 		}
-		if d := Allows(Request{Action: a}); d.Reason == ReasonNotModelled {
-			t.Errorf("action %q is named but Allows does not model it", a)
+		if last := r.Refusals[len(r.Refusals)-1]; last.Holds != 0 || last.Lacks != 0 {
+			t.Errorf("row %s: its last refusal entry has a condition; the last entry must apply always", r.Action)
 		}
 	}
-	if named != len(AllActions) {
-		t.Errorf("AllActions has %d entries, but %d consecutive named actions exist", len(AllActions), named)
+	if !slices.Equal(actions, AllActions) {
+		t.Errorf("the rows of policy name %v, want one row for each action in the order of AllActions %v", actions, AllActions)
 	}
-	if actionUnset.String() != "" {
-		t.Error("the zero Action has a name; it must stay empty")
+}
+
+// TestRuleOfReturnsACopy changes the row that RuleOf returned and asks again.
+func TestRuleOfReturnsACopy(t *testing.T) {
+	r, ok := RuleOf(ActionPullTranscript)
+	if !ok {
+		t.Fatal("RuleOf has no row for pull_transcript")
+	}
+	r.Alternatives[0] = Facts(FactSubjectIsSignedIn)
+	r.Refusals[0].Refusal = RefusalNotModelled
+	again, _ := RuleOf(ActionPullTranscript)
+	if again.Alternatives[0] == Facts(FactSubjectIsSignedIn) || again.Refusals[0].Refusal == RefusalNotModelled {
+		t.Fatal("a change to the row that RuleOf returned changed the policy table")
+	}
+}
+
+// TestStubFactIsNeverHeldOrNamed holds the stub subject_agreed_to_collective_terms:
+// no alternative and no refusal entry names it, and no request of the matrix
+// holds it.
+func TestStubFactIsNeverHeldOrNamed(t *testing.T) {
+	stub := FactSubjectAgreedToCollectiveTerms
+	for _, r := range policy {
+		for _, alt := range r.Alternatives {
+			if alt.Has(stub) {
+				t.Errorf("row %s has an alternative with the stub fact %s; the stub is filled only when the gated pull is designed", r.Action, stub)
+			}
+		}
+		for _, e := range r.Refusals {
+			if e.Holds.Has(stub) || e.Lacks.Has(stub) {
+				t.Errorf("row %s has a refusal entry that names the stub fact %s", r.Action, stub)
+			}
+		}
+	}
+	for _, req := range allMatrixRequests(loadReadMatrix(t)) {
+		if heldFacts(req).Has(stub) {
+			t.Fatalf("%s: the held facts include the stub fact %s; it must never hold", req.Action(), stub)
+		}
+	}
+}
+
+// transcriptFacts are the facts over the transcript's attributes.
+var transcriptFacts = Facts(FactTranscriptIsShared, FactTranscriptIsPublic, FactTranscriptIsSharedOrPublic)
+
+// TestNotSharedIfAndOnlyIfNoAlternativeHasTheTranscriptFacts holds what
+// pull.go relies on when it asks its row with the transcript alone: for each
+// row that reads a transcript, the answer is not_shared if and only if no
+// alternative's transcript facts are held, whoever asks.
+func TestNotSharedIfAndOnlyIfNoAlternativeHasTheTranscriptFacts(t *testing.T) {
+	for _, req := range allMatrixRequests(loadReadMatrix(t)) {
+		rule, _ := RuleOf(req.Action())
+		held := heldFacts(req)
+		reachable := false
+		for _, alt := range rule.Alternatives {
+			if held.HasAll(alt & transcriptFacts) {
+				reachable = true
+			}
+		}
+		if got := Allows(req).Refusal == RefusalNotShared; got != !reachable {
+			t.Errorf("%s with held facts [%s]: not_shared = %v, want %v (no alternative has its transcript facts = %v)",
+				req.Action(), held.join(", "), got, !reachable, !reachable)
+		}
+	}
+	// The question pull.go asks: the transcript alone.
+	for _, v := range []Visibility{visibilityUnset, VisibilityPrivate, VisibilityShared, VisibilityPublic} {
+		d := Allows(PullTranscript(Subject{}, Collective{}, Transcript{Visibility: v}))
+		if got := d.Refusal == RefusalNotShared; got != (v != VisibilityShared) {
+			t.Errorf("pull_transcript asked with the visibility %d alone: %+v; want not_shared exactly when the transcript is not shared", v, d)
+		}
+	}
+}
+
+// The delimiters of the text block of the policy table.
+const (
+	policyBlockBegin = "BEGIN POLICY TABLE"
+	policyBlockEnd   = "END POLICY TABLE"
+)
+
+// policyBlock returns the lines between the delimiters, each trimmed of a
+// Go comment marker and of white space.
+func policyBlock(t *testing.T, file, text string) []string {
+	t.Helper()
+	var lines []string
+	in, found := false, false
+	for _, raw := range strings.Split(text, "\n") {
+		line := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(raw), "//"))
+		switch {
+		case line == policyBlockBegin:
+			if found {
+				t.Fatalf("%s has a second %q block; keep exactly one", file, policyBlockBegin)
+			}
+			in, found = true, true
+		case line == policyBlockEnd:
+			in = false
+		case in && line != "":
+			lines = append(lines, line)
+		}
+	}
+	if !found || in {
+		t.Fatalf("%s has no complete block from %q to %q; write the policy table between the two lines", file, policyBlockBegin, policyBlockEnd)
+	}
+	return lines
+}
+
+// TestPolicyTableIsDocumented writes each row of the table as one text line
+// and requires exactly those lines, in order, in the block of the package doc
+// comment and of docs/database-invariants.md: a missing, changed, extra or
+// stale line fails.
+func TestPolicyTableIsDocumented(t *testing.T) {
+	var want []string
+	for _, r := range policy {
+		want = append(want, r.Line())
+	}
+	for _, file := range []string{
+		"collectiveaccess.go",
+		"../../../docs/database-invariants.md",
+	} {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatalf("read %s: %v", file, err)
+		}
+		if got := policyBlock(t, file, string(raw)); !slices.Equal(got, want) {
+			t.Errorf("the policy table block of %s differs from the table in policy.\n got:\n  %s\nwant:\n  %s\nCopy the wanted lines into the block.",
+				file, strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+		}
+	}
+}
+
+func TestVisibilityFromStoredCoversEveryStoredVisibility(t *testing.T) {
+	want := map[schema.VillageTranscriptVisibility]Visibility{
+		schema.VillageTranscriptVisibilityPrivate: VisibilityPrivate,
+		schema.VillageTranscriptVisibilityShared:  VisibilityShared,
+		schema.VillageTranscriptVisibilityPublic:  VisibilityPublic,
+	}
+	for _, v := range schema.AllVillageTranscriptVisibilities {
+		w, ok := want[v]
+		if !ok {
+			t.Fatalf("the contract visibility set has %q, which VisibilityFromStored does not map on purpose; decide its facts and add it here", v)
+		}
+		if got := VisibilityFromStored(v); got != w {
+			t.Errorf("VisibilityFromStored(%q) = %d, want %d", v, got, w)
+		}
+	}
+	for _, stray := range []schema.VillageTranscriptVisibility{"", "Shared", "unlisted", " public "} {
+		if got := VisibilityFromStored(stray); got != visibilityUnset {
+			t.Errorf("VisibilityFromStored(%q) = %d, want the zero value", stray, got)
+		}
 	}
 }
 
@@ -246,5 +414,96 @@ func TestFromRoleCoversEveryStoredRole(t *testing.T) {
 		if s, a := FromRole(role); s != w.s || a != w.a {
 			t.Errorf("FromRole(%q) = (%d, %d), want (%d, %d)", role, s, a, w.s, w.a)
 		}
+	}
+}
+
+// The fact fixture.
+
+const factsFile = "testdata/collective-facts.yaml"
+
+//go:embed testdata/collective-facts.yaml
+var factsYAML []byte
+
+// fixtureFact is one fact, decoded strictly.
+type fixtureFact Fact
+
+// UnmarshalYAML refuses a name that is not a fact.
+func (f *fixtureFact) UnmarshalYAML(node *yaml.Node) error {
+	i := slices.IndexFunc(AllFacts, func(x Fact) bool { return x.String() == node.Value })
+	if i < 0 {
+		return fmt.Errorf("line %d: %q is not a fact of AllFacts", node.Line, node.Value)
+	}
+	*f = fixtureFact(AllFacts[i])
+	return nil
+}
+
+type factCase struct {
+	Name        string      `yaml:"name"`
+	Fact        fixtureFact `yaml:"fact"`
+	SignedIn    bool        `yaml:"signed_in"`
+	Role        *string     `yaml:"role"`
+	ReadSetting string      `yaml:"read_setting"`
+	Visibility  string      `yaml:"visibility"`
+	Consent     bool        `yaml:"consent"`
+	Holds       bool        `yaml:"holds"`
+}
+
+// request is the read_transcript request of the case: it carries every
+// attribute that a fact reads.
+func (c factCase) request() Request {
+	return ReadTranscript(subjectOf(c.SignedIn, c.Role), collectiveOf(c.ReadSetting), transcriptOf(c.Visibility),
+		Share{HasPublicReadingConsent: c.Consent})
+}
+
+// loadFactCases decodes the fact fixture strictly and checks its required
+// names, and that each fact of AllFacts has a case, and each fact but the
+// stub a case that holds and a case that does not.
+func loadFactCases(t *testing.T) []factCase {
+	t.Helper()
+	var doc struct {
+		Required []string   `yaml:"required"`
+		Cases    []factCase `yaml:"cases"`
+	}
+	if err := decodeStrict(factsYAML, &doc); err != nil {
+		t.Fatalf("%s does not decode (an unknown key fails on purpose): %v", factsFile, err)
+	}
+	var names []string
+	holds, lacks := FactSet(0), FactSet(0)
+	for _, c := range doc.Cases {
+		names = append(names, c.Name)
+		if c.Holds {
+			holds |= Facts(Fact(c.Fact))
+		} else {
+			lacks |= Facts(Fact(c.Fact))
+		}
+	}
+	want := slices.Clone(doc.Required)
+	slices.Sort(names)
+	slices.Sort(want)
+	if len(want) == 0 || !slices.Equal(names, want) {
+		t.Fatalf("%s has cases %v, its required list names exactly %v; add, restore or remove a case in both places on purpose", factsFile, names, want)
+	}
+	for _, f := range AllFacts {
+		if !lacks.Has(f) {
+			t.Errorf("%s has no case where %s does not hold", factsFile, f)
+		}
+		if f != FactSubjectAgreedToCollectiveTerms && !holds.Has(f) {
+			t.Errorf("%s has no case where %s holds", factsFile, f)
+		}
+	}
+	if holds.Has(FactSubjectAgreedToCollectiveTerms) {
+		t.Errorf("%s has a case where the stub %s holds; it never holds", factsFile, FactSubjectAgreedToCollectiveTerms)
+	}
+	return doc.Cases
+}
+
+// TestFactsGoAgreeWithFixture tests each Go fact alone.
+func TestFactsGoAgreeWithFixture(t *testing.T) {
+	for _, c := range loadFactCases(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			if got := heldFacts(c.request()).Has(Fact(c.Fact)); got != c.Holds {
+				t.Errorf("case %q: %s = %v, %s wants %v", c.Name, Fact(c.Fact), got, factsFile, c.Holds)
+			}
+		})
 	}
 }

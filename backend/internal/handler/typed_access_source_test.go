@@ -16,6 +16,8 @@ import (
 
 	"github.com/peasant-labs/schema"
 	"gopkg.in/yaml.v3"
+
+	"github.com/peasant-labs/village/backend/internal/collectiveaccess"
 )
 
 // This is a source check, not a behaviour check. The unstring guard does not
@@ -79,52 +81,44 @@ type typedAccessFixture struct {
 	RuleStatements []ruleStatement        `yaml:"rule_statements"`
 	RuleSamples    []ruleSample           `yaml:"rule_samples"`
 	Samples        []typedAccessSample    `yaml:"samples"`
+	ActionFiles    []actionFile           `yaml:"action_files"`
 }
 
-// statementRule is the read rule a Go-built statement applies: the same closed
-// set as the key `rule` of the SQL statement manifest, less `facts`, which only
-// a query file holds.
-type statementRule uint8
+// statementAction is the action of the collective policy that a Go-built
+// statement decides: the same closed set as the key `action` of the SQL
+// statement manifest. Only the actions with a SQL row function are accepted.
+type statementAction struct{ collectiveaccess.Action }
 
-const (
-	statementRuleShare statementRule = iota + 1
-	statementRuleMember
-)
+// sqlDecidedActions are the actions that SQL has a row function for.
+var sqlDecidedActions = []collectiveaccess.Action{
+	collectiveaccess.ActionReadTranscript,
+	collectiveaccess.ActionPullTranscript,
+	collectiveaccess.ActionListTranscriptGlobally,
+}
 
-// UnmarshalYAML refuses a rule outside the closed set at decode time.
-func (r *statementRule) UnmarshalYAML(node *yaml.Node) error {
-	for _, rule := range []statementRule{statementRuleShare, statementRuleMember} {
-		if rule.String() == node.Value {
-			*r = rule
-			return nil
-		}
+// UnmarshalYAML refuses an action outside sqlDecidedActions at decode time.
+func (a *statementAction) UnmarshalYAML(node *yaml.Node) error {
+	i := slices.IndexFunc(sqlDecidedActions, func(x collectiveaccess.Action) bool { return x.String() == node.Value })
+	if i < 0 {
+		return fmt.Errorf("line %d: action %q is not an action that a statement decides; the actions are %v", node.Line, node.Value, sqlDecidedActions)
 	}
-	return fmt.Errorf("line %d: rule %q is not a rule of a Go-built statement; the rules are share and member", node.Line, node.Value)
+	a.Action = sqlDecidedActions[i]
+	return nil
 }
 
-// function is the one rule function a statement of the rule calls.
-func (r statementRule) function() string {
-	if r == statementRuleShare {
-		return "collective_share_reads"
-	}
-	return "collective_member_reads"
+// function is the one row function a statement of the action calls.
+func (a statementAction) function() string {
+	return "collective_allows_" + a.String()
 }
 
-func (r statementRule) String() string {
-	if r == statementRuleShare {
-		return "share"
-	}
-	return "member"
-}
-
-// ruleStatement is one SQL statement that Go builds and that applies a read
-// rule. TextIn names the declaration that holds the call of the rule function
-// when it is not Declaration itself.
+// ruleStatement is one SQL statement that Go builds and that decides an
+// action of the collective policy. TextIn names the declaration that holds the
+// call of the row function when it is not Declaration itself.
 type ruleStatement struct {
-	File        string        `yaml:"file"`
-	Declaration string        `yaml:"declaration"`
-	Rule        statementRule `yaml:"rule"`
-	TextIn      string        `yaml:"text_in"`
+	File        string          `yaml:"file"`
+	Declaration string          `yaml:"declaration"`
+	Action      statementAction `yaml:"action"`
+	TextIn      string          `yaml:"text_in"`
 }
 
 func (s ruleStatement) textDeclaration() string {
@@ -135,12 +129,12 @@ func (s ruleStatement) textDeclaration() string {
 }
 
 // ruleSample is a short Go source that the check of rule literals reads, with
-// the declarations that may name a rule function in it.
+// the declarations that may name a row function in it.
 type ruleSample struct {
-	Name    string                   `yaml:"name"`
-	Fails   bool                     `yaml:"fails"`
-	Allowed map[string]statementRule `yaml:"allowed"`
-	Source  string                   `yaml:"source"`
+	Name    string                     `yaml:"name"`
+	Fails   bool                       `yaml:"fails"`
+	Allowed map[string]statementAction `yaml:"allowed"`
+	Source  string                     `yaml:"source"`
 }
 
 var requiredRuleSamples = []string{
@@ -154,11 +148,22 @@ var requiredRuleSamples = []string{
 // declaration: the fixture's list must equal it.
 var requiredRuleStatements = []string{"pagedReadCensusQuery", "pagedReadSampleQuery", "buildTranscriptListQuery"}
 
-// ruleFunctionNames are the SQL functions that state a read rule.
-var ruleFunctionNames = []string{"collective_member_reads", "collective_share_rule", "collective_share_reads"}
+// ruleFunctionNames are the SQL functions of the collective policy
+// (migration 059): each row function and each fact function.
+var ruleFunctionNames = func() []string {
+	names := []string{"collective_allows_read_transcript_from_facts"}
+	for _, a := range collectiveaccess.AllActions {
+		names = append(names, "collective_allows_"+a.String())
+	}
+	for _, f := range collectiveaccess.AllFacts {
+		names = append(names, f.String())
+	}
+	return names
+}()
 
 // consentLookupName is the consent lookup of migration 058. Only the function
-// collective_share_reads and the facts statement of the query files name it.
+// collective_allows_read_transcript and the facts statement of the query files
+// name it.
 const consentLookupName = "share_opens_to_every_reader"
 
 // typedAccessFiles returns every production Go file of the handler package
@@ -573,18 +578,18 @@ func ruleLiteralProblems(name, source string, allowed map[string]string) ([]stri
 	seen := map[string]bool{}
 	for _, literal := range literals {
 		if literal.Function == consentLookupName {
-			problems = append(problems, fmt.Sprintf("%s: a string literal in %s names %s. Only the function collective_share_reads and the facts statement of the query files name it; "+
-				"call collective_share_reads, or read the facts with ListTranscriptShareReadFacts", literal.Position, functionLabel(literal.Declaration), consentLookupName))
+			problems = append(problems, fmt.Sprintf("%s: a string literal in %s names %s. Only the function collective_allows_read_transcript and the facts statement of the query files name it; "+
+				"call collective_allows_read_transcript, or read the facts with ListTranscriptShareReadFacts", literal.Position, functionLabel(literal.Declaration), consentLookupName))
 			continue
 		}
 		function, listed := allowed[literal.Declaration]
 		if !listed {
 			problems = append(problems, fmt.Sprintf("%s: a string literal in %s names %s, and %s lists no rule statement there. Add the declaration that holds or returns the statement to rule_statements, "+
-				"with its rule, so that the plan test checks that the rule is inlined", literal.Position, functionLabel(literal.Declaration), literal.Function, typedAccessFixturePath))
+				"with its action, so that the plan test checks that the row is inlined", literal.Position, functionLabel(literal.Declaration), literal.Function, typedAccessFixturePath))
 			continue
 		}
 		if literal.Function != function {
-			problems = append(problems, fmt.Sprintf("%s: %s is listed with the rule function %s but names %s; correct the statement or its rule", literal.Position, literal.Declaration, function, literal.Function))
+			problems = append(problems, fmt.Sprintf("%s: %s is listed with the row function %s but names %s; correct the statement or its action", literal.Position, literal.Declaration, function, literal.Function))
 			continue
 		}
 		seen[literal.Declaration] = true
@@ -603,8 +608,8 @@ func TestRuleLiteralCheckFailsOnSamples(t *testing.T) {
 		names = append(names, sample.Name)
 		t.Run(sample.Name, func(t *testing.T) {
 			allowed := map[string]string{}
-			for declaration, rule := range sample.Allowed {
-				allowed[declaration] = rule.function()
+			for declaration, action := range sample.Allowed {
+				allowed[declaration] = action.function()
 			}
 			problems, _, err := ruleLiteralProblems(sample.Name+".go", sample.Source, allowed)
 			if err != nil {
@@ -624,10 +629,10 @@ func TestRuleLiteralCheckFailsOnSamples(t *testing.T) {
 }
 
 // TestReadRuleStatementsBuiltInGo holds rule_statements to the source of the
-// handler package. A string literal that names a rule function is inside a
-// listed declaration (or its text_in) and names that entry's rule function; no
-// string literal names share_opens_to_every_reader; and each listed text names
-// its rule function. With the check of the key `rule` of the SQL statement
+// handler package. A string literal that names a function of the policy is
+// inside a listed declaration (or its text_in) and names that entry's row
+// function; no string literal names share_opens_to_every_reader or a fact
+// function; and each listed text names its row function. With the check of the key `rule` of the SQL statement
 // manifest, this is the closed set of places that name the consent lookup.
 func TestReadRuleStatementsBuiltInGo(t *testing.T) {
 	fixture := loadTypedAccessFixture(t)
@@ -638,7 +643,7 @@ func TestReadRuleStatementsBuiltInGo(t *testing.T) {
 		if allowed[statement.File] == nil {
 			allowed[statement.File] = map[string]string{}
 		}
-		allowed[statement.File][statement.textDeclaration()] = statement.Rule.function()
+		allowed[statement.File][statement.textDeclaration()] = statement.Action.function()
 	}
 	want := slices.Clone(requiredRuleStatements)
 	sort.Strings(declared)
@@ -674,8 +679,141 @@ func TestReadRuleStatementsBuiltInGo(t *testing.T) {
 	}
 	for _, statement := range fixture.RuleStatements {
 		if !seen[statement.File+"/"+statement.textDeclaration()] {
-			t.Errorf("rule statement %s (rule %s) of %s: no string literal of %s in %s names %s; correct the entry or the statement",
-				statement.Declaration, statement.Rule, typedAccessFixturePath, statement.textDeclaration(), statement.File, statement.Rule.function())
+			t.Errorf("rule statement %s (action %s) of %s: no string literal of %s in %s names %s; correct the entry or the statement",
+				statement.Declaration, statement.Action, typedAccessFixturePath, statement.textDeclaration(), statement.File, statement.Action.function())
 		}
 	}
+}
+
+// actionFile names the one constructor of the collective policy that one
+// production file of the handler package calls, or none, with the reason.
+type actionFile struct {
+	File        string `yaml:"file"`
+	Constructor string `yaml:"constructor"`
+	Reason      string `yaml:"reason"`
+}
+
+// actionConstructors maps the name of each request constructor of package
+// collectiveaccess to its action. A constructor added to the package needs an
+// entry here.
+var actionConstructors = map[string]collectiveaccess.Action{
+	"ViewCollectivePage":     collectiveaccess.ActionViewCollectivePage,
+	"ReadTranscript":         collectiveaccess.ActionReadTranscript,
+	"PullTranscript":         collectiveaccess.ActionPullTranscript,
+	"ListTranscriptGlobally": collectiveaccess.ActionListTranscriptGlobally,
+	"ReadRepositories":       collectiveaccess.ActionReadRepositories,
+	"SeeRetractedNotice":     collectiveaccess.ActionSeeRetractedNotice,
+}
+
+// requiredActionFiles is the deletion guard of action_files, by file.
+var requiredActionFiles = []string{
+	"attachment_effects.go", "collective_access.go", "collective_read_facts.go", "collective_repos.go",
+	"pull.go", "transcript_absentee.go", "transcripts.go",
+}
+
+// constructorCalls returns the name of each constructor of package
+// collectiveaccess that a source calls, as collectiveaccess.<Name>, with the
+// position of each call.
+func constructorCalls(name, source string) (map[string][]token.Position, error) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, name, source, 0)
+	if err != nil {
+		return nil, err
+	}
+	calls := map[string][]token.Position{}
+	ast.Inspect(file, func(node ast.Node) bool {
+		sel, ok := node.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		pkg, ok := sel.X.(*ast.Ident)
+		if !ok || pkg.Name != "collectiveaccess" {
+			return true
+		}
+		if _, isConstructor := actionConstructors[sel.Sel.Name]; isConstructor {
+			calls[sel.Sel.Name] = append(calls[sel.Sel.Name], fset.Position(sel.Pos()))
+		}
+		return true
+	})
+	return calls, nil
+}
+
+// TestEachHandlerFileAsksItsOneAction holds each production file of the
+// handler package to the constructor that action_files names for it: a file
+// that names a constructor of package collectiveaccess is listed, names only
+// its listed constructor, and a listed file names it. No file names
+// ListTranscriptGlobally: only SQL decides that action. Two rows are equal
+// today, so a wrong constructor at a call site changes no answer; this source
+// guard is what sees it.
+func TestEachHandlerFileAsksItsOneAction(t *testing.T) {
+	fixture := loadTypedAccessFixture(t)
+	listed := map[string]actionFile{}
+	var files []string
+	for _, entry := range fixture.ActionFiles {
+		if _, repeated := listed[entry.File]; repeated {
+			t.Fatalf("%s lists %s twice in action_files", typedAccessFixturePath, entry.File)
+		}
+		if entry.Constructor != "" {
+			if _, ok := actionConstructors[entry.Constructor]; !ok {
+				t.Fatalf("%s names the constructor %q for %s, which is not a constructor of package collectiveaccess", typedAccessFixturePath, entry.Constructor, entry.File)
+			}
+		}
+		if strings.TrimSpace(entry.Reason) == "" {
+			t.Fatalf("%s lists %s in action_files with no reason; say which action the file asks and why", typedAccessFixturePath, entry.File)
+		}
+		listed[entry.File] = entry
+		files = append(files, entry.File)
+	}
+	want := slices.Clone(requiredActionFiles)
+	sort.Strings(files)
+	sort.Strings(want)
+	if !slices.Equal(files, want) {
+		t.Fatalf("%s lists action_files %v, the driver's manifest requires exactly %v; add or remove the entry in both places", typedAccessFixturePath, files, want)
+	}
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatalf("read the handler package directory: %v", err)
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		source, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		calls, err := constructorCalls(name, string(source))
+		if err != nil {
+			t.Fatalf("parse %s: %v", name, err)
+		}
+		if at, ok := calls["ListTranscriptGlobally"]; ok {
+			t.Errorf("%v: %s names collectiveaccess.ListTranscriptGlobally; only SQL decides list_transcript_globally (collective_allows_list_transcript_globally)", at, name)
+		}
+		entry, isListed := listed[name]
+		if !isListed {
+			if len(calls) > 0 {
+				t.Errorf("%s calls the constructors %v of package collectiveaccess and is not in action_files of %s; add it with its one constructor and the reason", name, constructorNames(calls), typedAccessFixturePath)
+			}
+			continue
+		}
+		for constructor, at := range calls {
+			if constructor != entry.Constructor {
+				t.Errorf("%v: %s calls collectiveaccess.%s, but %s holds it to %q; a file asks its one action, so call the constructor of that action or move the call",
+					at, name, constructor, typedAccessFixturePath, entry.Constructor)
+			}
+		}
+		if entry.Constructor != "" && len(calls[entry.Constructor]) == 0 {
+			t.Errorf("%s is held to collectiveaccess.%s in %s but does not call it; correct the entry", name, entry.Constructor, typedAccessFixturePath)
+		}
+	}
+}
+
+func constructorNames(m map[string][]token.Position) []string {
+	var keys []string
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }

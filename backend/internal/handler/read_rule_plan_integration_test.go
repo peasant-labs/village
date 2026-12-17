@@ -2,14 +2,15 @@
 
 package handler
 
-// The plan test of the read rule for the statements that Go builds. Each entry
-// of rule_statements in testdata/typed-access-files.yaml is planned here on a
-// migrated database: the census and its sample with the text of their package
-// constants, and the flat list with each text that buildTranscriptListQuery
-// returns for a signed-in viewer, with no filter and with each filter. The
-// functions of migration 059 must not show as calls in a plan. A share
-// statement keeps the call of share_opens_to_every_reader; a member statement
-// does not have it. The SQL statements of the query files have the same test
+// The plan test of the collective policy for the statements that Go builds.
+// Each entry of rule_statements in testdata/typed-access-files.yaml is planned
+// here on a migrated database: the census and its sample with the text of
+// their package constants, and the flat list with each text that
+// buildTranscriptListQuery returns for a signed-in viewer, with no filter and
+// with each filter. No function of migration 059 (row or fact) may show as a
+// call in a plan. A read_transcript statement keeps the call of
+// share_opens_to_every_reader; a list_transcript_globally statement does not
+// have it. The SQL statements of the query files have the same test
 // in the generated package (TestReadRuleStatementsInlineTheRule).
 //
 // Exit: when the consent becomes a column and no statement calls the function
@@ -28,6 +29,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/peasant-labs/village/backend/internal/collectiveaccess"
 	"github.com/peasant-labs/village/backend/internal/database"
 	"github.com/peasant-labs/village/backend/internal/database/queryplan"
 	"github.com/peasant-labs/village/backend/internal/sessionorigin"
@@ -123,15 +125,9 @@ func TestGoBuiltReadRuleStatementsInlineTheRule(t *testing.T) {
 				}
 			}
 			hasConsent := strings.Contains(plan, consentLookupName+"(")
-			switch statement.Rule {
-			case statementRuleShare:
-				if !hasConsent {
-					t.Errorf("the plan of %s (rule share) has no call of %s; the consent lookup is missing:\n%s", label, consentLookupName, plan)
-				}
-			case statementRuleMember:
-				if hasConsent {
-					t.Errorf("the plan of %s (rule member) calls %s; a member statement keeps out the public grant:\n%s", label, consentLookupName, plan)
-				}
+			if want := statement.Action.Action == collectiveaccess.ActionReadTranscript; hasConsent != want {
+				t.Errorf("the plan of %s (action %s) shows the call of %s = %v, want %v: only the read_transcript row reads the consent record:\n%s",
+					label, statement.Action, consentLookupName, hasConsent, want, plan)
 			}
 		}
 	}
@@ -139,7 +135,7 @@ func TestGoBuiltReadRuleStatementsInlineTheRule(t *testing.T) {
 	// Control: a function with a SET clause is never inlined, so its call must show.
 	if _, err := tx.Exec(ctx, `CREATE FUNCTION pinned_go_plan_probe(read_setting text, member_role text)
 		RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public
-		AS $$ SELECT collective_member_reads(read_setting, member_role) $$`); err != nil {
+		AS $$ SELECT collective_allows_list_transcript_globally(read_setting, member_role, 'shared') $$`); err != nil {
 		t.Fatalf("create the pinned probe function: %v", err)
 	}
 	probe, err := queryplan.ExplainGeneric(ctx, tx, "go_rule_probe",

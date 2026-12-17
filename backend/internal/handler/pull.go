@@ -35,15 +35,16 @@ const (
 )
 
 // canPullTranscript is the pull-surface authorization policy. Owners may pull
-// their own transcripts. Other callers may pull only when the transcript has an
-// approved share to a collective that gives them the member grant
-// (collectiveaccess.ActionMemberRead): an owner of that collective, or an
-// accepted member when the collective's read setting is in its set. A join
-// request grants nothing, and a read setting outside the set admits only an
-// owner. Public visibility, the public read setting, collective-owner preview,
-// and pending or rejected shares do not grant pull access even when the web
-// viewing policy would allow a read. The SQL of the pull list, the counts and
-// the batch read ask the same question through collective_member_reads.
+// their own transcripts (outside the collective policy). Other callers may pull
+// only when the transcript has an approved share to a collective whose
+// pull_transcript row allows them (collectiveaccess.PullTranscript): an owner
+// of that collective, or an accepted member when the collective's read setting
+// is in its set, and only for a shared transcript. A join request is refused,
+// and a read setting outside the set admits only an owner. Public visibility,
+// the public read setting, collective-owner preview, and pending or rejected
+// shares do not allow a pull even when the web viewing policy would allow a
+// read. The SQL of the pull list, the counts and the batch read ask the same
+// row through collective_allows_pull_transcript.
 //
 // AuthRequired runs upstream, so user is always non-nil here; the nil guard is
 // defensive only.
@@ -55,8 +56,10 @@ func (h *Handler) canPullTranscript(ctx context.Context, user *AuthUser, t sqlc.
 	if t.OwnerID == user.PgID() {
 		return true
 	}
-	if t.Visibility != dbVisibilityShared {
-		// PUBLIC and collective-owner preview are DELIBERATELY excluded.
+	// The row asked with the transcript alone: not_shared ends it before a
+	// read. PUBLIC and collective-owner preview are DELIBERATELY excluded.
+	transcript := transcriptOf(t.Visibility)
+	if collectiveaccess.Allows(collectiveaccess.PullTranscript(collectiveaccess.Subject{}, collectiveaccess.Collective{}, transcript)).Refusal == collectiveaccess.RefusalNotShared {
 		return false
 	}
 	// One round trip: the read setting and the viewer's role for each
@@ -77,7 +80,7 @@ func (h *Handler) canPullTranscript(ctx context.Context, user *AuthUser, t sqlc.
 		return false
 	}
 	for _, fact := range facts {
-		req := collectiveReadRequestForRole(true, fact.DataAccess, fact.Role, collectiveaccess.ActionMemberRead)
+		req := collectiveaccess.PullTranscript(collectiveSubject(true, fact.Role), collectiveOf(fact.DataAccess), transcript)
 		if collectiveaccess.Allows(req).Allowed {
 			return true
 		}

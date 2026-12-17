@@ -19,11 +19,12 @@ JOIN groups g ON g.id = @group_id
 LEFT JOIN group_members gm ON gm.group_id = g.id AND gm.user_id = sqlc.narg(viewer_id)
 LEFT JOIN transcript_shares ts ON ts.transcript_id = t.id AND ts.group_id = g.id
 WHERE (
-    -- The collective arm asks the read rule of one approved share for this
-    -- viewer: gm.role is NULL for a signed-out viewer and for a viewer with no
-    -- row, so they get only the rows the public grant opens.
+    -- The collective arm asks the read_transcript row for this viewer:
+    -- gm.role is NULL for a signed-out viewer and for a viewer with no row, so
+    -- they get only the rows that the alternatives with collective_is_public
+    -- open.
     (@route_kind::text = 'collective' AND ts.status = 'approved'
-        AND collective_share_reads(g.data_access, gm.role, t.visibility, t.id, g.id))
+        AND collective_allows_read_transcript(g.data_access, gm.role, t.visibility, t.id, g.id))
     OR (@route_kind::text = 'pending' AND ts.status = 'pending' AND gm.role = 'owner')
     OR (@route_kind::text = 'my-shares' AND ts.transcript_id IS NOT NULL AND t.owner_id = sqlc.narg(viewer_id))
     OR (@route_kind::text = 'contributable' AND gm.user_id IS NOT NULL AND t.owner_id = sqlc.narg(viewer_id)

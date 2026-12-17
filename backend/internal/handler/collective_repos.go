@@ -233,8 +233,8 @@ func (h *Handler) UnlinkRepository(w http.ResponseWriter, r *http.Request) {
 const collectiveReadSettingUnknown = "The read setting of this collective holds a value that this server does not know, so nothing was listed. An owner of the collective must set \"who can read\" again."
 
 // admitRepositoryReader answers whether the caller may read the collective's
-// repositories: the member grant of the collective read policy
-// (collectiveaccess.ActionMemberRead). A caller with no row, or with only a
+// repositories: the read_repositories row of the collective policy
+// (collectiveaccess.ReadRepositories). A caller with no row, or with only a
 // join request, gets 403 "Collective membership required". A member of a
 // collective whose read setting is outside its set gets 403 with
 // collectiveReadSettingUnknown. A failed read of either row, other than a
@@ -261,11 +261,11 @@ func (h *Handler) admitRepositoryReader(w http.ResponseWriter, r *http.Request, 
 		writeError(w, http.StatusInternalServerError, "Failed to read the collective's read setting; nothing was listed. Retry the request.")
 		return false
 	}
-	decision := collectiveaccess.Allows(collectiveReadRequest(user, group, &member, collectiveaccess.ActionMemberRead))
+	decision := collectiveaccess.Allows(collectiveaccess.ReadRepositories(collectiveSubjectOf(user, &member), collectiveOf(group.DataAccess)))
 	if decision.Allowed {
 		return true
 	}
-	if decision.Reason == collectiveaccess.ReasonUnknownSetting {
+	if decision.Refusal == collectiveaccess.RefusalUnknownSetting {
 		writeError(w, http.StatusForbidden, collectiveReadSettingUnknown)
 		return false
 	}
@@ -274,7 +274,7 @@ func (h *Handler) admitRepositoryReader(w http.ResponseWriter, r *http.Request, 
 }
 
 // ListRepositories returns a collective's linked repositories. Readable by a
-// caller with the collective's member grant (see admitRepositoryReader).
+// caller whom the read_repositories row allows (see admitRepositoryReader).
 // GET /groups/{id}/repositories (AuthRequired)
 func (h *Handler) ListRepositories(w http.ResponseWriter, r *http.Request) {
 	groupID, ok := h.parseGroupID(w, r)
@@ -282,7 +282,7 @@ func (h *Handler) ListRepositories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A caller with the member grant may list; everyone else gets 403. What a
+	// A caller whom the read_repositories row allows may list; everyone else gets 403. What a
 	// member sees is then filtered to the accounts their own GitHub account
 	// controls, because the repositories come from an installation that
 	// belongs to an organisation or a person rather than to the collective.

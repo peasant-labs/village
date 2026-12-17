@@ -27,34 +27,45 @@
 #             A literal in a package-level const or var (the named-constant
 #             idiom) is never refused and needs no exception.
 # rule_statements
-#             the SQL statements that Go builds and that apply a read rule:
-#             the file, the declaration that holds or returns the statement, the
-#             rule (share or member, as in the key `rule` of
+#             the SQL statements that Go builds and that decide an action of
+#             the collective policy: the file, the declaration that holds or
+#             returns the statement, the action (read_transcript or
+#             list_transcript_globally today, as in the key `action` of
 #             internal/database/queries/testdata/transcript-shares-statements.yaml)
-#             and, when the call of the rule function is written in another
+#             and, when the call of the row function is written in another
 #             declaration that the statement is built from, that declaration as
 #             text_in. This key is not temporary: when the closed-set check above
 #             is deleted, this key and its check stay. Its check reads every file
 #             of the handler package that is not a test: a string literal that
-#             names collective_member_reads, collective_share_rule or
-#             collective_share_reads must be inside a listed declaration (or its
-#             text_in), and no string literal names share_opens_to_every_reader.
+#             names a function of migration 059 (a row function
+#             collective_allows_<action>, or a fact function) must be inside a
+#             listed declaration (or its text_in) and name its row function, and
+#             no string literal names share_opens_to_every_reader.
 #             The plan test TestGoBuiltReadRuleStatementsInlineTheRule plans each
 #             entry. It reads only this package; cmd/server, cmd/contribution-bench
 #             and internal/backfill also build SQL in Go, and none of them serves
 #             a read to a viewer (not verified).
 # rule_samples
 #             short Go sources that the check of rule literals reads, with the
-#             declarations that may name a rule function (allowed: declaration
-#             -> share or member; a method is named Receiver.Method, so it
+#             declarations that may name a row function (allowed: declaration
+#             -> action; a method is named Receiver.Method, so it
 #             never shares the key of a function of the same name). `fails` says whether the check must report
 #             the sample. They prove the check can fail. The check reads a
 #             single literal and a chain of literals joined with +; it allows
 #             white space before the parenthesis. It cannot see a name built at
 #             run time (from a variable, fmt.Sprintf or strings.Join of named
 #             constants). For a listed statement the plan test holds that case:
-#             it plans the text the code really builds, so a rule function that
+#             it plans the text the code really builds, so a row function that
 #             is called and not inlined fails there.
+# action_files
+#             the one constructor of package collectiveaccess that each
+#             production file of the handler package calls (constructor ""
+#             means none), with the reason. A file that calls a constructor
+#             must be listed; a listed file calls only its constructor; and no
+#             file calls ListTranscriptGlobally, which only SQL decides. Equal
+#             rows give equal answers today, so a wrong constructor is seen
+#             only here (TestEachHandlerFileAsksItsOneAction). This key is not
+#             temporary.
 # samples     short Go sources the same check reads. `fails` says whether the
 #             check must report the sample. They prove the check can fail.
 # Empty on purpose: every production file of the handler package is read.
@@ -183,15 +194,15 @@ exceptions:
 rule_statements:
   - file: paged_read_run.go
     declaration: pagedReadCensusQuery
-    rule: share
+    action: read_transcript
     text_in: shapeFactColumns
   - file: paged_read_run.go
     declaration: pagedReadSampleQuery
-    rule: share
+    action: read_transcript
     text_in: shapeFactColumns
   - file: transcripts.go
     declaration: buildTranscriptListQuery
-    rule: member
+    action: list_transcript_globally
 samples:
   - name: comparison-with-an-acceptance-mode
     fails: true
@@ -258,45 +269,67 @@ rule_samples:
     fails: true
     source: |
       package sample
-      func list() string { return "SELECT 1 WHERE collective_member_reads(g.data_access, gm.role)" }
+      func list() string { return "SELECT 1 WHERE collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)" }
   - name: rule-name-in-its-listed-declaration
     fails: false
-    allowed: {list: member}
+    allowed: {list: list_transcript_globally}
     source: |
       package sample
-      func list() string { return "SELECT 1 WHERE collective_member_reads(g.data_access, gm.role)" }
+      func list() string { return "SELECT 1 WHERE collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)" }
   - name: rule-name-with-space-before-the-parenthesis
     fails: true
     source: |
       package sample
-      func list() string { return "SELECT 1 WHERE collective_share_reads (g.data_access, NULL, t.visibility, t.id, g.id)" }
+      func list() string { return "SELECT 1 WHERE collective_allows_read_transcript (g.data_access, NULL, t.visibility, t.id, g.id)" }
   - name: rule-name-split-across-joined-literals
     fails: true
     source: |
       package sample
-      const listQuery = "SELECT 1 WHERE collective_" + "share_reads(g.data_access, NULL, t.visibility, t.id, g.id)"
+      const listQuery = "SELECT 1 WHERE collective_" + "allows_read_transcript(g.data_access, NULL, t.visibility, t.id, g.id)"
   - name: consent-lookup-named-in-go
     fails: true
-    allowed: {list: share}
+    allowed: {list: read_transcript}
     source: |
       package sample
       func list() string { return "SELECT 1 WHERE share_opens_to_every_reader(t.id, g.id)" }
   - name: other-rule-function-in-a-listed-declaration
     fails: true
-    allowed: {list: member}
+    allowed: {list: list_transcript_globally}
     source: |
       package sample
-      func list() string { return "SELECT 1 WHERE collective_share_reads(g.data_access, gm.role, t.visibility, t.id, g.id)" }
+      func list() string { return "SELECT 1 WHERE collective_allows_read_transcript(g.data_access, gm.role, t.visibility, t.id, g.id)" }
   - name: rule-name-in-a-comment-only
     fails: false
     source: |
       package sample
-      // list asks collective_member_reads(read_setting, role) in SQL.
+      // list asks collective_allows_list_transcript_globally(read_setting, role, visibility) in SQL.
       func list() string { return "SELECT 1" }
   - name: method-with-the-name-of-a-listed-function
     fails: true
-    allowed: {list: member}
+    allowed: {list: list_transcript_globally}
     source: |
       package sample
       type store struct{}
-      func (store) list() string { return "SELECT 1 WHERE collective_member_reads(g.data_access, gm.role)" }
+      func (store) list() string { return "SELECT 1 WHERE collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)" }
+action_files:
+  - file: collective_access.go
+    constructor: ViewCollectivePage
+    reason: collectivePageDecision is the view_collective_page decision of the collective page and its counts.
+  - file: collective_read_facts.go
+    constructor: ReadTranscript
+    reason: The one-transcript read asks the read_transcript row of each approved share, first with no membership.
+  - file: attachment_effects.go
+    constructor: ReadTranscript
+    reason: The prompt check asks the read_transcript row for each accepted member of each approved share.
+  - file: pull.go
+    constructor: PullTranscript
+    reason: canPullTranscript asks the pull_transcript row, first with the transcript alone.
+  - file: collective_repos.go
+    constructor: ReadRepositories
+    reason: admitRepositoryReader asks the read_repositories row for the list and the commits.
+  - file: transcript_absentee.go
+    constructor: SeeRetractedNotice
+    reason: The retracted notice asks the see_retracted_notice row of each audience collective.
+  - file: transcripts.go
+    constructor: ""
+    reason: The one-transcript read asks read_transcript through the helpers of collective_read_facts.go, and the global list decides list_transcript_globally in Go-built SQL (rule_statements); the file calls no constructor itself.

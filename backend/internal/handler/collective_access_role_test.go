@@ -59,11 +59,11 @@ func (m *mockQuerier) ListViewerCollectiveRoles(ctx context.Context, arg sqlc.Li
 }
 
 // failingRolesQuerier fails every membership read and reports the consent
-// fact of each share as the case sets it, so a test can prove which reads
+// fact of each share (share_has_public_reading_consent) as the case sets it, so a test can prove which reads
 // depend on the membership read.
 type failingRolesQuerier struct {
 	*mockQuerier
-	opensToEveryReader bool
+	shareHasPublicReadingConsent bool
 }
 
 var errMembershipReadFailed = errors.New("membership read failed")
@@ -75,7 +75,7 @@ func (failingRolesQuerier) ListViewerCollectiveRoles(context.Context, sqlc.ListV
 func (q failingRolesQuerier) ListTranscriptShareReadFacts(ctx context.Context, transcriptID pgtype.UUID) ([]sqlc.ListTranscriptShareReadFactsRow, error) {
 	rows, err := q.mockQuerier.ListTranscriptShareReadFacts(ctx, transcriptID)
 	for i := range rows {
-		rows[i].OpensToEveryReader = q.opensToEveryReader
+		rows[i].ShareHasPublicReadingConsent = q.shareHasPublicReadingConsent
 	}
 	return rows, err
 }
@@ -84,11 +84,11 @@ func (q failingRolesQuerier) ListTranscriptShareReadFacts(ctx context.Context, t
 var transcriptReadMembershipFailureYAML []byte
 
 type transcriptReadMembershipFailureCase struct {
-	Name                      string                             `yaml:"name"`
-	ReadSetting               schema.VillageCollectiveDataAccess `yaml:"read_setting"`
-	OpensToEveryReader        bool                               `yaml:"opens_to_every_reader"`
-	Allowed                   bool                               `yaml:"allowed"`
-	MembershipFailureReturned bool                               `yaml:"membership_failure_returned"`
+	Name                         string                             `yaml:"name"`
+	ReadSetting                  schema.VillageCollectiveDataAccess `yaml:"read_setting"`
+	ShareHasPublicReadingConsent bool                               `yaml:"share_has_public_reading_consent"`
+	Allowed                      bool                               `yaml:"allowed"`
+	MembershipFailureReturned    bool                               `yaml:"membership_failure_returned"`
 }
 
 // A share that opens to every reader grants the one-transcript read without
@@ -124,10 +124,10 @@ func TestTranscriptReadThroughAConsentedShareNeedsNoMembershipRead(t *testing.T)
 					return sqlc.Group{ID: group, DataAccess: string(tc.ReadSetting)}, nil
 				},
 			}
-			h := newTestHandler(failingRolesQuerier{mockQuerier: q, opensToEveryReader: tc.OpensToEveryReader}, nil)
+			h := newTestHandler(failingRolesQuerier{mockQuerier: q, shareHasPublicReadingConsent: tc.ShareHasPublicReadingConsent}, nil)
 			allowed, err := h.transcriptViewAccess(context.Background(), &AuthUser{ID: uuid.New()}, transcript)
 			if allowed != tc.Allowed || errors.Is(err, errMembershipReadFailed) != tc.MembershipFailureReturned {
-				t.Fatalf("read under %s (opens to every reader %v): allowed=%v err=%v; want allowed=%v, membership failure returned=%v", tc.ReadSetting, tc.OpensToEveryReader, allowed, err, tc.Allowed, tc.MembershipFailureReturned)
+				t.Fatalf("read under %s (share_has_public_reading_consent %v): allowed=%v err=%v; want allowed=%v, membership failure returned=%v", tc.ReadSetting, tc.ShareHasPublicReadingConsent, allowed, err, tc.Allowed, tc.MembershipFailureReturned)
 			}
 		})
 	}

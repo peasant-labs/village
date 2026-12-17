@@ -73,7 +73,7 @@ JOIN groups g ON g.id = ts.group_id
 WHERE ts.group_id = $1 AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
   AND (NOT $2::boolean
-       OR collective_share_reads(g.data_access, NULL, t.visibility, t.id, g.id))
+       OR collective_allows_read_transcript(g.data_access, NULL, t.visibility, t.id, g.id))
 `
 
 type GetGroupTranscriptStatsParams struct {
@@ -148,7 +148,7 @@ JOIN users u ON t.owner_id = u.id
 WHERE ts.group_id = $1 AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
   AND (NOT $2::boolean
-       OR collective_share_reads(g.data_access, NULL, t.visibility, t.id, g.id))
+       OR collective_allows_read_transcript(g.data_access, NULL, t.visibility, t.id, g.id))
   -- Listed to the collective's owners and to the person themselves when not
   -- discoverable; a person always sees their own row.
   AND (u.is_discoverable = TRUE OR $3::boolean OR u.id = $4::uuid)
@@ -208,7 +208,7 @@ JOIN groups g ON g.id = ts.group_id
 WHERE ts.group_id = $1 AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
   AND (NOT $2::boolean
-       OR collective_share_reads(g.data_access, NULL, t.visibility, t.id, g.id))
+       OR collective_allows_read_transcript(g.data_access, NULL, t.visibility, t.id, g.id))
 GROUP BY t.model_provider
 ORDER BY transcript_count DESC
 `
@@ -302,7 +302,7 @@ JOIN groups g ON g.id = ts.group_id
 LEFT JOIN group_members gm ON gm.group_id = g.id AND gm.user_id = $1::uuid
 WHERE ts.group_id = $2 AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
-  AND collective_share_reads(g.data_access, gm.role, t.visibility, t.id, g.id)
+  AND collective_allows_read_transcript(g.data_access, gm.role, t.visibility, t.id, g.id)
 ORDER BY ts.shared_at DESC NULLS LAST, t.id DESC
 LIMIT $4 OFFSET $3
 `
@@ -408,10 +408,10 @@ type ListGroupTranscriptsRow struct {
 // ListGroupModelBreakdown, ListGroupContributors) count only public and shared
 // transcripts, for every viewer: a private row with an approved share cannot be
 // read through the collective, so it is neither listed nor counted.
-// The list asks the read rule of one approved share for the viewer, with the
-// viewer's own membership row (none for a signed-out viewer): it lists exactly
-// the rows that viewer can open. A call with no viewer lists only the rows the
-// public grant opens. The aggregates take public_grant_only instead, because a
+// The list asks the read_transcript row for the viewer, with the viewer's own
+// membership row (none for a signed-out viewer): it lists exactly the rows that
+// viewer can open. A call with no viewer lists only the rows that the
+// alternatives with collective_is_public open. The aggregates take public_grant_only instead, because a
 // viewer who cannot read the page still gets the collective's totals: it is set
 // for a viewer who reads the page only through the public setting, and then
 // they count only the rows a reader with no role can open.

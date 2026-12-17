@@ -16,8 +16,8 @@ import (
 // which read each decision depends on.
 
 // transcriptShareReadFacts reads, for each approved share of one transcript,
-// the collective, its stored read setting and whether the share opens to every
-// reader. It reads no membership.
+// the collective, its stored read setting and the consent fact of the share
+// (share_has_public_reading_consent). It reads no membership.
 func (h *Handler) transcriptShareReadFacts(ctx context.Context, transcriptID pgtype.UUID) ([]sqlc.ListTranscriptShareReadFactsRow, error) {
 	facts, err := h.queries.ListTranscriptShareReadFacts(ctx, transcriptID)
 	if err != nil {
@@ -27,12 +27,13 @@ func (h *Handler) transcriptShareReadFacts(ctx context.Context, transcriptID pgt
 }
 
 // shareFactsOpenWithoutMembership reports whether one approved share opens
-// the transcript to a reader with no role in its collective: the read rule of
-// one approved share (ActionReadShare), asked with no membership. signedIn
-// changes only the reason of a refusal.
+// the transcript to a reader with no role in its collective: the
+// read_transcript row, asked with no membership. signedIn changes only the
+// refusal.
 func shareFactsOpenWithoutMembership(signedIn bool, visibility string, facts []sqlc.ListTranscriptShareReadFactsRow) bool {
 	for _, fact := range facts {
-		if collectiveaccess.Allows(collectiveShareReadRequest(signedIn, fact.DataAccess, "", visibility, fact.OpensToEveryReader)).Allowed {
+		req := collectiveaccess.ReadTranscript(collectiveSubject(signedIn, ""), collectiveOf(fact.DataAccess), transcriptOf(visibility), shareOf(fact.ShareHasPublicReadingConsent))
+		if collectiveaccess.Allows(req).Allowed {
 			return true
 		}
 	}
@@ -41,15 +42,16 @@ func shareFactsOpenWithoutMembership(signedIn bool, visibility string, facts []s
 
 // shareFactsOpenForRoles reports whether one approved share opens the
 // transcript to a signed-in person with the given stored roles, keyed by
-// collective. A collective with no role in the map is skipped: the caller asks
-// the no-membership question first.
+// collective: the read_transcript row. A collective with no role in the map is
+// skipped: the caller asks the no-membership question first.
 func shareFactsOpenForRoles(visibility string, facts []sqlc.ListTranscriptShareReadFactsRow, roles map[pgtype.UUID]string) bool {
 	for _, fact := range facts {
 		role, ok := roles[fact.GroupID]
 		if !ok {
 			continue
 		}
-		if collectiveaccess.Allows(collectiveShareReadRequest(true, fact.DataAccess, role, visibility, fact.OpensToEveryReader)).Allowed {
+		req := collectiveaccess.ReadTranscript(collectiveSubject(true, role), collectiveOf(fact.DataAccess), transcriptOf(visibility), shareOf(fact.ShareHasPublicReadingConsent))
+		if collectiveaccess.Allows(req).Allowed {
 			return true
 		}
 	}
@@ -68,7 +70,7 @@ func shareFactGroups(facts []sqlc.ListTranscriptShareReadFactsRow) []pgtype.UUID
 // viewerCollectiveRoles reads the viewer's own stored role in each named
 // collective that holds a row for them, in one query. It is read only after a
 // question asked with no membership refused, so a failed membership read never
-// refuses a read that the public grant allows.
+// refuses a read that an alternative with collective_is_public allows.
 func (h *Handler) viewerCollectiveRoles(ctx context.Context, groups []pgtype.UUID, viewer pgtype.UUID) (map[pgtype.UUID]string, error) {
 	roles := make(map[pgtype.UUID]string, len(groups))
 	if len(groups) == 0 {

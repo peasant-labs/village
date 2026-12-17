@@ -2289,12 +2289,13 @@ func buildTranscriptListQuery(in transcriptListQueryInput) discoverySnapshotRequ
 	// The rule of the global lists, as Go-built SQL: the same arms that
 	// ListProjectTranscriptsForViewer, ListGroupedTranscriptCandidates and
 	// ListOwnersMatchingRepositoryFilter write in their query files. Public; the
-	// viewer's own; shared with an approved share where the member grant
-	// (collective_member_reads, with the collective's stored data_access) is
-	// true; or shared in any state to a collective the viewer owns. The owner
-	// preview is a separate arm because the member grant answers for an
-	// approved share only. A join request lists nothing, and the public grant
-	// of a collective is not part of a global list. Every closed-set value is a
+	// viewer's own; shared with an approved share where the
+	// list_transcript_globally row (collective_allows_list_transcript_globally,
+	// with the collective's stored data_access) allows; or shared in any state
+	// to a collective the viewer owns. The owner preview is a separate arm
+	// because the row is asked for an approved share only. A join request
+	// lists nothing, and the public read setting of a collective is not part of
+	// a global list. Every closed-set value is a
 	// typed argument.
 	if in.Viewer == nil {
 		conditions = append(conditions, fmt.Sprintf(`t.visibility = $%d`, argIdx))
@@ -2309,7 +2310,7 @@ func buildTranscriptListQuery(in transcriptListQueryInput) discoverySnapshotRequ
 				JOIN group_members gm ON gm.group_id = ts.group_id
 				WHERE ts.transcript_id = t.id AND ts.status = $%d
 				  AND gm.user_id = $%d
-				  AND collective_member_reads(g.data_access, gm.role)))
+				  AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)))
 			OR (t.visibility = $%d AND EXISTS (
 				SELECT 1 FROM transcript_shares ts
 				JOIN group_members gm ON gm.group_id = ts.group_id
@@ -2861,8 +2862,8 @@ func (h *Handler) transcriptViewAccess(ctx context.Context, user *AuthUser, t sq
 	return false, nil
 }
 
-// sharedTranscriptReadable asks the read rule of one approved share
-// (ActionReadShare) for a shared transcript, in at most two queries whatever
+// sharedTranscriptReadable asks the read_transcript row
+// (collectiveaccess.ReadTranscript) for a shared transcript, in at most two queries whatever
 // the number of collectives. First the facts of each approved share, read
 // with no membership: a share that opens to every reader grants without any
 // membership read, so a failed membership read cannot refuse it. Then, only

@@ -4,6 +4,6 @@
 # was public) grants and never depends on that read. A share without that
 # consent, in a public collective or not, reaches the membership read, and its
 # failure is returned.
-- {name: consented-public-share-grants-without-the-membership-read, read_setting: public, opens_to_every_reader: true, allowed: true, membership_failure_returned: false}
-- {name: public-share-without-consent-returns-the-membership-failure, read_setting: public, opens_to_every_reader: false, allowed: false, membership_failure_returned: true}
-- {name: members-only-collective-returns-the-membership-failure, read_setting: members_only, opens_to_every_reader: false, allowed: false, membership_failure_returned: true}
+- {name: consented-public-share-grants-without-the-membership-read, read_setting: public, share_has_public_reading_consent: true, allowed: true, membership_failure_returned: false}
+- {name: public-share-without-consent-returns-the-membership-failure, read_setting: public, share_has_public_reading_consent: false, allowed: false, membership_failure_returned: true}
+- {name: members-only-collective-returns-the-membership-failure, read_setting: members_only, share_has_public_reading_consent: false, allowed: false, membership_failure_returned: true}

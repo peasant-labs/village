@@ -20,10 +20,11 @@ import (
 	"github.com/peasant-labs/village/backend/internal/database/queryplan"
 )
 
-// Guards for the three functions of the read rule (migration 059). The
-// comparison of the SQL rule with the Go policy lives in
+// Guards for the functions of the collective policy (migration 059): seven
+// facts, three row functions and the wrapper that reads the consent record.
+// The comparison of each with the Go policy lives in
 // internal/collectiveaccess (sql_rule_integration_test.go), next to the shared
-// fixture.
+// fixtures.
 
 const (
 	migrationBoundary058 migrationTestBoundary = 58
@@ -38,9 +39,28 @@ const (
 // collectiveReadRuleFunctions is each function of migration 059, by its
 // catalog signature.
 var collectiveReadRuleFunctions = []string{
-	"public.collective_member_reads(text, text)",
-	"public.collective_share_rule(text, text, text, boolean)",
-	"public.collective_share_reads(text, text, text, uuid, uuid)",
+	"public.subject_owns_collective(text)",
+	"public.subject_is_member(text)",
+	"public.collective_read_setting_is_known(text)",
+	"public.collective_is_public(text)",
+	"public.transcript_is_shared(text)",
+	"public.transcript_is_public(text)",
+	"public.transcript_is_shared_or_public(text)",
+	"public.collective_allows_read_transcript_from_facts(text, text, text, boolean)",
+	"public.collective_allows_pull_transcript(text, text, text)",
+	"public.collective_allows_list_transcript_globally(text, text, text)",
+	"public.collective_allows_read_transcript(text, text, text, uuid, uuid)",
+}
+
+// collectiveReadRuleFunctionNames is the name of each function of migration
+// 059, as a plan shows a call of it.
+func collectiveReadRuleFunctionNames() []string {
+	var names []string
+	for _, signature := range collectiveReadRuleFunctions {
+		name := strings.TrimPrefix(signature, "public.")
+		names = append(names, name[:strings.Index(name, "(")])
+	}
+	return names
 }
 
 //go:embed testdata/migration-059-collective-read-rule.yaml
@@ -61,7 +81,7 @@ var inliningPredicatesYAML []byte
 
 const inliningPredicatesFile = "testdata/collective-read-rule-inlining.yaml"
 
-var requiredInliningPredicates = []string{"member-grant", "share-rule-with-a-fact", "share-rule-from-the-consent-record"}
+var requiredInliningPredicates = []string{"read-transcript-with-a-fact", "read-transcript-from-the-consent-record", "pull-transcript", "list-transcript-globally"}
 
 type inliningPredicate struct {
 	Name        string `yaml:"name"`
@@ -262,10 +282,10 @@ func shareReadsAnswer(t *testing.T, pool *pgxpool.Pool, group, transcript string
 	t.Helper()
 	var allowed bool
 	if err := pool.QueryRow(context.Background(),
-		`SELECT collective_share_reads(g.data_access, $3::text, t.visibility, t.id, g.id)
+		`SELECT collective_allows_read_transcript(g.data_access, $3::text, t.visibility, t.id, g.id)
 		   FROM groups g, transcripts t WHERE g.id = $1 AND t.id = $2`,
 		group, transcript, role).Scan(&allowed); err != nil {
-		t.Fatalf("ask collective_share_reads for %s in %s: %v", transcript, group, err)
+		t.Fatalf("ask collective_allows_read_transcript for %s in %s: %v", transcript, group, err)
 	}
 	return allowed
 }
@@ -275,10 +295,10 @@ func checkLifecycleAnswers(t *testing.T, pool *pgxpool.Pool, step, group string,
 	member := "member"
 	for _, p := range pairs {
 		if got := shareReadsAnswer(t, pool, group, transcripts[p.Name], nil); got != p.NoRole {
-			t.Errorf("%s: pair %q, reader with no role: collective_share_reads = %v, %s wants %v", step, p.Name, got, migration059File, p.NoRole)
+			t.Errorf("%s: pair %q, reader with no role: collective_allows_read_transcript = %v, %s wants %v", step, p.Name, got, migration059File, p.NoRole)
 		}
 		if got := shareReadsAnswer(t, pool, group, transcripts[p.Name], &member); got != p.Member {
-			t.Errorf("%s: pair %q, member: collective_share_reads = %v, %s wants %v", step, p.Name, got, migration059File, p.Member)
+			t.Errorf("%s: pair %q, member: collective_allows_read_transcript = %v, %s wants %v", step, p.Name, got, migration059File, p.Member)
 		}
 	}
 }
@@ -378,11 +398,12 @@ func TestMigration059CollectiveReadRuleLifecycle(t *testing.T) {
 	checkLifecycleAnswers(t, pool, "after the second up step", group, transcripts, pairs)
 }
 
-// TestCollectiveShareReadsTakesTheFactFromTheConsentRecord seeds one pair in
-// each consent state and asks, for each role and each visibility, that
-// collective_share_reads with the real ids equals collective_share_rule with
-// the answer of share_opens_to_every_reader.
-func TestCollectiveShareReadsTakesTheFactFromTheConsentRecord(t *testing.T) {
+// TestReadTranscriptTakesTheConsentFromTheRecord seeds one pair in each
+// consent state and asks, for each role and each visibility, that
+// collective_allows_read_transcript with the real ids equals
+// collective_allows_read_transcript_from_facts with the answer of
+// share_opens_to_every_reader.
+func TestReadTranscriptTakesTheConsentFromTheRecord(t *testing.T) {
 	ctx := context.Background()
 	pool := newMigrationScratchDatabase(t)
 	mustRunMigrations(t, pool)
@@ -411,13 +432,13 @@ func TestCollectiveShareReadsTakesTheFactFromTheConsentRecord(t *testing.T) {
 			for _, visibility := range schema.AllVillageTranscriptVisibilities {
 				var viaIDs, viaFact bool
 				if err := pool.QueryRow(ctx, `
-					SELECT collective_share_reads(g.data_access, $3::text, $4::text, $1::uuid, $2::uuid),
-					       collective_share_rule(g.data_access, $3::text, $4::text, share_opens_to_every_reader($1::uuid, $2::uuid))
+					SELECT collective_allows_read_transcript(g.data_access, $3::text, $4::text, $1::uuid, $2::uuid),
+					       collective_allows_read_transcript_from_facts(g.data_access, $3::text, $4::text, share_opens_to_every_reader($1::uuid, $2::uuid))
 					  FROM groups g WHERE g.id = $2::uuid`, transcript, group, role, visibility).Scan(&viaIDs, &viaFact); err != nil {
 					t.Fatalf("pair %q, %s, %s: %v", name, label, visibility, err)
 				}
 				if viaIDs != viaFact {
-					t.Errorf("pair %q, %s, visibility %s: collective_share_reads = %v, collective_share_rule with the consent record = %v; collective_share_reads must pass the transcript and the collective to share_opens_to_every_reader in that order",
+					t.Errorf("pair %q, %s, visibility %s: collective_allows_read_transcript = %v, collective_allows_read_transcript_from_facts with the consent record = %v; collective_allows_read_transcript must pass the transcript and the collective to share_opens_to_every_reader in that order",
 						name, label, visibility, viaIDs, viaFact)
 				}
 				if viaIDs && role == nil && visibility == schema.VillageTranscriptVisibilityShared {
@@ -426,16 +447,17 @@ func TestCollectiveShareReadsTakesTheFactFromTheConsentRecord(t *testing.T) {
 			}
 		}
 	}
-	// Without one consented pair the comparison above could hold for a rule
+	// Without one consented pair the comparison above could hold for a row
 	// that never opens a share; require exactly the consented pair to open.
 	if opened != 1 {
-		t.Fatalf("a reader with no role opens %d shared pairs, want 1 (the consented pair); the seed or the rule is wrong", opened)
+		t.Fatalf("a reader with no role opens %d shared pairs, want 1 (the consented pair); the seed or the row is wrong", opened)
 	}
 }
 
 // TestCollectiveReadRuleIsInlined fails when the plan of a query shows a call
-// of one of the three functions of migration 059: it is then opaque to the
-// planner. The usual cause is a SET clause, or a volatility or strictness
+// of one of the functions of migration 059: it is then opaque to the planner.
+// Each row function calls fact functions, so the plan proves that the nested
+// calls inline too. The usual cause is a SET clause, or a volatility or strictness
 // change. A probe function with a SET clause, made and dropped in one
 // transaction that rolls back, proves that the check can fail.
 func TestCollectiveReadRuleIsInlined(t *testing.T) {
@@ -466,8 +488,8 @@ func TestCollectiveReadRuleIsInlined(t *testing.T) {
 	for _, c := range loadInliningPredicates(t) {
 		got := plan(c.Predicate)
 		t.Logf("plan of %s:\n%s", c.Name, got)
-		for _, fn := range []string{"collective_member_reads(", "collective_share_rule(", "collective_share_reads("} {
-			if strings.Contains(got, fn) {
+		for _, name := range collectiveReadRuleFunctionNames() {
+			if fn := name + "("; strings.Contains(got, fn) {
 				t.Fatalf("the plan of %s calls %s instead of inlining it; remove any SET clause and keep the functions of migration 059 LANGUAGE sql, not STRICT, with schema-qualified operators:\n%s", c.Predicate, fn, got)
 			}
 		}
@@ -478,7 +500,7 @@ func TestCollectiveReadRuleIsInlined(t *testing.T) {
 
 	if _, err := tx.Exec(ctx, `CREATE FUNCTION pinned_read_rule_probe(read_setting text, member_role text, visibility text)
 		RETURNS boolean LANGUAGE sql IMMUTABLE PARALLEL SAFE SET search_path = pg_catalog, public
-		AS $$ SELECT collective_share_rule(read_setting, member_role, visibility, true) $$`); err != nil {
+		AS $$ SELECT collective_allows_read_transcript_from_facts(read_setting, member_role, visibility, true) $$`); err != nil {
 		t.Fatalf("create the pinned probe function: %v", err)
 	}
 	if pinned := plan("pinned_read_rule_probe(g.data_access, gm.role, t.visibility)"); !strings.Contains(pinned, "pinned_read_rule_probe(") {

@@ -16,9 +16,10 @@ import (
 	"github.com/peasant-labs/village/backend/internal/database"
 )
 
-// The SQL half of the collective read rules, defined by migration 059:
-// collective_member_reads and collective_share_rule must give the same yes or
-// no as Allows. The SQL driver asks with values; it seeds nothing.
+// The SQL half of the collective policy, defined by migration 059: each fact
+// function must give the same yes or no as its Go fact, and each row function
+// the same yes or no as Allows for its action. The SQL driver asks with
+// values; it seeds nothing.
 
 const defaultTestDatabaseURL = "postgres://test:test@localhost:5432/village_test?sslmode=disable"
 
@@ -53,7 +54,7 @@ func newMigratedScratchDatabase(t *testing.T) *pgxpool.Pool {
 	}
 	base, err := pgxpool.ParseConfig(url)
 	if err != nil {
-		t.Fatalf("parse TEST_DATABASE_URL for the read-rule proof: %v", err)
+		t.Fatalf("parse TEST_DATABASE_URL for the policy proof: %v", err)
 	}
 	adminCfg := base.Copy()
 	adminCfg.ConnConfig.Database = "postgres"
@@ -89,60 +90,139 @@ func newMigratedScratchDatabase(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
-// sqlReadRule asks PostgreSQL for the member grant and for the web read.
-func sqlReadRule(t *testing.T, pool *pgxpool.Pool, readSetting string, role *string) (memberRead, read bool) {
-	t.Helper()
-	err := pool.QueryRow(context.Background(),
-		`SELECT collective_member_reads($1::text, $2::text),
-		        $1::text = 'public' OR collective_member_reads($1::text, $2::text)`,
-		readSetting, role).Scan(&memberRead, &read)
-	if err != nil {
-		t.Fatalf("evaluate collective_member_reads(%q, %v): %v", readSetting, role, err)
-	}
-	return memberRead, read
+// sqlFactArgument names the one stored value that the SQL function of a fact
+// reads. A fact with no entry has no SQL function.
+type sqlFactArgument uint8
+
+const (
+	sqlFactRole sqlFactArgument = iota + 1
+	sqlFactReadSetting
+	sqlFactVisibility
+)
+
+// sqlFacts is each fact that SQL reads, with the value its function takes.
+// The name of the function is the String of the fact.
+var sqlFacts = map[Fact]sqlFactArgument{
+	FactSubjectIsMember:              sqlFactRole,
+	FactSubjectOwnsCollective:        sqlFactRole,
+	FactCollectiveReadSettingIsKnown: sqlFactReadSetting,
+	FactCollectiveIsPublic:           sqlFactReadSetting,
+	FactTranscriptIsShared:           sqlFactVisibility,
+	FactTranscriptIsPublic:           sqlFactVisibility,
+	FactTranscriptIsSharedOrPublic:   sqlFactVisibility,
 }
 
-// TestReadMatrixSQLAgreesWithFixture evaluates the SQL rule for every cell
-// of the shared fixture. A signed-out viewer and a viewer with no row both
-// pass a NULL role: SQL holds no session, so the two differ only in the Go
-// reason.
-func TestReadMatrixSQLAgreesWithFixture(t *testing.T) {
+// sqlRowFunctions is the row function of each action that a statement
+// decides, with its consent argument when it reads one. The name is
+// collective_allows_<action>, and _from_facts for the read row, whose
+// statements call the wrapper that reads the consent record of 058.
+var sqlRowFunctions = map[Action]string{
+	ActionReadTranscript:         "collective_allows_" + ActionReadTranscript.String() + "_from_facts",
+	ActionPullTranscript:         "collective_allows_" + ActionPullTranscript.String(),
+	ActionListTranscriptGlobally: "collective_allows_" + ActionListTranscriptGlobally.String(),
+}
+
+// sqlFact asks PostgreSQL for one fact function. role is nil for a NULL role.
+func sqlFact(t *testing.T, pool *pgxpool.Pool, f Fact, role *string, readSetting, visibility string) bool {
+	t.Helper()
+	var arg any
+	switch sqlFacts[f] {
+	case sqlFactRole:
+		arg = role
+	case sqlFactReadSetting:
+		arg = readSetting
+	case sqlFactVisibility:
+		arg = visibility
+	default:
+		t.Fatalf("fact %s has no SQL function", f)
+	}
+	var held bool
+	if err := pool.QueryRow(context.Background(), `SELECT public.`+f.String()+`($1::text)`, arg).Scan(&held); err != nil {
+		t.Fatalf("evaluate %s(%v): %v", f, arg, err)
+	}
+	return held
+}
+
+// sqlRow asks PostgreSQL for the row function of one action. consent is read
+// only for read_transcript; nil passes NULL.
+func sqlRow(t *testing.T, pool *pgxpool.Pool, a Action, readSetting string, role *string, visibility string, consent *bool) bool {
+	t.Helper()
+	fn, ok := sqlRowFunctions[a]
+	if !ok {
+		t.Fatalf("action %s has no SQL row function", a)
+	}
+	var allowed bool
+	var err error
+	if a == ActionReadTranscript {
+		err = pool.QueryRow(context.Background(), `SELECT public.`+fn+`($1::text, $2::text, $3::text, $4::boolean)`,
+			readSetting, role, visibility, consent).Scan(&allowed)
+	} else {
+		err = pool.QueryRow(context.Background(), `SELECT public.`+fn+`($1::text, $2::text, $3::text)`,
+			readSetting, role, visibility).Scan(&allowed)
+	}
+	if err != nil {
+		t.Fatalf("evaluate %s(%q, %v, %q, %v): %v", fn, readSetting, role, visibility, consent, err)
+	}
+	return allowed
+}
+
+// sqlRole is the role SQL sees: a signed-out subject has no row.
+func sqlRole(signedIn bool, role *string) *string {
+	if !signedIn {
+		return nil
+	}
+	return role
+}
+
+// TestFactsSQLAgreeWithFixture evaluates the fact function of each case of
+// the fact fixture that SQL reads.
+func TestFactsSQLAgreeWithFixture(t *testing.T) {
 	pool := newMigratedScratchDatabase(t)
-	for _, c := range loadReadMatrix(t).Cells {
+	asked := FactSet(0)
+	for _, c := range loadFactCases(t) {
+		f := Fact(c.Fact)
+		if _, ok := sqlFacts[f]; !ok {
+			continue
+		}
+		asked |= Facts(f)
 		t.Run(c.Name, func(t *testing.T) {
-			memberRead, read := sqlReadRule(t, pool, c.ReadSetting, c.Role)
-			if memberRead != c.MemberRead.Allowed {
-				t.Errorf("cell %q: member grant in SQL = %v, fixture wants %v", c.Name, memberRead, c.MemberRead.Allowed)
+			if got := sqlFact(t, pool, f, sqlRole(c.SignedIn, c.Role), c.ReadSetting, c.Visibility); got != c.Holds {
+				t.Errorf("case %q: SQL %s = %v, %s wants %v", c.Name, f, got, factsFile, c.Holds)
 			}
-			if read != c.Read.Allowed {
-				t.Errorf("cell %q: web read in SQL = %v, fixture wants %v", c.Name, read, c.Read.Allowed)
+		})
+	}
+	for f := range sqlFacts {
+		if !asked.Has(f) {
+			t.Errorf("%s has no case of the SQL fact %s", factsFile, f)
+		}
+	}
+}
+
+// TestShareMatrixSQLAgreesWithFixture evaluates the read_transcript row
+// function for every share cell, the null cells included. A signed-out
+// subject and a subject with no row both pass a NULL role.
+func TestShareMatrixSQLAgreesWithFixture(t *testing.T) {
+	pool := newMigratedScratchDatabase(t)
+	for _, c := range loadReadMatrix(t).ShareCells {
+		t.Run(c.Name, func(t *testing.T) {
+			if got := sqlRow(t, pool, ActionReadTranscript, c.ReadSetting, sqlRole(c.SignedIn, c.Role), c.Visibility, c.Fact.sqlArg()); got != c.ReadTranscript.Allowed {
+				t.Errorf("share cell %q: %s = %v, fixture wants %v", c.Name, sqlRowFunctions[ActionReadTranscript], got, c.ReadTranscript.Allowed)
 			}
 		})
 	}
 }
 
-// sqlShareRule asks PostgreSQL for the rule of one approved share. fact is
-// nil for a NULL fourth argument.
-func sqlShareRule(t *testing.T, pool *pgxpool.Pool, readSetting string, role *string, visibility string, fact *bool) bool {
-	t.Helper()
-	var allowed bool
-	err := pool.QueryRow(context.Background(),
-		`SELECT collective_share_rule($1::text, $2::text, $3::text, $4::boolean)`,
-		readSetting, role, visibility, fact).Scan(&allowed)
-	if err != nil {
-		t.Fatalf("evaluate collective_share_rule(%q, %v, %q, %v): %v", readSetting, role, visibility, fact, err)
-	}
-	return allowed
-}
-
-// TestShareMatrixSQLAgreesWithFixture evaluates collective_share_rule for
-// every share cell, the null cells included.
-func TestShareMatrixSQLAgreesWithFixture(t *testing.T) {
+// TestTranscriptMatrixSQLAgreesWithFixture evaluates the pull_transcript and
+// list_transcript_globally row functions for every transcript cell.
+func TestTranscriptMatrixSQLAgreesWithFixture(t *testing.T) {
 	pool := newMigratedScratchDatabase(t)
-	for _, c := range loadReadMatrix(t).ShareCells {
+	for _, c := range loadReadMatrix(t).TranscriptCells {
 		t.Run(c.Name, func(t *testing.T) {
-			if got := sqlShareRule(t, pool, c.ReadSetting, c.Role, c.Visibility, c.Fact.sqlArg()); got != c.ShareRead.Allowed {
-				t.Errorf("share cell %q: collective_share_rule = %v, fixture wants %v", c.Name, got, c.ShareRead.Allowed)
+			role := sqlRole(c.SignedIn, c.Role)
+			for a, want := range map[Action]matrixAnswer{ActionPullTranscript: c.PullTranscript, ActionListTranscriptGlobally: c.ListTranscriptGlobally} {
+				if got := sqlRow(t, pool, a, c.ReadSetting, role, c.Visibility, nil); got != want.Allowed {
+					t.Errorf("transcript cell %q: %s = %v, fixture wants %v", c.Name, sqlRowFunctions[a], got, want.Allowed)
+				}
 			}
 		})
 	}
@@ -150,9 +230,11 @@ func TestShareMatrixSQLAgreesWithFixture(t *testing.T) {
 
 // TestSQLRuleAgreesWithAllowsOverTheContractSets loops over every read value
 // x every role of the contract, plus a NULL role and one value outside each
-// set, and compares the SQL answer with Allows. It holds no expected values
-// of its own: a value added to the contract fails here until the SQL literal
-// sets and the Go policy handle it the same way.
+// set, x every visibility and one outside the set, x both consent values. It
+// compares each SQL fact function with its Go fact and each SQL row function
+// with Allows. It holds no expected values of its own: a value added to the
+// contract fails here until the SQL literal sets and the Go facts handle it
+// the same way.
 func TestSQLRuleAgreesWithAllowsOverTheContractSets(t *testing.T) {
 	pool := newMigratedScratchDatabase(t)
 	reads := []string{strayReadSetting}
@@ -169,30 +251,34 @@ func TestSQLRuleAgreesWithAllowsOverTheContractSets(t *testing.T) {
 
 	for _, readSetting := range reads {
 		for _, role := range roles {
-			subject := Subject{SignedIn: true}
 			label := "no row"
 			if role != nil {
-				subject.Standing, subject.Authority = FromRole(schema.VillageCollectiveRole(*role))
 				label = "role " + *role
 			}
-			resource := Collective{Read: schema.VillageCollectiveDataAccess(readSetting)}
+			subject := subjectOf(true, role)
+			collective := collectiveOf(readSetting)
 			for _, visibility := range shareVisibilities() {
-				for _, opens := range []bool{false, true} {
-					goShare := Allows(Request{Subject: subject, Action: ActionReadShare, Resource: resource,
-						Share: Share{Visibility: VisibilityFromStored(schema.VillageTranscriptVisibility(visibility)), OpensToEveryReader: opens}}).Allowed
-					if sqlShare := sqlShareRule(t, pool, readSetting, role, visibility, &opens); goShare != sqlShare {
-						t.Errorf("%s, read setting %q, visibility %q, opens %v: share rule differs: Go %v, SQL %v; make collective_share_rule in migration 059 follow the contract sets", label, readSetting, visibility, opens, goShare, sqlShare)
+				transcript := transcriptOf(visibility)
+				for _, consent := range []bool{false, true} {
+					req := ReadTranscript(subject, collective, transcript, Share{HasPublicReadingConsent: consent})
+					held := heldFacts(req)
+					for f := range sqlFacts {
+						if got := sqlFact(t, pool, f, role, readSetting, visibility); got != held.Has(f) {
+							t.Errorf("%s, read setting %q, visibility %q: fact %s differs: Go %v, SQL %v; make the fact function in migration 059 follow the contract sets", label, readSetting, visibility, f, held.Has(f), got)
+						}
+					}
+					if goRead, sqlRead := Allows(req).Allowed, sqlRow(t, pool, ActionReadTranscript, readSetting, role, visibility, &consent); goRead != sqlRead {
+						t.Errorf("%s, read setting %q, visibility %q, consent %v: read_transcript differs: Go %v, SQL %v", label, readSetting, visibility, consent, goRead, sqlRead)
 					}
 				}
-			}
-			goMember := Allows(Request{Subject: subject, Action: ActionMemberRead, Resource: resource}).Allowed
-			goRead := Allows(Request{Subject: subject, Action: ActionRead, Resource: resource}).Allowed
-			sqlMember, sqlRead := sqlReadRule(t, pool, readSetting, role)
-			if goMember != sqlMember {
-				t.Errorf("%s, read setting %q: member grant differs: Go %v, SQL %v; make the SQL literal sets in migration 059 follow the contract sets", label, readSetting, goMember, sqlMember)
-			}
-			if goRead != sqlRead {
-				t.Errorf("%s, read setting %q: web read differs: Go %v, SQL %v; make the SQL literal sets in migration 059 follow the contract sets", label, readSetting, goRead, sqlRead)
+				for a, req := range map[Action]Request{
+					ActionPullTranscript:         PullTranscript(subject, collective, transcript),
+					ActionListTranscriptGlobally: ListTranscriptGlobally(subject, collective, transcript),
+				} {
+					if goAnswer, sqlAnswer := Allows(req).Allowed, sqlRow(t, pool, a, readSetting, role, visibility, nil); goAnswer != sqlAnswer {
+						t.Errorf("%s, read setting %q, visibility %q: %s differs: Go %v, SQL %v", label, readSetting, visibility, a, goAnswer, sqlAnswer)
+					}
+				}
 			}
 		}
 	}

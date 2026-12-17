@@ -3,18 +3,18 @@
 -- annotations_push.sql source and generated-file layout.
 
 -- name: ListTranscriptShareReadFacts :many
--- The facts of each approved share of one transcript that the read rule of one
--- approved share needs and that hold for every viewer: the collective, its
--- stored read setting, and whether the share opens to every reader
--- (share_opens_to_every_reader, migration 058: the latest attempt is approved,
--- it was submitted while the collective was public, and the collective is
--- public now). It reads no membership, so a read through the public grant
--- never depends on a membership read. The handler asks the Go policy
--- (collectiveaccess, ActionReadShare) with these facts. This is the one
--- statement besides collective_share_reads that names
--- share_opens_to_every_reader.
+-- The attributes of each approved share of one transcript that the
+-- read_transcript row reads and that hold for every viewer: the collective, its
+-- stored read setting, and the fact share_has_public_reading_consent, the
+-- answer of share_opens_to_every_reader (migration 058: the latest attempt is
+-- approved, it was submitted while the collective was public, and the
+-- collective is public now). It reads no membership, so a read through the
+-- alternative collective_is_public never depends on a membership read. The
+-- handler asks the Go policy (collectiveaccess.ReadTranscript) with these
+-- facts. This is the one statement besides collective_allows_read_transcript
+-- that names share_opens_to_every_reader.
 SELECT ts.group_id, g.data_access,
-    share_opens_to_every_reader(ts.transcript_id, ts.group_id)::boolean AS opens_to_every_reader
+    share_opens_to_every_reader(ts.transcript_id, ts.group_id)::boolean AS share_has_public_reading_consent
 FROM transcript_shares ts
 JOIN groups g ON g.id = ts.group_id
 WHERE ts.transcript_id = $1 AND ts.status = 'approved';

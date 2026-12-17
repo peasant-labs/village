@@ -304,18 +304,18 @@ WHERE owner_id = @owner_id AND project_hash = @project_hash;
 -- The transcripts of one owner's project that one viewer may see. The predicate
 -- is the rule of the global lists, the same disjunction the flat list and its
 -- grouped view apply: public; or the viewer's own; or shared with an approved
--- share to a collective whose member grant (collective_member_reads) is true
--- for the viewer; or shared in any state to a collective the viewer owns. A
--- join request lists nothing, and the public grant of a collective is not part
--- of a global list. This route introduces no visibility rule of its own. An
+-- share to a collective whose list_transcript_globally row
+-- (collective_allows_list_transcript_globally) allows the viewer; or shared in
+-- any state to a collective the viewer owns. A join request lists nothing, and
+-- the public read setting of a collective is not part of a global list. This route introduces no visibility rule of its own. An
 -- anonymous viewer passes a NULL id, which makes the owner and membership arms
 -- unsatisfiable and leaves only the public arm.
 --
 -- The membership arms are EXISTS rather than joins so a transcript shared into
 -- several of the viewer's collectives is still returned exactly once, with no
 -- DISTINCT over the whole wide row.
--- The owner preview is a separate arm on purpose: the member grant
--- (collective_member_reads) answers for an APPROVED share only, while an owner
+-- The owner preview is a separate arm on purpose: the row
+-- (collective_allows_list_transcript_globally) is asked for an APPROVED share only, while an owner
 -- of the collective also sees a share that is pending or rejected, so the owner
 -- can review it. A global list writes the preview for a shared transcript only.
 -- The same arms are written at every global list: ListTranscripts builds them
@@ -354,7 +354,7 @@ WHERE t.owner_id = @owner_id
             JOIN group_members gm ON gm.group_id = ts.group_id
             WHERE ts.transcript_id = t.id AND ts.status = 'approved'
               AND gm.user_id = @viewer_id
-              AND collective_member_reads(g.data_access, gm.role)
+              AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)
         ))
         OR (t.visibility = 'shared' AND EXISTS (
             SELECT 1 FROM transcript_shares ts
@@ -465,10 +465,10 @@ WHERE t.owner_id = ANY(@owner_ids::uuid[])
 -- The owners with at least one transcript matching the transcript lists'
 -- repository filters (project name, repository, project hash), counting only
 -- transcripts the global lists may show this viewer: public; the viewer's own;
--- shared with an approved share to a collective whose member grant
--- (collective_member_reads) is true for the viewer; or shared in any state to a
--- collective the viewer owns. The public grant of a collective is not part of
--- the rule of the global lists.
+-- shared with an approved share to a collective whose list_transcript_globally
+-- row (collective_allows_list_transcript_globally) allows the viewer; or shared
+-- in any state to a collective the viewer owns. The public read setting of a
+-- collective is not part of the rule of the global lists.
 -- The member and owner-preview arms are the rule of the global lists; the
 -- full reason for the separate preview arm is on
 -- ListProjectTranscriptsForViewer. This site has no difference.
@@ -489,7 +489,7 @@ WHERE (@project_pattern::text = '' OR t.project_name ILIKE @project_pattern::tex
             JOIN group_members gm ON gm.group_id = ts.group_id
             WHERE ts.transcript_id = t.id AND ts.status = 'approved'
               AND gm.user_id = sqlc.narg(viewer_id)::uuid
-              AND collective_member_reads(g.data_access, gm.role)
+              AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)
         ))
         OR (t.visibility = 'shared' AND EXISTS (
             SELECT 1 FROM transcript_shares ts
@@ -504,13 +504,13 @@ WHERE (@project_pattern::text = '' OR t.project_name ILIKE @project_pattern::tex
 -- Which of the named transcripts a viewer may read, for a whole page at once.
 -- It is the transcript read policy (handler.transcriptViewAccess) in one
 -- statement: public; or the viewer owns it; or it is shared with an approved
--- share that the read rule of one approved share (collective_share_reads,
--- migration 059) opens for this viewer, with the collective's stored read
+-- share whose read_transcript row (collective_allows_read_transcript,
+-- migration 059) allows this viewer, with the collective's stored read
 -- setting and the viewer's own row in it (absent for a NULL viewer or a viewer
 -- with no row); or the viewer owns a collective holding any share of it (the
 -- review preview, which also covers a private submission). The rule is asked
 -- in one EXISTS with a LEFT JOIN to the viewer's row, so a reader with no row
--- is still asked: the public grant needs no membership. A test holds the two
+-- is still asked: the alternatives with collective_is_public need no membership. A test holds the two
 -- equal per viewer and transcript.
 SELECT t.id
 FROM transcripts t
@@ -524,7 +524,7 @@ WHERE t.id = ANY(@transcript_ids::uuid[])
             LEFT JOIN group_members gm
               ON gm.group_id = ts.group_id AND gm.user_id = sqlc.narg(viewer_id)::uuid
             WHERE ts.transcript_id = t.id AND ts.status = 'approved'
-              AND collective_share_reads(g.data_access, gm.role, t.visibility, ts.transcript_id, ts.group_id)
+              AND collective_allows_read_transcript(g.data_access, gm.role, t.visibility, ts.transcript_id, ts.group_id)
         ))
         OR EXISTS (
             SELECT 1 FROM transcript_shares ts
@@ -537,7 +537,7 @@ WHERE t.id = ANY(@transcript_ids::uuid[])
 
 -- name: ListCollectiveReadSettings :many
 -- The stored read setting of each named collective, in one round trip. The
--- retracted notice asks the member grant of each audience collective with it.
+-- retracted notice asks the see_retracted_notice row of each audience collective with it.
 SELECT g.id, g.data_access
 FROM groups g
 WHERE g.id = ANY(@group_ids::uuid[]);
@@ -546,7 +546,8 @@ WHERE g.id = ANY(@group_ids::uuid[]);
 -- The viewer's own stored role in each named collective that holds a row for
 -- them, in one round trip. The one-transcript read reads it only when the
 -- share facts alone refused. It is a second query on purpose, not a join into
--- ListTranscriptShareReadFacts: a read through the public grant must not
+-- ListTranscriptShareReadFacts: a read through the alternatives with
+-- collective_is_public must not
 -- depend on the membership read, so a failed membership read cannot refuse
 -- it. Do not merge the two.
 SELECT gm.group_id, gm.role

@@ -72,7 +72,7 @@ WHERE (
         JOIN group_members gm ON gm.group_id = ts.group_id
         WHERE ts.transcript_id = t.id AND ts.status = 'approved'
           AND gm.user_id = $1::uuid
-          AND collective_member_reads(g.data_access, gm.role)
+          AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)
     ))
     OR (t.visibility = 'shared' AND EXISTS (
         SELECT 1 FROM transcript_shares ts
