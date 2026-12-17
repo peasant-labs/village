@@ -164,6 +164,7 @@ function groupTranscript(): GroupTranscript {
     source_format: null,
     subagents: null,
     owner: profileOwner({ id: `user-${content.viewer}`, github_username: content.viewer }),
+    contributed_at: WHEN,
   };
 }
 

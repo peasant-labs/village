@@ -1,0 +1,59 @@
+# A collective's transcripts table on the real /collectives/{id} route, read
+# by src/mountedCollectiveTableFamilies.test.tsx with only HTTP controlled.
+#
+# The server pages by root session: a page is `pageSize` roots, each followed
+# by the sessions it started. The world below is one collective:
+#   rootCount roots, named root-01 .. root-NN, root-01 contributed most
+#   recently; a root not listed under `families` belongs to `defaultOwner` and
+#   was contributed `10 * its number` minutes before `now`.
+#   families  the roots that started sessions, with their children in server
+#             order. owner is a username, or null for a contributor the
+#             viewer may not see.
+# Every row was published `publishedDaysAgo` days before `now`, long before it
+# was contributed, so a "when" read from the publish time cannot pass.
+requiredNames:
+  - two-pages-count-root-sessions
+  - tab-and-caption-state-roots-and-children
+  - children-hidden-until-expanded-by-keyboard
+  - child-rows-have-five-cells-and-contributed-when
+  - same-owner-child-contributor-is-blank
+  - other-owner-child-contributor-is-shown
+  - anonymous-child-contributor-is-shown
+now: "2026-08-21T12:00:00Z"
+pageSize: 20
+rootCount: 21
+defaultOwner: ada
+publishedDaysAgo: 400
+families:
+  - root: {name: root-01, owner: ada, contributedMinutesAgo: 1}
+    children:
+      - {name: child-same, owner: ada, contributedMinutesAgo: 5}
+      - {name: child-other, owner: bo, contributedMinutesAgo: 1500}
+  - root: {name: root-02, owner: null, contributedMinutesAgo: 2}
+    children:
+      - {name: child-anon, owner: null, contributedMinutesAgo: 3}
+  - root: {name: root-03, owner: bo, contributedMinutesAgo: 4}
+    children:
+      - {name: child-bo, owner: bo, contributedMinutesAgo: 6}
+cases:
+  - name: two-pages-count-root-sessions
+    why: The pager counts roots from the stats, so 21 roots with 4 children are two pages, and page two is read at offset 20.
+    expect: {firstPage: "showing 1 to 20 of 21", secondOffset: 20, secondPage: "showing 21 to 21 of 21"}
+  - name: tab-and-caption-state-roots-and-children
+    why: The tab and the caption draw roots then children, and name both in words.
+    expect: {text: "21 | 4", spoken: "21 sessions, 4 child sessions"}
+  - name: children-hidden-until-expanded-by-keyboard
+    why: A root's children are not rows until its control is opened, and the control opens and closes from the keyboard.
+    expect: {root: root-01, children: [child-same, child-other]}
+  - name: child-rows-have-five-cells-and-contributed-when
+    why: A child is a row of the same table with the same five cells, and its "when" is its contribution time.
+    expect: {root: root-01, child: child-other, when: yesterday, rootWhen: 1m ago}
+  - name: same-owner-child-contributor-is-blank
+    why: A child contributed by its root's contributor leaves the contributor blank.
+    expect: {root: root-01, child: child-same, contributor: ""}
+  - name: other-owner-child-contributor-is-shown
+    why: A child contributed by someone else names them.
+    expect: {root: root-01, child: child-other, contributor: "@bo"}
+  - name: anonymous-child-contributor-is-shown
+    why: Two anonymous contributors cannot be known to be one person, so an anonymous child always shows its label.
+    expect: {root: root-02, child: child-anon, contributor: anon}

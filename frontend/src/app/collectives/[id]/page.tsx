@@ -22,6 +22,7 @@ import {
   collectiveTranscriptRow,
   isMemberRole,
   pullRequestCells,
+  rootChildCounts,
   type PolicyInput,
 } from "@/lib/adapters/collective";
 import {
@@ -90,7 +91,9 @@ export default function GroupDetailPage({
   const pageScope = `${id}:${user?.id ?? "anonymous"}`;
   const [pagination, setPagination] = useState({ scope: pageScope, page: 0 });
   const requestedPage = pagination.scope === pageScope ? pagination.page : 0;
-  const pageCount = Math.max(1, Math.ceil((data?.stats?.total_transcripts ?? 0) / PAGE_SIZE));
+  // The server pages by root session: a page is PAGE_SIZE roots, each with the
+  // sessions it started, so the pages count roots.
+  const pageCount = Math.max(1, Math.ceil((data?.stats?.total_root_transcripts ?? 0) / PAGE_SIZE));
   const page = Math.min(requestedPage, pageCount - 1);
   const transcriptPage = useGroupTranscripts(id, page, PAGE_SIZE, canRead && page > 0);
 
@@ -166,15 +169,23 @@ export default function GroupDetailPage({
     ? (data.transcripts ?? [])
     : !transcriptPage.isPlaceholderData && !pageError ? (transcriptPage.data ?? []) : [];
   const cells = pullRequestCells(readable);
-  // A session another session started folds under the row that started it,
-  // exactly as the transcript library and home fold it. A row folds only when
-  // its starter is in this same response; otherwise it keeps its own row.
-  // Roots keep the server's order (newest submission first).
+  // A page holds whole families: each root the server paged by, followed by
+  // the sessions it started. The fold puts each started session under its
+  // root; a row folds only when its starter is in this same response, so a row
+  // whose starter the viewer cannot read keeps its own row. Roots keep the
+  // server's order (newest contribution first).
   const folded = groupChildSessions(readable.map(collectiveTranscriptRowFromWire));
   const childSessions = childSessionsByParentID(folded);
-  const rootIDs = new Set(folded.rootItems.map((item) => item.transcript.id));
-  const rows = readable.filter((t) => rootIDs.has(t.id)).map((t) => collectiveTranscriptRow(t, cells, now));
-  const total = stats?.total_transcripts ?? readable.length;
+  const tableRowOf = new Map(readable.map((t) => [t.id, collectiveTranscriptRow(t, cells, now)]));
+  const rows = folded.rootItems.map((item) => tableRowOf.get(item.transcript.id)!);
+  const childRows = new Map(
+    [...childSessions].map(([rootID, started]) => [rootID, started.map((item) => tableRowOf.get(item.transcript.id)!)]),
+  );
+  // The counts come from the collective's stats only, never from this page's
+  // rows, so the tab, the caption and the pager agree on every page.
+  const { roots: rootCount, children: childCount } = stats
+    ? rootChildCounts(stats)
+    : { roots: 0, children: 0 };
 
   const policy: PolicyInput = {
     name: group.name,
@@ -294,7 +305,7 @@ export default function GroupDetailPage({
     <div className="on-section on-cpanel">
       {!canRead ? (
         restricted
-      ) : total === 0 ? (
+      ) : rootCount === 0 ? (
         <OnEmpty
           icon={<FileStack />}
           title="no transcripts yet"
@@ -306,10 +317,11 @@ export default function GroupDetailPage({
         <CollectiveTranscriptsTable
           collectiveId={id}
           rows={rows}
+          childRows={childRows}
           childSessions={childSessions}
-          pageRowCount={readable.length}
           pullRequestHref={(label) => cells.hrefs.get(label)}
-          total={total}
+          rootCount={rootCount}
+          childCount={childCount}
           page={page + 1}
           pageSize={PAGE_SIZE}
           onPageChange={(next) => setPagination({ scope: pageScope, page: next - 1 })}
@@ -332,7 +344,13 @@ export default function GroupDetailPage({
   const tabs: CollectiveTab<CollectiveTabId>[] = offeredTabs.map((def) => {
     switch (def.id) {
       case "transcripts":
-        return { id: def.id, label: def.label, count: canRead ? total : undefined, panel: transcriptsPanel };
+        return {
+          id: def.id,
+          label: def.label,
+          count: canRead ? rootCount : undefined,
+          childCount: canRead ? childCount : undefined,
+          panel: transcriptsPanel,
+        };
       case "waiting":
         return {
           id: def.id,

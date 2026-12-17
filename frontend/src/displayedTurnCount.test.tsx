@@ -61,6 +61,7 @@ function groupTranscript(c: DisplayedTurnCountCase): GroupTranscript {
     source_format: null,
     subagents: null,
     owner: OWNER,
+    contributed_at: "2026-01-01T00:00:00Z",
   };
 }
 

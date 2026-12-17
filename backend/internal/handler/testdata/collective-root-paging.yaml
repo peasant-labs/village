@@ -31,8 +31,10 @@
 # the first; each reader checks page sizes 1, 2 and the number of roots.
 #   expectedPageFold  (client reader only) where folding ONE page keeps other
 #                  roots than the server paged by, the roots the fold keeps,
-#                  per page size and page. Only a row below a parent cycle can
-#                  do this: its cycle may sit on another page. Absent means the
+#                  per page size and page. Only a row in or below a parent
+#                  cycle can do this: the rest of its cycle may sit on another
+#                  page. Peasant does not publish cycles, so this is recorded,
+#                  not corrected. Absent means the
 #                  fold of every page keeps exactly that page's roots.
 requiredNames:
   - family-stays-on-one-page
@@ -142,7 +144,7 @@ cases:
     expectedRoots: {member: [s, r], public: []}
 
   - name: cycle-members-are-roots
-    why: Every member of a two-row and of a three-row parent cycle is a root; no family reaches them.
+    why: Every member of a two-row and of a three-row parent cycle is a root; no family reaches them. A page that holds only part of the three-row cycle folds y under x.
     rows:
       - {name: a1, owner: a, localId: a1, parent: a2, visibility: shared, contributedMinutesAgo: 1}
       - {name: a2, owner: a, localId: a2, parent: a1, visibility: shared, contributedMinutesAgo: 2}
@@ -152,9 +154,10 @@ cases:
       - {name: r, owner: a, localId: r, parent: null, visibility: shared, contributedMinutesAgo: 6}
     expectedOrder: {member: [a1, a2, x, y, z, r], public: []}
     expectedRoots: {member: [a1, a2, x, y, z, r], public: []}
+    expectedPageFold: {member: {"2": [[a1, a2], [x], [z, r]]}}
 
   - name: row-below-cycle-is-a-root
-    why: A session below a cycle is a root, as the client fold keeps it over the whole list. When the cycle sits on another page, the page's own fold folds e under d (d's parent is not on the page); cycles are not published by Peasant, so this is recorded, not corrected.
+    why: A session below a cycle is a root, as the client fold keeps it over the whole list. When the cycle sits on another page, the page's own fold folds e under d (d's parent is not on the page).
     rows:
       - {name: a1, owner: a, localId: a1, parent: a2, visibility: shared, contributedMinutesAgo: 1}
       - {name: a2, owner: a, localId: a2, parent: a1, visibility: shared, contributedMinutesAgo: 2}

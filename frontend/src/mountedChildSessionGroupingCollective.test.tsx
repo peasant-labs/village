@@ -12,6 +12,7 @@ import {
 } from "@/test/mountedGroupRoute";
 import {
   assertDisclosures,
+  chippedParentIDs,
   disclosureFor,
   expandDisclosure,
   flush,
@@ -170,6 +171,7 @@ function groupTranscript(row: ChildSessionRow, index: number, rows: readonly Chi
     subagents: null,
     owner: profileOwner({ id: row.ownerID, github_username: row.ownerID }),
     pull_requests: { count: 0, recent: [] },
+    contributed_at: publishedAt(index),
   };
 }
 
@@ -366,39 +368,69 @@ function pagerStatus(): string {
   return status.textContent ?? "";
 }
 
+/** The rows the table draws for a session that started nothing or for a root,
+ *  by the transcript each links to, in order. A child row is not among them. */
+function tableRootIDs(): string[] {
+  return [...transcriptsTable().querySelectorAll<HTMLTableRowElement>("tbody tr:not([data-child-of])")]
+    .map((row) => row.querySelector("a.is-title")?.getAttribute("href"))
+    .filter((href): href is string => href != null)
+    .map((href) => href.replace("/transcripts/", "").split("?")[0]!);
+}
+
+/** The child rows the table draws under one root, in order. */
+function tableChildIDs(rootID: string): string[] {
+  return [...transcriptsTable().querySelectorAll<HTMLTableRowElement>(`tr[data-child-of="${rootID}"]`)].map(
+    (row) => row.querySelector("a.is-title")!.getAttribute("href")!.replace("/transcripts/", "").split("?")[0]!,
+  );
+}
+
 describe("the collective's transcripts table reads a started session under the session that started it", () => {
   for (const testCase of casesFor("collective-table")) {
     it(testCase.name, async () => {
       await renderCollectiveDetail(testCase.rows);
       await waitFor(() => expect(linkedIDs(transcriptsTable()).length).toBeGreaterThan(0));
 
-      // Scoped to the table: the library below it draws the same rows with its
-      // own controls.
-      const table = transcriptsTable();
-      await assertDisclosures(testCase, table, testCase.expectedRootRows, linkedIDs, table);
+      // A started session is a row of this table, under its root, drawn only
+      // once the root's control is opened. Each control is the shared one.
+      expect(tableRootIDs(), `${testCase.name}: the rows on screen, in order`).toEqual(testCase.expectedRootRows);
+      const shown = testCase.expectedGroups.filter((group) => testCase.expectedRootRows.includes(group.parent));
+      expect(chippedParentIDs(transcriptsTable())).toEqual(shown.map((group) => group.parent).sort());
+      for (const group of shown) {
+        const { toggle, label } = disclosureFor(group.parent, transcriptsTable());
+        expect(label.textContent).toBe(group.label);
+        expect(toggle.getAttribute("aria-expanded")).toBe("false");
+        expect(tableChildIDs(group.parent)).toEqual([]);
+        await act(async () => {
+          await userEvent.click(toggle);
+        });
+        await flush();
+        expect(toggle.getAttribute("aria-expanded")).toBe("true");
+        expect(label.textContent).toBe(group.label);
+        expect(tableChildIDs(group.parent), `${testCase.name}: the rows under ${group.parent}, in server order`).toEqual(group.children);
+        expect(document.getElementById(toggle.getAttribute("aria-controls")!)?.getAttribute("data-child-of")).toBe(group.parent);
+      }
     });
   }
 
-  it("counts the folded rows in the pager's range, not only the rows drawn", async () => {
+  it("counts root sessions in the pager's range, not the rows drawn", async () => {
     const testCase = fixtures.cases.find(
       (c) => c.name === "a-collectives-contributions-read-a-started-session-under-its-starter",
     )!;
     await renderCollectiveDetail(testCase.rows);
     await waitFor(() => expect(linkedIDs(transcriptsTable()).length).toBeGreaterThan(0));
 
-    expect(linkedIDs(transcriptsTable())).toEqual(testCase.expectedRootRows);
-    const n = testCase.rows.length;
-    expect(pagerStatus()).toBe(`showing 1 to ${n} of ${n}`);
+    const roots = testCase.expectedRootRows.length;
+    expect(pagerStatus()).toBe(`showing 1 to ${roots} of ${roots}`);
   });
 
   it("states the page's range against a collective larger than the page", async () => {
     const testCase = fixtures.cases.find(
       (c) => c.name === "a-collectives-contributions-read-a-started-session-under-its-starter",
     )!;
-    await renderCollectiveDetail(testCase.rows, { totalTranscripts: 30 });
+    await renderCollectiveDetail(testCase.rows, { totalRootTranscripts: 30 });
     await waitFor(() => expect(linkedIDs(transcriptsTable()).length).toBeGreaterThan(0));
 
-    expect(pagerStatus()).toBe(`showing 1 to ${testCase.rows.length} of 30`);
+    expect(pagerStatus()).toBe(`showing 1 to ${testCase.expectedRootRows.length} of 30`);
   });
 
   it("opens a revealed session from the collective", async () => {
@@ -409,20 +441,20 @@ describe("the collective's transcripts table reads a started session under the s
     await waitFor(() => expect(linkedIDs(transcriptsTable()).length).toBeGreaterThan(0));
 
     const group = testCase.expectedGroups[0];
-    const { chip, toggle, label } = disclosureFor(group.parent, transcriptsTable());
+    const { toggle, label } = disclosureFor(group.parent, transcriptsTable());
     // In a table cell the control states only its count: no trailing
     // show/hide hint, and the count kept on one line.
     expect(toggle.textContent?.trim()).toBe(label.textContent?.trim());
     expect(label.querySelector(".whitespace-nowrap")).not.toBeNull();
-    const revealed = await expandDisclosure(toggle, chip);
-    expect(toggle.textContent?.trim()).toBe(label.textContent?.trim());
+    await act(async () => {
+      await userEvent.click(toggle);
+    });
+    await flush();
     for (const child of group.children) {
       expect(
-        revealed.querySelector(`a[href="/transcripts/${child}?in=collective:${GROUP_ID}"]`),
+        transcriptsTable().querySelector(`tr[data-child-of="${group.parent}"] a[href="/transcripts/${child}?in=collective:${GROUP_ID}"]`),
         `${child} opens in the collective`,
       ).not.toBeNull();
-      const owner = testCase.rows.find((row) => row.name === child)!.ownerID;
-      expect(revealed.querySelector(`a[href="/users/${owner}"]`), `${child} names its contributor`).not.toBeNull();
     }
   });
 });

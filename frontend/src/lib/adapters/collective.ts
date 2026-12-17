@@ -291,14 +291,23 @@ export function pullRequestCells(transcripts: readonly GroupTranscript[]): PullR
   return { byTranscript, hrefs };
 }
 
-/** One row of the transcripts table. */
+/**
+ * One row of the transcripts table, root or child. `ownerProfileID` is the
+ * contributor's profile id when the viewer may see who it is, and null for an
+ * anonymous contributor; it is what a child row compares against its root.
+ */
+export type CollectiveTableRow = CollectiveTranscriptRow & { ownerProfileID: string | null };
+
+/** One row of the transcripts table. "when" is the time the transcript was
+ *  contributed to this collective, not the time it was published. */
 export function collectiveTranscriptRow(
   t: GroupTranscript,
   cells: PullRequestCells,
   now: Date,
-): CollectiveTranscriptRow {
+): CollectiveTableRow {
   const prs = cells.byTranscript.get(t.id);
   return {
+    ownerProfileID: publicProfile(t.owner)?.id ?? null,
     id: t.id,
     title: t.title || "untitled",
     harness: t.model_provider,
@@ -306,7 +315,46 @@ export function collectiveTranscriptRow(
     author: ownerHandle(t.owner),
     pullRequests: prs?.labels ?? [],
     repo: prs?.repo ?? null,
-    when: relativeWhen(t.published_at, now),
+    when: relativeWhen(t.contributed_at, now),
+  };
+}
+
+/**
+ * Whether a child row states its contributor. It is left blank only when the
+ * child and its root are the same person: both contributors are profiles the
+ * viewer may see and their ids are equal. An anonymous contributor carries no
+ * id (a stable id would link one person's transcripts), so two anonymous rows
+ * cannot be known to be the same person, and an anonymous child always shows
+ * its label.
+ */
+export function childStatesContributor(root: CollectiveTableRow, child: CollectiveTableRow): boolean {
+  return child.ownerProfileID === null || child.ownerProfileID !== root.ownerProfileID;
+}
+
+/**
+ * The transcripts count of a collective: root sessions, and the sessions they
+ * started. Read from the collective's stats only, never from the rows of a
+ * page, so the tab and the caption agree with the pager on every page. The
+ * child count is never below zero, even if the server's counts disagree.
+ */
+export function rootChildCounts(stats: { total_transcripts: number; total_root_transcripts: number }): {
+  roots: number;
+  children: number;
+} {
+  const roots = Math.max(0, stats.total_root_transcripts);
+  return { roots, children: Math.max(0, stats.total_transcripts - roots) };
+}
+
+/**
+ * The one statement of a root and child count: the text drawn (`4 | 8`) and
+ * the words a screen reader reads instead ("4 sessions, 8 child sessions"). The
+ * tab and the table caption both use it, so the two cannot drift.
+ */
+export function rootChildCountText(roots: number, children: number): { text: string; spoken: string } {
+  const n = (count: number) => count.toLocaleString("en-US");
+  return {
+    text: `${n(roots)} | ${n(children)}`,
+    spoken: `${n(roots)} ${roots === 1 ? "session" : "sessions"}, ${n(children)} child ${children === 1 ? "session" : "sessions"}`,
   };
 }
 

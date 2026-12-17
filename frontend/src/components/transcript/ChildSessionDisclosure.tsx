@@ -73,27 +73,11 @@ export default function ChildSessionDisclosure({
   context,
   compact = false,
 }: ChildSessionDisclosureProps) {
-  const [expanded, setExpanded] = useState(false);
-  // How many of the rows behind this control the viewer has picked out.
-  //
-  // A selection the viewer cannot see is the one way this fold could do real
-  // harm. "Select everything" reaches the rows inside a control, as it must --
-  // a select-all that quietly skipped them would act on less than it says --
-  // but a control starts CLOSED, so without this a person could tick
-  // everything, untick every box on screen, and still have rows selected for a
-  // destructive action they never laid eyes on. Stating the count on the closed
-  // control means a selection is never invisible.
-  const selectedCount =
-    selection === undefined
-      ? 0
-      : childSessions.filter((child) => selection.selectedIDs.has(child.transcript.id)).length;
-  // One id per mounted chip: a list carries one chip per parent row, and each
-  // control must name its own rows.
-  const rowsID = `child-session-disclosure-rows-${useId()}`;
+  const disclosure = useChildSessionDisclosure(childSessions, selection);
 
   if (childSessions.length === 0) return null;
 
-  const text = childSessionGroupSelectionLabel(childSessions.length, selectedCount);
+  const { expanded, toggle, rowsID, label: text } = disclosure;
   const label = compact ? <span className="whitespace-nowrap">{text}</span> : text;
 
   return (
@@ -107,7 +91,7 @@ export default function ChildSessionDisclosure({
         // count reads as part of that row rather than as an item being offered.
         collapsedLabel={label}
         expanded={expanded}
-        onToggle={() => setExpanded((open) => !open)}
+        onToggle={toggle}
         rowsID={rowsID}
         testID={ChildSessionDisclosureTestId.Root.wire}
         bare
@@ -133,6 +117,86 @@ export default function ChildSessionDisclosure({
           />
         </div>
       </SessionGroupDisclosure>
+    </div>
+  );
+}
+
+/** What one child-session control needs: whether it is open, how to toggle it,
+ *  the id of the element it reveals, and its label. */
+export interface ChildSessionDisclosureState {
+  expanded: boolean;
+  toggle: () => void;
+  /** The id of the element the control reveals; the caller puts it there. */
+  rowsID: string;
+  /** The control's text: the count, and how many are selected when any are. */
+  label: string;
+}
+
+/**
+ * The state of one child-session control, for a caller that draws the revealed
+ * rows itself (a table puts them in its own rows). Call it on every render,
+ * above any early return, as with any hook.
+ */
+export function useChildSessionDisclosure(
+  childSessions: readonly TranscriptRow[],
+  selection?: TranscriptRowSelection,
+): ChildSessionDisclosureState {
+  const [expanded, setExpanded] = useState(false);
+  // How many of the rows behind this control the viewer has picked out.
+  //
+  // A selection the viewer cannot see is the one way this fold could do real
+  // harm. "Select everything" reaches the rows inside a control, as it must --
+  // a select-all that quietly skipped them would act on less than it says --
+  // but a control starts CLOSED, so without this a person could tick
+  // everything, untick every box on screen, and still have rows selected for a
+  // destructive action they never laid eyes on. Stating the count on the closed
+  // control means a selection is never invisible.
+  const selectedCount =
+    selection === undefined
+      ? 0
+      : childSessions.filter((child) => selection.selectedIDs.has(child.transcript.id)).length;
+  // One id per mounted control: a list carries one control per parent row, and
+  // each control must name its own rows.
+  const rowsID = `child-session-disclosure-rows-${useId()}`;
+  return {
+    expanded,
+    toggle: () => setExpanded((open) => !open),
+    rowsID,
+    label: childSessionGroupSelectionLabel(childSessions.length, selectedCount),
+  };
+}
+
+/**
+ * The child-session control alone, for a caller that renders the revealed rows
+ * somewhere else (a table renders them as its own rows, after the row that holds
+ * this control). It is the same fairtrade control the list form uses, so the two
+ * cannot drift apart.
+ */
+export function ChildSessionDisclosureControl({
+  parentTranscriptID,
+  state,
+  compact = false,
+}: {
+  /** The id of the row this control hangs under. */
+  parentTranscriptID: string;
+  state: ChildSessionDisclosureState;
+  /** The table form: no indent, no trailing show/hide hint, the count on one line. */
+  compact?: boolean;
+}) {
+  const label = compact ? <span className="whitespace-nowrap">{state.label}</span> : state.label;
+  return (
+    <div data-parent-transcript-id={parentTranscriptID}>
+      <SessionGroupDisclosure
+        label={label}
+        collapsedLabel={label}
+        expanded={state.expanded}
+        onToggle={state.toggle}
+        rowsID={state.rowsID}
+        testID={ChildSessionDisclosureTestId.Root.wire}
+        bare
+        indent={!compact}
+        showActionHint={!compact}
+      />
     </div>
   );
 }
