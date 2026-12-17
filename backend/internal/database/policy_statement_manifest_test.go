@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -36,7 +37,7 @@ var sqlDecidedActions = []collectiveaccess.Action{
 func (a *statementAction) UnmarshalYAML(node *yaml.Node) error {
 	i := slices.IndexFunc(sqlDecidedActions, func(x collectiveaccess.Action) bool { return x.String() == node.Value })
 	if i < 0 {
-		return fmt.Errorf("line %d: %q is not an action that a statement decides; the actions are %v", node.Line, node.Value, sqlDecidedActions)
+		return fmt.Errorf("line %d: %q is not an action whose row a statement asks; the actions are %v", node.Line, node.Value, sqlDecidedActions)
 	}
 	a.Action = sqlDecidedActions[i]
 	return nil
@@ -84,7 +85,7 @@ func TestPolicyStatementsAreDeclared(t *testing.T) {
 	for _, row := range loadDeclaredStatements(t) {
 		declared[row.Name] = row
 		if row.Action.set() && row.FactsFor.set() {
-			t.Errorf("statement manifest line %q has both action and facts_for; a statement either decides an action or reads the facts of one", row.Name)
+			t.Errorf("statement manifest line %q has both action and facts_for; a statement either asks an action's row or reads the facts of one", row.Name)
 		}
 	}
 	parsed := parseQueryStatements(t)
@@ -165,9 +166,32 @@ const visibilityFilterSamplesFile = "testdata/visibility-filter-samples.yaml"
 // requiredVisibilityFilterSamples names each sample of the visibility filter
 // check; the fixture must hold exactly these.
 var requiredVisibilityFilterSamples = []string{
-	"old-pull-join-form", "trailing-comment-holds-the-text", "block-comment-holds-the-text",
-	"in-list-of-shared", "filter-on-one-of-two-arms", "declared-filter-on-each-arm",
-	"pull-without-a-filter", "read-row-with-its-own-arms",
+	"old-pull-join-form",
+	"pull-mentions-the-visibility-without-a-filter",
+	"trailing-comment-holds-the-text",
+	"block-comment-holds-the-text",
+	"literal-holds-comparison-text",
+	"double-dash-inside-a-string-literal",
+	"in-list-of-shared",
+	"any-of-an-array-literal",
+	"second-table-alias",
+	"declared-filter-on-public",
+	"declared-with-no-call",
+	"filter-on-one-of-two-arms",
+	"declared-filter-on-each-arm",
+	"nested-exists-with-its-own-arm",
+	"read-row-may-compare-undeclared",
+	"reversed-comparison",
+	"not-equal-comparison",
+	"cast-on-the-column",
+	"any-of-an-array-constructor",
+	"comparison-inside-case",
+	"comparison-in-a-union-statement",
+	"comparison-in-a-cte-statement",
+	"arm-without-parentheses-in-where",
+	"arm-without-parentheses-inside-an-outer-parenthesis",
+	"select-list-exists-without-a-comparison",
+	"select-list-exists-with-an-unreadable-comparison",
 }
 
 type visibilityFilterSample struct {
@@ -176,6 +200,7 @@ type visibilityFilterSample struct {
 	Declared bool            `yaml:"declared"`
 	SQL      string          `yaml:"sql"`
 	Fails    bool            `yaml:"fails"`
+	Reason   string          `yaml:"reason"`
 }
 
 // statementFilterProblems is the one check of a statement's own visibility
@@ -249,8 +274,15 @@ func TestVisibilityFilterCheckFailsOnSamples(t *testing.T) {
 			filter.Fact = collectiveaccess.FactTranscriptIsShared
 		}
 		problems := statementFilterProblems(sample.SQL, sample.Action, filter)
+		t.Logf("sample %s: %d problems %v", sample.Name, len(problems), problems)
 		if got := len(problems) > 0; got != sample.Fails {
 			t.Errorf("sample %s: the check reported %v, the fixture says fails=%v", sample.Name, problems, sample.Fails)
+		}
+		if sample.Fails != (sample.Reason != "") {
+			t.Errorf("sample %s: a failing sample names its reason and a passing one names none", sample.Name)
+		}
+		if sample.Reason != "" && !slices.ContainsFunc(problems, func(p string) bool { return strings.Contains(p, sample.Reason) }) {
+			t.Errorf("sample %s: no problem holds %q; it failed for another reason: %v", sample.Name, sample.Reason, problems)
 		}
 	}
 	want := slices.Clone(requiredVisibilityFilterSamples)
