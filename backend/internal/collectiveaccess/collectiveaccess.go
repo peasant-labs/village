@@ -667,11 +667,11 @@ type Decision struct {
 	Refusal Refusal
 }
 
-// OnlyThroughPublicSetting says that the decision allowed through the
+// OnlyThroughCollectiveIsPublic says that the decision allowed through the
 // alternative collective_is_public alone: the subject is neither an owner nor
 // a member. A collective page served on this decision lists and counts only
 // the rows that read_transcript opens to a subject with no role.
-func (d Decision) OnlyThroughPublicSetting() bool {
+func (d Decision) OnlyThroughCollectiveIsPublic() bool {
 	return d.Allowed && d.Through == Facts(FactCollectiveIsPublic)
 }
 

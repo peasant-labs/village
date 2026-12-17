@@ -1,4 +1,4 @@
--- The policy of a collective, stated once in SQL, in a form that PostgreSQL
+-- The collective access policy, stated once in SQL, in a form that PostgreSQL
 -- inlines into each query that calls it. The Go package
 -- internal/collectiveaccess holds the same policy as one table: each action
 -- has a row, a row has alternatives, and an alternative is a conjunction of
@@ -14,8 +14,8 @@
 --      Go table, and each alternative is a conjunction of fact functions.
 --   3. collective_allows_read_transcript: the read row for a query. It takes
 --      the consent fact from the record of migration 058
---      (share_opens_to_every_reader). Each statement that applies the read row
---      calls THIS function and no other.
+--      (share_opens_to_every_reader, whose name is shipped). Each statement
+--      that applies the read row calls THIS function and no other.
 --
 -- A statement names its ACTION: it calls one collective_allows_ function and
 -- no fact function. The rows of view_collective_page, read_repositories and
@@ -44,7 +44,7 @@
 -- The literal sets of the facts must follow the contract's sets
 -- (schema.AllVillageCollectiveRoles, AllVillageCollectiveDataAccessPolicies and
 -- AllVillageTranscriptVisibilities). When the contract adds a value,
--- TestSQLRuleAgreesWithAllowsOverTheContractSets (internal/collectiveaccess)
+-- TestSQLPolicyAgreesWithAllowsOverTheContractSets (internal/collectiveaccess)
 -- fails until a new migration and the Go policy give the same answer for it.
 
 -- 1. Facts.
@@ -86,7 +86,8 @@ AS $$
   SELECT CASE WHEN read_setting OPERATOR(pg_catalog.=) 'public'::pg_catalog.text THEN true ELSE false END
 $$;
 
--- transcript_is_shared: the stored visibility (transcripts.visibility) is 'shared'.
+-- transcript_is_shared: the stored visibility (transcripts.visibility) is
+-- 'shared'.
 CREATE FUNCTION transcript_is_shared(transcript_visibility pg_catalog.text)
 RETURNS pg_catalog.bool
 LANGUAGE sql IMMUTABLE PARALLEL SAFE

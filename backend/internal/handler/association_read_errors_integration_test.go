@@ -40,7 +40,8 @@ var errAssociationLookup = errors.New("database association read unavailable")
 
 // grant-groups and grant-collective both name the read of the approved shares
 // and their read facts: one statement now reads the collectives of the
-// approved shares and whether each opens to every reader. grant-member names
+// approved shares and the fact share_has_public_reading_consent of each.
+// grant-member names
 // the read of the viewer's own roles in those collectives.
 func (q failingAssociationQueries) ListTranscriptShareReadFacts(ctx context.Context, id pgtype.UUID) ([]sqlc.ListTranscriptShareReadFactsRow, error) {
 	if q.query == "grant-groups" || q.query == "grant-collective" {

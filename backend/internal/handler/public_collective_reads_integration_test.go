@@ -55,9 +55,9 @@ type publicCollectiveListExpect struct {
 	Count            int32    `yaml:"count"`
 	PullRequestCount int32    `yaml:"pull_request_count"`
 	// UnreadableAggregates, when set, asserts the base behaviour kept for a
-	// viewer the read rule refuses: can_read is false, no row is listed, and
-	// the stats, models and contributors aggregates are still served, each
-	// counting this many transcripts.
+	// viewer the view_collective_page row refuses: can_read is false, no row is
+	// listed, and the stats, models and contributors aggregates are still
+	// served, each counting this many transcripts.
 	UnreadableAggregates *int32 `yaml:"unreadable_aggregates"`
 }
 
@@ -73,8 +73,9 @@ const (
 	familyList        publicCollectiveFamily = "list"
 	familyPendingList publicCollectiveFamily = "pending-list"
 	// familyGlobalList reads the global lists: the flat list, its grouped
-	// view and the project page. They carry the member grant only, and only
-	// for an approved share, plus the collective owner's view of any share.
+	// view and the project page. They ask list_transcript_globally (the owner
+	// and member alternatives only), for an approved share only, plus the
+	// collective owner's view of any share.
 	familyGlobalList publicCollectiveFamily = "global-list"
 )
 
@@ -189,7 +190,7 @@ var requiredPublicCollectiveReads = []string{
 	"public-list-member-lists-approval-before-switch", "public-list-anonymous-excludes-old-approval-at-deploy",
 	"public-list-anonymous-lists-public-row-approved-before-switch",
 	"public-list-member-counts-the-pull-request-of-an-approval-before-switch",
-	// the member grant on the web reads and the collective page
+	// the owner and member alternatives on the web reads and the collective page
 	"own-join-member-sees-the-members-list", "members-only-approved-self-joiner-reads",
 	"contributors-list-self-joiner-lists-shared-row", "members-only-approved-pending-member-404",
 	"collective-owner-still-previews",
@@ -202,7 +203,7 @@ var requiredPublicCollectiveReads = []string{
 	"join-request-lists-nothing", "join-request-in-a-public-collective-lists-nothing",
 	"global-lists-hide-a-pending-submission", "global-lists-hide-a-rejected-submission",
 	"global-lists-keep-the-collective-owners-view", "global-lists-keep-the-collective-owners-view-of-a-rejected-submission",
-	"global-lists-do-not-carry-the-public-grant-anonymous", "global-lists-do-not-carry-the-public-grant-nonmember",
+	"global-lists-do-not-carry-collective-is-public-anonymous", "global-lists-do-not-carry-collective-is-public-nonmember",
 	"global-lists-public-collective-member-lists-an-approved-row",
 	"stray-read-value-global-member-lists-nothing", "stray-read-value-global-collective-owner-lists-the-row",
 	"contributors-approved-self-joiner-reads", "global-lists-self-joiner-in-a-contributors-collective-lists-an-approved-row",

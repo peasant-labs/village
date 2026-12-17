@@ -1,5 +1,5 @@
 // Package queryplan reads PostgreSQL query plans for the tests that hold the
-// read rule of migration 059 inlined. It is test support that no production
+// functions of the collective access policy (migration 059) inlined. It is test support that no production
 // code imports (TestNoProductionFileImportsQueryPlan holds that): it lives
 // outside a _test.go file only so that the tests of three packages (database,
 // its generated package and handler) share one reader.

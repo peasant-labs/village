@@ -286,22 +286,22 @@ func (h *Handler) GetGroup(w http.ResponseWriter, r *http.Request) {
 	// the rows that the read_transcript row opens to them.
 	pageDecision := collectivePageDecision(user != nil, group, yourRole)
 	canRead := pageDecision.Allowed
-	publicGrantOnly := pageDecision.OnlyThroughPublicSetting()
+	onlyThroughCollectiveIsPublic := pageDecision.OnlyThroughCollectiveIsPublic()
 
-	people, err := h.collectivePeopleFor(r.Context(), user, pgID, schema.VillageCollectiveRole(yourRole) == schema.VillageCollectiveRoleOwner, publicGrantOnly)
+	people, err := h.collectivePeopleFor(r.Context(), user, pgID, schema.VillageCollectiveRole(yourRole) == schema.VillageCollectiveRoleOwner, onlyThroughCollectiveIsPublic)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Collective members could not be loaded because the roster or profile visibility lookup failed. No collective was returned; retry the request.")
 		return
 	}
-	stats, _ := h.queries.GetGroupTranscriptStats(r.Context(), sqlc.GetGroupTranscriptStatsParams{GroupID: pgID, PublicGrantOnly: publicGrantOnly})
-	pullRequestCount, err := h.collectivePullRequestCountFor(r.Context(), user, pgID, canRead, publicGrantOnly)
+	stats, _ := h.queries.GetGroupTranscriptStats(r.Context(), sqlc.GetGroupTranscriptStatsParams{GroupID: pgID, OnlyThroughCollectiveIsPublic: onlyThroughCollectiveIsPublic})
+	pullRequestCount, err := h.collectivePullRequestCountFor(r.Context(), user, pgID, canRead, onlyThroughCollectiveIsPublic)
 	if err != nil {
 		// Refused rather than served as zero: the page would otherwise say the
 		// collective has no pull requests.
 		writeError(w, http.StatusInternalServerError, "Could not read the collective's pull requests; retry the request")
 		return
 	}
-	models, _ := h.queries.ListGroupModelBreakdown(r.Context(), sqlc.ListGroupModelBreakdownParams{GroupID: pgID, PublicGrantOnly: publicGrantOnly})
+	models, _ := h.queries.ListGroupModelBreakdown(r.Context(), sqlc.ListGroupModelBreakdownParams{GroupID: pgID, OnlyThroughCollectiveIsPublic: onlyThroughCollectiveIsPublic})
 
 	groupStats := schema.VillageCollectiveTranscriptStats{
 		TotalTranscripts: stats.TotalTranscripts, ContributorCount: stats.ContributorCount,

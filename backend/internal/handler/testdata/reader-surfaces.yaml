@@ -195,9 +195,9 @@ worlds:
       invited-member: {a: member, b: member}
       self-joiner: {a: owner, b: pending}
       collective-owner: {a: owner}
-  # One viewer is a member of both collectives, and both grant the row `both`.
+  # One viewer is a member of both collectives, and both allow the row `both`.
   # Each list must hold it once and each count must count it once.
-  - name: two-collectives-both-grant
+  - name: two-collectives-both-allow
     collectives:
       - {name: a, read_setting: members_only}
       - {name: b, read_setting: contributors}
@@ -220,7 +220,7 @@ worlds:
       collective-owner: {a: owner}
       invited-member: {a: member, b: owner}
   # The consent rule of migration 058. A share in a public collective opens
-  # to a reader with no member grant only when its latest attempt is
+  # to a reader who is not a member only when its latest attempt is
   # approved, was submitted while the collective was public, and the
   # collective is public now. submitted_under sets the read setting at the
   # insert; the trigger records consent from it.
@@ -862,8 +862,8 @@ cells:
     collectives:
       a: {can_read: false, page: [], pull_ids: [], repositories: unknown_setting, counts: {stats: 2, models: 2, contributors: 2}}
       b: {can_read: true, page: [only-b, both], pull_ids: [only-b, both], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
-  # two-collectives-both-grant
-  - world: two-collectives-both-grant
+  # two-collectives-both-allow
+  - world: two-collectives-both-allow
     viewer: signed-out
     web: []
     global: []
@@ -882,7 +882,7 @@ cells:
         page: []
         pull_ids: []
         repositories: sign_in
-  - world: two-collectives-both-grant
+  - world: two-collectives-both-allow
     viewer: no-row
     web: []
     global: []
@@ -901,7 +901,7 @@ cells:
         page: []
         pull_ids: []
         repositories: membership_required
-  - world: two-collectives-both-grant
+  - world: two-collectives-both-allow
     viewer: join-request
     web: []
     global: []
@@ -920,7 +920,7 @@ cells:
         page: []
         pull_ids: []
         repositories: membership_required
-  - world: two-collectives-both-grant
+  - world: two-collectives-both-allow
     viewer: invited-member
     web: [both, only-a]
     global: [both, only-a]
@@ -939,7 +939,7 @@ cells:
         page: [both]
         pull_ids: [both]
         repositories: admitted
-  - world: two-collectives-both-grant
+  - world: two-collectives-both-allow
     viewer: self-joiner
     web: [both, only-a]
     global: [both, only-a]
@@ -958,7 +958,7 @@ cells:
         page: [both]
         pull_ids: [both]
         repositories: admitted
-  - world: two-collectives-both-grant
+  - world: two-collectives-both-allow
     viewer: collective-owner
     web: [both, only-a]
     global: [both, only-a]
@@ -977,7 +977,7 @@ cells:
         page: [both]
         pull_ids: [both]
         repositories: admitted
-  - world: two-collectives-both-grant
+  - world: two-collectives-both-allow
     viewer: transcript-owner
     web: [both, only-a]
     global: [both, only-a]
@@ -1590,7 +1590,7 @@ cases:
     expect:
       - {cell: pending-submission/collective-owner, route: web, rows: [subject]}
       - {cell: two-collectives-members-only-and-public/collective-owner, route: web, rows: [only-a, only-b, both, pending-in-a]}
-  - name: global-lists-do-not-carry-the-public-grant
+  - name: global-lists-do-not-carry-collective-is-public
     expect:
       - {cell: public/signed-out, route: global, rows: []}
       - {cell: public/no-row, route: global, rows: []}
@@ -1601,13 +1601,13 @@ cases:
     expect:
       - {cell: members-only/invited-member, route: global, rows: [subject]}
       - {cell: members-only/join-request, route: global, rows: []}
-  - name: a-retracted-submission-grants-nothing
+  - name: a-retracted-submission-allows-nothing
     expect:
       - {cell: retracted-submission/invited-member, route: web, rows: []}
       - {cell: retracted-submission/invited-member, route: global, rows: []}
       - {cell: retracted-submission/collective-owner, route: web, rows: []}
       - {cell: retracted-submission/collective-owner, route: global, rows: []}
-  - name: a-private-row-with-an-approved-share-grants-no-read
+  - name: a-private-row-with-an-approved-share-allows-no-read
     expect:
       - {cell: private-row-in-a-public-collective/signed-out, route: web, rows: []}
       - {cell: private-row-in-a-public-collective/no-row, route: web, rows: []}
@@ -1629,13 +1629,13 @@ cases:
       - {cell: two-collectives-members-only-and-public/self-joiner, route: global, rows: [only-b, both]}
       - {cell: two-collectives-stray-and-contributors/invited-member, route: pull, rows: [only-b, both]}
       - {cell: two-collectives-stray-and-contributors/self-joiner, route: global, rows: [only-a, both]}
-  - name: a-row-granted-by-two-collectives-is-listed-once
+  - name: a-row-allowed-by-two-collectives-is-listed-once
     expect:
-      - {cell: two-collectives-both-grant/invited-member, route: web, rows: [both, only-a]}
-      - {cell: two-collectives-both-grant/invited-member, route: global, rows: [both, only-a]}
-      - {cell: two-collectives-both-grant/invited-member, route: pull, rows: [both, only-a]}
-      - {cell: two-collectives-both-grant/self-joiner, route: pull, rows: [both, only-a]}
-      - {cell: two-collectives-both-grant/collective-owner, route: global, rows: [both, only-a]}
+      - {cell: two-collectives-both-allow/invited-member, route: web, rows: [both, only-a]}
+      - {cell: two-collectives-both-allow/invited-member, route: global, rows: [both, only-a]}
+      - {cell: two-collectives-both-allow/invited-member, route: pull, rows: [both, only-a]}
+      - {cell: two-collectives-both-allow/self-joiner, route: pull, rows: [both, only-a]}
+      - {cell: two-collectives-both-allow/collective-owner, route: global, rows: [both, only-a]}
   - name: owner-preview-pairs-the-owner-with-the-share
     expect:
       - {cell: owner-preview-pairing/collective-owner, route: web, rows: [approved-in-a]}
@@ -1661,7 +1661,7 @@ cases:
       - {cell: public-consent-mixed/self-joiner, route: web, rows: [consented, before-switch, approved-after-switch, before-consent-record, public-row]}
       - {cell: public-consent-mixed/collective-owner, route: page, collective: main, rows: [consented, before-switch, approved-after-switch, before-consent-record, public-row]}
       - {cell: public-consent-mixed/transcript-owner, route: page, collective: main, rows: [consented, before-switch, approved-after-switch, before-consent-record, public-row]}
-  - name: switched-back-closes-the-public-grant
+  - name: switched-back-closes-the-public-alternatives
     expect:
       - {cell: public-switched-back/signed-out, route: web, rows: [public-row]}
       - {cell: public-switched-back/no-row, route: web, rows: [public-row]}
@@ -1707,7 +1707,7 @@ cases:
       - {cell: two-collectives-consent-in-one/invited-member, route: page, collective: b, rows: [both]}
       - {cell: two-collectives-consent-in-one/invited-member, route: global, rows: [both]}
       - {cell: two-collectives-consent-in-one/invited-member, route: pull, rows: [both]}
-  - name: public-grant-reaches-no-pull-and-no-global-list
+  - name: collective-is-public-reaches-no-pull-and-no-global-list
     expect:
       - {cell: public-consent-mixed/no-row, route: pull, rows: []}
       - {cell: public-consent-mixed/join-request, route: pull, rows: []}

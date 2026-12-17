@@ -2863,12 +2863,13 @@ func (h *Handler) transcriptViewAccess(ctx context.Context, user *AuthUser, t sq
 }
 
 // sharedTranscriptReadable asks the read_transcript row
-// (collectiveaccess.ReadTranscript) for a shared transcript, in at most two queries whatever
-// the number of collectives. First the facts of each approved share, read
-// with no membership: a share that opens to every reader grants without any
-// membership read, so a failed membership read cannot refuse it. Then, only
-// for a signed-in viewer and only when every share refused, the viewer's own
-// roles. Keep the two reads separate and in this order.
+// (collectiveaccess.ReadTranscript) for a shared transcript, in at most two
+// queries whatever the number of collectives. First the facts of each approved
+// share, read with no membership: a share with share_has_public_reading_consent
+// is allowed without any membership read, so a failed membership read cannot
+// refuse it. Then, only for a signed-in viewer and only when every share
+// refused, the viewer's own roles. Keep the two reads separate and in this
+// order.
 func (h *Handler) sharedTranscriptReadable(ctx context.Context, user *AuthUser, t sqlc.Transcript) (bool, error) {
 	facts, err := h.transcriptShareReadFacts(ctx, t.ID)
 	if err != nil {

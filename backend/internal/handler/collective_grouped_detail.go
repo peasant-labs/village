@@ -74,26 +74,26 @@ func (h *Handler) collectiveGroupedDetail(r *http.Request, group sqlc.Group, rol
 	}
 	response.Group.Creator = creator
 	// The same page decision as the handler made: the counts follow its reason.
-	publicGrantOnly := collectivePageDecision(GetUser(ctx) != nil, group, role).OnlyThroughPublicSetting()
-	people, err := h.collectivePeopleFor(ctx, GetUser(ctx), group.ID, schema.VillageCollectiveRole(role) == schema.VillageCollectiveRoleOwner, publicGrantOnly)
+	onlyThroughCollectiveIsPublic := collectivePageDecision(GetUser(ctx) != nil, group, role).OnlyThroughCollectiveIsPublic()
+	people, err := h.collectivePeopleFor(ctx, GetUser(ctx), group.ID, schema.VillageCollectiveRole(role) == schema.VillageCollectiveRoleOwner, onlyThroughCollectiveIsPublic)
 	if err != nil {
 		return failure()
 	}
 	response.Members = people.Members
 	response.Contributors = people.Contributors
 	response.PendingMembers = people.PendingMembers
-	stats, err := h.queries.GetGroupTranscriptStats(ctx, sqlc.GetGroupTranscriptStatsParams{GroupID: group.ID, PublicGrantOnly: publicGrantOnly})
+	stats, err := h.queries.GetGroupTranscriptStats(ctx, sqlc.GetGroupTranscriptStatsParams{GroupID: group.ID, OnlyThroughCollectiveIsPublic: onlyThroughCollectiveIsPublic})
 	if err != nil {
 		return failure()
 	}
-	pullRequestCount, err := h.collectivePullRequestCountFor(ctx, GetUser(ctx), group.ID, canRead, publicGrantOnly)
+	pullRequestCount, err := h.collectivePullRequestCountFor(ctx, GetUser(ctx), group.ID, canRead, onlyThroughCollectiveIsPublic)
 	if err != nil {
 		return failure()
 	}
 	response.Stats = schema.VillageCollectiveTranscriptStats{TotalTranscripts: stats.TotalTranscripts,
 		ContributorCount: stats.ContributorCount, TotalTurns: stats.TotalTurns, TotalDurationMs: stats.TotalDurationMs, TotalTokens: stats.TotalTokens,
 		PullRequestCount: pullRequestCount}
-	models, err := h.queries.ListGroupModelBreakdown(ctx, sqlc.ListGroupModelBreakdownParams{GroupID: group.ID, PublicGrantOnly: publicGrantOnly})
+	models, err := h.queries.ListGroupModelBreakdown(ctx, sqlc.ListGroupModelBreakdownParams{GroupID: group.ID, OnlyThroughCollectiveIsPublic: onlyThroughCollectiveIsPublic})
 	if err != nil {
 		return failure()
 	}

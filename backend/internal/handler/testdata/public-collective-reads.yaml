@@ -64,9 +64,10 @@ pull_routes:
   - {method: GET, suffix: /content}
 list_routes: ["", "?view=grouped"]
 # global_routes are the global lists, read as the case viewer and narrowed to
-# the subject's owner, repository or project. They carry the member grant only,
-# for an approved share, and the collective owner's view of a share in any
-# state. They never carry the public grant.
+# the subject's owner, repository or project. They ask list_transcript_globally
+# (the owner and member alternatives only), for an approved share, and the
+# collective owner's view of a share in any state. They never carry the
+# alternatives with collective_is_public.
 global_routes: [flat-by-owner, grouped-by-owner, flat-by-repository, grouped-by-repository, project-page]
 cases:
   # transcript reads
@@ -135,11 +136,11 @@ cases:
   - {name: public-list-member-counts-the-pull-request-of-an-approval-before-switch, family: list, collectives: [{data_access: public, share: approved, submitted: before-public}], visibility: shared, viewer: member, steps: [attach-pull-request], expect_list: {rows: [subject], count: 1, pull_request_count: 1}}
   # Every case below with a public collective submits under public (the
   # default), so it holds under the consent rule as written.
-  # The member grant: both accepted roles read whatever the collective sets.
+  # The member alternative: both accepted roles read whatever the collective sets.
   - {name: own-join-member-sees-the-members-list, family: list, collectives: [{data_access: members_only, share: approved}], visibility: shared, viewer: self-joiner, expect_list: {rows: [subject], count: 1}}
   - {name: members-only-approved-self-joiner-reads, collectives: [{data_access: members_only, share: approved}], visibility: shared, viewer: self-joiner, expect: ok}
   - {name: contributors-list-self-joiner-lists-shared-row, family: list, collectives: [{data_access: contributors, share: approved}], visibility: shared, viewer: self-joiner, expect_list: {rows: [subject], count: 1}}
-  # A join request gives no grant: it reads what a user with no row reads.
+  # A join request is allowed nothing more: it reads what a user with no row reads.
   - {name: members-only-approved-pending-member-404, collectives: [{data_access: members_only, share: approved}], visibility: shared, viewer: pending-member, expect: not_found}
   # The collective owner still previews a pending submission.
   - {name: collective-owner-still-previews, collectives: [{data_access: members_only, share: pending}], visibility: shared, viewer: collective-owner, expect: ok}
@@ -162,15 +163,15 @@ cases:
   - {name: global-lists-hide-a-rejected-submission, family: global-list, collectives: [{data_access: members_only, share: rejected}], visibility: shared, viewer: member, expect_list: {rows: []}}
   - {name: global-lists-keep-the-collective-owners-view, family: global-list, collectives: [{data_access: members_only, share: pending}], visibility: shared, viewer: collective-owner, expect_list: {rows: [subject]}}
   - {name: global-lists-keep-the-collective-owners-view-of-a-rejected-submission, family: global-list, collectives: [{data_access: members_only, share: rejected}], visibility: shared, viewer: collective-owner, expect_list: {rows: [subject]}}
-  - {name: global-lists-do-not-carry-the-public-grant-anonymous, family: global-list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: anonymous, expect_list: {rows: []}}
-  - {name: global-lists-do-not-carry-the-public-grant-nonmember, family: global-list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: nonmember, expect_list: {rows: []}}
+  - {name: global-lists-do-not-carry-collective-is-public-anonymous, family: global-list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: anonymous, expect_list: {rows: []}}
+  - {name: global-lists-do-not-carry-collective-is-public-nonmember, family: global-list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: nonmember, expect_list: {rows: []}}
   - {name: global-lists-public-collective-member-lists-an-approved-row, family: global-list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: member, expect_list: {rows: [subject]}}
   - {name: stray-read-value-global-member-lists-nothing, family: global-list, collectives: [{data_access: verified_only, share: approved}], visibility: shared, viewer: member, expect_list: {rows: []}}
   - {name: stray-read-value-global-collective-owner-lists-the-row, family: global-list, collectives: [{data_access: verified_only, share: approved}], visibility: shared, viewer: collective-owner, expect_list: {rows: [subject]}}
   # A self-joined member of a stored contributors collective: unchanged.
   - {name: contributors-approved-self-joiner-reads, collectives: [{data_access: contributors, share: approved}], visibility: shared, viewer: self-joiner, expect: ok}
   - {name: global-lists-self-joiner-in-a-contributors-collective-lists-an-approved-row, family: global-list, collectives: [{data_access: contributors, share: approved}], visibility: shared, viewer: self-joiner, expect_list: {rows: [subject]}}
-  # Leak direction on the global lists: a viewer with no grant sees no row.
+  # Leak direction on the global lists: a viewer whom no alternative allows sees no row.
   - {name: stray-read-value-global-anonymous-lists-nothing, family: global-list, collectives: [{data_access: verified_only, share: approved}], visibility: shared, viewer: anonymous, expect_list: {rows: []}}
   - {name: stray-read-value-global-nonmember-lists-nothing, family: global-list, collectives: [{data_access: verified_only, share: approved}], visibility: shared, viewer: nonmember, expect_list: {rows: []}}
   - {name: global-lists-anonymous-members-only-lists-nothing, family: global-list, collectives: [{data_access: members_only, share: approved}], visibility: shared, viewer: anonymous, expect_list: {rows: []}}

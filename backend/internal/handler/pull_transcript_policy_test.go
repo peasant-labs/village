@@ -22,12 +22,12 @@ import (
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 )
 
-const pullMemberGrantFile = "testdata/pull-member-grant.yaml"
+const pullTranscriptPolicyFile = "testdata/pull-transcript-policy.yaml"
 
-//go:embed testdata/pull-member-grant.yaml
-var pullMemberGrantYAML []byte
+//go:embed testdata/pull-transcript-policy.yaml
+var pullTranscriptPolicyYAML []byte
 
-var requiredPullMemberGrantCases = []string{
+var requiredPullTranscriptPolicyCases = []string{
 	"no-row-cannot-pull",
 	"no-row-public-setting-admits-nobody",
 	"join-request-pulls-nothing",
@@ -84,10 +84,10 @@ func (f readFault) known() bool {
 	return false
 }
 
-// errInjectedGrantRead stands for a database fault that is not a missing row.
-var errInjectedGrantRead = errors.New("injected read fault: connection reset")
+// errInjectedFactRead stands for a database fault that is not a missing row.
+var errInjectedFactRead = errors.New("injected read fault: connection reset")
 
-type pullMemberGrantCase struct {
+type pullTranscriptPolicyCase struct {
 	Name        string    `yaml:"name"`
 	SignedOut   bool      `yaml:"signed_out"`
 	Role        *string   `yaml:"role"`
@@ -101,42 +101,42 @@ type pullMemberGrantCase struct {
 }
 
 // shareStatus is the status the case seeds for the share of the transcript.
-func (c pullMemberGrantCase) shareStatus() ShareStatus {
+func (c pullTranscriptPolicyCase) shareStatus() ShareStatus {
 	if c.ShareStatus == "" {
 		return ShareStatusApproved
 	}
 	return c.ShareStatus
 }
 
-func loadPullMemberGrantCases(t *testing.T) []pullMemberGrantCase {
+func loadPullTranscriptPolicyCases(t *testing.T) []pullTranscriptPolicyCase {
 	t.Helper()
 	doc, err := decodeFixtureDocument[struct {
-		Cases []pullMemberGrantCase `yaml:"cases"`
-	}](pullMemberGrantYAML)
+		Cases []pullTranscriptPolicyCase `yaml:"cases"`
+	}](pullTranscriptPolicyYAML)
 	if err != nil {
-		t.Fatalf("parse %s: %v", pullMemberGrantFile, err)
+		t.Fatalf("parse %s: %v", pullTranscriptPolicyFile, err)
 	}
 	names := make([]string, 0, len(doc.Cases))
 	for _, c := range doc.Cases {
 		if slices.Contains(names, c.Name) {
-			t.Fatalf("%s repeats case %q; give each case its own name", pullMemberGrantFile, c.Name)
+			t.Fatalf("%s repeats case %q; give each case its own name", pullTranscriptPolicyFile, c.Name)
 		}
 		names = append(names, c.Name)
 		if !c.Repositories.known() {
-			t.Fatalf("%s case %q has repositories %q; use a value named in the fixture header", pullMemberGrantFile, c.Name, c.Repositories)
+			t.Fatalf("%s case %q has repositories %q; use a value named in the fixture header", pullTranscriptPolicyFile, c.Name, c.Repositories)
 		}
 		if c.shareStatus() != ShareStatusApproved && c.shareStatus() != ShareStatusPending {
-			t.Fatalf("%s case %q has share_status %q; use approved or pending", pullMemberGrantFile, c.Name, c.ShareStatus)
+			t.Fatalf("%s case %q has share_status %q; use approved or pending", pullTranscriptPolicyFile, c.Name, c.ShareStatus)
 		}
 		if !c.Fault.known() {
-			t.Fatalf("%s case %q has fault %q; use a value named in the fixture header", pullMemberGrantFile, c.Name, c.Fault)
+			t.Fatalf("%s case %q has fault %q; use a value named in the fixture header", pullTranscriptPolicyFile, c.Name, c.Fault)
 		}
 	}
-	want := slices.Clone(requiredPullMemberGrantCases)
+	want := slices.Clone(requiredPullTranscriptPolicyCases)
 	slices.Sort(names)
 	slices.Sort(want)
 	if !slices.Equal(names, want) {
-		t.Fatalf("%s cases %v differ from requiredPullMemberGrantCases %v; add or remove a case in both places on purpose", pullMemberGrantFile, names, want)
+		t.Fatalf("%s cases %v differ from requiredPullTranscriptPolicyCases %v; add or remove a case in both places on purpose", pullTranscriptPolicyFile, names, want)
 	}
 	return doc.Cases
 }
@@ -157,13 +157,13 @@ func shareReadFacts(setting schema.VillageCollectiveDataAccess, role schema.Vill
 }
 
 // pullFactsFor stubs the pull read facts for one case.
-func pullFactsFor(c pullMemberGrantCase) func(context.Context, sqlc.ListApprovedShareReadFactsForViewerParams) ([]sqlc.ListApprovedShareReadFactsForViewerRow, error) {
+func pullFactsFor(c pullTranscriptPolicyCase) func(context.Context, sqlc.ListApprovedShareReadFactsForViewerParams) ([]sqlc.ListApprovedShareReadFactsForViewerRow, error) {
 	return func(context.Context, sqlc.ListApprovedShareReadFactsForViewerParams) ([]sqlc.ListApprovedShareReadFactsForViewerRow, error) {
 		switch c.Fault {
 		case faultCollectiveRowMissing:
 			return nil, nil // the join to groups drops the share
 		case faultCollectiveRowError, faultMembershipRowError:
-			return nil, errInjectedGrantRead
+			return nil, errInjectedFactRead
 		}
 		if c.Role == nil || c.shareStatus() != ShareStatusApproved {
 			return nil, nil // the statement reads approved shares only
@@ -173,10 +173,10 @@ func pullFactsFor(c pullMemberGrantCase) func(context.Context, sqlc.ListApproved
 }
 
 // repositoryStubsFor stubs the two rows the repository gate reads.
-func repositoryStubsFor(c pullMemberGrantCase, q *mockQuerier) {
+func repositoryStubsFor(c pullTranscriptPolicyCase, q *mockQuerier) {
 	q.getGroupMember = func(_ context.Context, arg sqlc.GetGroupMemberParams) (sqlc.GroupMember, error) {
 		if c.Fault == faultMembershipRowError {
-			return sqlc.GroupMember{}, errInjectedGrantRead
+			return sqlc.GroupMember{}, errInjectedFactRead
 		}
 		if c.Role == nil {
 			return sqlc.GroupMember{}, pgx.ErrNoRows
@@ -188,7 +188,7 @@ func repositoryStubsFor(c pullMemberGrantCase, q *mockQuerier) {
 		case faultCollectiveRowMissing:
 			return sqlc.Group{}, pgx.ErrNoRows
 		case faultCollectiveRowError:
-			return sqlc.Group{}, errInjectedGrantRead
+			return sqlc.Group{}, errInjectedFactRead
 		}
 		return sqlc.Group{ID: id, DataAccess: c.ReadSetting}, nil
 	}
@@ -204,10 +204,10 @@ func captureDefaultLog(t *testing.T) *bytes.Buffer {
 	return &logs
 }
 
-// TestPull_MemberGrant_OneTranscriptRoutes drives the meta, content and
+// TestPullTranscriptPolicy_OneTranscriptRoutes drives the meta, content and
 // annotation routes of one transcript. A refusal must answer exactly as a
 // missing id, for the same caller.
-func TestPull_MemberGrant_OneTranscriptRoutes(t *testing.T) {
+func TestPullTranscriptPolicy_OneTranscriptRoutes(t *testing.T) {
 	owner := uuid.New()
 	puller := uuid.New()
 	tid := uuid.New()
@@ -220,7 +220,7 @@ func TestPull_MemberGrant_OneTranscriptRoutes(t *testing.T) {
 		"annotations": (*Handler).GetPullTranscriptAnnotations,
 	}
 
-	for _, c := range loadPullMemberGrantCases(t) {
+	for _, c := range loadPullTranscriptPolicyCases(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			logs := captureDefaultLog(t)
 			serve := func(q *mockQuerier, handle func(*Handler, http.ResponseWriter, *http.Request)) *httptest.ResponseRecorder {
@@ -277,10 +277,10 @@ func TestPull_MemberGrant_OneTranscriptRoutes(t *testing.T) {
 	}
 }
 
-// TestRepositoryReads_MemberGrant drives the repository list and the
+// TestReadRepositoriesPolicy drives the repository list and the
 // repository commits through the router.
-func TestRepositoryReads_MemberGrant(t *testing.T) {
-	for _, c := range loadPullMemberGrantCases(t) {
+func TestReadRepositoriesPolicy(t *testing.T) {
+	for _, c := range loadPullTranscriptPolicyCases(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			mq := &mockQuerier{
 				listCollectiveRepositories: func(context.Context, pgtype.UUID) ([]sqlc.CollectiveRepository, error) {

@@ -189,7 +189,7 @@ func TestPull_NotFound_Variants(t *testing.T) {
 			// missing id. The filter itself is held on a real database by
 			// TestPull_AuthorizationEquivalence_RealPostgres and by the case
 			// member-with-a-pending-share-pulls-nothing of
-			// TestPull_MemberGrant_RealPostgres; both are in the "access" group
+			// TestPullTranscriptPolicy_RealPostgres; both are in the "access" group
 			// of scripts/gate-required-tests.yaml.
 			name: "shared but the share to the requester's group is PENDING (approved-only ⇒ deny)",
 			q: &mockQuerier{

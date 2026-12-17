@@ -23,18 +23,18 @@ type collectivePeople struct {
 
 // collectivePeopleFor reads the three lists and resolves every person on them
 // in one batch. The roster and contributor queries leave out a person who is
-// not discoverable unless the viewer owns the collective or is that person,
-// and join requests are read for an owner only. publicGrantOnly counts a
-// contributor's transcripts the way the collective's list shows them to a viewer
-// who reads the page only through its public setting (the OnlyThroughPublicSetting
-// answer of the page decision).
-func (h *Handler) collectivePeopleFor(ctx context.Context, viewer *AuthUser, groupID pgtype.UUID, viewerIsOwner, publicGrantOnly bool) (collectivePeople, error) {
+// not discoverable unless the viewer owns the collective or is that person, and
+// join requests are read for an owner only. onlyThroughCollectiveIsPublic
+// counts a contributor's transcripts the way the collective's list shows them
+// to a viewer who reads the page only through its public setting (the
+// OnlyThroughCollectiveIsPublic answer of the page decision).
+func (h *Handler) collectivePeopleFor(ctx context.Context, viewer *AuthUser, groupID pgtype.UUID, viewerIsOwner, onlyThroughCollectiveIsPublic bool) (collectivePeople, error) {
 	people := collectivePeople{Members: []schema.VillageCollectiveMember{}, Contributors: []schema.VillageCollectiveContributor{}}
 	members, err := h.queries.ListGroupMembers(ctx, sqlc.ListGroupMembersParams{GroupID: groupID, ViewerIsOwner: viewerIsOwner, ViewerID: viewerID(viewer)})
 	if err != nil {
 		return people, fmt.Errorf("handler.collectivePeopleFor: the roster could not be read: %w", err)
 	}
-	contributors, err := h.queries.ListGroupContributors(ctx, sqlc.ListGroupContributorsParams{GroupID: groupID, PublicGrantOnly: publicGrantOnly, ViewerIsOwner: viewerIsOwner, ViewerID: viewerID(viewer)})
+	contributors, err := h.queries.ListGroupContributors(ctx, sqlc.ListGroupContributorsParams{GroupID: groupID, OnlyThroughCollectiveIsPublic: onlyThroughCollectiveIsPublic, ViewerIsOwner: viewerIsOwner, ViewerID: viewerID(viewer)})
 	if err != nil {
 		return people, fmt.Errorf("handler.collectivePeopleFor: the contributors could not be read: %w", err)
 	}

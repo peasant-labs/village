@@ -19,22 +19,27 @@
     "TestBuildAdmission/build-admission-release-is-idempotent"
   ],
   "access": [
-    "TestPull_AuthorizationEquivalence_RealPostgres", "TestPull_MemberGrant_RealPostgres",
+    "TestPull_AuthorizationEquivalence_RealPostgres", "TestPullTranscriptPolicy_RealPostgres",
     "TestReaderSurfacesThroughProductionRouter", "TestPublicCollectiveReads", "TestAbsenteeReads",
-    "TestGoBuiltReadRuleStatementsInlineTheRule", "TestEachHandlerFileAsksItsOneAction"
+    "TestGoBuiltPolicyStatementsInlineTheirRows", "TestEachHandlerFileAsksItsOneAction",
+    "TestGoBuiltStatementFiltersFollowTheirRows", "TestCollectiveAccessImportCheckFailsOnSamples"
   ],
-  "rule-plan": ["TestReadRuleStatementsInlineTheRule"],
-  "read-rule-db": [
-    "TestMigration059CollectiveReadRuleLifecycle", "TestCollectiveReadRuleIsInlined",
-    "TestReadTranscriptTakesTheConsentFromTheRecord", "TestReadRuleStatementsAreDeclared"
+  "policy-plan": ["TestPolicyStatementsInlineTheirRows"],
+  "policy-db": [
+    "TestMigration059CollectiveAccessPolicyLifecycle", "TestCollectiveAccessPolicyIsInlined",
+    "TestReadTranscriptTakesTheConsentFromTheRecord", "TestPolicyStatementsAreDeclared",
+    "TestStatementFiltersFollowTheirRows"
   ],
-  "read-rule-matrix": [
+  "policy-matrix": [
     "TestReadMatrixGoAgreesWithFixture", "TestShareMatrixGoAgreesWithFixture",
     "TestTranscriptMatrixGoAgreesWithFixture", "TestTranscriptMatrixSQLAgreesWithFixture",
     "TestShareMatrixSQLAgreesWithFixture", "TestFactsGoAgreeWithFixture", "TestFactsSQLAgreeWithFixture",
-    "TestSQLRuleAgreesWithAllowsOverTheContractSets", "TestReadMatrixCoversTheContractSets",
-    "TestOnlyThroughPublicSettingIsExact", "TestPolicyTableIsDocumented", "TestStubFactIsNeverHeldOrNamed",
-    "TestNotSharedIfAndOnlyIfNoAlternativeHasTheTranscriptFacts"
+    "TestSQLPolicyAgreesWithAllowsOverTheContractSets", "TestReadMatrixCoversTheContractSets",
+    "TestOnlyThroughCollectiveIsPublicIsExact", "TestPolicyTableIsDocumented", "TestStubFactIsNeverHeldOrNamed",
+    "TestNotSharedIfAndOnlyIfNoAlternativeHasTheTranscriptFacts",
+    "TestPullAskedWithTheTranscriptAloneRefusesNotShared", "TestEveryDecisionHasAnAnswer",
+    "TestEveryActionHasOneRow", "TestRowOfReturnsACopy", "TestAllActionsIsComplete",
+    "TestAllFactsIsComplete", "TestAllRefusalsIsComplete", "TestZeroRequestIsNotModelled"
   ],
   "schema": ["TestTranscriptCaptureDifferential"]
 }

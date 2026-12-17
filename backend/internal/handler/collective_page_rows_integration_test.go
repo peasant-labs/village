@@ -3,8 +3,8 @@
 package handler
 
 // The rows of the collective page, read through the real ListGroupTranscripts
-// statement for one viewer. The statement asks the read rule of one approved
-// share with the viewer's own membership row, so it lists exactly the rows
+// statement for one viewer. The statement asks the read_transcript row with
+// the viewer's own membership row, so it lists exactly the rows
 // that viewer can open, and a call with no viewer fails closed.
 
 import (
@@ -49,7 +49,7 @@ var requiredCollectivePageRows = []string{
 	"owner-on-a-members-only-collective-lists-the-row",
 }
 
-func TestCollectivePageRowsFollowTheReadRule(t *testing.T) {
+func TestCollectivePageRowsFollowReadTranscript(t *testing.T) {
 	cases, err := decodeFixtureRows[collectivePageRowsCase](collectivePageRowsYAML)
 	if err != nil {
 		t.Fatal(err)

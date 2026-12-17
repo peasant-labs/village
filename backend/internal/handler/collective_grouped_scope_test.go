@@ -26,8 +26,8 @@ type collectiveGroupedScopeRefusalCase struct {
 }
 
 // The 403 branch of the collective grouped scope is reached for every viewer
-// the read rule refuses, and passed for every viewer it allows.
-func TestCollectiveGroupedScopeFollowsTheReadRule(t *testing.T) {
+// the view_collective_page row refuses, and passed for every viewer it allows.
+func TestCollectiveGroupedScopeFollowsViewCollectivePage(t *testing.T) {
 	cases, err := decodeFixtureRows[collectiveGroupedScopeRefusalCase](collectiveGroupedScopeRefusalsYAML)
 	if err != nil {
 		t.Fatal(err)

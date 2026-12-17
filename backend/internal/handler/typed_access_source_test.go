@@ -645,13 +645,14 @@ func TestRuleLiteralCheckFailsOnSamples(t *testing.T) {
 	}
 }
 
-// TestReadRuleStatementsBuiltInGo holds rule_statements to the source of the
+// TestPolicyStatementsBuiltInGo holds rule_statements to the source of the
 // handler package. A string literal that names a function of the policy is
 // inside a listed declaration (or its text_in) and names that entry's row
 // function; no string literal names share_opens_to_every_reader or a fact
-// function; and each listed text names its row function. With the check of the key `rule` of the SQL statement
-// manifest, this is the closed set of places that name the consent lookup.
-func TestReadRuleStatementsBuiltInGo(t *testing.T) {
+// function; and each listed text names its row function. With the check of the
+// key `rule` of the SQL statement manifest, this is the closed set of places
+// that name the consent lookup.
+func TestPolicyStatementsBuiltInGo(t *testing.T) {
 	fixture := loadTypedAccessFixture(t)
 	var declared []string
 	allowed := map[string]map[string]string{} // file -> declaration -> function

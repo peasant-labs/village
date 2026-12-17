@@ -34,8 +34,8 @@ func writeRetractedTranscript(w http.ResponseWriter) {
 // transcript shows the notice only to a person whom the see_retracted_notice
 // row (collectiveaccess.SeeRetractedNotice) of one of its audience collectives
 // allows, asked with the collective's stored read setting. The public read
-// setting of a collective shows it to nobody: every other reader, signed in or not, gets the answer of a
-// missing id.
+// setting of a collective shows it to nobody: every other reader, signed in or
+// not, gets the answer of a missing id.
 func (h *Handler) retractedTranscriptVisible(ctx context.Context, id pgtype.UUID, user *AuthUser) (bool, error) {
 	visibility, err := h.queries.GetLatestRetractionVisibility(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -62,8 +62,8 @@ func (h *Handler) retractedTranscriptVisible(ctx context.Context, id pgtype.UUID
 }
 
 // memberOfRetractionAudience reports whether the see_retracted_notice row of
-// one of the audience collectives allows the signed-in viewer. It reads the viewer's roles
-// first, so a viewer with no row costs no settings read.
+// one of the audience collectives allows the signed-in viewer. It reads the
+// viewer's roles first, so a viewer with no row costs no settings read.
 func (h *Handler) memberOfRetractionAudience(ctx context.Context, user *AuthUser, groups []pgtype.UUID) (bool, error) {
 	roles, err := h.viewerCollectiveRoles(ctx, groups, user.PgID())
 	if err != nil || len(roles) == 0 {
@@ -76,7 +76,7 @@ func (h *Handler) memberOfRetractionAudience(ctx context.Context, user *AuthUser
 	for group, role := range roles {
 		read, ok := settings[group]
 		if !ok {
-			continue // deleted between the two reads: grants nothing
+			continue // deleted between the two reads: allows nothing
 		}
 		if collectiveaccess.Allows(collectiveaccess.SeeRetractedNotice(collectiveSubject(true, role), collectiveOf(read))).Allowed {
 			return true, nil

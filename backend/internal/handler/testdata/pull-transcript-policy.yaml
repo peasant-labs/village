@@ -1,8 +1,9 @@
-# The member grant on the pull routes and the repository reads.
+# The pull_transcript and read_repositories rows on the pull routes and the
+# repository reads.
 #
 # Each case is one viewer in one collective. The collective holds one approved,
 # shared transcript that a different user owns, so the viewer can pull it only
-# through the member grant. role is the viewer's stored group_members.role;
+# through the owner or member alternative. role is the viewer's stored group_members.role;
 # an absent role means no row. read_setting is the stored groups.data_access,
 # written as a plain value so a value outside the set can be seeded. A role
 # outside the role set is not a case here: group_members has a CHECK on role.

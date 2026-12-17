@@ -67,7 +67,7 @@ func policyFunctions() []string {
 	return out
 }
 
-// TestReadRuleStatementsAreDeclared holds the keys `action` and `facts_for` of
+// TestPolicyStatementsAreDeclared holds the keys `action` and `facts_for` of
 // the statement manifest to the text of queries/*.sql. A statement names a
 // function of the collective policy if and only if its line has one of the
 // two keys. An `action` line names its row function collective_allows_<action>
@@ -77,7 +77,7 @@ func policyFunctions() []string {
 // handler package this is the closed set of the places that name the consent
 // lookup: the function collective_allows_read_transcript and the facts
 // statement.
-func TestReadRuleStatementsAreDeclared(t *testing.T) {
+func TestPolicyStatementsAreDeclared(t *testing.T) {
 	declared := map[string]declaredStatement{}
 	for _, row := range loadDeclaredStatements(t) {
 		declared[row.Name] = row

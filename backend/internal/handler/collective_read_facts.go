@@ -21,7 +21,7 @@ import (
 func (h *Handler) transcriptShareReadFacts(ctx context.Context, transcriptID pgtype.UUID) ([]sqlc.ListTranscriptShareReadFactsRow, error) {
 	facts, err := h.queries.ListTranscriptShareReadFacts(ctx, transcriptID)
 	if err != nil {
-		return nil, fmt.Errorf("handler.transcriptShareReadFacts: the approved shares of the transcript and their read facts could not be read, so no read through a collective was granted; retry the request: %w", err)
+		return nil, fmt.Errorf("handler.transcriptShareReadFacts: the approved shares of the transcript and their read facts could not be read, so nothing was allowed through a collective; retry the request: %w", err)
 	}
 	return facts, nil
 }
@@ -78,7 +78,7 @@ func (h *Handler) viewerCollectiveRoles(ctx context.Context, groups []pgtype.UUI
 	}
 	rows, err := h.queries.ListViewerCollectiveRoles(ctx, sqlc.ListViewerCollectiveRolesParams{GroupIds: groups, ViewerID: viewer})
 	if err != nil {
-		return nil, fmt.Errorf("handler.viewerCollectiveRoles: the viewer's roles in %d collectives could not be read, so no member read was granted; retry the request: %w", len(groups), err)
+		return nil, fmt.Errorf("handler.viewerCollectiveRoles: the viewer's roles in %d collectives could not be read, so nothing was allowed through a membership; retry the request: %w", len(groups), err)
 	}
 	for _, row := range rows {
 		roles[row.GroupID] = row.Role
@@ -88,7 +88,7 @@ func (h *Handler) viewerCollectiveRoles(ctx context.Context, groups []pgtype.UUI
 
 // collectiveReadSettings reads the stored read setting of each named
 // collective in one query. A collective deleted since its id was read is
-// absent from the map and grants nothing.
+// absent from the map and allows nothing.
 func (h *Handler) collectiveReadSettings(ctx context.Context, groups []pgtype.UUID) (map[pgtype.UUID]string, error) {
 	settings := make(map[pgtype.UUID]string, len(groups))
 	if len(groups) == 0 {
@@ -96,7 +96,7 @@ func (h *Handler) collectiveReadSettings(ctx context.Context, groups []pgtype.UU
 	}
 	rows, err := h.queries.ListCollectiveReadSettings(ctx, groups)
 	if err != nil {
-		return nil, fmt.Errorf("handler.collectiveReadSettings: the read settings of %d collectives could not be read, so no read was granted; retry the request: %w", len(groups), err)
+		return nil, fmt.Errorf("handler.collectiveReadSettings: the read settings of %d collectives could not be read, so nothing was allowed; retry the request: %w", len(groups), err)
 	}
 	for _, row := range rows {
 		settings[row.ID] = row.DataAccess

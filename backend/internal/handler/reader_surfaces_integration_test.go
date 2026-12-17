@@ -234,7 +234,8 @@ type readerWorld struct {
 	Roles       map[readerViewer]map[readerCollectiveName]schema.VillageCollectiveRole `yaml:"roles"`
 }
 
-// roleOf is the viewer's stored role in one collective, and whether a row exists.
+// roleOf is the viewer's stored role in one collective, and whether a row
+// exists.
 func (w readerWorld) roleOf(viewer readerViewer, collective readerCollectiveName) (schema.VillageCollectiveRole, bool) {
 	if roles, overridden := w.Roles[viewer]; overridden {
 		role, ok := roles[collective]
@@ -347,7 +348,7 @@ var requiredReaderWorlds = []string{
 	"members-only", "contributors", "public", "stray-read-value", "pending-submission",
 	"rejected-submission", "retracted-submission", "private-row-in-a-public-collective",
 	"two-collectives-members-only-and-public", "two-collectives-stray-and-contributors",
-	"two-collectives-both-grant", "owner-preview-pairing",
+	"two-collectives-both-allow", "owner-preview-pairing",
 	"public-consent-mixed", "public-switched-back", "public-again", "two-collectives-consent-in-one",
 	"public-no-consent-yet", "public-resubmitted",
 }
@@ -359,15 +360,15 @@ var requiredReaderCases = []string{
 	"stored-contributors-collective-is-unchanged", "accepted-member-still-pulls",
 	"global-lists-hide-a-pending-submission", "global-lists-hide-a-rejected-submission",
 	"global-lists-keep-the-collective-owners-view", "collective-owner-still-previews",
-	"global-lists-do-not-carry-the-public-grant", "repository-filter-follows-the-list-rule",
-	"a-retracted-submission-grants-nothing", "a-private-row-with-an-approved-share-grants-no-read",
+	"global-lists-do-not-carry-collective-is-public", "repository-filter-follows-the-list-rule",
+	"a-retracted-submission-allows-nothing", "a-private-row-with-an-approved-share-allows-no-read",
 	"collective-owner-previews-a-private-row-on-the-web-only", "visible-ids-are-exact",
-	"a-row-granted-by-two-collectives-is-listed-once", "owner-preview-pairs-the-owner-with-the-share",
+	"a-row-allowed-by-two-collectives-is-listed-once", "owner-preview-pairs-the-owner-with-the-share",
 	"signed-out-reads-only-a-consented-share-of-a-public-collective", "approved-before-the-switch-stays-with-members",
-	"switched-back-closes-the-public-grant", "public-again-reopens-only-consented-submissions",
+	"switched-back-closes-the-public-alternatives", "public-again-reopens-only-consented-submissions",
 	"the-latest-attempt-decides", "signed-out-page-lists-only-open-rows-and-counts-them",
 	"a-public-collective-with-no-open-row-shows-an-empty-page", "a-member-of-a-public-collective-lists-every-approved-row",
-	"a-row-opens-through-the-collective-that-holds-its-consent", "public-grant-reaches-no-pull-and-no-global-list",
+	"a-row-opens-through-the-collective-that-holds-its-consent", "collective-is-public-reaches-no-pull-and-no-global-list",
 }
 
 func loadReaderSurfaces(t *testing.T) readerSurfacesFixture {
@@ -1061,7 +1062,7 @@ func readCell(t *testing.T, ctx context.Context, routes http.Handler, queries *s
 		seen := map[readerRowName]bool{}
 		for _, row := range got {
 			if seen[row] {
-				t.Errorf("%s: listed the row %s more than once; a row is listed once however many collectives grant it", where(route), row)
+				t.Errorf("%s: listed the row %s more than once; a row is listed once however many collectives allow it", where(route), row)
 			}
 			seen[row] = true
 		}

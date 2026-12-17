@@ -18,9 +18,9 @@ import (
 // role reads answer from the per-row stubs the older tests already set
 // (GetGroupByID, GetGroupMember), so a test written against the per-row reads
 // keeps its meaning. The share facts answer from listTranscriptShareReadFacts,
-// or with no approved share when it is not set. The mock never reports that a
-// share opens to every reader unless a stub says so: that fact is SQL
-// (migration 058), so its cases run against real PostgreSQL.
+// or with no approved share when it is not set. The mock never reports the
+// fact share_has_public_reading_consent unless a stub says so: that fact is
+// SQL (migration 058), so its cases run against real PostgreSQL.
 func (m *mockQuerier) ListTranscriptShareReadFacts(ctx context.Context, transcriptID pgtype.UUID) ([]sqlc.ListTranscriptShareReadFactsRow, error) {
 	if m.listTranscriptShareReadFacts != nil {
 		return m.listTranscriptShareReadFacts(ctx, transcriptID)
@@ -58,9 +58,9 @@ func (m *mockQuerier) ListViewerCollectiveRoles(ctx context.Context, arg sqlc.Li
 	return rows, nil
 }
 
-// failingRolesQuerier fails every membership read and reports the consent
-// fact of each share (share_has_public_reading_consent) as the case sets it, so a test can prove which reads
-// depend on the membership read.
+// failingRolesQuerier fails every membership read and reports the consent fact
+// of each share (share_has_public_reading_consent) as the case sets it, so a
+// test can prove which reads depend on the membership read.
 type failingRolesQuerier struct {
 	*mockQuerier
 	shareHasPublicReadingConsent bool
@@ -91,9 +91,9 @@ type transcriptReadMembershipFailureCase struct {
 	MembershipFailureReturned    bool                               `yaml:"membership_failure_returned"`
 }
 
-// A share that opens to every reader grants the one-transcript read without
-// reading any membership: a failed membership read cannot refuse it. Any other
-// share reaches the membership read, and its failure is returned.
+// A share with share_has_public_reading_consent allows the one-transcript read
+// without reading any membership: a failed membership read cannot refuse it.
+// Any other share reaches the membership read, and its failure is returned.
 func TestTranscriptReadThroughAConsentedShareNeedsNoMembershipRead(t *testing.T) {
 	cases, err := decodeFixtureRows[transcriptReadMembershipFailureCase](transcriptReadMembershipFailureYAML)
 	if err != nil {
@@ -104,7 +104,7 @@ func TestTranscriptReadThroughAConsentedShareNeedsNoMembershipRead(t *testing.T)
 		names = append(names, c.Name)
 	}
 	want := []string{
-		"consented-public-share-grants-without-the-membership-read",
+		"consented-public-share-allows-without-the-membership-read",
 		"members-only-collective-returns-the-membership-failure",
 		"public-share-without-consent-returns-the-membership-failure",
 	}

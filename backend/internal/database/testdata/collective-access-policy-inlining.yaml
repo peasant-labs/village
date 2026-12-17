@@ -1,4 +1,4 @@
-# The predicates of TestCollectiveReadRuleIsInlined. Each one calls one row
+# The predicates of TestCollectiveAccessPolicyIsInlined. Each one calls one row
 # function of migration 059 over a join of a transcript, its share attempt,
 # the collective and one viewer's membership row. Each row function calls the
 # fact functions, so the plan of each must show no call of any function of 059:

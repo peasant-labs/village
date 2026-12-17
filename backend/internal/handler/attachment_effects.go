@@ -196,11 +196,12 @@ func listedOnPullRequest(visibility string) bool {
 	return visibility == dbVisibilityPublic
 }
 
-// readableBeyondItsAuthor asks the same grant sources as canViewTranscript.
-// A shared label alone grants nothing: an accepted member or a collective owner
+// readableBeyondItsAuthor asks the same sources as canViewTranscript. A
+// shared label alone allows nothing: an accepted member or a collective owner
 // with review access must actually exist besides the transcript's owner. A
-// share to a public collective counts only when it opens to every reader: a
-// submission from before the collective became public does not.
+// share to a public collective counts only through the alternative with
+// share_has_public_reading_consent: a submission from before the collective
+// became public does not.
 func (h *Handler) readableBeyondItsAuthor(ctx context.Context, transcript sqlc.Transcript) (bool, error) {
 	if transcript.Visibility == dbVisibilityPublic {
 		return true, nil
@@ -217,8 +218,9 @@ func (h *Handler) readableBeyondItsAuthor(ctx context.Context, transcript sqlc.T
 	if transcript.Visibility != dbVisibilityShared {
 		return false, nil
 	}
-	// The read_transcript row, as the transcript read asks it: first with no session, from the facts of each
-	// approved share; then for each person other than the author.
+	// The read_transcript row, as the transcript read asks it: first with no
+	// session, from the facts of each approved share; then for each person
+	// other than the author.
 	facts, err := h.transcriptShareReadFacts(ctx, transcript.ID)
 	if err != nil {
 		return false, fmt.Errorf("could not read the approved shares of the transcript for the prompt check, so it is unknown whether anyone besides the author can read it; the caller stops the attach (or treats the audience as moved on a repost) instead of guessing, and a retry reads it again: %w", err)

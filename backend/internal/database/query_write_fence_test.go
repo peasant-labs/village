@@ -37,11 +37,11 @@ type declaredStatement struct {
 	// Action names the action of the collective policy that the statement
 	// decides through its row function; FactsFor names the action whose facts
 	// the statement reads for Go to decide. Both are empty when the statement
-	// calls no function of the policy. See TestReadRuleStatementsAreDeclared.
+	// calls no function of the policy. See TestPolicyStatementsAreDeclared.
 	Action   statementAction `yaml:"action"`
 	FactsFor statementAction `yaml:"facts_for"`
 	// Filter names a fact that the statement also tests with its own filter
-	// before it asks its row. See TestReadRuleStatementsAreDeclared.
+	// before it asks its row. See TestPolicyStatementsAreDeclared.
 	Filter statementFilter `yaml:"filter"`
 	// ParamTypes gives PostgreSQL the type of each parameter, in order, when it
 	// cannot infer one while the plan test prepares the statement.

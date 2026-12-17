@@ -13,7 +13,7 @@ import (
 )
 
 // readMatrixFile is the shared policy fixture. The Go driver
-// (collectiveaccess_test.go) and the SQL driver (sql_rule_integration_test.go)
+// (collectiveaccess_test.go) and the SQL driver (sql_policy_integration_test.go)
 // both load it through loadReadMatrix.
 const readMatrixFile = "testdata/collective-read-matrix.yaml"
 

@@ -8,7 +8,7 @@
 # membership row. "pending" is a join request.
 # rows: how many rows the statement returns.
 - name: no-viewer-on-a-members-only-collective-lists-no-row
-  why: The statement needs an asker. A call with no viewer lists only what the public grant opens, which is nothing in a members-only collective.
+  why: The statement needs an asker. A call with no viewer lists only what the alternatives with collective_is_public open, which is nothing in a members-only collective.
   submitted_under: members_only
   read_setting: members_only
   visibility: shared
@@ -16,7 +16,7 @@
   role: ""
   rows: 0
 - name: owner-on-a-members-only-collective-lists-the-row
-  why: The owner has the member grant.
+  why: The owner alternative allows the owner.
   submitted_under: members_only
   read_setting: members_only
   visibility: shared
@@ -24,7 +24,7 @@
   role: owner
   rows: 1
 - name: member-on-a-members-only-collective-lists-the-row
-  why: An accepted member has the member grant.
+  why: The member alternative allows an accepted member.
   submitted_under: members_only
   read_setting: members_only
   visibility: shared
@@ -40,7 +40,7 @@
   role: ""
   rows: 0
 - name: join-request-on-a-public-collective-with-consent-lists-the-row
-  why: The share was submitted while the collective was public, so it opens to every reader; a join request is such a reader.
+  why: The share was submitted while the collective was public, so it has the fact share_has_public_reading_consent and opens to a reader with no role; a join request is such a reader.
   submitted_under: public
   read_setting: public
   visibility: shared

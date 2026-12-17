@@ -44,7 +44,7 @@
 #             collective_allows_<action>, or a fact function) must be inside a
 #             listed declaration (or its text_in) and name its row function, and
 #             no string literal names share_opens_to_every_reader.
-#             The plan test TestGoBuiltReadRuleStatementsInlineTheRule plans each
+#             The plan test TestGoBuiltPolicyStatementsInlineTheirRows plans each
 #             entry. It reads only this package; cmd/server, cmd/contribution-bench
 #             and internal/backfill also build SQL in Go, and none of them serves
 #             a read to a viewer (not verified).

@@ -34,9 +34,9 @@ fi
 required_test_groups() {
   case "$1" in
     */internal/handler) echo "io parity access" ;;
-    */internal/database/sqlc) echo "rule-plan" ;;
-    */internal/database) echo "read-rule-db" ;;
-    */internal/collectiveaccess) echo "read-rule-matrix" ;;
+    */internal/database/sqlc) echo "policy-plan" ;;
+    */internal/database) echo "policy-db" ;;
+    */internal/collectiveaccess) echo "policy-matrix" ;;
   esac
 }
 

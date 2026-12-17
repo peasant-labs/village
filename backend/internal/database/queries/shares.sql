@@ -46,14 +46,15 @@ WHERE ts.transcript_id = $1;
 -- A collective's list and its aggregates (GetGroupTranscriptStats,
 -- ListGroupModelBreakdown, ListGroupContributors) count only public and shared
 -- transcripts, for every viewer: a private row with an approved share cannot be
--- read through the collective, so it is neither listed nor counted.
--- The list asks the read_transcript row for the viewer, with the viewer's own
--- membership row (none for a signed-out viewer): it lists exactly the rows that
--- viewer can open. A call with no viewer lists only the rows that the
--- alternatives with collective_is_public open. The aggregates take public_grant_only instead, because a
--- viewer who cannot read the page still gets the collective's totals: it is set
--- for a viewer who reads the page only through the public setting, and then
--- they count only the rows a reader with no role can open.
+-- read through the collective, so it is neither listed nor counted. The list
+-- asks the read_transcript row for the viewer, with the viewer's own membership
+-- row (none for a signed-out viewer): it lists exactly the rows that viewer can
+-- open. A call with no viewer lists only the rows that the alternatives with
+-- collective_is_public open. The aggregates take
+-- only_through_collective_is_public instead, because a viewer who cannot read
+-- the page still gets the collective's totals: it is set for a viewer who reads
+-- the page only through the public setting, and then they count only the rows a
+-- reader with no role can open.
 SELECT t.id, t.owner_id, t.local_id, t.title, t.description, t.visibility,
        t.model_provider, t.model_name, t.harness_version, t.session_start, t.session_end,
        t.turn_count, t.token_count, t.blob_key, t.blob_size_bytes, t.schema_version,
@@ -244,7 +245,7 @@ JOIN transcript_shares ts ON t.id = ts.transcript_id
 JOIN groups g ON g.id = ts.group_id
 WHERE ts.group_id = @group_id AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
-  AND (NOT @public_grant_only::boolean
+  AND (NOT @only_through_collective_is_public::boolean
        OR collective_allows_read_transcript(g.data_access, NULL, t.visibility, t.id, g.id));
 
 -- name: ListGroupModelBreakdown :many
@@ -254,7 +255,7 @@ JOIN transcript_shares ts ON t.id = ts.transcript_id
 JOIN groups g ON g.id = ts.group_id
 WHERE ts.group_id = @group_id AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
-  AND (NOT @public_grant_only::boolean
+  AND (NOT @only_through_collective_is_public::boolean
        OR collective_allows_read_transcript(g.data_access, NULL, t.visibility, t.id, g.id))
 GROUP BY t.model_provider
 ORDER BY transcript_count DESC;
@@ -267,7 +268,7 @@ JOIN groups g ON g.id = ts.group_id
 JOIN users u ON t.owner_id = u.id
 WHERE ts.group_id = $1 AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
-  AND (NOT @public_grant_only::boolean
+  AND (NOT @only_through_collective_is_public::boolean
        OR collective_allows_read_transcript(g.data_access, NULL, t.visibility, t.id, g.id))
   -- Listed to the collective's owners and to the person themselves when not
   -- discoverable; a person always sees their own row.

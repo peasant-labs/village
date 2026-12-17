@@ -11,7 +11,7 @@ package handler
 // call in a plan. A read_transcript statement keeps the call of
 // share_opens_to_every_reader; a list_transcript_globally statement does not
 // have it. The SQL statements of the query files have the same test
-// in the generated package (TestReadRuleStatementsInlineTheRule).
+// in the generated package (TestPolicyStatementsInlineTheirRows).
 //
 // Each text is PREPAREd as the code builds it, so a call of a function that
 // does not resolve with the real column types of the statement fails here.
@@ -84,11 +84,11 @@ func goBuiltRuleTexts(t *testing.T, declaration string) map[string]string {
 	}
 }
 
-func TestGoBuiltReadRuleStatementsInlineTheRule(t *testing.T) {
+func TestGoBuiltPolicyStatementsInlineTheirRows(t *testing.T) {
 	fixture := loadTypedAccessFixture(t)
 	databaseURL := os.Getenv("TEST_DATABASE_URL")
 	if databaseURL == "" {
-		t.Skip("set TEST_DATABASE_URL to plan the Go-built read rule statements")
+		t.Skip("set TEST_DATABASE_URL to plan the Go-built statements of the collective access policy")
 	}
 	ctx := context.Background()
 	poolConfig, err := database.PoolConfig(databaseURL)
@@ -135,7 +135,8 @@ func TestGoBuiltReadRuleStatementsInlineTheRule(t *testing.T) {
 		}
 	}
 
-	// Control: a function with a SET clause is never inlined, so its call must show.
+	// Control: a function with a SET clause is never inlined, so its call must
+	// show.
 	if _, err := tx.Exec(ctx, `CREATE FUNCTION pinned_go_plan_probe(read_setting text, member_role text)
 		RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public
 		AS $$ SELECT collective_allows_list_transcript_globally(read_setting, member_role, 'shared') $$`); err != nil {

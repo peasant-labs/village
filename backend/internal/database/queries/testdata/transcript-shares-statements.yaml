@@ -19,7 +19,7 @@
 # facts statement, which reads the consent lookup share_opens_to_every_reader.
 # A statement names a function of the policy if and only if its line has one of
 # the two keys. The plan test in the generated package
-# (TestReadRuleStatementsInlineTheRule) prepares each such statement and checks
+# (TestPolicyStatementsInlineTheirRows) prepares each such statement and checks
 # that the row is inlined into its plan. The key `filter` names a fact that a
 # statement also tests with its own filter before it asks its row (the global
 # lists keep `t.visibility = 'shared'` on that arm); TestStatementFiltersFollowTheirRows

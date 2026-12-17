@@ -315,22 +315,22 @@ func TestPull_AuthorizationEquivalence_RealPostgres(t *testing.T) {
 	t.Logf("final admitted ids: %v", ids)
 }
 
-// TestPull_MemberGrant_RealPostgres drives every case of
-// testdata/pull-member-grant.yaml on a migrated database: the pull list and its
-// count, the collective-filtered list and its count, the batch read by id, the
-// Go canPullTranscript predicate, and the repository list and commits. Each
-// case seeds its own collective, with the stored read setting written by plain
-// SQL so a value outside the set can be seeded, and one approved, shared
+// TestPullTranscriptPolicy_RealPostgres drives every case of
+// testdata/pull-transcript-policy.yaml on a migrated database: the pull list
+// and its count, the collective-filtered list and its count, the batch read by
+// id, the Go canPullTranscript predicate, and the repository list and commits.
+// Each case seeds its own collective, with the stored read setting written by
+// plain SQL so a value outside the set can be seeded, and one approved, shared
 // transcript that another user owns. The viewer also owns one private
 // transcript, which the unfiltered pull list keeps whatever the case. A case
-// with a fault is a mock-only case (a fault cannot be seeded) and is not
-// driven here. A signed-out case runs the Go predicate and the repository
-// routes; the pull statements need a user id, so they are not asked.
-func TestPull_MemberGrant_RealPostgres(t *testing.T) {
+// with a fault is a mock-only case (a fault cannot be seeded) and is not driven
+// here. A signed-out case runs the Go predicate and the repository routes; the
+// pull statements need a user id, so they are not asked.
+func TestPullTranscriptPolicy_RealPostgres(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test in -short mode")
 	}
-	cases := loadPullMemberGrantCases(t)
+	cases := loadPullTranscriptPolicyCases(t)
 	ctx := context.Background()
 
 	pool, err := pgxpool.New(ctx, pullTestDatabaseURL(t))
@@ -353,8 +353,8 @@ func TestPull_MemberGrant_RealPostgres(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			// A block of GitHub ids no other pull test uses.
 			base := int64(7_500_000 + i*10)
-			creator := pullInsertUser(t, ctx, pool, base+1, "grant-creator-"+c.Name)
-			viewer := pullInsertUser(t, ctx, pool, base+2, "grant-viewer-"+c.Name)
+			creator := pullInsertUser(t, ctx, pool, base+1, "policy-creator-"+c.Name)
+			viewer := pullInsertUser(t, ctx, pool, base+2, "policy-viewer-"+c.Name)
 			users := []pgtype.UUID{creator, viewer}
 			defer func() {
 				_, _ = pool.Exec(ctx, "DELETE FROM groups WHERE created_by = ANY($1)", users)
@@ -364,15 +364,15 @@ func TestPull_MemberGrant_RealPostgres(t *testing.T) {
 			var group pgtype.UUID
 			if err := pool.QueryRow(ctx, `
 				INSERT INTO groups (name, created_by, data_access) VALUES ($1, $2, $3) RETURNING id
-			`, "grant-"+c.Name, creator, c.ReadSetting).Scan(&group); err != nil {
+			`, "policy-"+c.Name, creator, c.ReadSetting).Scan(&group); err != nil {
 				t.Fatalf("insert group with read setting %q: %v", c.ReadSetting, err)
 			}
 			if c.Role != nil {
 				pullAddMember(t, ctx, pool, group, viewer, *c.Role)
 			}
-			shared := pullInsertTranscript(t, ctx, pool, creator, "grant-shared-"+c.Name, dbVisibilityShared)
+			shared := pullInsertTranscript(t, ctx, pool, creator, "policy-shared-"+c.Name, dbVisibilityShared)
 			pullShare(t, ctx, pool, shared, group, string(c.shareStatus()))
-			own := pullInsertTranscript(t, ctx, pool, viewer, "grant-own-"+c.Name, dbVisibilityPrivate)
+			own := pullInsertTranscript(t, ctx, pool, viewer, "policy-own-"+c.Name, dbVisibilityPrivate)
 
 			want := map[uuid.UUID]bool{uuid.UUID(own.Bytes): true}
 			wantInCollective := map[uuid.UUID]bool{}
@@ -392,8 +392,8 @@ func TestPull_MemberGrant_RealPostgres(t *testing.T) {
 					}
 				}
 				groupPath := uuid.UUID(group.Bytes).String()
-				list := servePullGrantRepositoryRoute(h, nil, "/groups/"+groupPath+"/repositories")
-				commits := servePullGrantRepositoryRoute(h, nil, "/groups/"+groupPath+"/repositories/acme/repo/commits")
+				list := servePolicyRepositoryRoute(h, nil, "/groups/"+groupPath+"/repositories")
+				commits := servePolicyRepositoryRoute(h, nil, "/groups/"+groupPath+"/repositories/acme/repo/commits")
 				assertRepositoryAnswer(t, c.Repositories, list, commits)
 				return
 			}
@@ -440,7 +440,7 @@ func TestPull_MemberGrant_RealPostgres(t *testing.T) {
 			}
 			assertSameIDs(t, "batch read by id", gotBy, want)
 
-			viewerUser := &AuthUser{ID: uuid.UUID(viewer.Bytes), Username: "grant-viewer-" + c.Name}
+			viewerUser := &AuthUser{ID: uuid.UUID(viewer.Bytes), Username: "policy-viewer-" + c.Name}
 			for _, id := range []pgtype.UUID{shared, own} {
 				tr, err := h.queries.GetTranscriptByID(ctx, id)
 				if err != nil {
@@ -452,16 +452,16 @@ func TestPull_MemberGrant_RealPostgres(t *testing.T) {
 			}
 
 			groupPath := uuid.UUID(group.Bytes).String()
-			list := servePullGrantRepositoryRoute(h, &viewer, "/groups/"+groupPath+"/repositories")
-			commits := servePullGrantRepositoryRoute(h, &viewer, "/groups/"+groupPath+"/repositories/acme/repo/commits")
+			list := servePolicyRepositoryRoute(h, &viewer, "/groups/"+groupPath+"/repositories")
+			commits := servePolicyRepositoryRoute(h, &viewer, "/groups/"+groupPath+"/repositories/acme/repo/commits")
 			assertRepositoryAnswer(t, c.Repositories, list, commits)
 		})
 	}
 }
 
-// servePullGrantRepositoryRoute serves a repository route; viewer is nil for
+// servePolicyRepositoryRoute serves a repository route; viewer is nil for
 // a signed-out caller.
-func servePullGrantRepositoryRoute(h *Handler, viewer *pgtype.UUID, target string) *httptest.ResponseRecorder {
+func servePolicyRepositoryRoute(h *Handler, viewer *pgtype.UUID, target string) *httptest.ResponseRecorder {
 	r := chi.NewRouter()
 	r.Get("/groups/{id}/repositories", h.ListRepositories)
 	r.Get("/groups/{id}/repositories/{owner}/{name}/commits", h.ListRepositoryCommits)

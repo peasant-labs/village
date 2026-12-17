@@ -72,7 +72,7 @@ func (h *Handler) canPullTranscript(ctx context.Context, user *AuthUser, t sqlc.
 		TranscriptID: t.ID,
 	})
 	if err != nil {
-		// Fail closed: a database fault during the grant read refuses the
+		// Fail closed: a database fault during the read of the facts refuses the
 		// transcript, so every pull route answers the 404 of a missing id, and
 		// the fault is logged. The log names no user and no transcript content.
 		slog.Error("pull authorization could not read the collective read facts",

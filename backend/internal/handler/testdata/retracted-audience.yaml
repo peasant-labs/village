@@ -1,7 +1,7 @@
 # Who sees the retracted notice (410) of a shared transcript. Only a person
-# with the member grant in an audience collective sees it, asked with the
-# collective's stored read setting. The public grant of a collective shows it
-# to nobody: each other reader gets the answer of a missing id (404), also when
+# whom the see_retracted_notice row of an audience collective allows sees it,
+# asked with the collective's stored read setting. The public read setting of
+# a collective shows it to nobody: each other reader gets the answer of a missing id (404), also when
 # the audience collective is public now. viewer is signed-out, no-row, or a
 # stored role in the audience collective.
 - {name: retracted-through-a-public-collective-is-404-signed-out, read_setting: public, viewer: signed-out, notice: false}

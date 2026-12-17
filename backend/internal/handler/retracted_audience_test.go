@@ -38,7 +38,7 @@ func (q sharedRetractionQuerier) ListRetractionAudiences(context.Context, pgtype
 	return []pgtype.UUID{q.audience}, nil
 }
 
-func TestRetractedNoticeFollowsTheMemberGrantOfTheAudience(t *testing.T) {
+func TestRetractedNoticeFollowsSeeRetractedNoticeOfTheAudience(t *testing.T) {
 	cases, err := decodeFixtureRows[retractedAudienceCase](retractedAudienceYAML)
 	if err != nil {
 		t.Fatal(err)

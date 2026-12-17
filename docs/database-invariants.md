@@ -1537,11 +1537,12 @@ The audit triggers (migration 026), the share-derivation triggers
   each row, with the viewer's own membership row, so they list only public and
   shared transcripts, for every viewer; pending review, my-shares and
   contributable keep private rows. A viewer who reads a public collective only
-  through its read setting (the page decision's `OnlyThroughPublicSetting()`,
-  package `collectiveaccess`) is listed and counted only the rows they can
-  open: public transcripts and the shares `share_opens_to_every_reader` opens.
-  The stats, models, contributors and attached pull-request count take that
-  decision as their `public_grant_only` parameter and then ask the same rule for
+  because it is public (the page decision's
+  `OnlyThroughCollectiveIsPublic()`, package `collectiveaccess`) is listed and
+  counted only the rows they can open: public transcripts and the shares with
+  the fact `share_has_public_reading_consent`. The stats, models, contributors
+  and attached pull-request count take that decision as their
+  `only_through_collective_is_public` parameter and then ask the same row for
   a reader with no role, so every number equals the rows that viewer is shown;
   a viewer who cannot read the page still gets the collective's totals. Pending
   review requires the current owner role. My-shares stays owner-scoped even
@@ -1721,22 +1722,22 @@ authenticating. Both are custom Postgres parameters read via
   read: it cannot turn a restored public transcript into a shared-only one, and
   it cannot share a transcript made private while it waited without
   `visibility_confirmed`.
-- **Collective membership grants transcript access only after acceptance.**
+- **Collective membership allows a transcript read only after acceptance.**
   A direct shared-transcript read first asks the `read_transcript` row with
   the share facts of `ListTranscriptShareReadFacts` and no membership, then
   with the viewer's roles; the owner and member alternatives need an accepted
   role (`owner`, or `member` or `contributor` under a known read setting; a
   stored read value outside the set admits only an owner). Pending join
-  requests and pending or rejected submissions grant no member access. The
+  requests and pending or rejected submissions hold no member fact. The
   rows of the pull, the repository reads, the global lists and the retracted
   notice have the owner and member alternatives alone.
   The transcript owner keeps access, and collective owners keep the separate
-  review-preview grant for submissions they must decide. That preview arm is
-  not part of any function of migration 059: the single read asks
+  review preview of submissions they must decide. That preview arm is
+  not part of any function of migration 059: the one-transcript read asks
   `ListGroupOwnersForTranscript` after the row refuses, and the page of ids
   and the global lists carry it as their own arm.
-- **A failed read of a fact never grants.** Each read that the rule needs
-  answers a fault without granting: a fault on the viewer's membership read of
+- **A failed read of a fact never allows.** Each read that the policy needs
+  answers a fault without allowing: a fault on the viewer's membership read of
   the collective page answers as no row (200, `can_read` false, the totals of
   the collective served, no row listed, and the fault logged); a fault while
   the pull decides answers the 404 of a missing id and is logged; a fault on
@@ -1744,18 +1745,19 @@ authenticating. Both are custom Postgres parameters read via
   (a missing row answers 403); a fault in the prompt check is returned to its
   caller, which stops the attach or, for a repost, treats the audience as
   moved. For one transcript, a fault on the share facts, or on the viewer's
-  roles when the row did not already open it with no membership, answers 500 on the
+  roles when the row did not already open it with no membership, answers 500
+  on the
   metadata read (`GET /transcripts/{id}`) and on its collectives route, so a
   fault is not shown as "not found" there
   (`TestAssociationReadErrorsAreNotEmptySnapshots`). The other one-transcript
   routes (content, segments, window, header, and the rest) read through
   `canViewTranscript`, which answers that fault with the 404 of a missing id;
-  they fail closed. When the row opens the transcript with no membership the roles are
-  not read, so a fault there does not change the answer
+  they fail closed. When the row opens the transcript with no membership the
+  roles are not read, so a fault there does not change the answer
   (`TestTranscriptReadThroughAConsentedShareNeedsNoMembershipRead`).
 - **A public collective opens a transcript only with its contributor's consent
-  (migration 058).** An approved share of a `shared` transcript grants every
-  reader, signed in or not, only when its contributor submitted it while the
+  (migration 058).** An approved share of a `shared` transcript opens to a
+  reader with no role, signed in or not, only when its contributor submitted it while the
   collective's `data_access` was already `public`, and only while it still is.
   The submit surfaces tell a contributor that anyone can read what they share to
   a public collective, so the submission is the consent; an owner's approval of
@@ -1763,16 +1765,17 @@ authenticating. Both are custom Postgres parameters read via
   that switches to `public` opens nothing submitted before the switch, and an
   approval that existed when migration 058 ran stays closed to non-members,
   including in collectives that were already `public` then. Switching back to
-  `members_only` or `contributors` closes the grant; switching to `public` again
+  `members_only` or `contributors` closes it; switching to `public` again
   reopens only consented submissions. Pending, rejected and withdrawn shares
-  grant nothing. `share_opens_to_every_reader(transcript, collective)` is the
-  one statement of the grant: the pair's latest attempt is `approved` with
+  allow nothing. `share_opens_to_every_reader(transcript, collective)` of 058
+  (its name is shipped) is the one statement of the fact
+  `share_has_public_reading_consent`: the pair's latest attempt is `approved` with
   `submitted_while_public`, and the collective is `public` now. Two places name
-  that function: `collective_allows_read_transcript` of migration 059, which every list,
-  count, the batched `ListReadableTranscriptIDs` and the paged-read census
-  call, and `ListTranscriptShareReadFacts`, whose facts the single read policy
-  and the prompt check's `readableBeyondItsAuthor` decide from in Go. The rule
-  is the alternative `collective_is_public + transcript_is_shared +
+  that function: `collective_allows_read_transcript` of migration 059, which
+  every list, count, the batched `ListReadableTranscriptIDs` and the
+  paged-read census call, and `ListTranscriptShareReadFacts`, whose facts the
+  one-transcript read and the prompt check's `readableBeyondItsAuthor` decide
+  from in Go. The consent is the alternative `collective_is_public + transcript_is_shared +
   share_has_public_reading_consent` of the read_transcript row (the policy
   table below), and this document does not restate it cell by cell: the
   matrix `backend/internal/collectiveaccess/testdata/collective-read-matrix.yaml`
@@ -1781,15 +1784,16 @@ authenticating. Both are custom Postgres parameters read via
   `backend/internal/database/queries/testdata/transcript-shares-statements.yaml`
   and `rule_statements` of `backend/internal/handler/testdata/typed-access-files.yaml`
   name every statement that asks the policy; their checks hold that closed set,
-  and `TestReadRuleStatementsInlineTheRule` and
-  `TestGoBuiltReadRuleStatementsInlineTheRule` hold that each plan inlines the
-  row. A retracted transcript's submissions leave with it, so the public
-  grant opens nothing of it: every reader without the member grant of an
-  audience collective gets the 404 of a missing id, signed in or not, also when
-  that collective is public, and a reader with the member grant gets the
-  retracted notice (410). The pull policy excludes this grant.
+  and `TestPolicyStatementsInlineTheirRows` and
+  `TestGoBuiltPolicyStatementsInlineTheirRows` hold that each plan inlines the
+  row. A retracted transcript's submissions leave with it: every reader that
+  the `see_retracted_notice` row of an audience collective does not allow
+  gets the 404 of a missing id, signed in or not, also when that collective
+  is public, and a reader it allows gets the retracted notice (410).
+  `pull_transcript` has no alternative with `collective_is_public`.
 - **What one collective allows: actions, facts and one policy table.** Package
-  `collectiveaccess` decides what a subject gets through one collective. An
+  `collectiveaccess`, the collective access policy, decides what a subject
+  gets through one collective. An
   ACTION names an operation (`view_collective_page`, `read_transcript`,
   `pull_transcript`, `list_transcript_globally`, `read_repositories`,
   `see_retracted_notice`); a FACT is a named predicate over one attribute,
@@ -1823,8 +1827,7 @@ authenticating. Both are custom Postgres parameters read via
 
   **Scope.** The table decides what a transcript gets through one approved
   share to one collective. Three other rules also open a transcript; they are
-  outside the table, and the follow-up "the whole transcript decision in the
-  policy table" moves them in:
+  outside the table:
 
   | rule outside the table | where it is written | test that holds it |
   |---|---|---|
@@ -1837,10 +1840,15 @@ authenticating. Both are custom Postgres parameters read via
   `ListCollectivesByGitHubOrg`); `ListSubmittedCollectiveOwnersForTranscript`,
   `ListProjectCollectiveRollup` and `ListTranscriptCollectivesForViewer`; the
   `viewer_is_member` of the pull-request statements; the pending-review route.
-  A statement's own filter on a fact of the table (`t.visibility = 'shared'`
-  in the join of the pull statements and before `EXISTS` in the global lists;
+  A statement's own filter on a fact of the table can only narrow: the row
+  function holds the policy. The pull statements have no such filter. The
+  global lists keep `t.visibility = 'shared'` before the `EXISTS` that asks
+  their row, because it spares a sub-select per row; the manifest key
+  `filter` names it, and `TestStatementFiltersFollowTheirRows` (and
+  `TestGoBuiltStatementFiltersFollowTheirRows` for the Go-built list) fail if
+  the row gains an alternative that does not need the fact.
   `t.visibility IN ('public', 'shared')` in the collective's list and
-  aggregates) can only narrow: the row function holds the rule.
+  aggregates narrows the same way.
 - **Transcript association disclosure is separate from content access.** A
   non-owner's detail response filters both `shares` and `enriched_shares` through
   `ListTranscriptCollectivesForViewer`, exactly the accepted association set the

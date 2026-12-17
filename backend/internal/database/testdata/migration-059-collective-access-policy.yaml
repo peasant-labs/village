@@ -1,5 +1,5 @@
 # The expected answers of the lifecycle case of migration 059
-# (TestMigration059CollectiveReadRuleLifecycle). One public collective holds
+# (TestMigration059CollectiveAccessPolicyLifecycle). One public collective holds
 # three approved shares of three shared transcripts. The seed, in Go, gets the
 # consent of each share from the order of its statements; it never writes the
 # consent column of migration 058.

@@ -23,7 +23,7 @@ import (
 // Guards for the functions of the collective policy (migration 059): seven
 // facts, three row functions and the wrapper that reads the consent record.
 // The comparison of each with the Go policy lives in
-// internal/collectiveaccess (sql_rule_integration_test.go), next to the shared
+// internal/collectiveaccess (sql_policy_integration_test.go), next to the shared
 // fixtures.
 
 const (
@@ -32,13 +32,13 @@ const (
 )
 
 const (
-	collectiveReadRuleUpFile   = "migrations/059_collective_read_rule.up.sql"
-	collectiveReadRuleDownFile = "migrations/059_collective_read_rule.down.sql"
+	collectiveAccessPolicyUpFile   = "migrations/059_collective_access_policy.up.sql"
+	collectiveAccessPolicyDownFile = "migrations/059_collective_access_policy.down.sql"
 )
 
-// collectiveReadRuleFunctions is each function of migration 059, by its
+// collectiveAccessPolicyFunctions is each function of migration 059, by its
 // catalog signature.
-var collectiveReadRuleFunctions = []string{
+var collectiveAccessPolicyFunctions = []string{
 	"public.subject_owns_collective(text)",
 	"public.subject_is_member(text)",
 	"public.collective_read_setting_is_known(text)",
@@ -52,21 +52,21 @@ var collectiveReadRuleFunctions = []string{
 	"public.collective_allows_read_transcript(text, text, text, uuid, uuid)",
 }
 
-// collectiveReadRuleFunctionNames is the name of each function of migration
+// collectiveAccessPolicyFunctionNames is the name of each function of migration
 // 059, as a plan shows a call of it.
-func collectiveReadRuleFunctionNames() []string {
+func collectiveAccessPolicyFunctionNames() []string {
 	var names []string
-	for _, signature := range collectiveReadRuleFunctions {
+	for _, signature := range collectiveAccessPolicyFunctions {
 		name := strings.TrimPrefix(signature, "public.")
 		names = append(names, name[:strings.Index(name, "(")])
 	}
 	return names
 }
 
-//go:embed testdata/migration-059-collective-read-rule.yaml
+//go:embed testdata/migration-059-collective-access-policy.yaml
 var migration059YAML []byte
 
-const migration059File = "testdata/migration-059-collective-read-rule.yaml"
+const migration059File = "testdata/migration-059-collective-access-policy.yaml"
 
 var requiredMigration059Pairs = []string{"consented", "submitted-before-switch", "before-consent-record"}
 
@@ -76,10 +76,10 @@ type migration059Pair struct {
 	Member bool   `yaml:"member"`
 }
 
-//go:embed testdata/collective-read-rule-inlining.yaml
+//go:embed testdata/collective-access-policy-inlining.yaml
 var inliningPredicatesYAML []byte
 
-const inliningPredicatesFile = "testdata/collective-read-rule-inlining.yaml"
+const inliningPredicatesFile = "testdata/collective-access-policy-inlining.yaml"
 
 var requiredInliningPredicates = []string{"read-transcript-with-a-fact", "read-transcript-from-the-consent-record", "pull-transcript", "list-transcript-globally"}
 
@@ -135,29 +135,29 @@ func loadMigration059Pairs(t *testing.T) []migration059Pair {
 	return doc.Pairs
 }
 
-// readRuleSeed writes rows through plain SQL, with the triggers on, so each
+// policySeed writes rows through plain SQL, with the triggers on, so each
 // share gets its consent from the read setting at the moment of its insert.
-type readRuleSeed struct {
+type policySeed struct {
 	t     *testing.T
 	ctx   context.Context
 	pool  *pgxpool.Pool
 	owner string
 }
 
-func newReadRuleSeed(t *testing.T, pool *pgxpool.Pool) *readRuleSeed {
+func newPolicySeed(t *testing.T, pool *pgxpool.Pool) *policySeed {
 	t.Helper()
 	ctx := context.Background()
 	seed := time.Now().UnixNano()
 	var owner string
 	if err := pool.QueryRow(ctx,
 		`INSERT INTO users (github_id, github_username, provider_user_id) VALUES ($1,$2,$3) RETURNING id::text`,
-		seed, fmt.Sprintf("read-rule-owner-%d", seed), fmt.Sprint(seed)).Scan(&owner); err != nil {
+		seed, fmt.Sprintf("policy-owner-%d", seed), fmt.Sprint(seed)).Scan(&owner); err != nil {
 		t.Fatalf("seed the transcript owner: %v", err)
 	}
-	return &readRuleSeed{t: t, ctx: ctx, pool: pool, owner: owner}
+	return &policySeed{t: t, ctx: ctx, pool: pool, owner: owner}
 }
 
-func (s *readRuleSeed) transcript(localID string) string {
+func (s *policySeed) transcript(localID string) string {
 	s.t.Helper()
 	tx, err := s.pool.Begin(s.ctx)
 	if err != nil {
@@ -180,7 +180,7 @@ func (s *readRuleSeed) transcript(localID string) string {
 	return id
 }
 
-func (s *readRuleSeed) collective(name, dataAccess string) string {
+func (s *policySeed) collective(name, dataAccess string) string {
 	s.t.Helper()
 	var id string
 	if err := s.pool.QueryRow(s.ctx, `INSERT INTO groups (name, created_by, data_access) VALUES ($1,$2,$3) RETURNING id::text`,
@@ -190,7 +190,7 @@ func (s *readRuleSeed) collective(name, dataAccess string) string {
 	return id
 }
 
-func (s *readRuleSeed) setReadSetting(group, dataAccess string) {
+func (s *policySeed) setReadSetting(group, dataAccess string) {
 	s.t.Helper()
 	if _, err := s.pool.Exec(s.ctx, `UPDATE groups SET data_access=$2 WHERE id=$1`, group, dataAccess); err != nil {
 		s.t.Fatalf("set the read setting of %s to %s: %v", group, dataAccess, err)
@@ -199,7 +199,7 @@ func (s *readRuleSeed) setReadSetting(group, dataAccess string) {
 
 // submit inserts the next attempt of the pair. It never names the consent
 // column: the trigger of migration 058 decides it.
-func (s *readRuleSeed) submit(transcript, group, status string) {
+func (s *policySeed) submit(transcript, group, status string) {
 	s.t.Helper()
 	if _, err := s.pool.Exec(s.ctx, `
 		INSERT INTO transcript_share_attempts (transcript_id, group_id, event_num, status)
@@ -212,7 +212,7 @@ func (s *readRuleSeed) submit(transcript, group, status string) {
 // submitBeforeConsentRecord inserts an approved attempt with the trigger of
 // migration 058 off, in one transaction, as a row from before 058: the column
 // takes its default.
-func (s *readRuleSeed) submitBeforeConsentRecord(transcript, group string) {
+func (s *policySeed) submitBeforeConsentRecord(transcript, group string) {
 	s.t.Helper()
 	tx, err := s.pool.Begin(s.ctx)
 	if err != nil {
@@ -238,12 +238,12 @@ func (s *readRuleSeed) submitBeforeConsentRecord(transcript, group string) {
 // collective that ends public.
 func seedLifecyclePairs(t *testing.T, pool *pgxpool.Pool) (group string, transcripts map[string]string) {
 	t.Helper()
-	s := newReadRuleSeed(t, pool)
-	group = s.collective("read-rule-lifecycle", "members_only")
+	s := newPolicySeed(t, pool)
+	group = s.collective("policy-lifecycle", "members_only")
 	transcripts = map[string]string{
-		"submitted-before-switch": s.transcript("read-rule-before-switch"),
-		"consented":               s.transcript("read-rule-consented"),
-		"before-consent-record":   s.transcript("read-rule-before-record"),
+		"submitted-before-switch": s.transcript("policy-before-switch"),
+		"consented":               s.transcript("policy-consented"),
+		"before-consent-record":   s.transcript("policy-before-record"),
 	}
 	s.submit(transcripts["submitted-before-switch"], group, "approved")
 	s.setReadSetting(group, "public")
@@ -252,7 +252,7 @@ func seedLifecyclePairs(t *testing.T, pool *pgxpool.Pool) (group string, transcr
 	return group, transcripts
 }
 
-func readRuleFunctionExists(t *testing.T, pool *pgxpool.Pool, signature string) bool {
+func policyFunctionExists(t *testing.T, pool *pgxpool.Pool, signature string) bool {
 	t.Helper()
 	var exists bool
 	if err := pool.QueryRow(context.Background(),
@@ -262,9 +262,9 @@ func readRuleFunctionExists(t *testing.T, pool *pgxpool.Pool, signature string) 
 	return exists
 }
 
-func requireReadRuleFunctionsReturnBoolean(t *testing.T, pool *pgxpool.Pool, step string) {
+func requirePolicyFunctionsReturnBoolean(t *testing.T, pool *pgxpool.Pool, step string) {
 	t.Helper()
-	for _, signature := range collectiveReadRuleFunctions {
+	for _, signature := range collectiveAccessPolicyFunctions {
 		var returnsBoolean bool
 		err := pool.QueryRow(context.Background(),
 			`SELECT p.prorettype = 'pg_catalog.bool'::pg_catalog.regtype FROM pg_catalog.pg_proc p WHERE p.oid = $1::pg_catalog.regprocedure`,
@@ -346,11 +346,11 @@ func execMigrationFile(t *testing.T, pool *pgxpool.Pool, file string) {
 	}
 }
 
-// TestMigration059CollectiveReadRuleLifecycle migrates to 058 and seeds three
+// TestMigration059CollectiveAccessPolicyLifecycle migrates to 058 and seeds three
 // shares, one in each consent state; applies 059; reverses it; and applies it
 // again. It compares the catalog with itself across the steps and holds no
 // copy of the text of migration 058.
-func TestMigration059CollectiveReadRuleLifecycle(t *testing.T) {
+func TestMigration059CollectiveAccessPolicyLifecycle(t *testing.T) {
 	pairs := loadMigration059Pairs(t)
 	pool := newMigrationScratchDatabase(t)
 
@@ -361,13 +361,13 @@ func TestMigration059CollectiveReadRuleLifecycle(t *testing.T) {
 
 	// 2. Up to 059.
 	migrateTestDatabaseThrough(t, pool, migrationBoundary059)
-	requireReadRuleFunctionsReturnBoolean(t, pool, "after the up step")
+	requirePolicyFunctionsReturnBoolean(t, pool, "after the up step")
 	checkLifecycleAnswers(t, pool, "after the up step", group, transcripts, pairs)
 
 	// 3. Down to 058.
-	execMigrationFile(t, pool, collectiveReadRuleDownFile)
-	for _, signature := range collectiveReadRuleFunctions {
-		if readRuleFunctionExists(t, pool, signature) {
+	execMigrationFile(t, pool, collectiveAccessPolicyDownFile)
+	for _, signature := range collectiveAccessPolicyFunctions {
+		if policyFunctionExists(t, pool, signature) {
 			t.Fatalf("after the down step %s still exists", signature)
 		}
 	}
@@ -393,8 +393,8 @@ func TestMigration059CollectiveReadRuleLifecycle(t *testing.T) {
 	}
 
 	// 4. Up to 059 again.
-	execMigrationFile(t, pool, collectiveReadRuleUpFile)
-	requireReadRuleFunctionsReturnBoolean(t, pool, "after the second up step")
+	execMigrationFile(t, pool, collectiveAccessPolicyUpFile)
+	requirePolicyFunctionsReturnBoolean(t, pool, "after the second up step")
 	checkLifecycleAnswers(t, pool, "after the second up step", group, transcripts, pairs)
 }
 
@@ -407,9 +407,9 @@ func TestReadTranscriptTakesTheConsentFromTheRecord(t *testing.T) {
 	ctx := context.Background()
 	pool := newMigrationScratchDatabase(t)
 	mustRunMigrations(t, pool)
-	s := newReadRuleSeed(t, pool)
+	s := newPolicySeed(t, pool)
 
-	group := s.collective("read-rule-consent-states", "members_only")
+	group := s.collective("policy-consent-states", "members_only")
 	pairs := map[string]string{}
 	pairs["submitted-before-switch"] = s.transcript("states-before-switch")
 	s.submit(pairs["submitted-before-switch"], group, "approved")
@@ -454,13 +454,13 @@ func TestReadTranscriptTakesTheConsentFromTheRecord(t *testing.T) {
 	}
 }
 
-// TestCollectiveReadRuleIsInlined fails when the plan of a query shows a call
+// TestCollectiveAccessPolicyIsInlined fails when the plan of a query shows a call
 // of one of the functions of migration 059: it is then opaque to the planner.
 // Each row function calls fact functions, so the plan proves that the nested
 // calls inline too. The usual cause is a SET clause, or a volatility or strictness
 // change. A probe function with a SET clause, made and dropped in one
 // transaction that rolls back, proves that the check can fail.
-func TestCollectiveReadRuleIsInlined(t *testing.T) {
+func TestCollectiveAccessPolicyIsInlined(t *testing.T) {
 	ctx := context.Background()
 	pool := newMigrationScratchDatabase(t)
 	mustRunMigrations(t, pool)
@@ -488,7 +488,7 @@ func TestCollectiveReadRuleIsInlined(t *testing.T) {
 	for _, c := range loadInliningPredicates(t) {
 		got := plan(c.Predicate)
 		t.Logf("plan of %s:\n%s", c.Name, got)
-		for _, name := range collectiveReadRuleFunctionNames() {
+		for _, name := range collectiveAccessPolicyFunctionNames() {
 			if fn := name + "("; strings.Contains(got, fn) {
 				t.Fatalf("the plan of %s calls %s instead of inlining it; remove any SET clause and keep the functions of migration 059 LANGUAGE sql, not STRICT, with schema-qualified operators:\n%s", c.Predicate, fn, got)
 			}
@@ -498,12 +498,12 @@ func TestCollectiveReadRuleIsInlined(t *testing.T) {
 		}
 	}
 
-	if _, err := tx.Exec(ctx, `CREATE FUNCTION pinned_read_rule_probe(read_setting text, member_role text, visibility text)
+	if _, err := tx.Exec(ctx, `CREATE FUNCTION pinned_policy_probe(read_setting text, member_role text, visibility text)
 		RETURNS boolean LANGUAGE sql IMMUTABLE PARALLEL SAFE SET search_path = pg_catalog, public
 		AS $$ SELECT collective_allows_read_transcript_from_facts(read_setting, member_role, visibility, true) $$`); err != nil {
 		t.Fatalf("create the pinned probe function: %v", err)
 	}
-	if pinned := plan("pinned_read_rule_probe(g.data_access, gm.role, t.visibility)"); !strings.Contains(pinned, "pinned_read_rule_probe(") {
+	if pinned := plan("pinned_policy_probe(g.data_access, gm.role, t.visibility)"); !strings.Contains(pinned, "pinned_policy_probe(") {
 		t.Fatalf("the plan inlined a function with a SET clause, so this guard cannot detect a pinned function:\n%s", pinned)
 	}
 }

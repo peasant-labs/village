@@ -77,8 +77,8 @@ WHERE ts.group_id = $1 AND ts.status = 'approved'
 `
 
 type GetGroupTranscriptStatsParams struct {
-	GroupID         pgtype.UUID `db:"group_id" json:"group_id"`
-	PublicGrantOnly bool        `db:"public_grant_only" json:"public_grant_only"`
+	GroupID                       pgtype.UUID `db:"group_id" json:"group_id"`
+	OnlyThroughCollectiveIsPublic bool        `db:"only_through_collective_is_public" json:"only_through_collective_is_public"`
 }
 
 type GetGroupTranscriptStatsRow struct {
@@ -93,7 +93,7 @@ type GetGroupTranscriptStatsRow struct {
 // the stored turn_count), as GetOwnerTranscriptTotals sums them. The column is
 // never negative, so a negative stored turn_count counts as zero.
 func (q *Queries) GetGroupTranscriptStats(ctx context.Context, arg GetGroupTranscriptStatsParams) (GetGroupTranscriptStatsRow, error) {
-	row := q.db.QueryRow(ctx, getGroupTranscriptStats, arg.GroupID, arg.PublicGrantOnly)
+	row := q.db.QueryRow(ctx, getGroupTranscriptStats, arg.GroupID, arg.OnlyThroughCollectiveIsPublic)
 	var i GetGroupTranscriptStatsRow
 	err := row.Scan(
 		&i.TotalTranscripts,
@@ -157,10 +157,10 @@ ORDER BY transcript_count DESC
 `
 
 type ListGroupContributorsParams struct {
-	GroupID         pgtype.UUID `db:"group_id" json:"group_id"`
-	PublicGrantOnly bool        `db:"public_grant_only" json:"public_grant_only"`
-	ViewerIsOwner   bool        `db:"viewer_is_owner" json:"viewer_is_owner"`
-	ViewerID        pgtype.UUID `db:"viewer_id" json:"viewer_id"`
+	GroupID                       pgtype.UUID `db:"group_id" json:"group_id"`
+	OnlyThroughCollectiveIsPublic bool        `db:"only_through_collective_is_public" json:"only_through_collective_is_public"`
+	ViewerIsOwner                 bool        `db:"viewer_is_owner" json:"viewer_is_owner"`
+	ViewerID                      pgtype.UUID `db:"viewer_id" json:"viewer_id"`
 }
 
 type ListGroupContributorsRow struct {
@@ -173,7 +173,7 @@ type ListGroupContributorsRow struct {
 func (q *Queries) ListGroupContributors(ctx context.Context, arg ListGroupContributorsParams) ([]ListGroupContributorsRow, error) {
 	rows, err := q.db.Query(ctx, listGroupContributors,
 		arg.GroupID,
-		arg.PublicGrantOnly,
+		arg.OnlyThroughCollectiveIsPublic,
 		arg.ViewerIsOwner,
 		arg.ViewerID,
 	)
@@ -214,8 +214,8 @@ ORDER BY transcript_count DESC
 `
 
 type ListGroupModelBreakdownParams struct {
-	GroupID         pgtype.UUID `db:"group_id" json:"group_id"`
-	PublicGrantOnly bool        `db:"public_grant_only" json:"public_grant_only"`
+	GroupID                       pgtype.UUID `db:"group_id" json:"group_id"`
+	OnlyThroughCollectiveIsPublic bool        `db:"only_through_collective_is_public" json:"only_through_collective_is_public"`
 }
 
 type ListGroupModelBreakdownRow struct {
@@ -224,7 +224,7 @@ type ListGroupModelBreakdownRow struct {
 }
 
 func (q *Queries) ListGroupModelBreakdown(ctx context.Context, arg ListGroupModelBreakdownParams) ([]ListGroupModelBreakdownRow, error) {
-	rows, err := q.db.Query(ctx, listGroupModelBreakdown, arg.GroupID, arg.PublicGrantOnly)
+	rows, err := q.db.Query(ctx, listGroupModelBreakdown, arg.GroupID, arg.OnlyThroughCollectiveIsPublic)
 	if err != nil {
 		return nil, err
 	}
@@ -411,7 +411,7 @@ type ListGroupTranscriptsRow struct {
 // The list asks the read_transcript row for the viewer, with the viewer's own
 // membership row (none for a signed-out viewer): it lists exactly the rows that
 // viewer can open. A call with no viewer lists only the rows that the
-// alternatives with collective_is_public open. The aggregates take public_grant_only instead, because a
+// alternatives with collective_is_public open. The aggregates take only_through_collective_is_public instead, because a
 // viewer who cannot read the page still gets the collective's totals: it is set
 // for a viewer who reads the page only through the public setting, and then
 // they count only the rows a reader with no role can open.

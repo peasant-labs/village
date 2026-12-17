@@ -121,15 +121,15 @@ func TestEveryDecisionHasAnAnswer(t *testing.T) {
 	}
 }
 
-// TestOnlyThroughPublicSettingIsExact asks the flag of the page decision for
+// TestOnlyThroughCollectiveIsPublicIsExact asks the flag of the page decision for
 // every cell: it is true only when the page is allowed through the
 // alternative collective_is_public alone.
-func TestOnlyThroughPublicSettingIsExact(t *testing.T) {
+func TestOnlyThroughCollectiveIsPublicIsExact(t *testing.T) {
 	for _, c := range loadReadMatrix(t).Cells {
 		d := Allows(ViewCollectivePage(subjectOf(c.SignedIn, c.Role), collectiveOf(c.ReadSetting)))
 		want := c.ViewCollectivePage.Allowed && slices.Equal([]Fact(c.ViewCollectivePage.Through), []Fact{FactCollectiveIsPublic})
-		if got := d.OnlyThroughPublicSetting(); got != want {
-			t.Errorf("cell %q: OnlyThroughPublicSetting = %v for decision %+v, want %v", c.Name, got, d, want)
+		if got := d.OnlyThroughCollectiveIsPublic(); got != want {
+			t.Errorf("cell %q: OnlyThroughCollectiveIsPublic = %v for decision %+v, want %v", c.Name, got, d, want)
 		}
 	}
 }
@@ -254,8 +254,8 @@ func TestEveryActionHasOneRow(t *testing.T) {
 	}
 }
 
-// TestRuleOfReturnsACopy changes the row that rowOf returned and asks again.
-func TestRuleOfReturnsACopy(t *testing.T) {
+// TestRowOfReturnsACopy changes the row that rowOf returned and asks again.
+func TestRowOfReturnsACopy(t *testing.T) {
 	r, ok := rowOf(ActionPullTranscript)
 	if !ok {
 		t.Fatal("rowOf has no row for pull_transcript")

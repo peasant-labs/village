@@ -26,7 +26,7 @@ cases:
   - name: read-retracted-shared-members-only-anonymous-404
   # In the same public collective, with a consented share: a signed-in user
   # with no row and a join request also get the 404 of a missing id, because
-  # the retracted notice follows the member grant of the audience, and a
+  # the retracted notice follows the see_retracted_notice row of the audience, and a
   # member gets the notice.
   - name: read-retracted-shared-public-collective-no-row-404
   - name: read-retracted-shared-public-collective-join-request-404

@@ -1070,8 +1070,8 @@ fact alone in Go and in SQL. Change a row in the matrix first.
   `pull_transcript`, `list_transcript_globally`) and the key `facts_for` of
   `database/queries/testdata/transcript-shares-statements.yaml`, and
   `rule_statements` of `handler/testdata/typed-access-files.yaml` (for SQL built
-  in Go), list them. `TestReadRuleStatementsAreDeclared` and
-  `TestReadRuleStatementsBuiltInGo` fail when a statement names a function of
+  in Go), list them. `TestPolicyStatementsAreDeclared` and
+  `TestPolicyStatementsBuiltInGo` fail when a statement names a function of
   the policy without a line, names a fact function, or when any other place
   names `share_opens_to_every_reader`.
 - **Each handler file asks its one action.** `TestEachHandlerFileAsksItsOneAction`
@@ -1079,8 +1079,8 @@ fact alone in Go and in SQL. Change a row in the matrix first.
   package `collectiveaccess` that `action_files` of
   `handler/testdata/typed-access-files.yaml` names for it. Equal rows give equal
   answers today, so only this guard sees a wrong constructor at a call site.
-- **The row is inlined.** `TestReadRuleStatementsInlineTheRule` (generated
-  package) and `TestGoBuiltReadRuleStatementsInlineTheRule` (handler) prepare
+- **The row is inlined.** `TestPolicyStatementsInlineTheirRows` (generated
+  package) and `TestGoBuiltPolicyStatementsInlineTheirRows` (handler) prepare
   each listed statement on a migrated database and read its generic plan: no
   call of a function of 059 (row or fact) may show, a `read_transcript` or
   `facts_for` statement shows the call of `share_opens_to_every_reader`, and a
@@ -1096,7 +1096,7 @@ fact alone in Go and in SQL. Change a row in the matrix first.
   `handler/testdata/typed-access-files.yaml` lists a file it skips, with the
   reason. `rule_samples` and `samples` prove that each check can fail.
 - **The gate requires these tests by name.** The `access` group of
-  `scripts/gate-required-tests.yaml` (handler package) and the `rule-plan`
+  `scripts/gate-required-tests.yaml` (handler package) and the `policy-plan`
   group (generated package) fail the integration gate when one of them did not
   run and pass, so a renamed or deleted access test cannot drop out silently.
 

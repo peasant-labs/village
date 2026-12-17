@@ -60,16 +60,16 @@ func newMigratedScratchDatabase(t *testing.T) *pgxpool.Pool {
 	adminCfg.ConnConfig.Database = "postgres"
 	admin, err := pgxpool.NewWithConfig(ctx, adminCfg)
 	if err != nil {
-		t.Skipf("real PostgreSQL unavailable for the read-rule proof: %v", err)
+		t.Skipf("real PostgreSQL unavailable for the policy proof: %v", err)
 	}
 	if err := admin.Ping(ctx); err != nil {
 		admin.Close()
-		t.Skipf("real PostgreSQL unavailable for the read-rule proof; preflight TEST_DATABASE_URL before trusting this skip: %v", err)
+		t.Skipf("real PostgreSQL unavailable for the policy proof; preflight TEST_DATABASE_URL before trusting this skip: %v", err)
 	}
-	name := "village_read_rule_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	name := "village_policy_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	if _, err := admin.Exec(ctx, "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
 		admin.Close()
-		t.Fatalf("create an isolated database for the read-rule proof (the TEST_DATABASE_URL user needs CREATEDB): %v", err)
+		t.Fatalf("create an isolated database for the policy proof (the TEST_DATABASE_URL user needs CREATEDB): %v", err)
 	}
 	t.Cleanup(func() {
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -81,7 +81,7 @@ func newMigratedScratchDatabase(t *testing.T) *pgxpool.Pool {
 	cfg.ConnConfig.Database = name
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
-		t.Fatalf("open the read-rule proof database %s: %v", name, err)
+		t.Fatalf("open the policy proof database %s: %v", name, err)
 	}
 	t.Cleanup(pool.Close)
 	if err := database.RunMigrations(pool); err != nil {
@@ -145,8 +145,8 @@ func sqlFact(t *testing.T, pool *pgxpool.Pool, f Fact, role *string, readSetting
 
 // The drivers here cast each argument to text. The proof for the column types
 // of the production statements (varchar columns, untyped parameters) is the
-// plan tests, which PREPARE each real statement: TestReadRuleStatementsInlineTheRule
-// and TestGoBuiltReadRuleStatementsInlineTheRule.
+// plan tests, which PREPARE each real statement: TestPolicyStatementsInlineTheirRows
+// and TestGoBuiltPolicyStatementsInlineTheirRows.
 
 // sqlRow asks PostgreSQL for the row function of one action. consent is read
 // only for read_transcript; nil passes NULL.
@@ -233,14 +233,14 @@ func TestTranscriptMatrixSQLAgreesWithFixture(t *testing.T) {
 	}
 }
 
-// TestSQLRuleAgreesWithAllowsOverTheContractSets loops over every read value
+// TestSQLPolicyAgreesWithAllowsOverTheContractSets loops over every read value
 // x every role of the contract, plus a NULL role and one value outside each
 // set, x every visibility and one outside the set, x both consent values. It
 // compares each SQL fact function with its Go fact and each SQL row function
 // with Allows. It holds no expected values of its own: a value added to the
 // contract fails here until the SQL literal sets and the Go facts handle it
 // the same way.
-func TestSQLRuleAgreesWithAllowsOverTheContractSets(t *testing.T) {
+func TestSQLPolicyAgreesWithAllowsOverTheContractSets(t *testing.T) {
 	pool := newMigratedScratchDatabase(t)
 	reads := []string{strayReadSetting}
 	for _, r := range schema.AllVillageCollectiveDataAccessPolicies {

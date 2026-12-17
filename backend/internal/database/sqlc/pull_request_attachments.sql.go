@@ -289,9 +289,9 @@ ORDER BY a.id, pt.transcript_id
 `
 
 type ListAttachedPullRequestCandidatesByGroupParams struct {
-	ViewerID        pgtype.UUID `db:"viewer_id" json:"viewer_id"`
-	GroupID         pgtype.UUID `db:"group_id" json:"group_id"`
-	PublicGrantOnly bool        `db:"public_grant_only" json:"public_grant_only"`
+	ViewerID                      pgtype.UUID `db:"viewer_id" json:"viewer_id"`
+	GroupID                       pgtype.UUID `db:"group_id" json:"group_id"`
+	OnlyThroughCollectiveIsPublic bool        `db:"only_through_collective_is_public" json:"only_through_collective_is_public"`
 }
 
 type ListAttachedPullRequestCandidatesByGroupRow struct {
@@ -309,10 +309,10 @@ type ListAttachedPullRequestCandidatesByGroupRow struct {
 // The attached pull requests bound to a transcript a collective counts: the
 // transcripts with an approved share to it, which is the set
 // GetGroupTranscriptStats totals: approved shares of public and shared
-// transcripts only, and for public_grant_only only the rows the read_transcript
+// transcripts only, and for only_through_collective_is_public only the rows the read_transcript
 // row opens to a reader with no role.
 func (q *Queries) ListAttachedPullRequestCandidatesByGroup(ctx context.Context, arg ListAttachedPullRequestCandidatesByGroupParams) ([]ListAttachedPullRequestCandidatesByGroupRow, error) {
-	rows, err := q.db.Query(ctx, listAttachedPullRequestCandidatesByGroup, arg.ViewerID, arg.GroupID, arg.PublicGrantOnly)
+	rows, err := q.db.Query(ctx, listAttachedPullRequestCandidatesByGroup, arg.ViewerID, arg.GroupID, arg.OnlyThroughCollectiveIsPublic)
 	if err != nil {
 		return nil, err
 	}

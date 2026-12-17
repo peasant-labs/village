@@ -53,7 +53,7 @@ func shareOf(hasPublicReadingConsent bool) collectiveaccess.Share {
 }
 
 // collectivePageDecision is the view_collective_page decision for one viewer:
-// can_read is its answer, and OnlyThroughPublicSetting says that the page
+// can_read is its answer, and OnlyThroughCollectiveIsPublic says that the page
 // lists and counts only the rows that read_transcript opens to a subject with
 // no role. It reads no database.
 func collectivePageDecision(signedIn bool, group sqlc.Group, role string) collectiveaccess.Decision {

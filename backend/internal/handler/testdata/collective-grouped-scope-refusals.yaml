@@ -1,5 +1,5 @@
 # The grouped scope of the collective page (resolveCollectiveGroupedScope,
-# variant collective) asks the read rule with the stored read setting. A
+# variant collective) asks the view_collective_page row with the stored read setting. A
 # refused viewer gets 403. An allowed viewer passes the gate and reaches the
 # next check, which on a handler with no database is a 500 whose message
 # names the missing pool; the message proves the gate was passed and not that

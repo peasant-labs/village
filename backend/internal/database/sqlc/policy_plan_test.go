@@ -42,10 +42,10 @@ import (
 	"github.com/peasant-labs/village/backend/internal/database/queryplan"
 )
 
-// readRuleStatementText maps each statement name to the generated text that the
+// policyStatementText maps each statement name to the generated text that the
 // code runs. A renamed or removed statement is a compile error here; a policy
 // line with no entry, or an entry with no policy line, fails the test.
-var readRuleStatementText = map[string]string{
+var policyStatementText = map[string]string{
 	"ListReadableTranscriptIDs":                listReadableTranscriptIDs,
 	"ListCollectiveGroupedCandidates":          listCollectiveGroupedCandidates,
 	"ListGroupTranscripts":                     listGroupTranscripts,
@@ -64,7 +64,7 @@ var readRuleStatementText = map[string]string{
 	"ListTranscriptShareReadFacts":             listTranscriptShareReadFacts,
 }
 
-type readRuleLine struct {
+type policyLine struct {
 	Name       string     `yaml:"name"`
 	File       string     `yaml:"file"`
 	Kind       string     `yaml:"kind"`
@@ -101,18 +101,18 @@ func planFunctionNames() []string {
 	return names
 }
 
-func loadReadRuleLines(t *testing.T) []readRuleLine {
+func loadPolicyLines(t *testing.T) []policyLine {
 	t.Helper()
 	// unstring-allow: go-data-path-literal — the statement manifest lives in the parent package's fixtures
 	raw, err := os.ReadFile(filepath.Join("..", "queries", "testdata", "transcript-shares-statements.yaml"))
 	if err != nil {
 		t.Fatalf("read the statement manifest: %v", err)
 	}
-	var all []readRuleLine
+	var all []policyLine
 	if err := yaml.Unmarshal(raw, &all); err != nil {
 		t.Fatalf("decode the statement manifest: %v", err)
 	}
-	var lines []readRuleLine
+	var lines []policyLine
 	for _, line := range all {
 		if line.Action.Action != 0 || line.FactsFor.Action != 0 {
 			lines = append(lines, line)
@@ -121,7 +121,7 @@ func loadReadRuleLines(t *testing.T) []readRuleLine {
 	return lines
 }
 
-func TestReadRuleStatementsInlineTheRule(t *testing.T) {
+func TestPolicyStatementsInlineTheirRows(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test in -short mode")
 	}
@@ -141,31 +141,31 @@ func TestReadRuleStatementsInlineTheRule(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	lines := loadReadRuleLines(t)
+	lines := loadPolicyLines(t)
 	listed := map[string]bool{}
 	for _, line := range lines {
 		listed[line.Name] = true
 	}
 	var missing, extra []string
-	for name := range readRuleStatementText {
+	for name := range policyStatementText {
 		if !listed[name] {
 			extra = append(extra, name)
 		}
 	}
 	for name := range listed {
-		if _, ok := readRuleStatementText[name]; !ok {
+		if _, ok := policyStatementText[name]; !ok {
 			missing = append(missing, name)
 		}
 	}
 	sort.Strings(missing)
 	sort.Strings(extra)
 	if len(missing) > 0 || len(extra) > 0 {
-		t.Fatalf("readRuleStatementText and the manifest lines with action or facts_for differ: lines with no text %v, text with no line %v. "+
+		t.Fatalf("policyStatementText and the manifest lines with action or facts_for differ: lines with no text %v, text with no line %v. "+
 			"Add the generated constant of each new policy line here, and remove each one whose line lost its key.", missing, extra)
 	}
 
 	for i, line := range lines {
-		plan, err := queryplan.ExplainGeneric(ctx, tx, fmt.Sprintf("read_rule_%d", i), readRuleStatementText[line.Name], line.ParamTypes)
+		plan, err := queryplan.ExplainGeneric(ctx, tx, fmt.Sprintf("policy_%d", i), policyStatementText[line.Name], line.ParamTypes)
 		if err != nil {
 			t.Fatalf("plan %s: %v", line.Name, err)
 		}
@@ -190,7 +190,7 @@ func TestReadRuleStatementsInlineTheRule(t *testing.T) {
 		AS $$ SELECT collective_allows_pull_transcript(read_setting, member_role, 'shared') $$`); err != nil {
 		t.Fatalf("create the pinned probe function: %v", err)
 	}
-	probe, err := queryplan.ExplainGeneric(ctx, tx, "read_rule_probe",
+	probe, err := queryplan.ExplainGeneric(ctx, tx, "policy_probe",
 		`SELECT g.id FROM groups g LEFT JOIN group_members gm ON gm.group_id = g.id AND gm.user_id = $1 WHERE pinned_plan_probe(g.data_access, gm.role)`,
 		[]string{"uuid"})
 	if err != nil {

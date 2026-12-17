@@ -282,10 +282,11 @@ func (h *Handler) ListRepositories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A caller whom the read_repositories row allows may list; everyone else gets 403. What a
-	// member sees is then filtered to the accounts their own GitHub account
-	// controls, because the repositories come from an installation that
-	// belongs to an organisation or a person rather than to the collective.
+	// A caller whom the read_repositories row allows may list; everyone else
+	// gets 403. What a member sees is then filtered to the accounts their own
+	// GitHub account controls, because the repositories come from an
+	// installation that belongs to an organisation or a person rather than to
+	// the collective.
 	user := GetUser(r.Context())
 	if user == nil {
 		writeError(w, http.StatusUnauthorized, "Authentication required")
