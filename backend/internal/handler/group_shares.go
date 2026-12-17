@@ -21,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/peasant-labs/schema"
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 	"github.com/peasant-labs/village/backend/internal/projectname"
 )
@@ -69,8 +70,8 @@ type shareRefusal struct {
 // shipped behaviour of the single share path and is preserved deliberately: the
 // database CHECK on the column is what keeps the set closed.
 func shareStatusForGroup(ctx context.Context, q Querier, user *AuthUser, group sqlc.Group) (ShareStatus, *shareRefusal) {
-	switch group.AcceptanceMode {
-	case "verified_only":
+	switch schema.VillageCollectiveAcceptanceMode(group.AcceptanceMode) {
+	case schema.VillageCollectiveAcceptanceVerifiedOnly:
 		// A collective linked to a specific GitHub organization requires
 		// MEMBERSHIP of that organization. One that names no organization accepts
 		// any organization the member has on record. Neither requires the
@@ -104,7 +105,7 @@ func shareStatusForGroup(ctx context.Context, q Querier, user *AuthUser, group s
 			}
 		}
 		return ShareStatusApproved, nil
-	case "curated":
+	case schema.VillageCollectiveAcceptanceCurated:
 		return ShareStatusPending, nil
 	default:
 		return ShareStatusApproved, nil

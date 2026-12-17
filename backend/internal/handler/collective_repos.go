@@ -2,15 +2,18 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/peasant-labs/schema"
+	"github.com/peasant-labs/village/backend/internal/collectiveaccess"
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 	"github.com/peasant-labs/village/backend/internal/github"
 )
@@ -50,7 +53,7 @@ func (h *Handler) requireGroupOwner(w http.ResponseWriter, r *http.Request, grou
 		GroupID: groupID,
 		UserID:  user.PgID(),
 	})
-	if err != nil || member.Role != "owner" {
+	if err != nil || schema.VillageCollectiveRole(member.Role) != schema.VillageCollectiveRoleOwner {
 		writeError(w, http.StatusForbidden, "Collective owner access required")
 		return false
 	}
@@ -224,8 +227,54 @@ func (h *Handler) UnlinkRepository(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "unlinked"})
 }
 
-// ListRepositories returns a collective's linked repositories. Readable by any
-// authenticated member (group membership is required to enumerate links).
+// collectiveReadSettingUnknown is the refusal of a repository read when the
+// collective's stored read setting is outside its set. Only an owner reads
+// then, so the owner can repair the setting.
+const collectiveReadSettingUnknown = "The read setting of this collective holds a value that this server does not know, so nothing was listed. An owner of the collective must set \"who can read\" again."
+
+// admitRepositoryReader answers whether the caller may read the collective's
+// repositories: the read_repositories row of the collective policy
+// (collectiveaccess.ReadRepositories). A caller with no row, or with only a
+// join request, gets 403 "Collective membership required". A member of a
+// collective whose read setting is outside its set gets 403 with
+// collectiveReadSettingUnknown. A failed read of either row, other than a
+// missing row, answers 500. It writes the refusal and returns false.
+func (h *Handler) admitRepositoryReader(w http.ResponseWriter, r *http.Request, user *AuthUser, groupID pgtype.UUID) bool {
+	member, err := h.queries.GetGroupMember(r.Context(), sqlc.GetGroupMemberParams{
+		GroupID: groupID,
+		UserID:  user.PgID(),
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusForbidden, "Collective membership required")
+			return false
+		}
+		writeError(w, http.StatusInternalServerError, "Failed to read your membership of this collective; nothing was listed. Retry the request.")
+		return false
+	}
+	group, err := h.queries.GetGroupByID(r.Context(), groupID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusForbidden, "Collective membership required")
+			return false
+		}
+		writeError(w, http.StatusInternalServerError, "Failed to read the collective's read setting; nothing was listed. Retry the request.")
+		return false
+	}
+	decision := collectiveaccess.Allows(collectiveaccess.ReadRepositories(collectiveSubjectOf(user, &member), collectiveOf(group.DataAccess)))
+	if decision.Allowed {
+		return true
+	}
+	if decision.Refusal == collectiveaccess.RefusalUnknownSetting {
+		writeError(w, http.StatusForbidden, collectiveReadSettingUnknown)
+		return false
+	}
+	writeError(w, http.StatusForbidden, "Collective membership required")
+	return false
+}
+
+// ListRepositories returns a collective's linked repositories. Readable by a
+// caller whom the read_repositories row allows (see admitRepositoryReader).
 // GET /groups/{id}/repositories (AuthRequired)
 func (h *Handler) ListRepositories(w http.ResponseWriter, r *http.Request) {
 	groupID, ok := h.parseGroupID(w, r)
@@ -233,20 +282,17 @@ func (h *Handler) ListRepositories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Any member may list; non-members get 403. What a member sees is then
-	// filtered to the accounts their own GitHub account controls, because the
-	// repositories come from an installation that belongs to an organisation or
-	// a person rather than to the collective.
+	// A caller whom the read_repositories row allows may list; everyone else
+	// gets 403. What a member sees is then filtered to the accounts their own
+	// GitHub account controls, because the repositories come from an
+	// installation that belongs to an organisation or a person rather than to
+	// the collective.
 	user := GetUser(r.Context())
 	if user == nil {
 		writeError(w, http.StatusUnauthorized, "Authentication required")
 		return
 	}
-	if _, err := h.queries.GetGroupMember(r.Context(), sqlc.GetGroupMemberParams{
-		GroupID: groupID,
-		UserID:  user.PgID(),
-	}); err != nil {
-		writeError(w, http.StatusForbidden, "Collective membership required")
+	if !h.admitRepositoryReader(w, r, user, groupID) {
 		return
 	}
 
@@ -318,11 +364,7 @@ func (h *Handler) ListRepositoryCommits(w http.ResponseWriter, r *http.Request) 
 	}
 	// Membership is checked before the link is read, so a caller who is not in
 	// the collective cannot tell a linked repository from an unlinked one.
-	if _, err := h.queries.GetGroupMember(r.Context(), sqlc.GetGroupMemberParams{
-		GroupID: groupID,
-		UserID:  user.PgID(),
-	}); err != nil {
-		writeError(w, http.StatusForbidden, "Collective membership required")
+	if !h.admitRepositoryReader(w, r, user, groupID) {
 		return
 	}
 
@@ -366,7 +408,7 @@ func (h *Handler) ListRepositoryCommits(w http.ResponseWriter, r *http.Request) 
 			GroupID: groupID,
 			UserID:  user.PgID(),
 		})
-		if err != nil || member.Role != "owner" {
+		if err != nil || schema.VillageCollectiveRole(member.Role) != schema.VillageCollectiveRoleOwner {
 			writeError(w, http.StatusForbidden, "Collective owner access required to refresh commits")
 			return
 		}

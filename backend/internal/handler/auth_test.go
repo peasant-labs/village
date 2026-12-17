@@ -111,7 +111,7 @@ type mockQuerier struct {
 	claimIntegrityAttempt                  func(ctx context.Context, arg sqlc.ClaimIntegrityAttemptParams) (int32, error)
 	completeIntegrityAttempt               func(ctx context.Context, arg sqlc.CompleteIntegrityAttemptParams) error
 	deleteTranscriptReturningDescriptor    func(ctx context.Context, id pgtype.UUID) (sqlc.DeleteTranscriptReturningDescriptorRow, error)
-	listApprovedTranscriptShareGroups      func(ctx context.Context, transcriptID pgtype.UUID) ([]pgtype.UUID, error)
+	listTranscriptShareReadFacts           func(ctx context.Context, transcriptID pgtype.UUID) ([]sqlc.ListTranscriptShareReadFactsRow, error)
 
 	// Project identity stubs. listOwnerProjectIdentities also counts its calls,
 	// so a test can prove a page of transcripts resolves its project names in ONE
@@ -143,6 +143,9 @@ type mockQuerier struct {
 	// getGroupByID stubs the collective read (used by the repository-link
 	// organization guard). Unset returns a zero collective with no linked org.
 	getGroupByID func(ctx context.Context, id pgtype.UUID) (sqlc.Group, error)
+	// listApprovedShareReadFacts stubs the pull read facts (one row per
+	// approved share where the viewer has a membership row).
+	listApprovedShareReadFacts func(ctx context.Context, arg sqlc.ListApprovedShareReadFactsForViewerParams) ([]sqlc.ListApprovedShareReadFactsForViewerRow, error)
 	// listUserGroups stubs the caller's collectives (used by the install
 	// callback to find the one bound to the installation's account).
 	listUserGroups         func(ctx context.Context, userID pgtype.UUID) ([]sqlc.ListUserGroupsRow, error)
@@ -668,19 +671,6 @@ func (m *mockQuerier) IsLegacyLineageContent(context.Context, sqlc.IsLegacyLinea
 }
 func (m *mockQuerier) ListTranscriptDescriptorsForRewrap(context.Context, sqlc.ListTranscriptDescriptorsForRewrapParams) ([]sqlc.ListTranscriptDescriptorsForRewrapRow, error) {
 	return nil, nil
-}
-func (m *mockQuerier) ListApprovedTranscriptShareGroups(ctx context.Context, transcriptID pgtype.UUID) ([]pgtype.UUID, error) {
-	if m.listApprovedTranscriptShareGroups != nil {
-		return m.listApprovedTranscriptShareGroups(ctx, transcriptID)
-	}
-	return nil, nil
-}
-
-// TranscriptOpenToEveryReader answers that no public collective opens the
-// transcript; the grant is SQL, so its cases run against real PostgreSQL
-// (TestPublicCollectiveReads).
-func (m *mockQuerier) TranscriptOpenToEveryReader(ctx context.Context, transcriptID pgtype.UUID) (bool, error) {
-	return false, nil
 }
 func (m *mockQuerier) GetOrCreateTag(ctx context.Context, name string) (sqlc.Tag, error) {
 	if m.getOrCreateTag != nil {
@@ -2016,4 +2006,11 @@ func (m *mockQuerier) LockPullRequestAttachmentArtifacts(ctx context.Context, id
 }
 func (m *mockQuerier) ListLiveOwnedDigestTranscripts(context.Context, sqlc.ListLiveOwnedDigestTranscriptsParams) ([]pgtype.UUID, error) {
 	return nil, nil
+}
+
+func (m *mockQuerier) ListApprovedShareReadFactsForViewer(ctx context.Context, arg sqlc.ListApprovedShareReadFactsForViewerParams) ([]sqlc.ListApprovedShareReadFactsForViewerRow, error) {
+	if m.listApprovedShareReadFacts != nil {
+		return m.listApprovedShareReadFacts(ctx, arg)
+	}
+	panic("ListApprovedShareReadFactsForViewer: not stubbed")
 }

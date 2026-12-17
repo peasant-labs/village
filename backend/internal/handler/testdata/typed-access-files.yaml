@@ -1,0 +1,361 @@
+# The source test for plain strings of a closed set in the access code paths.
+#
+# The driver is typed_access_source_test.go. It parses every production Go
+# file of the handler package (each .go file that is not a test) with
+# go/parser and fails when a string literal that equals a value of a closed set
+# of the contract appears as an operand of == or !=, a case expression, a key
+# or element of a composite literal, an index, a call argument, a returned
+# value, or the value of an assignment. The values come from the schema
+# module's own lists (AllVillageCollectiveAcceptanceModes,
+# AllVillageCollectiveDataAccessPolicies, AllVillageCollectiveRoles); this file
+# holds no copy of them.
+#
+# This test is temporary. The unstring guard does not yet report these cases
+# (peasant-labs/infra#81). Delete this file and its driver when that issue
+# closes and `make check-unstring` reports a literal in these positions.
+#
+# excluded_files
+#             production files of the handler package that the check does not
+#             read, each with its reason. Every other production file is read,
+#             so a new file is checked without an edit here.
+# exceptions  one allowed literal in one position: the file, the function
+#             (Receiver.Method, or "" for package scope), the literal and the
+#             kind of position (context). No line number, so an edit elsewhere
+#             does not move it. count is the exact number of occurrences the
+#             exception allows: a new occurrence under the same exception fails,
+#             and so does a stale one (fewer occurrences, or none).
+#             A literal in a package-level const or var (the named-constant
+#             idiom) is never refused and needs no exception.
+# policy_statements
+#             the SQL statements that Go builds and that ask the row of an
+#             action of the collective policy: the file, the declaration that
+#             holds or returns the statement, the action (read_transcript or
+#             list_transcript_globally today, as in the key `action` of
+#             internal/database/queries/testdata/transcript-shares-statements.yaml)
+#             and, when the call of the row function is written in another
+#             declaration that the statement is built from, that declaration as
+#             text_in. This key is not temporary: when the closed-set check above
+#             is deleted, this key and its check stay. filter names a fact
+#             that the statement also tests with its own filter before it
+#             asks its row; TestGoBuiltStatementFiltersFollowTheirRows builds
+#             each text with its arguments and holds it to the row as the
+#             query-file check does. Its check reads every file
+#             of the handler package that is not a test: a string literal that
+#             names a function of migration 059 (a row function
+#             collective_allows_<action>, or a fact function) must be inside a
+#             listed declaration (or its text_in) and name its row function, and
+#             no string literal names share_opens_to_every_reader.
+#             The plan test TestGoBuiltPolicyStatementsInlineTheirRows plans each
+#             entry. It reads only this package; cmd/server, cmd/contribution-bench
+#             and internal/backfill also build SQL in Go, and none of them serves
+#             a read to a viewer (not verified).
+# policy_samples
+#             short Go sources that the check of row-function literals reads, with the
+#             declarations that may name a row function (allowed: declaration
+#             -> action; a method is named Receiver.Method, so it
+#             never shares the key of a function of the same name). `fails` says whether the check must report
+#             the sample. They prove the check can fail. The check reads a
+#             single literal and a chain of literals joined with +; it allows
+#             white space before the parenthesis. It cannot see a name built at
+#             run time (from a variable, fmt.Sprintf or strings.Join of named
+#             constants). For a listed statement the plan test holds that case:
+#             it plans the text the code really builds, so a row function that
+#             is called and not inlined fails there.
+# action_files
+#             the one constructor of package collectiveaccess that each
+#             production file of the handler package calls (constructor ""
+#             means none), with the reason. A file that calls a constructor
+#             must be listed; a listed file calls only its constructor; and no
+#             file calls ListTranscriptGlobally, whose row only SQL asks. Equal
+#             rows give equal answers today, so a wrong constructor is seen
+#             only here (TestEachHandlerFileAsksItsOneAction). This key is not
+#             temporary. A file that imports the package under another
+#             name (an alias or a dot import) fails, because the guard sees
+#             only collectiveaccess.<Name>; import_samples proves that check.
+# samples     short Go sources the same check reads. `fails` says whether the
+#             check must report the sample. They prove the check can fail.
+# Empty on purpose: every production file of the handler package is read.
+excluded_files: []
+exceptions:
+  - file: collective_repos.go
+    function: Handler.UnlinkRepository
+    literal: owner
+    context: call argument
+    count: 1
+    reason: The name of the URL parameter that holds the repository's account, not a role.
+  - file: collective_repos.go
+    function: Handler.ListRepositoryCommits
+    literal: owner
+    context: call argument
+    count: 1
+    reason: The name of the URL parameter that holds the repository's account, not a role.
+  - file: collective_repos.go
+    function: Handler.ListRepositoryCommits
+    literal: owner
+    context: composite key
+    count: 1
+    reason: The JSON field that names the repository's account, not a role.
+  - file: groups.go
+    function: ""
+    literal: open
+    context: composite key
+    count: 1
+    reason: The create and update validation set of the stored settings; it becomes the contract's All list when the settings are typed.
+  - file: groups.go
+    function: ""
+    literal: verified_only
+    context: composite key
+    count: 1
+    reason: The create and update validation set of the stored settings; it becomes the contract's All list when the settings are typed.
+  - file: groups.go
+    function: ""
+    literal: curated
+    context: composite key
+    count: 1
+    reason: The create and update validation set of the stored settings; it becomes the contract's All list when the settings are typed.
+  - file: groups.go
+    function: ""
+    literal: members_only
+    context: composite key
+    count: 1
+    reason: The create and update validation set of the stored settings; it becomes the contract's All list when the settings are typed.
+  - file: groups.go
+    function: ""
+    literal: contributors
+    context: composite key
+    count: 1
+    reason: The create and update validation set of the stored settings; it becomes the contract's All list when the settings are typed.
+  - file: groups.go
+    function: ""
+    literal: public
+    context: composite key
+    count: 1
+    reason: The create and update validation set of the stored settings; it becomes the contract's All list when the settings are typed.
+  - file: groups.go
+    function: Handler.CreateGroup
+    literal: open
+    context: assignment
+    count: 1
+    reason: The default setting of a new collective; it becomes the contract's typed constant when the settings are typed.
+  - file: groups.go
+    function: Handler.CreateGroup
+    literal: members_only
+    context: assignment
+    count: 1
+    reason: The default setting of a new collective; it becomes the contract's typed constant when the settings are typed.
+  - file: groups.go
+    function: Handler.GetGroup
+    literal: contributors
+    context: composite key
+    count: 1
+    reason: The name of a JSON field of the collective detail response, not a read value.
+  - file: transcripts.go
+    function: Handler.GetTranscript
+    literal: owner
+    context: composite key
+    count: 1
+    reason: The JSON field that holds the transcript's owner, not a role.
+  - file: transcripts.go
+    function: Handler.ListTranscripts
+    literal: owner
+    context: composite key
+    count: 1
+    reason: The JSON field that holds a row's owner, not a role.
+  - file: transcripts.go
+    function: Handler.ListTranscripts
+    literal: owner
+    context: call argument
+    count: 1
+    reason: The name of the query parameter that filters by owner, not a role.
+  - file: grouped_transcripts.go
+    function: Handler.listGroupedTranscripts
+    literal: owner
+    context: call argument
+    count: 1
+    reason: The name of the query parameter that filters by owner, not a role.
+  - file: integrity_worker.go
+    function: Handler.checkCandidate
+    literal: pending
+    context: call argument
+    count: 1
+    reason: The integrity check state of a candidate, not a membership role.
+  - file: pull_requests.go
+    function: pullRequestTarget
+    literal: owner
+    context: call argument
+    count: 1
+    reason: The name of the URL parameter that holds the repository's account, not a role.
+  - file: transcript_read_shapes.go
+    function: transcriptAudienceKind.String
+    literal: public
+    context: return value
+    count: 1
+    reason: The stable name of the census audience kind, not a read setting.
+  - file: transcript_read_shapes.go
+    function: transcriptAudienceKind.String
+    literal: owner
+    context: return value
+    count: 1
+    reason: The stable name of the census audience kind, not a role.
+policy_statements:
+  - file: paged_read_run.go
+    declaration: pagedReadCensusQuery
+    action: read_transcript
+    text_in: shapeFactColumns
+  - file: paged_read_run.go
+    declaration: pagedReadSampleQuery
+    action: read_transcript
+    text_in: shapeFactColumns
+  - file: transcripts.go
+    declaration: buildTranscriptListQuery
+    action: list_transcript_globally
+    filter: transcript_is_shared
+samples:
+  - name: comparison-with-an-acceptance-mode
+    fails: true
+    source: |
+      package sample
+      func admits(mode string) bool { return mode == "verified_only" }
+  - name: case-clause-with-a-read-value
+    fails: true
+    source: |
+      package sample
+      func reads(value string) bool {
+      	switch value {
+      	case "contributors":
+      		return true
+      	}
+      	return false
+      }
+  - name: call-argument-with-a-read-value
+    fails: true
+    source: |
+      package sample
+      func allowed(value string) bool { return check(value, "contributors") }
+      func check(a, b string) bool { return a == b }
+  - name: map-key-with-a-role
+    fails: true
+    source: |
+      package sample
+      var rank = map[string]int{"owner": 2, "member": 1}
+  - name: returned-literal
+    fails: true
+    source: |
+      package sample
+      func defaultMode() string { return "verified_only" }
+  - name: assignment-of-a-literal
+    fails: true
+    source: |
+      package sample
+      func mode(given string) string {
+      	mode := given
+      	if mode == given {
+      		mode = "open"
+      	}
+      	return mode
+      }
+  - name: composite-element-with-a-role
+    fails: true
+    source: |
+      package sample
+      type member struct{ Role string }
+      func newMember() member { return member{Role: "member"} }
+  - name: named-constant-at-package-level
+    fails: false
+    source: |
+      package sample
+      const ownerRole = "owner"
+      func isOwner(role string) bool { return role == ownerRole }
+  - name: set-word-inside-a-longer-message
+    fails: false
+    source: |
+      package sample
+      func message() string { return "only contributors may read this collective" }
+policy_samples:
+  - name: row-function-name-outside-a-listed-declaration
+    fails: true
+    source: |
+      package sample
+      func list() string { return "SELECT 1 WHERE collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)" }
+  - name: row-function-name-in-its-listed-declaration
+    fails: false
+    allowed: {list: list_transcript_globally}
+    source: |
+      package sample
+      func list() string { return "SELECT 1 WHERE collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)" }
+  - name: row-function-name-with-space-before-the-parenthesis
+    fails: true
+    source: |
+      package sample
+      func list() string { return "SELECT 1 WHERE collective_allows_read_transcript (g.data_access, NULL, t.visibility, t.id, g.id)" }
+  - name: row-function-name-split-across-joined-literals
+    fails: true
+    source: |
+      package sample
+      const listQuery = "SELECT 1 WHERE collective_" + "allows_read_transcript(g.data_access, NULL, t.visibility, t.id, g.id)"
+  - name: consent-lookup-named-in-go
+    fails: true
+    allowed: {list: read_transcript}
+    source: |
+      package sample
+      func list() string { return "SELECT 1 WHERE share_opens_to_every_reader(t.id, g.id)" }
+  - name: other-row-function-in-a-listed-declaration
+    fails: true
+    allowed: {list: list_transcript_globally}
+    source: |
+      package sample
+      func list() string { return "SELECT 1 WHERE collective_allows_read_transcript(g.data_access, gm.role, t.visibility, t.id, g.id)" }
+  - name: row-function-name-in-a-comment-only
+    fails: false
+    source: |
+      package sample
+      // list asks collective_allows_list_transcript_globally(read_setting, role, visibility) in SQL.
+      func list() string { return "SELECT 1" }
+  - name: method-with-the-name-of-a-listed-function
+    fails: true
+    allowed: {list: list_transcript_globally}
+    source: |
+      package sample
+      type store struct{}
+      func (store) list() string { return "SELECT 1 WHERE collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)" }
+action_files:
+  - file: collective_access.go
+    constructor: ViewCollectivePage
+    reason: collectivePageDecision is the view_collective_page decision of the collective page and its counts.
+  - file: collective_read_facts.go
+    constructor: ReadTranscript
+    reason: The one-transcript read asks the read_transcript row of each approved share, first with no membership.
+  - file: attachment_effects.go
+    constructor: ReadTranscript
+    reason: The prompt check asks the read_transcript row for each accepted member of each approved share.
+  - file: pull.go
+    constructor: PullTranscript
+    reason: canPullTranscript asks the pull_transcript row, first with the transcript alone.
+  - file: collective_repos.go
+    constructor: ReadRepositories
+    reason: admitRepositoryReader asks the read_repositories row for the list and the commits.
+  - file: transcript_absentee.go
+    constructor: SeeRetractedNotice
+    reason: The retracted notice asks the see_retracted_notice row of each audience collective.
+  - file: transcripts.go
+    constructor: ""
+    reason: The one-transcript read asks read_transcript through the helpers of collective_read_facts.go, and the global list decides list_transcript_globally in Go-built SQL (policy_statements); the file calls no constructor itself.
+import_samples:
+  - name: alias-import
+    fails: true
+    source: |
+      package sample
+      import ca "github.com/peasant-labs/village/backend/internal/collectiveaccess"
+      var _ = ca.ReadRepositories
+  - name: dot-import
+    fails: true
+    source: |
+      package sample
+      import . "github.com/peasant-labs/village/backend/internal/collectiveaccess"
+      var _ = ReadRepositories
+  - name: plain-import
+    fails: false
+    source: |
+      package sample
+      import "github.com/peasant-labs/village/backend/internal/collectiveaccess"
+      var _ = collectiveaccess.ReadRepositories

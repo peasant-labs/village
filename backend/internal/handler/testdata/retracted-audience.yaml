@@ -1,0 +1,13 @@
+# Who sees the retracted notice (410) of a shared transcript. Only a person whom
+# the see_retracted_notice row of an audience collective allows sees it, asked
+# with the collective's stored read setting. The fact collective_is_public shows
+# it to nobody: each other reader gets the answer of a missing id (404), also
+# when the audience collective is public now. viewer is signed-out, no-row, or a
+# stored role in the audience collective.
+- {name: retracted-through-a-public-collective-is-404-signed-out, read_setting: public, viewer: signed-out, notice: false}
+- {name: retracted-through-a-public-collective-is-404-no-row, read_setting: public, viewer: no-row, notice: false}
+- {name: retracted-through-a-public-collective-is-404-join-request, read_setting: public, viewer: pending, notice: false}
+- {name: retracted-through-a-public-collective-member-sees-the-notice, read_setting: public, viewer: member, notice: true}
+- {name: retracted-through-a-members-only-collective-member-sees-the-notice, read_setting: members_only, viewer: contributor, notice: true}
+- {name: retracted-under-a-stray-read-value-member-is-404, read_setting: verified_only, viewer: member, notice: false}
+- {name: retracted-under-a-stray-read-value-owner-sees-the-notice, read_setting: verified_only, viewer: owner, notice: true}

@@ -55,7 +55,7 @@ func parityShapeWorld(t *testing.T, pool *pgxpool.Pool, objects storage.ObjectSt
 		if err := pool.QueryRow(ctx, `INSERT INTO groups (name, created_by) VALUES ($1, $2) RETURNING id`, "parity-"+uuid.NewString(), creator).Scan(&group); err != nil {
 			t.Fatalf("insert the collective: %v", err)
 		}
-		if _, err := pool.Exec(ctx, `INSERT INTO group_members (group_id, user_id, role, origin) VALUES ($1, $2, $3, 'legacy') ON CONFLICT DO NOTHING`, group, creator, collectiveOwnerRole); err != nil {
+		if _, err := pool.Exec(ctx, `INSERT INTO group_members (group_id, user_id, role, origin) VALUES ($1, $2, $3, 'legacy') ON CONFLICT DO NOTHING`, group, creator, string(collectiveOwnerRole)); err != nil {
 			t.Fatalf("add the collective owner: %v", err)
 		}
 		return group

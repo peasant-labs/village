@@ -1,0 +1,65 @@
+# The rows of the collective page (ListGroupTranscripts) for one viewer, read
+# through the real statement. Each case seeds one collective and one approved
+# share of one transcript. submitted_under is the read setting while the share
+# is submitted and approved (so consent comes from the trigger of migration
+# 058); read_setting is the setting the collective has when the page is read.
+# signed_in: false passes no viewer id (the statement must fail closed).
+# role: the signed-in viewer's stored role in the collective; empty means no
+# membership row. "pending" is a join request.
+# rows: how many rows the statement returns.
+- name: no-viewer-on-a-members-only-collective-lists-no-row
+  why: The statement needs an asker. A call with no viewer lists only what the alternatives with collective_is_public allow, which is nothing in a members-only collective.
+  submitted_under: members_only
+  read_setting: members_only
+  visibility: shared
+  signed_in: false
+  role: ""
+  rows: 0
+- name: owner-on-a-members-only-collective-lists-the-row
+  why: The owner alternative allows the owner.
+  submitted_under: members_only
+  read_setting: members_only
+  visibility: shared
+  signed_in: true
+  role: owner
+  rows: 1
+- name: member-on-a-members-only-collective-lists-the-row
+  why: The member alternative allows an accepted member.
+  submitted_under: members_only
+  read_setting: members_only
+  visibility: shared
+  signed_in: true
+  role: member
+  rows: 1
+- name: no-row-on-a-public-collective-without-consent-lists-no-row
+  why: The share was submitted before the collective became public, so the read_transcript row does not allow a reader with no role to read it.
+  submitted_under: members_only
+  read_setting: public
+  visibility: shared
+  signed_in: true
+  role: ""
+  rows: 0
+- name: join-request-on-a-public-collective-with-consent-lists-the-row
+  why: The share was submitted while the collective was public, so it has the fact share_has_public_reading_consent, and the read_transcript row allows a reader with no role to read it; a join request is such a reader.
+  submitted_under: public
+  read_setting: public
+  visibility: shared
+  signed_in: true
+  role: pending
+  rows: 1
+- name: no-viewer-on-a-public-collective-lists-a-public-transcript
+  why: A public transcript in a public collective is listed to every reader of the page, consent or not.
+  submitted_under: members_only
+  read_setting: public
+  visibility: public
+  signed_in: false
+  role: ""
+  rows: 1
+- name: member-on-a-members-only-collective-does-not-list-a-private-row
+  why: A private transcript with an approved share is in no row list.
+  submitted_under: members_only
+  read_setting: members_only
+  visibility: private
+  signed_in: true
+  role: member
+  rows: 0

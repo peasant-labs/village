@@ -1,0 +1,1718 @@
+# Which transcripts each read surface shows, for each world and each viewer,
+# through the production router (router.New) on one migrated database.
+#
+# The driver is reader_surfaces_integration_test.go. It seeds every world once,
+# then reads every route as every viewer with a real session token. Each list
+# answer is compared as an exact set of row names ("exactly these", not
+# "contains"). A refused one-transcript read must answer the 404 of a missing
+# id, byte for byte; an allowed one returns the row's own id. The driver's
+# manifests must equal the world, viewer, cell and case names.
+#
+# worlds:
+#   collectives  each has a name and the stored read_setting: members_only |
+#                contributors | public, or a stray value outside the set
+#                (stored by plain SQL; the column has no CHECK)
+#   rows         the transcripts: a name, a visibility (shared | private |
+#                public) and its shares: the latest attempt in each named
+#                collective, approved | pending | rejected | retracted. A share
+#                may also say how it meets the consent record of migration 058
+#                (the trigger records consent from the read setting at the
+#                insert; the driver never writes that column):
+#                  submitted_under   the read setting the collective holds
+#                                    when the attempt is inserted. Default:
+#                                    the collective's own read_setting
+#                  decided_after     true: inserted as pending, approved after
+#                                    every collective holds its final setting
+#                  consent_record    none: inserted with the trigger off, as a
+#                                    row from before the record existed (the
+#                                    helper of the public-collective proof)
+#                  earlier_attempts  a list of {submitted_under}: each is an
+#                                    earlier attempt of the pair, approved and
+#                                    then withdrawn; the share's attempt is last
+#                Seed order: for each share its earlier attempts, then its own
+#                attempt under submitted_under; then each collective takes its
+#                read_setting; then decided_after approves.
+#                With the defaults a share in a public collective is submitted
+#                while the collective is public, so it carries consent. Each
+#                cell of the first twelve worlds that has a public collective
+#                was checked against the consent fact on that ground and holds
+#                as written. The viewer
+#                transcript-owner owns every row; no other viewer owns one.
+#   roles        optional. For the named viewers, the role in each collective
+#                (owner | member | contributor | pending); a collective not
+#                named gives no row. Every other viewer holds the default role
+#                in every collective of the world:
+#                  join-request pending, invited-member member, self-joiner
+#                  contributor, collective-owner owner, transcript-owner
+#                  contributor; signed-out and no-row hold no row.
+#                Each collective is created by a viewer who is its owner, or
+#                by the transcript owner when no viewer is.
+#
+# viewers (each world has its own people):
+#   signed-out, no-row, join-request, invited-member, self-joiner,
+#   collective-owner, transcript-owner
+#
+# cells: one for each world and viewer. Lists are of row names.
+#   web          the rows whose metadata and content answer 200 (the metadata
+#                with the row's own id, the content with the row's own marker,
+#                which only that row's stored content carries); every other
+#                row answers the missing-id 404. The batched id read
+#                (ListReadableTranscriptIDs) over all rows must return exactly
+#                these rows.
+#   Every list must hold each row at most once, and every count (the pull
+#   totals, the flat list's total, the grouped list's totalItems) must equal
+#   the number of distinct rows it lists.
+#   global       rows of every global list: the flat list and its grouped view
+#                narrowed to the rows' owner, the project page, and the
+#                repository filter of the flat list and its grouped view
+#   pull         served | sign_in (401, no session)
+#   pull_ids     rows of the unfiltered pull list; the one-transcript pull
+#                (metadata and content) answers 200 for a listed row and the
+#                missing-id 404 otherwise. Each pull total equals its rows.
+#   collectives  for each collective of the world:
+#     can_read      the collective page's can_read (flat and grouped)
+#     page          rows of the collective page, flat and grouped
+#                   (?view=grouped); both answer 200 also when can_read is false
+#     counts        {stats, models, contributors}: stats.total_transcripts,
+#                   the sum of the model counts and the sum of the contributor
+#                   counts of the flat page (every person is discoverable)
+#     pull_ids      rows of the pull list filtered to this collective
+#     repositories  the repository list and commits:
+#                     admitted             list 200; commits 404 not linked
+#                     membership_required  403 refusal.membership_required
+#                     unknown_setting      403 refusal.unknown_setting
+#                     sign_in              401 refusal.sign_in
+#     pending_review  optional; when present the pending-review route
+#                   (GET /collectives/{id}/pending) is read:
+#                     {answer: listed, rows: [...]}  200 with exactly these rows
+#                     {answer: owner_required}       403 refusal.owner_required
+#                     {answer: sign_in}              401 refusal.sign_in
+#
+# derived checks, computed from the server's answers, not typed here:
+#   D1  each listed transcript of a collective page is served by the
+#       one-transcript routes
+#   D2  ListReadableTranscriptIDs over every row equals the web rows
+#   D3  when can_read is true, stats.total_transcripts, the grouped page total,
+#       the model sum and the contributor sum each equal the page's distinct
+#       rows (the flat page carries no total)
+#   D4  in a world with one collective, for a page reader who is neither the
+#       transcript owner nor an owner of the collective: the page equals the
+#       transcripts with an approved share that the one-transcript routes serve
+#
+# This file is the one source of the answers of each world. A wrong cell is
+# corrected here.
+#
+# cases: named claims of the collective access policy. Each `expect`
+# entry names a cell (world/viewer), a route and the answer; the driver
+# compares it with the answer the router actually gave in that cell.
+#   route web | global | pull | page | can_read | pull_collective | repositories
+#         | counts | pending_review (rows for an owner, else the refusal as the answer)
+#   collective  for page, can_read, pull_collective, repositories and counts
+#   rows        the row names, for web, global, pull, page and pull_collective
+#   answer      for pull (served | sign_in), can_read (true | false),
+#               repositories and counts (one number when the three agree)
+refusal:
+  membership_required: Collective membership required
+  unknown_setting: >-
+    The read setting of this collective holds a value that this server does
+    not know, so nothing was listed. An owner of the collective must set "who
+    can read" again.
+  sign_in: Authentication required
+  not_linked: Repository is not linked to this collective
+  owner_required: Owner access required
+# global_lists: each global list surface a world reads, narrowed to the world
+# by its owner or its repository. route is the surface name of the cells.
+global_lists:
+  - {route: flat list by owner, filter: owner, grouped: false}
+  - {route: grouped list by owner, filter: owner, grouped: true}
+  - {route: flat list by repository, filter: repository, grouped: false}
+  - {route: grouped list by repository, filter: repository, grouped: true}
+worlds:
+  - name: members-only
+    collectives: [{name: main, read_setting: members_only}]
+    rows:
+      - {name: subject, visibility: shared, shares: [{collective: main, state: approved}]}
+  - name: contributors
+    collectives: [{name: main, read_setting: contributors}]
+    rows:
+      - {name: subject, visibility: shared, shares: [{collective: main, state: approved}]}
+  - name: public
+    collectives: [{name: main, read_setting: public}]
+    rows:
+      - {name: subject, visibility: shared, shares: [{collective: main, state: approved}]}
+  - name: stray-read-value
+    collectives: [{name: main, read_setting: verified_only}]
+    rows:
+      - {name: subject, visibility: shared, shares: [{collective: main, state: approved}]}
+  - name: pending-submission
+    collectives: [{name: main, read_setting: members_only}]
+    rows:
+      - {name: subject, visibility: shared, shares: [{collective: main, state: pending}]}
+  - name: rejected-submission
+    collectives: [{name: main, read_setting: members_only}]
+    rows:
+      - {name: subject, visibility: shared, shares: [{collective: main, state: rejected}]}
+  - name: retracted-submission
+    collectives: [{name: main, read_setting: members_only}]
+    rows:
+      - {name: subject, visibility: shared, shares: [{collective: main, state: retracted}]}
+  - name: private-row-in-a-public-collective
+    collectives: [{name: main, read_setting: public}]
+    rows:
+      - {name: subject, visibility: private, shares: [{collective: main, state: approved}]}
+  # Two collectives with different read values, several rows, and viewers
+  # with a different standing in each. A batched read that took the role or
+  # the read value of one collective for the other fails here.
+  - name: two-collectives-members-only-and-public
+    collectives:
+      - {name: a, read_setting: members_only}
+      - {name: b, read_setting: public}
+    rows:
+      - {name: only-a, visibility: shared, shares: [{collective: a, state: approved}]}
+      - {name: only-b, visibility: shared, shares: [{collective: b, state: approved}]}
+      - name: both
+        visibility: shared
+        shares: [{collective: a, state: approved}, {collective: b, state: approved}]
+      - {name: pending-in-a, visibility: shared, shares: [{collective: a, state: pending}]}
+    roles:
+      invited-member: {a: member, b: pending}
+      self-joiner: {a: pending, b: contributor}
+      collective-owner: {a: owner}
+      transcript-owner: {a: contributor, b: owner}
+  - name: two-collectives-stray-and-contributors
+    collectives:
+      - {name: a, read_setting: verified_only}
+      - {name: b, read_setting: contributors}
+    rows:
+      - {name: only-a, visibility: shared, shares: [{collective: a, state: approved}]}
+      - {name: only-b, visibility: shared, shares: [{collective: b, state: approved}]}
+      - name: both
+        visibility: shared
+        shares: [{collective: a, state: approved}, {collective: b, state: approved}]
+      - name: private-in-both
+        visibility: private
+        shares: [{collective: a, state: approved}, {collective: b, state: approved}]
+    roles:
+      invited-member: {a: member, b: member}
+      self-joiner: {a: owner, b: pending}
+      collective-owner: {a: owner}
+  # One viewer is a member of both collectives, and both allow the row `both`.
+  # Each list must hold it once and each count must count it once.
+  - name: two-collectives-both-allow
+    collectives:
+      - {name: a, read_setting: members_only}
+      - {name: b, read_setting: contributors}
+    rows:
+      - name: both
+        visibility: shared
+        shares: [{collective: a, state: approved}, {collective: b, state: approved}]
+      - {name: only-a, visibility: shared, shares: [{collective: a, state: approved}]}
+  # The owner preview pairs the owner with the share's own collective: the
+  # collective owner owns a and has no row in b, where a row is pending; the
+  # invited member is a member of a and the owner of b.
+  - name: owner-preview-pairing
+    collectives:
+      - {name: a, read_setting: members_only}
+      - {name: b, read_setting: members_only}
+    rows:
+      - {name: approved-in-a, visibility: shared, shares: [{collective: a, state: approved}]}
+      - {name: pending-in-b, visibility: shared, shares: [{collective: b, state: pending}]}
+    roles:
+      collective-owner: {a: owner}
+      invited-member: {a: member, b: owner}
+  # The consent of migration 058 (share_has_public_reading_consent). The
+  # read_transcript row allows a reader who is not a member to read a share in
+  # a public collective only when its latest attempt is
+  # approved, was submitted while the collective was public, and the
+  # collective is public now. submitted_under sets the read setting at the
+  # insert; the trigger records consent from it.
+  - name: public-consent-mixed
+    collectives: [{name: main, read_setting: public}]
+    rows:
+      - {name: consented, visibility: shared, shares: [{collective: main, state: approved, submitted_under: public}]}
+      - {name: before-switch, visibility: shared, shares: [{collective: main, state: approved, submitted_under: members_only}]}
+      - name: approved-after-switch
+        visibility: shared
+        shares: [{collective: main, state: approved, submitted_under: members_only, decided_after: true}]
+      - {name: before-consent-record, visibility: shared, shares: [{collective: main, state: approved, consent_record: none}]}
+      - {name: public-row, visibility: public, shares: [{collective: main, state: approved, submitted_under: members_only}]}
+      - {name: private-row, visibility: private, shares: [{collective: main, state: approved, submitted_under: public}]}
+      - {name: pending-while-public, visibility: shared, shares: [{collective: main, state: pending, submitted_under: public}]}
+  - name: public-switched-back
+    collectives: [{name: main, read_setting: members_only}]
+    rows:
+      - {name: consented, visibility: shared, shares: [{collective: main, state: approved, submitted_under: public}]}
+      - {name: public-row, visibility: public, shares: [{collective: main, state: approved, submitted_under: public}]}
+  # public, then members_only, then public now: first-time is submitted in
+  # the first public period, between in the members_only period.
+  - name: public-again
+    collectives: [{name: main, read_setting: public}]
+    rows:
+      - {name: first-time, visibility: shared, shares: [{collective: main, state: approved, submitted_under: public}]}
+      - {name: between, visibility: shared, shares: [{collective: main, state: approved, submitted_under: members_only}]}
+  # Each viewer holds the same role in a and in b (the default roles).
+  - name: two-collectives-consent-in-one
+    collectives:
+      - {name: a, read_setting: public}
+      - {name: b, read_setting: public}
+    rows:
+      - name: both
+        visibility: shared
+        shares:
+          - {collective: a, state: approved, submitted_under: members_only}
+          - {collective: b, state: approved, submitted_under: public}
+  - name: public-no-consent-yet
+    collectives: [{name: main, read_setting: public}]
+    rows:
+      - {name: old-approval, visibility: shared, shares: [{collective: main, state: approved, consent_record: none}]}
+      - {name: before-switch, visibility: shared, shares: [{collective: main, state: approved, submitted_under: members_only}]}
+  # Two transcripts, so each latest attempt has its own answer on the
+  # one-transcript routes.
+  - name: public-resubmitted
+    collectives: [{name: main, read_setting: public}]
+    rows:
+      - name: consented-then-closed
+        visibility: shared
+        shares:
+          - {collective: main, state: approved, submitted_under: members_only, earlier_attempts: [{submitted_under: public}]}
+      - name: closed-then-consented
+        visibility: shared
+        shares:
+          - {collective: main, state: approved, submitted_under: public, earlier_attempts: [{submitted_under: members_only}]}
+cells:
+  # members-only
+  - world: members-only
+    viewer: signed-out
+    web: []
+    global: []
+    pull: sign_in
+    pull_ids: []
+    collectives:
+      main: {can_read: false, page: [], pull_ids: [], repositories: sign_in, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: members-only
+    viewer: no-row
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: false, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: members-only
+    viewer: join-request
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: false, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: members-only
+    viewer: invited-member
+    web: [subject]
+    global: [subject]
+    pull: served
+    pull_ids: [subject]
+    collectives:
+      main: {can_read: true, page: [subject], pull_ids: [subject], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: members-only
+    viewer: self-joiner
+    web: [subject]
+    global: [subject]
+    pull: served
+    pull_ids: [subject]
+    collectives:
+      main: {can_read: true, page: [subject], pull_ids: [subject], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: members-only
+    viewer: collective-owner
+    web: [subject]
+    global: [subject]
+    pull: served
+    pull_ids: [subject]
+    collectives:
+      main: {can_read: true, page: [subject], pull_ids: [subject], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: members-only
+    viewer: transcript-owner
+    web: [subject]
+    global: [subject]
+    pull: served
+    pull_ids: [subject]
+    collectives:
+      main: {can_read: true, page: [subject], pull_ids: [subject], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
+  # contributors
+  - world: contributors
+    viewer: signed-out
+    web: []
+    global: []
+    pull: sign_in
+    pull_ids: []
+    collectives:
+      main: {can_read: false, page: [], pull_ids: [], repositories: sign_in, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: contributors
+    viewer: no-row
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: false, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: contributors
+    viewer: join-request
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: false, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: contributors
+    viewer: invited-member
+    web: [subject]
+    global: [subject]
+    pull: served
+    pull_ids: [subject]
+    collectives:
+      main: {can_read: true, page: [subject], pull_ids: [subject], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: contributors
+    viewer: self-joiner
+    web: [subject]
+    global: [subject]
+    pull: served
+    pull_ids: [subject]
+    collectives:
+      main: {can_read: true, page: [subject], pull_ids: [subject], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: contributors
+    viewer: collective-owner
+    web: [subject]
+    global: [subject]
+    pull: served
+    pull_ids: [subject]
+    collectives:
+      main: {can_read: true, page: [subject], pull_ids: [subject], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: contributors
+    viewer: transcript-owner
+    web: [subject]
+    global: [subject]
+    pull: served
+    pull_ids: [subject]
+    collectives:
+      main: {can_read: true, page: [subject], pull_ids: [subject], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
+  # public
+  - world: public
+    viewer: signed-out
+    web: [subject]
+    global: []
+    pull: sign_in
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [subject], pull_ids: [], repositories: sign_in, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: public
+    viewer: no-row
+    web: [subject]
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [subject], pull_ids: [], repositories: membership_required, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: public
+    viewer: join-request
+    web: [subject]
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [subject], pull_ids: [], repositories: membership_required, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: public
+    viewer: invited-member
+    web: [subject]
+    global: [subject]
+    pull: served
+    pull_ids: [subject]
+    collectives:
+      main: {can_read: true, page: [subject], pull_ids: [subject], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: public
+    viewer: self-joiner
+    web: [subject]
+    global: [subject]
+    pull: served
+    pull_ids: [subject]
+    collectives:
+      main: {can_read: true, page: [subject], pull_ids: [subject], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: public
+    viewer: collective-owner
+    web: [subject]
+    global: [subject]
+    pull: served
+    pull_ids: [subject]
+    collectives:
+      main: {can_read: true, page: [subject], pull_ids: [subject], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: public
+    viewer: transcript-owner
+    web: [subject]
+    global: [subject]
+    pull: served
+    pull_ids: [subject]
+    collectives:
+      main: {can_read: true, page: [subject], pull_ids: [subject], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
+  # stray-read-value
+  - world: stray-read-value
+    viewer: signed-out
+    web: []
+    global: []
+    pull: sign_in
+    pull_ids: []
+    collectives:
+      main: {can_read: false, page: [], pull_ids: [], repositories: sign_in, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: stray-read-value
+    viewer: no-row
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: false, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: stray-read-value
+    viewer: join-request
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: false, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: stray-read-value
+    viewer: invited-member
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: false, page: [], pull_ids: [], repositories: unknown_setting, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: stray-read-value
+    viewer: self-joiner
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: false, page: [], pull_ids: [], repositories: unknown_setting, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: stray-read-value
+    viewer: collective-owner
+    web: [subject]
+    global: [subject]
+    pull: served
+    pull_ids: [subject]
+    collectives:
+      main: {can_read: true, page: [subject], pull_ids: [subject], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: stray-read-value
+    viewer: transcript-owner
+    web: [subject]
+    global: [subject]
+    pull: served
+    pull_ids: [subject]
+    collectives:
+      main: {can_read: false, page: [], pull_ids: [], repositories: unknown_setting, counts: {stats: 1, models: 1, contributors: 1}}
+  # pending-submission
+  - world: pending-submission
+    viewer: signed-out
+    web: []
+    global: []
+    pull: sign_in
+    pull_ids: []
+    collectives:
+      main: {can_read: false, page: [], pull_ids: [], repositories: sign_in, counts: {stats: 0, models: 0, contributors: 0}}
+  - world: pending-submission
+    viewer: no-row
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: false, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 0, models: 0, contributors: 0}}
+  - world: pending-submission
+    viewer: join-request
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: false, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 0, models: 0, contributors: 0}}
+  - world: pending-submission
+    viewer: invited-member
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
+  - world: pending-submission
+    viewer: self-joiner
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
+  - world: pending-submission
+    viewer: collective-owner
+    web: [subject]
+    global: [subject]
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
+  - world: pending-submission
+    viewer: transcript-owner
+    web: [subject]
+    global: [subject]
+    pull: served
+    pull_ids: [subject]
+    collectives:
+      main: {can_read: true, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
+  # rejected-submission
+  - world: rejected-submission
+    viewer: signed-out
+    web: []
+    global: []
+    pull: sign_in
+    pull_ids: []
+    collectives:
+      main: {can_read: false, page: [], pull_ids: [], repositories: sign_in, counts: {stats: 0, models: 0, contributors: 0}}
+  - world: rejected-submission
+    viewer: no-row
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: false, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 0, models: 0, contributors: 0}}
+  - world: rejected-submission
+    viewer: join-request
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: false, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 0, models: 0, contributors: 0}}
+  - world: rejected-submission
+    viewer: invited-member
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
+  - world: rejected-submission
+    viewer: self-joiner
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
+  - world: rejected-submission
+    viewer: collective-owner
+    web: [subject]
+    global: [subject]
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
+  - world: rejected-submission
+    viewer: transcript-owner
+    web: [subject]
+    global: [subject]
+    pull: served
+    pull_ids: [subject]
+    collectives:
+      main: {can_read: true, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
+  # retracted-submission
+  - world: retracted-submission
+    viewer: signed-out
+    web: []
+    global: []
+    pull: sign_in
+    pull_ids: []
+    collectives:
+      main: {can_read: false, page: [], pull_ids: [], repositories: sign_in, counts: {stats: 0, models: 0, contributors: 0}}
+  - world: retracted-submission
+    viewer: no-row
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: false, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 0, models: 0, contributors: 0}}
+  - world: retracted-submission
+    viewer: join-request
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: false, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 0, models: 0, contributors: 0}}
+  - world: retracted-submission
+    viewer: invited-member
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
+  - world: retracted-submission
+    viewer: self-joiner
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
+  - world: retracted-submission
+    viewer: collective-owner
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
+  - world: retracted-submission
+    viewer: transcript-owner
+    web: [subject]
+    global: [subject]
+    pull: served
+    pull_ids: [subject]
+    collectives:
+      main: {can_read: true, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
+  # private-row-in-a-public-collective
+  - world: private-row-in-a-public-collective
+    viewer: signed-out
+    web: []
+    global: []
+    pull: sign_in
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [], pull_ids: [], repositories: sign_in, counts: {stats: 0, models: 0, contributors: 0}}
+  - world: private-row-in-a-public-collective
+    viewer: no-row
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 0, models: 0, contributors: 0}}
+  - world: private-row-in-a-public-collective
+    viewer: join-request
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 0, models: 0, contributors: 0}}
+  - world: private-row-in-a-public-collective
+    viewer: invited-member
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
+  - world: private-row-in-a-public-collective
+    viewer: self-joiner
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
+  - world: private-row-in-a-public-collective
+    viewer: collective-owner
+    web: [subject]
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
+  - world: private-row-in-a-public-collective
+    viewer: transcript-owner
+    web: [subject]
+    global: [subject]
+    pull: served
+    pull_ids: [subject]
+    collectives:
+      main: {can_read: true, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
+  # two-collectives-members-only-and-public
+  - world: two-collectives-members-only-and-public
+    viewer: signed-out
+    web: [only-b, both]
+    global: []
+    pull: sign_in
+    pull_ids: []
+    collectives:
+      a: {can_read: false, page: [], pull_ids: [], repositories: sign_in, counts: {stats: 2, models: 2, contributors: 2}}
+      b: {can_read: true, page: [only-b, both], pull_ids: [], repositories: sign_in, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: two-collectives-members-only-and-public
+    viewer: no-row
+    web: [only-b, both]
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      a: {can_read: false, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 2, models: 2, contributors: 2}}
+      b: {can_read: true, page: [only-b, both], pull_ids: [], repositories: membership_required, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: two-collectives-members-only-and-public
+    viewer: join-request
+    web: [only-b, both]
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      a: {can_read: false, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 2, models: 2, contributors: 2}}
+      b: {can_read: true, page: [only-b, both], pull_ids: [], repositories: membership_required, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: two-collectives-members-only-and-public
+    viewer: invited-member
+    web: [only-a, only-b, both]
+    global: [only-a, both]
+    pull: served
+    pull_ids: [only-a, both]
+    collectives:
+      a: {can_read: true, page: [only-a, both], pull_ids: [only-a, both], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+      b: {can_read: true, page: [only-b, both], pull_ids: [], repositories: membership_required, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: two-collectives-members-only-and-public
+    viewer: self-joiner
+    web: [only-b, both]
+    global: [only-b, both]
+    pull: served
+    pull_ids: [only-b, both]
+    collectives:
+      a: {can_read: false, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 2, models: 2, contributors: 2}}
+      b: {can_read: true, page: [only-b, both], pull_ids: [only-b, both], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: two-collectives-members-only-and-public
+    viewer: collective-owner
+    web: [only-a, only-b, both, pending-in-a]
+    global: [only-a, both, pending-in-a]
+    pull: served
+    pull_ids: [only-a, both]
+    collectives:
+      a: {can_read: true, page: [only-a, both], pull_ids: [only-a, both], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+      b: {can_read: true, page: [only-b, both], pull_ids: [], repositories: membership_required, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: two-collectives-members-only-and-public
+    viewer: transcript-owner
+    web: [only-a, only-b, both, pending-in-a]
+    global: [only-a, only-b, both, pending-in-a]
+    pull: served
+    pull_ids: [only-a, only-b, both, pending-in-a]
+    collectives:
+      a: {can_read: true, page: [only-a, both], pull_ids: [only-a, both], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+      b: {can_read: true, page: [only-b, both], pull_ids: [only-b, both], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+  # two-collectives-stray-and-contributors
+  - world: two-collectives-stray-and-contributors
+    viewer: signed-out
+    web: []
+    global: []
+    pull: sign_in
+    pull_ids: []
+    collectives:
+      a: {can_read: false, page: [], pull_ids: [], repositories: sign_in, counts: {stats: 2, models: 2, contributors: 2}}
+      b: {can_read: false, page: [], pull_ids: [], repositories: sign_in, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: two-collectives-stray-and-contributors
+    viewer: no-row
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      a: {can_read: false, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 2, models: 2, contributors: 2}}
+      b: {can_read: false, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: two-collectives-stray-and-contributors
+    viewer: join-request
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      a: {can_read: false, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 2, models: 2, contributors: 2}}
+      b: {can_read: false, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: two-collectives-stray-and-contributors
+    viewer: invited-member
+    web: [only-b, both]
+    global: [only-b, both]
+    pull: served
+    pull_ids: [only-b, both]
+    collectives:
+      a: {can_read: false, page: [], pull_ids: [], repositories: unknown_setting, counts: {stats: 2, models: 2, contributors: 2}}
+      b: {can_read: true, page: [only-b, both], pull_ids: [only-b, both], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: two-collectives-stray-and-contributors
+    viewer: self-joiner
+    web: [only-a, both, private-in-both]
+    global: [only-a, both]
+    pull: served
+    pull_ids: [only-a, both]
+    collectives:
+      a: {can_read: true, page: [only-a, both], pull_ids: [only-a, both], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+      b: {can_read: false, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: two-collectives-stray-and-contributors
+    viewer: collective-owner
+    web: [only-a, both, private-in-both]
+    global: [only-a, both]
+    pull: served
+    pull_ids: [only-a, both]
+    collectives:
+      a: {can_read: true, page: [only-a, both], pull_ids: [only-a, both], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+      b: {can_read: false, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: two-collectives-stray-and-contributors
+    viewer: transcript-owner
+    web: [only-a, only-b, both, private-in-both]
+    global: [only-a, only-b, both, private-in-both]
+    pull: served
+    pull_ids: [only-a, only-b, both, private-in-both]
+    collectives:
+      a: {can_read: false, page: [], pull_ids: [], repositories: unknown_setting, counts: {stats: 2, models: 2, contributors: 2}}
+      b: {can_read: true, page: [only-b, both], pull_ids: [only-b, both], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+  # two-collectives-both-allow
+  - world: two-collectives-both-allow
+    viewer: signed-out
+    web: []
+    global: []
+    pull: sign_in
+    pull_ids: []
+    collectives:
+      a:
+        counts: {stats: 2, models: 2, contributors: 2}
+        can_read: false
+        page: []
+        pull_ids: []
+        repositories: sign_in
+      b:
+        counts: {stats: 1, models: 1, contributors: 1}
+        can_read: false
+        page: []
+        pull_ids: []
+        repositories: sign_in
+  - world: two-collectives-both-allow
+    viewer: no-row
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      a:
+        counts: {stats: 2, models: 2, contributors: 2}
+        can_read: false
+        page: []
+        pull_ids: []
+        repositories: membership_required
+      b:
+        counts: {stats: 1, models: 1, contributors: 1}
+        can_read: false
+        page: []
+        pull_ids: []
+        repositories: membership_required
+  - world: two-collectives-both-allow
+    viewer: join-request
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      a:
+        counts: {stats: 2, models: 2, contributors: 2}
+        can_read: false
+        page: []
+        pull_ids: []
+        repositories: membership_required
+      b:
+        counts: {stats: 1, models: 1, contributors: 1}
+        can_read: false
+        page: []
+        pull_ids: []
+        repositories: membership_required
+  - world: two-collectives-both-allow
+    viewer: invited-member
+    web: [both, only-a]
+    global: [both, only-a]
+    pull: served
+    pull_ids: [both, only-a]
+    collectives:
+      a:
+        counts: {stats: 2, models: 2, contributors: 2}
+        can_read: true
+        page: [both, only-a]
+        pull_ids: [both, only-a]
+        repositories: admitted
+      b:
+        counts: {stats: 1, models: 1, contributors: 1}
+        can_read: true
+        page: [both]
+        pull_ids: [both]
+        repositories: admitted
+  - world: two-collectives-both-allow
+    viewer: self-joiner
+    web: [both, only-a]
+    global: [both, only-a]
+    pull: served
+    pull_ids: [both, only-a]
+    collectives:
+      a:
+        counts: {stats: 2, models: 2, contributors: 2}
+        can_read: true
+        page: [both, only-a]
+        pull_ids: [both, only-a]
+        repositories: admitted
+      b:
+        counts: {stats: 1, models: 1, contributors: 1}
+        can_read: true
+        page: [both]
+        pull_ids: [both]
+        repositories: admitted
+  - world: two-collectives-both-allow
+    viewer: collective-owner
+    web: [both, only-a]
+    global: [both, only-a]
+    pull: served
+    pull_ids: [both, only-a]
+    collectives:
+      a:
+        counts: {stats: 2, models: 2, contributors: 2}
+        can_read: true
+        page: [both, only-a]
+        pull_ids: [both, only-a]
+        repositories: admitted
+      b:
+        counts: {stats: 1, models: 1, contributors: 1}
+        can_read: true
+        page: [both]
+        pull_ids: [both]
+        repositories: admitted
+  - world: two-collectives-both-allow
+    viewer: transcript-owner
+    web: [both, only-a]
+    global: [both, only-a]
+    pull: served
+    pull_ids: [both, only-a]
+    collectives:
+      a:
+        counts: {stats: 2, models: 2, contributors: 2}
+        can_read: true
+        page: [both, only-a]
+        pull_ids: [both, only-a]
+        repositories: admitted
+      b:
+        counts: {stats: 1, models: 1, contributors: 1}
+        can_read: true
+        page: [both]
+        pull_ids: [both]
+        repositories: admitted
+  # owner-preview-pairing
+  - world: owner-preview-pairing
+    viewer: signed-out
+    web: []
+    global: []
+    pull: sign_in
+    pull_ids: []
+    collectives:
+      a:
+        counts: {stats: 1, models: 1, contributors: 1}
+        can_read: false
+        page: []
+        pull_ids: []
+        repositories: sign_in
+        pending_review: {answer: sign_in}
+      b:
+        counts: {stats: 0, models: 0, contributors: 0}
+        can_read: false
+        page: []
+        pull_ids: []
+        repositories: sign_in
+        pending_review: {answer: sign_in}
+  - world: owner-preview-pairing
+    viewer: no-row
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      a:
+        counts: {stats: 1, models: 1, contributors: 1}
+        can_read: false
+        page: []
+        pull_ids: []
+        repositories: membership_required
+        pending_review: {answer: owner_required}
+      b:
+        counts: {stats: 0, models: 0, contributors: 0}
+        can_read: false
+        page: []
+        pull_ids: []
+        repositories: membership_required
+        pending_review: {answer: owner_required}
+  - world: owner-preview-pairing
+    viewer: join-request
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      a:
+        counts: {stats: 1, models: 1, contributors: 1}
+        can_read: false
+        page: []
+        pull_ids: []
+        repositories: membership_required
+        pending_review: {answer: owner_required}
+      b:
+        counts: {stats: 0, models: 0, contributors: 0}
+        can_read: false
+        page: []
+        pull_ids: []
+        repositories: membership_required
+        pending_review: {answer: owner_required}
+  - world: owner-preview-pairing
+    viewer: invited-member
+    web: [approved-in-a, pending-in-b]
+    global: [approved-in-a, pending-in-b]
+    pull: served
+    pull_ids: [approved-in-a]
+    collectives:
+      a:
+        counts: {stats: 1, models: 1, contributors: 1}
+        can_read: true
+        page: [approved-in-a]
+        pull_ids: [approved-in-a]
+        repositories: admitted
+        pending_review: {answer: owner_required}
+      b:
+        counts: {stats: 0, models: 0, contributors: 0}
+        can_read: true
+        page: []
+        pull_ids: []
+        repositories: admitted
+        pending_review: {answer: listed, rows: [pending-in-b]}
+  - world: owner-preview-pairing
+    viewer: self-joiner
+    web: [approved-in-a]
+    global: [approved-in-a]
+    pull: served
+    pull_ids: [approved-in-a]
+    collectives:
+      a:
+        counts: {stats: 1, models: 1, contributors: 1}
+        can_read: true
+        page: [approved-in-a]
+        pull_ids: [approved-in-a]
+        repositories: admitted
+        pending_review: {answer: owner_required}
+      b:
+        counts: {stats: 0, models: 0, contributors: 0}
+        can_read: true
+        page: []
+        pull_ids: []
+        repositories: admitted
+        pending_review: {answer: owner_required}
+  - world: owner-preview-pairing
+    viewer: collective-owner
+    web: [approved-in-a]
+    global: [approved-in-a]
+    pull: served
+    pull_ids: [approved-in-a]
+    collectives:
+      a:
+        counts: {stats: 1, models: 1, contributors: 1}
+        can_read: true
+        page: [approved-in-a]
+        pull_ids: [approved-in-a]
+        repositories: admitted
+        pending_review: {answer: listed, rows: []}
+      b:
+        counts: {stats: 0, models: 0, contributors: 0}
+        can_read: false
+        page: []
+        pull_ids: []
+        repositories: membership_required
+        pending_review: {answer: owner_required}
+  - world: owner-preview-pairing
+    viewer: transcript-owner
+    web: [approved-in-a, pending-in-b]
+    global: [approved-in-a, pending-in-b]
+    pull: served
+    pull_ids: [approved-in-a, pending-in-b]
+    collectives:
+      a:
+        counts: {stats: 1, models: 1, contributors: 1}
+        can_read: true
+        page: [approved-in-a]
+        pull_ids: [approved-in-a]
+        repositories: admitted
+        pending_review: {answer: owner_required}
+      b:
+        counts: {stats: 0, models: 0, contributors: 0}
+        can_read: true
+        page: []
+        pull_ids: []
+        repositories: admitted
+        pending_review: {answer: owner_required}
+  # Worlds of the consent fact. Every answer follows the specification's
+  # tables; the derived checks D1 to D4 run on each.
+  - world: public-consent-mixed
+    viewer: signed-out
+    web: [consented, public-row]
+    global: [public-row]
+    pull: sign_in
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [consented, public-row], pull_ids: [], repositories: sign_in, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: public-consent-mixed
+    viewer: no-row
+    web: [consented, public-row]
+    global: [public-row]
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [consented, public-row], pull_ids: [], repositories: membership_required, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: public-consent-mixed
+    viewer: join-request
+    web: [consented, public-row]
+    global: [public-row]
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [consented, public-row], pull_ids: [], repositories: membership_required, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: public-consent-mixed
+    viewer: invited-member
+    web: [consented, before-switch, approved-after-switch, before-consent-record, public-row]
+    global: [consented, before-switch, approved-after-switch, before-consent-record, public-row]
+    pull: served
+    pull_ids: [consented, before-switch, approved-after-switch, before-consent-record]
+    collectives:
+      main: {can_read: true, page: [consented, before-switch, approved-after-switch, before-consent-record, public-row], pull_ids: [consented, before-switch, approved-after-switch, before-consent-record], repositories: admitted, counts: {stats: 5, models: 5, contributors: 5}}
+  - world: public-consent-mixed
+    viewer: self-joiner
+    web: [consented, before-switch, approved-after-switch, before-consent-record, public-row]
+    global: [consented, before-switch, approved-after-switch, before-consent-record, public-row]
+    pull: served
+    pull_ids: [consented, before-switch, approved-after-switch, before-consent-record]
+    collectives:
+      main: {can_read: true, page: [consented, before-switch, approved-after-switch, before-consent-record, public-row], pull_ids: [consented, before-switch, approved-after-switch, before-consent-record], repositories: admitted, counts: {stats: 5, models: 5, contributors: 5}}
+  - world: public-consent-mixed
+    viewer: collective-owner
+    web: [consented, before-switch, approved-after-switch, before-consent-record, public-row, private-row, pending-while-public]
+    global: [consented, before-switch, approved-after-switch, before-consent-record, public-row, pending-while-public]
+    pull: served
+    pull_ids: [consented, before-switch, approved-after-switch, before-consent-record]
+    collectives:
+      main: {can_read: true, page: [consented, before-switch, approved-after-switch, before-consent-record, public-row], pull_ids: [consented, before-switch, approved-after-switch, before-consent-record], repositories: admitted, counts: {stats: 5, models: 5, contributors: 5}}
+  - world: public-consent-mixed
+    viewer: transcript-owner
+    web: [consented, before-switch, approved-after-switch, before-consent-record, public-row, private-row, pending-while-public]
+    global: [consented, before-switch, approved-after-switch, before-consent-record, public-row, private-row, pending-while-public]
+    pull: served
+    pull_ids: [consented, before-switch, approved-after-switch, before-consent-record, public-row, private-row, pending-while-public]
+    collectives:
+      main: {can_read: true, page: [consented, before-switch, approved-after-switch, before-consent-record, public-row], pull_ids: [consented, before-switch, approved-after-switch, before-consent-record], repositories: admitted, counts: {stats: 5, models: 5, contributors: 5}}
+  - world: public-switched-back
+    viewer: signed-out
+    web: [public-row]
+    global: [public-row]
+    pull: sign_in
+    pull_ids: []
+    collectives:
+      main: {can_read: false, page: [], pull_ids: [], repositories: sign_in, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: public-switched-back
+    viewer: no-row
+    web: [public-row]
+    global: [public-row]
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: false, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: public-switched-back
+    viewer: join-request
+    web: [public-row]
+    global: [public-row]
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: false, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: public-switched-back
+    viewer: invited-member
+    web: [consented, public-row]
+    global: [consented, public-row]
+    pull: served
+    pull_ids: [consented]
+    collectives:
+      main: {can_read: true, page: [consented, public-row], pull_ids: [consented], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: public-switched-back
+    viewer: self-joiner
+    web: [consented, public-row]
+    global: [consented, public-row]
+    pull: served
+    pull_ids: [consented]
+    collectives:
+      main: {can_read: true, page: [consented, public-row], pull_ids: [consented], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: public-switched-back
+    viewer: collective-owner
+    web: [consented, public-row]
+    global: [consented, public-row]
+    pull: served
+    pull_ids: [consented]
+    collectives:
+      main: {can_read: true, page: [consented, public-row], pull_ids: [consented], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: public-switched-back
+    viewer: transcript-owner
+    web: [consented, public-row]
+    global: [consented, public-row]
+    pull: served
+    pull_ids: [consented, public-row]
+    collectives:
+      main: {can_read: true, page: [consented, public-row], pull_ids: [consented], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: public-again
+    viewer: signed-out
+    web: [first-time]
+    global: []
+    pull: sign_in
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [first-time], pull_ids: [], repositories: sign_in, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: public-again
+    viewer: no-row
+    web: [first-time]
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [first-time], pull_ids: [], repositories: membership_required, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: public-again
+    viewer: join-request
+    web: [first-time]
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [first-time], pull_ids: [], repositories: membership_required, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: public-again
+    viewer: invited-member
+    web: [first-time, between]
+    global: [first-time, between]
+    pull: served
+    pull_ids: [first-time, between]
+    collectives:
+      main: {can_read: true, page: [first-time, between], pull_ids: [first-time, between], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: public-again
+    viewer: self-joiner
+    web: [first-time, between]
+    global: [first-time, between]
+    pull: served
+    pull_ids: [first-time, between]
+    collectives:
+      main: {can_read: true, page: [first-time, between], pull_ids: [first-time, between], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: public-again
+    viewer: collective-owner
+    web: [first-time, between]
+    global: [first-time, between]
+    pull: served
+    pull_ids: [first-time, between]
+    collectives:
+      main: {can_read: true, page: [first-time, between], pull_ids: [first-time, between], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: public-again
+    viewer: transcript-owner
+    web: [first-time, between]
+    global: [first-time, between]
+    pull: served
+    pull_ids: [first-time, between]
+    collectives:
+      main: {can_read: true, page: [first-time, between], pull_ids: [first-time, between], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: two-collectives-consent-in-one
+    viewer: signed-out
+    web: [both]
+    global: []
+    pull: sign_in
+    pull_ids: []
+    collectives:
+      a: {can_read: true, page: [], pull_ids: [], repositories: sign_in, counts: {stats: 0, models: 0, contributors: 0}}
+      b: {can_read: true, page: [both], pull_ids: [], repositories: sign_in, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: two-collectives-consent-in-one
+    viewer: no-row
+    web: [both]
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      a: {can_read: true, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 0, models: 0, contributors: 0}}
+      b: {can_read: true, page: [both], pull_ids: [], repositories: membership_required, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: two-collectives-consent-in-one
+    viewer: join-request
+    web: [both]
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      a: {can_read: true, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 0, models: 0, contributors: 0}}
+      b: {can_read: true, page: [both], pull_ids: [], repositories: membership_required, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: two-collectives-consent-in-one
+    viewer: invited-member
+    web: [both]
+    global: [both]
+    pull: served
+    pull_ids: [both]
+    collectives:
+      a: {can_read: true, page: [both], pull_ids: [both], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
+      b: {can_read: true, page: [both], pull_ids: [both], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: two-collectives-consent-in-one
+    viewer: self-joiner
+    web: [both]
+    global: [both]
+    pull: served
+    pull_ids: [both]
+    collectives:
+      a: {can_read: true, page: [both], pull_ids: [both], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
+      b: {can_read: true, page: [both], pull_ids: [both], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: two-collectives-consent-in-one
+    viewer: collective-owner
+    web: [both]
+    global: [both]
+    pull: served
+    pull_ids: [both]
+    collectives:
+      a: {can_read: true, page: [both], pull_ids: [both], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
+      b: {can_read: true, page: [both], pull_ids: [both], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: two-collectives-consent-in-one
+    viewer: transcript-owner
+    web: [both]
+    global: [both]
+    pull: served
+    pull_ids: [both]
+    collectives:
+      a: {can_read: true, page: [both], pull_ids: [both], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
+      b: {can_read: true, page: [both], pull_ids: [both], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: public-no-consent-yet
+    viewer: signed-out
+    web: []
+    global: []
+    pull: sign_in
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [], pull_ids: [], repositories: sign_in, counts: {stats: 0, models: 0, contributors: 0}}
+  - world: public-no-consent-yet
+    viewer: no-row
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 0, models: 0, contributors: 0}}
+  - world: public-no-consent-yet
+    viewer: join-request
+    web: []
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 0, models: 0, contributors: 0}}
+  - world: public-no-consent-yet
+    viewer: invited-member
+    web: [old-approval, before-switch]
+    global: [old-approval, before-switch]
+    pull: served
+    pull_ids: [old-approval, before-switch]
+    collectives:
+      main: {can_read: true, page: [old-approval, before-switch], pull_ids: [old-approval, before-switch], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: public-no-consent-yet
+    viewer: self-joiner
+    web: [old-approval, before-switch]
+    global: [old-approval, before-switch]
+    pull: served
+    pull_ids: [old-approval, before-switch]
+    collectives:
+      main: {can_read: true, page: [old-approval, before-switch], pull_ids: [old-approval, before-switch], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: public-no-consent-yet
+    viewer: collective-owner
+    web: [old-approval, before-switch]
+    global: [old-approval, before-switch]
+    pull: served
+    pull_ids: [old-approval, before-switch]
+    collectives:
+      main: {can_read: true, page: [old-approval, before-switch], pull_ids: [old-approval, before-switch], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: public-no-consent-yet
+    viewer: transcript-owner
+    web: [old-approval, before-switch]
+    global: [old-approval, before-switch]
+    pull: served
+    pull_ids: [old-approval, before-switch]
+    collectives:
+      main: {can_read: true, page: [old-approval, before-switch], pull_ids: [old-approval, before-switch], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: public-resubmitted
+    viewer: signed-out
+    web: [closed-then-consented]
+    global: []
+    pull: sign_in
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [closed-then-consented], pull_ids: [], repositories: sign_in, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: public-resubmitted
+    viewer: no-row
+    web: [closed-then-consented]
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [closed-then-consented], pull_ids: [], repositories: membership_required, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: public-resubmitted
+    viewer: join-request
+    web: [closed-then-consented]
+    global: []
+    pull: served
+    pull_ids: []
+    collectives:
+      main: {can_read: true, page: [closed-then-consented], pull_ids: [], repositories: membership_required, counts: {stats: 1, models: 1, contributors: 1}}
+  - world: public-resubmitted
+    viewer: invited-member
+    web: [consented-then-closed, closed-then-consented]
+    global: [consented-then-closed, closed-then-consented]
+    pull: served
+    pull_ids: [consented-then-closed, closed-then-consented]
+    collectives:
+      main: {can_read: true, page: [consented-then-closed, closed-then-consented], pull_ids: [consented-then-closed, closed-then-consented], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: public-resubmitted
+    viewer: self-joiner
+    web: [consented-then-closed, closed-then-consented]
+    global: [consented-then-closed, closed-then-consented]
+    pull: served
+    pull_ids: [consented-then-closed, closed-then-consented]
+    collectives:
+      main: {can_read: true, page: [consented-then-closed, closed-then-consented], pull_ids: [consented-then-closed, closed-then-consented], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: public-resubmitted
+    viewer: collective-owner
+    web: [consented-then-closed, closed-then-consented]
+    global: [consented-then-closed, closed-then-consented]
+    pull: served
+    pull_ids: [consented-then-closed, closed-then-consented]
+    collectives:
+      main: {can_read: true, page: [consented-then-closed, closed-then-consented], pull_ids: [consented-then-closed, closed-then-consented], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+  - world: public-resubmitted
+    viewer: transcript-owner
+    web: [consented-then-closed, closed-then-consented]
+    global: [consented-then-closed, closed-then-consented]
+    pull: served
+    pull_ids: [consented-then-closed, closed-then-consented]
+    collectives:
+      main: {can_read: true, page: [consented-then-closed, closed-then-consented], pull_ids: [consented-then-closed, closed-then-consented], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+cases:
+  - name: own-join-member-sees-the-members-list
+    expect:
+      - {cell: members-only/self-joiner, route: can_read, collective: main, answer: true}
+      - {cell: members-only/self-joiner, route: page, collective: main, rows: [subject]}
+  - name: join-request-pulls-nothing-and-lists-nothing
+    expect:
+      - {cell: members-only/join-request, route: pull, rows: []}
+      - {cell: members-only/join-request, route: global, rows: []}
+      - {cell: contributors/join-request, route: pull, rows: []}
+      - {cell: contributors/join-request, route: global, rows: []}
+      - {cell: public/join-request, route: pull, rows: []}
+      - {cell: public/join-request, route: global, rows: []}
+      - {cell: members-only/join-request, route: web, rows: []}
+  - name: join-request-cannot-read-repositories
+    expect:
+      - {cell: members-only/join-request, route: repositories, collective: main, answer: membership_required}
+      - {cell: contributors/join-request, route: repositories, collective: main, answer: membership_required}
+      - {cell: public/join-request, route: repositories, collective: main, answer: membership_required}
+      - {cell: stray-read-value/join-request, route: repositories, collective: main, answer: membership_required}
+      - {cell: two-collectives-members-only-and-public/invited-member, route: repositories, collective: b, answer: membership_required}
+  - name: unknown-read-value-admits-only-the-owner
+    expect:
+      - {cell: stray-read-value/invited-member, route: web, rows: []}
+      - {cell: stray-read-value/self-joiner, route: web, rows: []}
+      - {cell: stray-read-value/collective-owner, route: web, rows: [subject]}
+      - {cell: stray-read-value/invited-member, route: repositories, collective: main, answer: unknown_setting}
+  - name: stray-read-value-admits-only-the-owner-on-each-surface
+    expect:
+      - {cell: stray-read-value/signed-out, route: web, rows: []}
+      - {cell: stray-read-value/signed-out, route: global, rows: []}
+      - {cell: stray-read-value/no-row, route: web, rows: []}
+      - {cell: stray-read-value/no-row, route: global, rows: []}
+      - {cell: stray-read-value/join-request, route: web, rows: []}
+      - {cell: stray-read-value/join-request, route: global, rows: []}
+      - {cell: stray-read-value/invited-member, route: web, rows: []}
+      - {cell: stray-read-value/invited-member, route: global, rows: []}
+      - {cell: stray-read-value/self-joiner, route: web, rows: []}
+      - {cell: stray-read-value/self-joiner, route: global, rows: []}
+      - {cell: stray-read-value/collective-owner, route: web, rows: [subject]}
+      - {cell: stray-read-value/collective-owner, route: global, rows: [subject]}
+      - {cell: stray-read-value/signed-out, route: page, collective: main, rows: []}
+      - {cell: stray-read-value/no-row, route: page, collective: main, rows: []}
+      - {cell: stray-read-value/join-request, route: page, collective: main, rows: []}
+      - {cell: stray-read-value/invited-member, route: page, collective: main, rows: []}
+      - {cell: stray-read-value/self-joiner, route: page, collective: main, rows: []}
+      - {cell: stray-read-value/collective-owner, route: page, collective: main, rows: [subject]}
+      - {cell: stray-read-value/no-row, route: pull, rows: []}
+      - {cell: stray-read-value/join-request, route: pull, rows: []}
+      - {cell: stray-read-value/invited-member, route: pull, rows: []}
+      - {cell: stray-read-value/self-joiner, route: pull, rows: []}
+      - {cell: stray-read-value/collective-owner, route: pull, rows: [subject]}
+  - name: signed-out-reads-only-a-public-collective
+    expect:
+      - {cell: members-only/signed-out, route: web, rows: []}
+      - {cell: contributors/signed-out, route: web, rows: []}
+      - {cell: public/signed-out, route: web, rows: [subject]}
+      - {cell: stray-read-value/signed-out, route: web, rows: []}
+      - {cell: members-only/signed-out, route: page, collective: main, rows: []}
+      - {cell: contributors/signed-out, route: page, collective: main, rows: []}
+      - {cell: public/signed-out, route: page, collective: main, rows: [subject]}
+      - {cell: stray-read-value/signed-out, route: page, collective: main, rows: []}
+      - {cell: members-only/signed-out, route: global, rows: []}
+      - {cell: contributors/signed-out, route: global, rows: []}
+      - {cell: public/signed-out, route: global, rows: []}
+      - {cell: stray-read-value/signed-out, route: global, rows: []}
+  - name: stored-contributors-collective-is-unchanged
+    expect:
+      - {cell: contributors/invited-member, route: web, rows: [subject]}
+      - {cell: contributors/invited-member, route: global, rows: [subject]}
+      - {cell: contributors/invited-member, route: pull, rows: [subject]}
+      - {cell: contributors/self-joiner, route: web, rows: [subject]}
+      - {cell: contributors/self-joiner, route: global, rows: [subject]}
+      - {cell: contributors/self-joiner, route: pull, rows: [subject]}
+      - {cell: contributors/invited-member, route: page, collective: main, rows: [subject]}
+      - {cell: contributors/self-joiner, route: page, collective: main, rows: [subject]}
+  - name: accepted-member-still-pulls
+    expect:
+      - {cell: members-only/invited-member, route: pull, rows: [subject]}
+      - {cell: members-only/self-joiner, route: pull, rows: [subject]}
+  - name: global-lists-hide-a-pending-submission
+    expect:
+      - {cell: pending-submission/invited-member, route: global, rows: []}
+      - {cell: pending-submission/invited-member, route: web, rows: []}
+      - {cell: pending-submission/self-joiner, route: global, rows: []}
+      - {cell: pending-submission/self-joiner, route: web, rows: []}
+  - name: global-lists-hide-a-rejected-submission
+    expect:
+      - {cell: rejected-submission/invited-member, route: global, rows: []}
+      - {cell: rejected-submission/invited-member, route: web, rows: []}
+      - {cell: rejected-submission/self-joiner, route: global, rows: []}
+      - {cell: rejected-submission/self-joiner, route: web, rows: []}
+  - name: global-lists-keep-the-collective-owners-view
+    expect:
+      - {cell: pending-submission/collective-owner, route: global, rows: [subject]}
+      - {cell: rejected-submission/collective-owner, route: global, rows: [subject]}
+      - {cell: two-collectives-members-only-and-public/collective-owner, route: global, rows: [only-a, both, pending-in-a]}
+  - name: collective-owner-still-previews
+    expect:
+      - {cell: pending-submission/collective-owner, route: web, rows: [subject]}
+      - {cell: two-collectives-members-only-and-public/collective-owner, route: web, rows: [only-a, only-b, both, pending-in-a]}
+  - name: global-lists-do-not-carry-collective-is-public
+    expect:
+      - {cell: public/signed-out, route: global, rows: []}
+      - {cell: public/no-row, route: global, rows: []}
+      - {cell: public/signed-out, route: web, rows: [subject]}
+      - {cell: public/no-row, route: web, rows: [subject]}
+      - {cell: two-collectives-members-only-and-public/no-row, route: global, rows: []}
+  - name: repository-filter-follows-the-list-transcript-globally-row
+    expect:
+      - {cell: members-only/invited-member, route: global, rows: [subject]}
+      - {cell: members-only/join-request, route: global, rows: []}
+  - name: a-retracted-submission-allows-nothing
+    expect:
+      - {cell: retracted-submission/invited-member, route: web, rows: []}
+      - {cell: retracted-submission/invited-member, route: global, rows: []}
+      - {cell: retracted-submission/collective-owner, route: web, rows: []}
+      - {cell: retracted-submission/collective-owner, route: global, rows: []}
+  - name: a-private-row-with-an-approved-share-allows-no-read
+    expect:
+      - {cell: private-row-in-a-public-collective/signed-out, route: web, rows: []}
+      - {cell: private-row-in-a-public-collective/no-row, route: web, rows: []}
+      - {cell: private-row-in-a-public-collective/invited-member, route: web, rows: []}
+      - {cell: private-row-in-a-public-collective/self-joiner, route: web, rows: []}
+      - {cell: two-collectives-stray-and-contributors/invited-member, route: web, rows: [only-b, both]}
+  - name: collective-owner-previews-a-private-row-on-the-web-only
+    expect:
+      - {cell: private-row-in-a-public-collective/collective-owner, route: web, rows: [subject]}
+      - {cell: private-row-in-a-public-collective/collective-owner, route: global, rows: []}
+      - {cell: private-row-in-a-public-collective/collective-owner, route: pull, rows: []}
+  - name: visible-ids-are-exact
+    expect:
+      - {cell: two-collectives-members-only-and-public/invited-member, route: web, rows: [only-a, only-b, both]}
+      - {cell: two-collectives-members-only-and-public/invited-member, route: global, rows: [only-a, both]}
+      - {cell: two-collectives-members-only-and-public/invited-member, route: pull, rows: [only-a, both]}
+      - {cell: two-collectives-members-only-and-public/invited-member, route: page, collective: a, rows: [only-a, both]}
+      - {cell: two-collectives-members-only-and-public/invited-member, route: pull_collective, collective: b, rows: []}
+      - {cell: two-collectives-members-only-and-public/self-joiner, route: global, rows: [only-b, both]}
+      - {cell: two-collectives-stray-and-contributors/invited-member, route: pull, rows: [only-b, both]}
+      - {cell: two-collectives-stray-and-contributors/self-joiner, route: global, rows: [only-a, both]}
+  - name: a-row-allowed-by-two-collectives-is-listed-once
+    expect:
+      - {cell: two-collectives-both-allow/invited-member, route: web, rows: [both, only-a]}
+      - {cell: two-collectives-both-allow/invited-member, route: global, rows: [both, only-a]}
+      - {cell: two-collectives-both-allow/invited-member, route: pull, rows: [both, only-a]}
+      - {cell: two-collectives-both-allow/self-joiner, route: pull, rows: [both, only-a]}
+      - {cell: two-collectives-both-allow/collective-owner, route: global, rows: [both, only-a]}
+  - name: owner-preview-pairs-the-owner-with-the-share
+    expect:
+      - {cell: owner-preview-pairing/collective-owner, route: web, rows: [approved-in-a]}
+      - {cell: owner-preview-pairing/collective-owner, route: global, rows: [approved-in-a]}
+      - {cell: owner-preview-pairing/collective-owner, route: pending_review, collective: a, rows: []}
+      - {cell: owner-preview-pairing/collective-owner, route: pending_review, collective: b, answer: owner_required}
+      - {cell: owner-preview-pairing/invited-member, route: web, rows: [approved-in-a, pending-in-b]}
+      - {cell: owner-preview-pairing/invited-member, route: pending_review, collective: b, rows: [pending-in-b]}
+      - {cell: owner-preview-pairing/transcript-owner, route: global, rows: [approved-in-a, pending-in-b]}
+  # The named cases of the consent fact.
+  - name: signed-out-reads-only-a-consented-share-of-a-public-collective
+    expect:
+      - {cell: public-consent-mixed/signed-out, route: web, rows: [consented, public-row]}
+      - {cell: public-consent-mixed/signed-out, route: page, collective: main, rows: [consented, public-row]}
+      - {cell: public-consent-mixed/signed-out, route: can_read, collective: main, answer: "true"}
+  - name: approved-before-the-switch-stays-with-members
+    expect:
+      - {cell: public-consent-mixed/signed-out, route: web, rows: [consented, public-row]}
+      - {cell: public-consent-mixed/no-row, route: web, rows: [consented, public-row]}
+      - {cell: public-consent-mixed/join-request, route: web, rows: [consented, public-row]}
+      - {cell: public-consent-mixed/join-request, route: page, collective: main, rows: [consented, public-row]}
+      - {cell: public-consent-mixed/invited-member, route: page, collective: main, rows: [consented, before-switch, approved-after-switch, before-consent-record, public-row]}
+      - {cell: public-consent-mixed/self-joiner, route: web, rows: [consented, before-switch, approved-after-switch, before-consent-record, public-row]}
+      - {cell: public-consent-mixed/collective-owner, route: page, collective: main, rows: [consented, before-switch, approved-after-switch, before-consent-record, public-row]}
+      - {cell: public-consent-mixed/transcript-owner, route: page, collective: main, rows: [consented, before-switch, approved-after-switch, before-consent-record, public-row]}
+  - name: switched-back-closes-the-public-alternatives
+    expect:
+      - {cell: public-switched-back/signed-out, route: web, rows: [public-row]}
+      - {cell: public-switched-back/no-row, route: web, rows: [public-row]}
+      - {cell: public-switched-back/join-request, route: can_read, collective: main, answer: "false"}
+      - {cell: public-switched-back/signed-out, route: can_read, collective: main, answer: "false"}
+      - {cell: public-switched-back/invited-member, route: web, rows: [consented, public-row]}
+      - {cell: public-switched-back/invited-member, route: page, collective: main, rows: [consented, public-row]}
+  - name: public-again-allows-only-consented-submissions
+    expect:
+      - {cell: public-again/signed-out, route: web, rows: [first-time]}
+      - {cell: public-again/no-row, route: page, collective: main, rows: [first-time]}
+      - {cell: public-again/invited-member, route: web, rows: [first-time, between]}
+  - name: the-latest-attempt-decides
+    expect:
+      - {cell: public-resubmitted/signed-out, route: web, rows: [closed-then-consented]}
+      - {cell: public-resubmitted/join-request, route: page, collective: main, rows: [closed-then-consented]}
+      - {cell: public-resubmitted/invited-member, route: web, rows: [consented-then-closed, closed-then-consented]}
+  - name: signed-out-page-lists-only-allowed-transcripts-and-counts-them
+    expect:
+      - {cell: public-consent-mixed/signed-out, route: can_read, collective: main, answer: "true"}
+      - {cell: public-consent-mixed/signed-out, route: page, collective: main, rows: [consented, public-row]}
+      - {cell: public-consent-mixed/signed-out, route: counts, collective: main, answer: "2"}
+      - {cell: public-consent-mixed/no-row, route: counts, collective: main, answer: "2"}
+      - {cell: public-consent-mixed/join-request, route: counts, collective: main, answer: "2"}
+  - name: a-public-collective-with-no-allowed-transcript-shows-an-empty-page
+    expect:
+      - {cell: public-no-consent-yet/signed-out, route: can_read, collective: main, answer: "true"}
+      - {cell: public-no-consent-yet/signed-out, route: page, collective: main, rows: []}
+      - {cell: public-no-consent-yet/signed-out, route: counts, collective: main, answer: "0"}
+      - {cell: public-no-consent-yet/signed-out, route: web, rows: []}
+      - {cell: public-no-consent-yet/no-row, route: web, rows: []}
+      - {cell: public-no-consent-yet/join-request, route: counts, collective: main, answer: "0"}
+  - name: a-member-of-a-public-collective-lists-every-approved-row
+    expect:
+      - {cell: public-consent-mixed/invited-member, route: page, collective: main, rows: [consented, before-switch, approved-after-switch, before-consent-record, public-row]}
+      - {cell: public-consent-mixed/invited-member, route: counts, collective: main, answer: "5"}
+  - name: a-transcript-is-allowed-through-the-collective-that-holds-its-consent
+    expect:
+      - {cell: two-collectives-consent-in-one/no-row, route: web, rows: [both]}
+      - {cell: two-collectives-consent-in-one/no-row, route: page, collective: a, rows: []}
+      - {cell: two-collectives-consent-in-one/no-row, route: page, collective: b, rows: [both]}
+      - {cell: two-collectives-consent-in-one/invited-member, route: page, collective: a, rows: [both]}
+      - {cell: two-collectives-consent-in-one/invited-member, route: page, collective: b, rows: [both]}
+      - {cell: two-collectives-consent-in-one/invited-member, route: global, rows: [both]}
+      - {cell: two-collectives-consent-in-one/invited-member, route: pull, rows: [both]}
+  - name: collective-is-public-reaches-no-pull-and-no-global-list
+    expect:
+      - {cell: public-consent-mixed/no-row, route: pull, rows: []}
+      - {cell: public-consent-mixed/join-request, route: pull, rows: []}
+      - {cell: public-consent-mixed/no-row, route: global, rows: [public-row]}
+      - {cell: public-consent-mixed/join-request, route: global, rows: [public-row]}
+      - {cell: public-consent-mixed/join-request, route: pull_collective, collective: main, rows: []}

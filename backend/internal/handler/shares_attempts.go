@@ -32,7 +32,7 @@ const uniqueViolation = "23505"
 // the transcript's place in a collective. A live attempt makes a second
 // submission a duplicate; any closed state makes it the next attempt.
 func shareAttemptIsLive(status string) bool {
-	return status == "pending" || status == "approved"
+	return ShareStatus(status) == ShareStatusPending || ShareStatus(status) == ShareStatusApproved
 }
 
 // withdrawLiveShare withdraws a transcript's submission to one collective when

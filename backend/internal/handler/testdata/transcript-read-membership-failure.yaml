@@ -1,0 +1,9 @@
+# The one-transcript read when the viewer's membership read fails. The share
+# facts are read first, with no membership, so a share with the fact
+# share_has_public_reading_consent (the collective is public now and the share
+# was submitted while it was public) is allowed and never depends on that read. A share without that
+# consent, in a public collective or not, reaches the membership read, and its
+# failure is returned.
+- {name: consented-public-share-allows-without-the-membership-read, read_setting: public, share_has_public_reading_consent: true, allowed: true, membership_failure_returned: false}
+- {name: public-share-without-consent-returns-the-membership-failure, read_setting: public, share_has_public_reading_consent: false, allowed: false, membership_failure_returned: true}
+- {name: members-only-collective-returns-the-membership-failure, read_setting: members_only, share_has_public_reading_consent: false, allowed: false, membership_failure_returned: true}

@@ -172,38 +172,32 @@ func TestPull_NotFound_Variants(t *testing.T) {
 				getTranscriptByID: func(_ context.Context, _ pgtype.UUID) (sqlc.Transcript, error) {
 					return pullTestTranscript(tid, otherOwner, dbVisibilityShared), nil
 				},
-				listApprovedTranscriptShareGroups: func(_ context.Context, _ pgtype.UUID) ([]pgtype.UUID, error) {
-					return []pgtype.UUID{pgUUIDFrom(uuid.New())}, nil
-				},
-				getGroupMember: func(_ context.Context, _ sqlc.GetGroupMemberParams) (sqlc.GroupMember, error) {
-					return sqlc.GroupMember{}, errors.New("not a member")
+				// The read facts join the viewer's membership rows, so a share
+				// into a collective without the viewer's row gives no fact.
+				listApprovedShareReadFacts: func(context.Context, sqlc.ListApprovedShareReadFactsForViewerParams) ([]sqlc.ListApprovedShareReadFactsForViewerRow, error) {
+					return nil, nil
 				},
 			},
 		},
 		{
-			// The requester is a member of a group the transcript is shared with,
-			// but the share is
-			// PENDING. The approved-only filter (ListApprovedTranscriptShareGroups,
-			// WHERE ts.status='approved') therefore returns NO group, so
-			// canPullTranscript never reaches the membership check ⇒ 404. This is
-			// the exact divergence-table row "group-shared, acceptance
-			// pending/rejected => deny" — the one the approved-only filter exists
-			// to enforce. A regression dropping status='approved' would re-admit
-			// this pending share and this case would FAIL.
+			// The requester is a member of the collective the transcript is
+			// shared with, but the share is PENDING. The approved-only filter
+			// is SQL (ts.status = 'approved' in
+			// ListApprovedShareReadFactsForViewer), and a mock cannot run it.
+			// This case proves only the handler half: when the statement
+			// returns no fact, canPullTranscript refuses with the 404 of a
+			// missing id. The filter itself is held on a real database by
+			// TestPull_AuthorizationEquivalence_RealPostgres and by the case
+			// member-with-a-pending-share-pulls-nothing of
+			// TestPullTranscriptPolicy_RealPostgres; both are in the "access" group
+			// of scripts/gate-required-tests.yaml.
 			name: "shared but the share to the requester's group is PENDING (approved-only ⇒ deny)",
 			q: &mockQuerier{
 				getTranscriptByID: func(_ context.Context, _ pgtype.UUID) (sqlc.Transcript, error) {
 					return pullTestTranscript(tid, otherOwner, dbVisibilityShared), nil
 				},
-				// Approved-only filter yields NO group (the only share is pending).
-				listApprovedTranscriptShareGroups: func(_ context.Context, _ pgtype.UUID) ([]pgtype.UUID, error) {
+				listApprovedShareReadFacts: func(context.Context, sqlc.ListApprovedShareReadFactsForViewerParams) ([]sqlc.ListApprovedShareReadFactsForViewerRow, error) {
 					return nil, nil
-				},
-				// If a regression reached this (it must NOT), the requester WOULD be
-				// a member — proving the deny comes from the status filter, not from
-				// non-membership.
-				getGroupMember: func(_ context.Context, arg sqlc.GetGroupMemberParams) (sqlc.GroupMember, error) {
-					return sqlc.GroupMember{GroupID: arg.GroupID, UserID: arg.UserID}, nil
 				},
 			},
 		},
@@ -345,20 +339,16 @@ func TestPull_GetMeta_SharedMember_CanPull(t *testing.T) {
 	owner := uuid.New()
 	puller := uuid.New() // NOT the owner
 	tid := uuid.New()
-	shareGroup := uuid.New()
 
 	q := &mockQuerier{
 		getTranscriptByID: func(_ context.Context, _ pgtype.UUID) (sqlc.Transcript, error) {
 			return pullTestTranscript(tid, owner, dbVisibilityShared), nil
 		},
-		listApprovedTranscriptShareGroups: func(_ context.Context, _ pgtype.UUID) ([]pgtype.UUID, error) {
-			return []pgtype.UUID{pgUUIDFrom(shareGroup)}, nil
-		},
-		getGroupMember: func(_ context.Context, arg sqlc.GetGroupMemberParams) (sqlc.GroupMember, error) {
-			if arg.GroupID == pgUUIDFrom(shareGroup) && arg.UserID == pgUUIDFrom(puller) {
-				return sqlc.GroupMember{GroupID: arg.GroupID, UserID: arg.UserID}, nil
+		listApprovedShareReadFacts: func(_ context.Context, arg sqlc.ListApprovedShareReadFactsForViewerParams) ([]sqlc.ListApprovedShareReadFactsForViewerRow, error) {
+			if arg.UserID != pgUUIDFrom(puller) || arg.TranscriptID != pgUUIDFrom(tid) {
+				return nil, nil
 			}
-			return sqlc.GroupMember{}, errors.New("not a member")
+			return shareReadFacts(schema.VillageCollectiveDataAccessMembersOnly, schema.VillageCollectiveRoleMember)(context.Background(), arg)
 		},
 		getUserByID: func(_ context.Context, _ pgtype.UUID) (sqlc.User, error) {
 			return sqlc.User{GithubUsername: "owner-handle"}, nil

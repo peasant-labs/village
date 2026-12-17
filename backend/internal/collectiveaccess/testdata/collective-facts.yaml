@@ -1,0 +1,100 @@
+# Each fact of the policy, tested alone. One case: the stored attributes, the
+# fact, and whether it holds.
+#
+# Two drivers read this file:
+#   - Go: the held facts of a read_transcript request built from the
+#     attributes (TestFactsGoAgreeWithFixture);
+#   - SQL: the fact function of the same name in migration 059, with the one
+#     stored value it reads (TestFactsSQLAgreeWithFixture, integration build
+#     tag). SQL has a function for the seven facts that a row function reads:
+#     a subject fact takes the role (NULL when role is absent or the subject is
+#     signed out), a collective fact the read setting, a transcript fact the
+#     visibility. subject_is_signed_in, subject_has_join_request and
+#     share_has_public_reading_consent are Go only.
+#
+# For each fact a case that holds and cases that do not, on both sides of its
+# set, so that a widened or a narrowed fact fails here. Values outside the
+# sets: the role "steward" and "Owner" (wrong case), the read values
+# "owners_only" and " public ", the visibility "unlisted".
+# An omitted attribute is the zero value: no row, an empty read setting, an
+# empty visibility (outside the set), no consent.
+required:
+  - signed-in-is-signed-in
+  - signed-out-is-not-signed-in
+  - join-request-has-join-request
+  - member-has-no-join-request
+  - signed-out-join-request-is-not-held
+  - no-row-has-no-join-request
+  - member-is-member
+  - contributor-is-member
+  - owner-is-member
+  - member-under-unknown-setting-is-member
+  - join-request-is-not-member
+  - stray-role-is-not-member
+  - no-row-is-not-member
+  - signed-out-member-is-not-member
+  - owner-owns
+  - member-does-not-own
+  - wrong-case-owner-does-not-own
+  - signed-out-owner-does-not-own
+  - members-only-is-known
+  - contributors-is-known
+  - public-is-known
+  - owners-only-is-not-known
+  - spaced-public-is-not-known
+  - public-is-public
+  - members-only-is-not-public
+  - spaced-public-is-not-public
+  - shared-is-shared
+  - public-is-not-shared
+  - private-is-not-shared
+  - unlisted-is-not-shared
+  - public-is-public-transcript
+  - shared-is-not-public-transcript
+  - unlisted-is-not-public-transcript
+  - shared-is-shared-or-public
+  - public-is-shared-or-public
+  - private-is-not-shared-or-public
+  - unlisted-is-not-shared-or-public
+  - consent-is-consent
+  - no-consent-is-not-consent
+cases:
+  - {name: signed-in-is-signed-in, fact: subject_is_signed_in, signed_in: true, holds: true}
+  - {name: signed-out-is-not-signed-in, fact: subject_is_signed_in, signed_in: false, holds: false}
+  - {name: join-request-has-join-request, fact: subject_has_join_request, signed_in: true, role: pending, holds: true}
+  - {name: member-has-no-join-request, fact: subject_has_join_request, signed_in: true, role: member, holds: false}
+  - {name: no-row-has-no-join-request, fact: subject_has_join_request, signed_in: true, holds: false}
+  - {name: signed-out-join-request-is-not-held, fact: subject_has_join_request, signed_in: false, role: pending, holds: false}
+  - {name: member-is-member, fact: subject_is_member, signed_in: true, role: member, read_setting: members_only, holds: true}
+  - {name: contributor-is-member, fact: subject_is_member, signed_in: true, role: contributor, read_setting: members_only, holds: true}
+  - {name: owner-is-member, fact: subject_is_member, signed_in: true, role: owner, read_setting: members_only, holds: true}
+  - {name: member-under-unknown-setting-is-member, fact: subject_is_member, signed_in: true, role: member, read_setting: owners_only, holds: true}
+  - {name: join-request-is-not-member, fact: subject_is_member, signed_in: true, role: pending, read_setting: members_only, holds: false}
+  - {name: stray-role-is-not-member, fact: subject_is_member, signed_in: true, role: steward, read_setting: members_only, holds: false}
+  - {name: no-row-is-not-member, fact: subject_is_member, signed_in: true, read_setting: public, holds: false}
+  - {name: signed-out-member-is-not-member, fact: subject_is_member, signed_in: false, role: member, read_setting: members_only, holds: false}
+  - {name: owner-owns, fact: subject_owns_collective, signed_in: true, role: owner, read_setting: owners_only, holds: true}
+  - {name: member-does-not-own, fact: subject_owns_collective, signed_in: true, role: member, read_setting: members_only, holds: false}
+  - {name: wrong-case-owner-does-not-own, fact: subject_owns_collective, signed_in: true, role: Owner, read_setting: members_only, holds: false}
+  - {name: signed-out-owner-does-not-own, fact: subject_owns_collective, signed_in: false, role: owner, read_setting: members_only, holds: false}
+  - {name: members-only-is-known, fact: collective_read_setting_is_known, read_setting: members_only, holds: true}
+  - {name: contributors-is-known, fact: collective_read_setting_is_known, read_setting: contributors, holds: true}
+  - {name: public-is-known, fact: collective_read_setting_is_known, read_setting: public, holds: true}
+  - {name: owners-only-is-not-known, fact: collective_read_setting_is_known, read_setting: owners_only, holds: false}
+  - {name: spaced-public-is-not-known, fact: collective_read_setting_is_known, read_setting: " public ", holds: false}
+  - {name: public-is-public, fact: collective_is_public, read_setting: public, holds: true}
+  - {name: members-only-is-not-public, fact: collective_is_public, read_setting: members_only, holds: false}
+  - {name: spaced-public-is-not-public, fact: collective_is_public, read_setting: " public ", holds: false}
+  - {name: shared-is-shared, fact: transcript_is_shared, visibility: shared, holds: true}
+  - {name: public-is-not-shared, fact: transcript_is_shared, visibility: public, holds: false}
+  - {name: private-is-not-shared, fact: transcript_is_shared, visibility: private, holds: false}
+  - {name: unlisted-is-not-shared, fact: transcript_is_shared, visibility: unlisted, holds: false}
+  - {name: public-is-public-transcript, fact: transcript_is_public, visibility: public, holds: true}
+  - {name: shared-is-not-public-transcript, fact: transcript_is_public, visibility: shared, holds: false}
+  - {name: unlisted-is-not-public-transcript, fact: transcript_is_public, visibility: unlisted, holds: false}
+  - {name: shared-is-shared-or-public, fact: transcript_is_shared_or_public, visibility: shared, holds: true}
+  - {name: public-is-shared-or-public, fact: transcript_is_shared_or_public, visibility: public, holds: true}
+  - {name: private-is-not-shared-or-public, fact: transcript_is_shared_or_public, visibility: private, holds: false}
+  - {name: unlisted-is-not-shared-or-public, fact: transcript_is_shared_or_public, visibility: unlisted, holds: false}
+  - {name: consent-is-consent, fact: share_has_public_reading_consent, read_setting: public, visibility: shared, consent: true, holds: true}
+  - {name: no-consent-is-not-consent, fact: share_has_public_reading_consent, read_setting: public, visibility: shared, consent: false, holds: false}

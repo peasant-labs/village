@@ -85,6 +85,7 @@ var migrations = []migration{
 	{version: 56, file: "migrations/056_contribution_activity_index.up.sql"},
 	{version: 57, file: "migrations/057_annotation_identity_revision.up.sql"},
 	{version: 58, file: "migrations/058_share_attempt_public_policy.up.sql"},
+	{version: 59, file: "migrations/059_collective_access_policy.up.sql"},
 }
 
 func RunMigrations(pool *pgxpool.Pool) error {
