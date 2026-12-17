@@ -40,7 +40,7 @@
   role: ""
   rows: 0
 - name: join-request-on-a-public-collective-with-consent-lists-the-row
-  why: The share was submitted while the collective was public, so it has the fact share_has_public_reading_consent so the read_transcript row allows a reader with no role to read it; a join request is such a reader.
+  why: The share was submitted while the collective was public, so it has the fact share_has_public_reading_consent, and the read_transcript row allows a reader with no role to read it; a join request is such a reader.
   submitted_under: public
   read_setting: public
   visibility: shared
