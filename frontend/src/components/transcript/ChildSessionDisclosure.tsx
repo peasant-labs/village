@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import TranscriptList from "./TranscriptList";
 import { ChildSessionDisclosureTestId } from "./childSessionDisclosureTestId";
 import { SessionGroupDisclosure } from "@/lib/ft-ui";
@@ -77,47 +77,29 @@ export default function ChildSessionDisclosure({
 
   if (childSessions.length === 0) return null;
 
-  const { expanded, toggle, rowsID, label: text } = disclosure;
-  const label = compact ? <span className="whitespace-nowrap">{text}</span> : text;
-
   return (
     // Indented by the control itself, so the chip reads as belonging to the
-    // row above it rather than as another row of the list. The wrapper keeps
-    // only the parent marker the tests observe.
-    <div data-parent-transcript-id={parentTranscriptID}>
-      <SessionGroupDisclosure
-        label={label}
-        // No leading `+`. The chip hangs off its own parent's row, where the
-        // count reads as part of that row rather than as an item being offered.
-        collapsedLabel={label}
-        expanded={expanded}
-        onToggle={toggle}
-        rowsID={rowsID}
-        testID={ChildSessionDisclosureTestId.Root.wire}
-        bare
-        indent={!compact}
-        showActionHint={!compact}
+    // row above it rather than as another row of the list.
+    <ChildSessionDisclosureControl parentTranscriptID={parentTranscriptID} state={disclosure} compact={compact}>
+      <div
+        id={disclosure.rowsID}
+        data-testid={ChildSessionDisclosureTestId.Rows.wire}
+        className="border-t border-rule"
       >
-        <div
-          id={rowsID}
-          data-testid={ChildSessionDisclosureTestId.Rows.wire}
-          className="border-t border-rule"
-        >
-          <TranscriptList
-            items={childSessions}
-            showOwnerActions={showOwnerActions}
-            hideOwner={hideOwner}
-            hideVisibility={hideVisibility}
-            facts={facts}
-            selection={selection}
-            linkOwner={linkOwner}
-            helperGroupSlot={helperGroupSlot}
-            context={context}
-            bare
-          />
-        </div>
-      </SessionGroupDisclosure>
-    </div>
+        <TranscriptList
+          items={childSessions}
+          showOwnerActions={showOwnerActions}
+          hideOwner={hideOwner}
+          hideVisibility={hideVisibility}
+          facts={facts}
+          selection={selection}
+          linkOwner={linkOwner}
+          helperGroupSlot={helperGroupSlot}
+          context={context}
+          bare
+        />
+      </div>
+    </ChildSessionDisclosureControl>
   );
 }
 
@@ -167,27 +149,32 @@ export function useChildSessionDisclosure(
 }
 
 /**
- * The child-session control alone, for a caller that renders the revealed rows
- * somewhere else (a table renders them as its own rows, after the row that holds
- * this control). It is the same fairtrade control the list form uses, so the two
- * cannot drift apart.
+ * The one child-session control. The list form passes the revealed rows as
+ * children; a table leaves them out and renders them as its own rows, after the
+ * row that holds this control. The wrapper keeps only the parent marker the
+ * tests observe.
  */
 export function ChildSessionDisclosureControl({
   parentTranscriptID,
   state,
   compact = false,
+  children,
 }: {
   /** The id of the row this control hangs under. */
   parentTranscriptID: string;
   state: ChildSessionDisclosureState;
   /** The table form: no indent, no trailing show/hide hint, the count on one line. */
   compact?: boolean;
+  /** The revealed rows, shown only while open; left out when the caller draws them. */
+  children?: ReactNode;
 }) {
   const label = compact ? <span className="whitespace-nowrap">{state.label}</span> : state.label;
   return (
     <div data-parent-transcript-id={parentTranscriptID}>
       <SessionGroupDisclosure
         label={label}
+        // No leading `+`. The chip hangs off its own parent's row, where the
+        // count reads as part of that row rather than as an item being offered.
         collapsedLabel={label}
         expanded={state.expanded}
         onToggle={state.toggle}
@@ -196,7 +183,9 @@ export function ChildSessionDisclosureControl({
         bare
         indent={!compact}
         showActionHint={!compact}
-      />
+      >
+        {children}
+      </SessionGroupDisclosure>
     </div>
   );
 }
