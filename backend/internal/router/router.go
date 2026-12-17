@@ -75,6 +75,7 @@ func build(cfg *config.Config, pool *pgxpool.Pool, blobs storage.TranscriptBlobS
 	r.Use(middleware.Logger)
 	r.Use(chimw.Recoverer)
 	r.Use(middleware.CORS(cfg.FrontendURL))
+	r.Use(defaultRequestReadDeadline)
 
 	h := handler.NewWithTitlePipeline(cfg, pool, blobs, titles)
 

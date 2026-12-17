@@ -76,6 +76,10 @@ func TestPublishTranscriptMultipartLimits(t *testing.T) {
 				// The content boundary refusal is the handler's conflict answer.
 				wantStatus = http.StatusConflict
 			}
+			if testCase.Expect == publishLimitExpectRequestRefused {
+				// An oversized request body is a 413, never a malformed-form 400.
+				wantStatus = http.StatusRequestEntityTooLarge
+			}
 			if w.Code != wantStatus {
 				t.Fatalf("status = %d, want %d; body = %q", w.Code, wantStatus, w.Body.String())
 			}
@@ -102,6 +106,9 @@ func TestPublishTranscriptMultipartLimits(t *testing.T) {
 					if !strings.Contains(body, want) {
 						t.Fatalf("case %q request refusal missing %q: %q", testCase.Name, want, body)
 					}
+				}
+				if strings.Contains(body, "Invalid multipart form") {
+					t.Fatalf("case %q blamed the multipart form for an oversized body: %q", testCase.Name, body)
 				}
 			case publishLimitExpectTranscriptReach:
 				if !strings.Contains(body, "could not be decoded") {
