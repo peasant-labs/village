@@ -27,9 +27,9 @@
 #             A literal in a package-level const or var (the named-constant
 #             idiom) is never refused and needs no exception.
 # policy_statements
-#             the SQL statements that Go builds and that decide an action of
-#             the collective policy: the file, the declaration that holds or
-#             returns the statement, the action (read_transcript or
+#             the SQL statements that Go builds and that ask the row of an
+#             action of the collective policy: the file, the declaration that
+#             holds or returns the statement, the action (read_transcript or
 #             list_transcript_globally today, as in the key `action` of
 #             internal/database/queries/testdata/transcript-shares-statements.yaml)
 #             and, when the call of the row function is written in another
@@ -66,7 +66,7 @@
 #             production file of the handler package calls (constructor ""
 #             means none), with the reason. A file that calls a constructor
 #             must be listed; a listed file calls only its constructor; and no
-#             file calls ListTranscriptGlobally, which only SQL decides. Equal
+#             file calls ListTranscriptGlobally, whose row only SQL asks. Equal
 #             rows give equal answers today, so a wrong constructor is seen
 #             only here (TestEachHandlerFileAsksItsOneAction). This key is not
 #             temporary. A file that imports the package under another

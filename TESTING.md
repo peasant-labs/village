@@ -1094,7 +1094,11 @@ fact alone in Go and in SQL. Change a row in the matrix first.
 - **Closed-set literals.** `TestNoPlainStringForAClosedSet` reads every
   production file of the handler package; `excluded_files` of
   `handler/testdata/typed-access-files.yaml` lists a file it skips, with the
-  reason. `policy_samples` and `samples` prove that each check can fail.
+  reason. `samples` prove the closed-set check (`TestNoPlainStringForAClosedSet`)
+  can fail; `policy_samples` prove the row-function literal check
+  (`TestPolicyStatementsBuiltInGo`) can fail; and
+  `database/testdata/visibility-filter-samples.yaml` proves the visibility
+  filter check (`TestStatementFiltersFollowTheirRows`) can fail.
 - **The gate requires these tests by name.** The `access` group of
   `scripts/gate-required-tests.yaml` (handler package) and the `policy-plan`
   group (generated package) fail the integration gate when one of them did not

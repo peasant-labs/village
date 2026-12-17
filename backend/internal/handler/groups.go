@@ -283,7 +283,7 @@ func (h *Handler) GetGroup(w http.ResponseWriter, r *http.Request) {
 
 	// The view_collective_page decision. A viewer who reads the page only
 	// through the alternative collective_is_public is listed and counted only
-	// the rows that the read_transcript row opens to them.
+	// the transcripts that the read_transcript row allows them to read.
 	pageDecision := collectivePageDecision(user != nil, group, yourRole)
 	canRead := pageDecision.Allowed
 	onlyThroughCollectiveIsPublic := pageDecision.OnlyThroughCollectiveIsPublic()

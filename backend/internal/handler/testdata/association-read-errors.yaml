@@ -19,7 +19,7 @@
 - name: detail-transcript-read-failure-not-known-negative
   query: transcript
   route: detail
-# The alternatives with collective_is_public are asked first and open this
+# The alternatives with collective_is_public are asked first and allow this
 # world's share, which was submitted while the collective was public; the
 # group and member lookups of the owner and member alternatives are reached
 # through a members-only collective.

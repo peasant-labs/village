@@ -1,42 +1,45 @@
 -- The collective access policy, stated once in SQL, in a form that PostgreSQL
 -- inlines into each query that calls it. The Go package
 -- internal/collectiveaccess holds the same policy as one table: each action
--- has a row, a row has alternatives, and an alternative is a conjunction of
--- facts. This migration writes:
+-- has a row (its one entry in the table), a row has alternatives, and an
+-- alternative is a conjunction of facts. A ROW FUNCTION is the SQL function
+-- collective_allows_<action> that states one action's row. This migration
+-- writes:
 --
 --   1. Seven FACTS, each named as its Go fact (collectiveaccess.Fact): a
 --      named predicate over one stored attribute. A fact reads no table.
---   2. Three ROW functions, one for each action that a statement decides:
+--   2. Three ROW functions, one for each action that a statement asks:
 --        collective_allows_read_transcript_from_facts  (read_transcript)
 --        collective_allows_pull_transcript             (pull_transcript)
 --        collective_allows_list_transcript_globally    (list_transcript_globally)
 --      Each has one WHEN for each alternative of its row, in the order of the
 --      Go table, and each alternative is a conjunction of fact functions.
---   3. collective_allows_read_transcript: the read row for a query. It takes
---      the consent fact from the record of migration 058
+--   3. collective_allows_read_transcript: the read_transcript row for a
+--      query. It takes the consent fact from the record of migration 058
 --      (share_opens_to_every_reader, whose name is shipped). Each statement
---      that applies the read row calls THIS function and no other.
+--      that asks the read_transcript row calls THIS function and no other.
 --
 -- A statement names its ACTION: it calls one collective_allows_ function and
 -- no fact function. The rows of view_collective_page, read_repositories and
--- see_retracted_notice have no SQL function: no statement decides them.
+-- see_retracted_notice have no SQL function: no statement asks them.
 --
 -- The fixture internal/collectiveaccess/testdata/collective-read-matrix.yaml
 -- holds Go and SQL equal cell by cell. This migration adds no table, column or
 -- index: it only states a policy over facts that are already stored
 -- (groups.data_access, group_members.role, transcripts.visibility, and the
 -- consent record of migration 058). Migration 058 and its function do not
--- change; the read row calls share_opens_to_every_reader as it is.
+-- change; the read_transcript row calls share_opens_to_every_reader as it
+-- is.
 --
 -- Why no function here has a `SET search_path` clause, unlike the other
 -- functions of this repository: PostgreSQL does not inline a SQL function that
--- has a SET clause, so the planner would see an opaque call per row and could
--- not use the tests of the read setting, the role and the visibility. Instead
--- every operator and type is written with its pg_catalog schema, and every
--- function with public., so a changed search_path cannot change the meaning.
--- Each function is LANGUAGE sql and not STRICT, for the same reason. Integration
--- tests fail when the plan of a query shows a call of one of these functions
--- (it is no longer inlined).
+-- has a SET clause, so the planner would see an opaque call per record and
+-- could not use the tests of the read setting, the role and the visibility.
+-- Instead every operator and type is written with its pg_catalog schema, and
+-- every function with public., so a changed search_path cannot change the
+-- meaning. Each function is LANGUAGE sql and not STRICT, for the same reason.
+-- Integration tests fail when the plan of a query shows a call of one of these
+-- functions (it is no longer inlined).
 --
 -- A fact is never NULL: `CASE WHEN <test> THEN true ELSE false END` gives false
 -- for a NULL input (no membership row, no session, no share).
@@ -104,8 +107,8 @@ AS $$
 $$;
 
 -- transcript_is_shared_or_public: the stored visibility is 'shared' or
--- 'public'. One fact, so that the read row does not need two alternatives for
--- each of the two visibilities.
+-- 'public'. One fact, so that the read_transcript row does not need two
+-- alternatives for each of the two visibilities.
 CREATE FUNCTION transcript_is_shared_or_public(transcript_visibility pg_catalog.text)
 RETURNS pg_catalog.bool
 LANGUAGE sql IMMUTABLE PARALLEL SAFE
@@ -160,7 +163,8 @@ AS $$
 $$;
 
 -- The list_transcript_globally row: whether this collective puts a transcript
--- in the subject's global lists. The same alternatives as the pull row today.
+-- in the subject's global lists. The same alternatives as the pull_transcript
+-- row today.
 CREATE FUNCTION collective_allows_list_transcript_globally(read_setting pg_catalog.text, member_role pg_catalog.text,
                                                            transcript_visibility pg_catalog.text)
 RETURNS pg_catalog.bool
@@ -176,12 +180,12 @@ AS $$
   END
 $$;
 
--- 3. The read row for a query. It passes the consent record of migration 058
---    as the consent fact. A call site passes a column, a parameter or a
---    constant for the first three arguments; an expression with a sub-select
---    there stops the inlining at that call site. share_opens_to_every_reader
---    reads two tables, so it stays one call in the plan: the last operand of
---    the last alternative.
+-- 3. The read_transcript row for a query. It passes the consent record of
+--    migration 058 as the consent fact. A call site passes a column, a
+--    parameter or a constant for the first three arguments; an expression with
+--    a sub-select there stops the inlining at that call site.
+--    share_opens_to_every_reader reads two tables, so it stays one call in the
+--    plan: the last operand of the last alternative.
 CREATE FUNCTION collective_allows_read_transcript(read_setting pg_catalog.text, member_role pg_catalog.text,
                                                   transcript_visibility pg_catalog.text,
                                                   arg_transcript_id pg_catalog.uuid, arg_group_id pg_catalog.uuid)

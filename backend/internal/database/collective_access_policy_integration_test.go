@@ -198,7 +198,7 @@ func (s *policySeed) setReadSetting(group, dataAccess string) {
 }
 
 // submit inserts the next attempt of the pair. It never names the consent
-// column: the trigger of migration 058 decides it.
+// column: the trigger of migration 058 sets it.
 func (s *policySeed) submit(transcript, group, status string) {
 	s.t.Helper()
 	if _, err := s.pool.Exec(s.ctx, `
@@ -448,7 +448,7 @@ func TestReadTranscriptTakesTheConsentFromTheRecord(t *testing.T) {
 		}
 	}
 	// Without one consented pair the comparison above could hold for a row
-	// that never opens a share; require exactly the consented pair to open.
+	// that never allows a share; require exactly the consented pair to allow.
 	if opened != 1 {
 		t.Fatalf("a reader with no role opens %d shared pairs, want 1 (the consented pair); the seed or the row is wrong", opened)
 	}

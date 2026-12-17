@@ -135,7 +135,8 @@ type rowShapeFacts struct {
 	Shared       bool
 	MemberRoles  []string // roles of non-owner members of approved-share collectives
 	PreviewOwner bool     // a non-owner owns a collective the transcript is submitted to
-	// PublicCollective: an approved share opens the row to every reader. It
+	// PublicCollective: the read_transcript row allows every reader to read the
+	// transcript through an approved share. It
 	// is the read_transcript row (collective_allows_read_transcript,
 	// migration 059) for a reader with no role, asked for the visibility
 	// shared ($4), not the row's own visibility: with the row's own, a public

@@ -12,10 +12,10 @@
 #
 # The keys `action` and `facts_for` name what a statement asks of the
 # collective policy (package collectiveaccess; migration 059). `action` names
-# the action the statement decides: read_transcript, pull_transcript or
+# the action whose row the statement asks: read_transcript, pull_transcript or
 # list_transcript_globally, and the statement calls that action's row function
 # collective_allows_<action> and no fact function. `facts_for` names the action
-# whose facts the statement reads for the Go policy to decide from: the one
+# whose facts the statement reads for the Go policy to ask its row with: the one
 # facts statement, which reads the consent lookup share_opens_to_every_reader.
 # A statement names a function of the policy if and only if its line has one of
 # the two keys. The plan test in the generated package
@@ -60,7 +60,7 @@
 - {name: ListPullableTranscriptsByIDs, file: transcripts_pull.sql, kind: read, action: pull_transcript}
 # ListApprovedShareReadFactsForViewer has no action: it calls no function of the policy.
 # It reads the viewer's role and the stored read setting, and the Go policy
-# decides the one-transcript pull with the pull_transcript row.
+# asks the pull_transcript row for the one-transcript pull.
 - {name: ListApprovedShareReadFactsForViewer, file: transcripts_pull.sql, kind: read}
 
 - {name: ListProjectTranscriptsForViewer, file: transcripts.sql, kind: read, action: list_transcript_globally, filter: transcript_is_shared}

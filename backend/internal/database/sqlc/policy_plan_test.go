@@ -74,8 +74,8 @@ type policyLine struct {
 }
 
 // planAction is an action of the collective policy named by a manifest line;
-// the database package's manifest guard refuses any action that SQL does not
-// decide.
+// the database package's manifest guard refuses any action whose row SQL does
+// not ask.
 type planAction struct{ collectiveaccess.Action }
 
 // UnmarshalYAML refuses a name that is not an action.

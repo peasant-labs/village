@@ -237,8 +237,9 @@ ORDER BY a.id, pt.transcript_id;
 -- The attached pull requests bound to a transcript a collective counts: the
 -- transcripts with an approved share to it, which is the set
 -- GetGroupTranscriptStats totals: approved shares of public and shared
--- transcripts only, and for only_through_collective_is_public only the rows the
--- read_transcript row opens to a reader with no role.
+-- transcripts only, and for only_through_collective_is_public only the
+-- transcripts that the read_transcript row allows a reader with no role to
+-- read.
 SELECT pt.transcript_id,
        a.repo_owner, a.repo_name, a.number, a.state, a.author_id,
        cr.installation_id,

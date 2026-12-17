@@ -2,10 +2,11 @@
 
 package handler
 
-// The rows of the collective page, read through the real ListGroupTranscripts
-// statement for one viewer. The statement asks the read_transcript row with
-// the viewer's own membership row, so it lists exactly the rows
-// that viewer can open, and a call with no viewer fails closed.
+// The listed transcripts of the collective page, read through the real
+// ListGroupTranscripts statement for one viewer. The statement asks the
+// read_transcript row with the viewer's own membership record, so it lists
+// exactly the transcripts that the row allows that viewer to read, and a call
+// with no viewer fails closed.
 
 import (
 	"context"

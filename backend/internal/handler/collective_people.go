@@ -26,8 +26,8 @@ type collectivePeople struct {
 // not discoverable unless the viewer owns the collective or is that person, and
 // join requests are read for an owner only. onlyThroughCollectiveIsPublic
 // counts a contributor's transcripts the way the collective's list shows them
-// to a viewer who reads the page only through its public setting (the
-// OnlyThroughCollectiveIsPublic answer of the page decision).
+// to a viewer whom the page allows only through the fact collective_is_public
+// (the OnlyThroughCollectiveIsPublic answer of the page decision).
 func (h *Handler) collectivePeopleFor(ctx context.Context, viewer *AuthUser, groupID pgtype.UUID, viewerIsOwner, onlyThroughCollectiveIsPublic bool) (collectivePeople, error) {
 	people := collectivePeople{Members: []schema.VillageCollectiveMember{}, Contributors: []schema.VillageCollectiveContributor{}}
 	members, err := h.queries.ListGroupMembers(ctx, sqlc.ListGroupMembersParams{GroupID: groupID, ViewerIsOwner: viewerIsOwner, ViewerID: viewerID(viewer)})

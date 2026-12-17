@@ -20,9 +20,9 @@ import (
 // keys `action` and `facts_for` and the check that every statement naming a
 // function of the collective policy has the key.
 
-// statementAction is an action of the collective policy that a SQL statement
-// decides: read_transcript, pull_transcript or list_transcript_globally. The
-// zero value is no action.
+// statementAction is an action of the collective policy whose row a SQL
+// statement asks: read_transcript, pull_transcript or list_transcript_globally.
+// The zero value is no action.
 type statementAction struct{ collectiveaccess.Action }
 
 // sqlDecidedActions are the actions that SQL has a row function for.
@@ -52,7 +52,7 @@ func (a statementAction) rowFunction() string {
 }
 
 // consentLookup is the consent lookup of migration 058. A `facts_for` statement
-// names it, so that Go decides from its answer.
+// names it, so that Go asks the read_transcript row with its answer.
 const consentLookup = "share_opens_to_every_reader"
 
 // policyFunctions are the functions of the collective policy (migration 059)

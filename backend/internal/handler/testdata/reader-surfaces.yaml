@@ -89,14 +89,15 @@
 #                     {answer: sign_in}              401 refusal.sign_in
 #
 # derived checks, computed from the server's answers, not typed here:
-#   D1  each row of a collective page opens on the one-transcript routes
+#   D1  each listed transcript of a collective page is served by the
+#       one-transcript routes
 #   D2  ListReadableTranscriptIDs over every row equals the web rows
 #   D3  when can_read is true, stats.total_transcripts, the grouped page total,
 #       the model sum and the contributor sum each equal the page's distinct
 #       rows (the flat page carries no total)
 #   D4  in a world with one collective, for a page reader who is neither the
 #       transcript owner nor an owner of the collective: the page equals the
-#       rows with an approved share that open on the one-transcript routes
+#       transcripts with an approved share that the one-transcript routes serve
 #
 # This file is the one source of the answers of each world. A wrong cell is
 # corrected here.
@@ -219,8 +220,9 @@ worlds:
     roles:
       collective-owner: {a: owner}
       invited-member: {a: member, b: owner}
-  # The consent of migration 058 (share_has_public_reading_consent). A share in a public collective opens
-  # to a reader who is not a member only when its latest attempt is
+  # The consent of migration 058 (share_has_public_reading_consent). The
+  # read_transcript row allows a reader who is not a member to read a share in
+  # a public collective only when its latest attempt is
   # approved, was submitted while the collective was public, and the
   # collective is public now. submitted_under sets the read setting at the
   # insert; the trigger records consent from it.

@@ -112,10 +112,10 @@ var sqlFacts = map[Fact]sqlFactArgument{
 	FactTranscriptIsSharedOrPublic:   sqlFactVisibility,
 }
 
-// sqlRowFunctions is the row function of each action that a statement
-// decides, with its consent argument when it reads one. The name is
-// collective_allows_<action>, and _from_facts for the read row, whose
-// statements call the wrapper that reads the consent record of 058.
+// sqlRowFunctions is the row function of each action that a statement asks,
+// with its consent argument when it reads one. The name is
+// collective_allows_<action>, and _from_facts for the read_transcript row,
+// whose statements call the wrapper that reads the consent record of 058.
 var sqlRowFunctions = map[Action]string{
 	ActionReadTranscript:         "collective_allows_" + ActionReadTranscript.String() + "_from_facts",
 	ActionPullTranscript:         "collective_allows_" + ActionPullTranscript.String(),

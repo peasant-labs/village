@@ -307,7 +307,7 @@ WHERE owner_id = @owner_id AND project_hash = @project_hash;
 -- share to a collective whose list_transcript_globally row
 -- (collective_allows_list_transcript_globally) allows the viewer; or shared in
 -- any state to a collective the viewer owns. A join request lists nothing, and
--- the public read setting of a collective is not part of a global list. This
+-- the fact collective_is_public is not part of a global list. This
 -- route introduces no visibility rule of its own. An anonymous viewer passes a
 -- NULL id, which makes the owner and membership arms unsatisfiable and leaves
 -- only the public arm.
@@ -468,8 +468,8 @@ WHERE t.owner_id = ANY(@owner_ids::uuid[])
 -- transcripts the global lists may show this viewer: public; the viewer's own;
 -- shared with an approved share to a collective whose list_transcript_globally
 -- row (collective_allows_list_transcript_globally) allows the viewer; or shared
--- in any state to a collective the viewer owns. The public read setting of a
--- collective is not part of the list_transcript_globally row.
+-- in any state to a collective the viewer owns. The fact collective_is_public
+-- is not part of the list_transcript_globally row.
 -- The arm that asks the list_transcript_globally row and the owner-preview arm
 -- are written at every global list; the
 -- full reason for the separate preview arm is on

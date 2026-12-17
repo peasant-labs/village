@@ -406,16 +406,17 @@ type ListGroupTranscriptsRow struct {
 // generated shares.sql.go.
 // A collective's list and its aggregates (GetGroupTranscriptStats,
 // ListGroupModelBreakdown, ListGroupContributors) count only public and shared
-// transcripts, for every viewer: a private row with an approved share cannot be
-// read through the collective, so it is neither listed nor counted. The list
-// asks the read_transcript row for the viewer, with the viewer's own membership
-// row (none for a signed-out viewer): it lists exactly the rows that viewer can
-// open. A call with no viewer lists only the rows that the alternatives with
-// collective_is_public open. The aggregates take
-// only_through_collective_is_public instead, because a viewer who cannot read
-// the page still gets the collective's totals: it is set for a viewer who reads
-// the page only through the public setting, and then they count only the rows a
-// reader with no role can open.
+// transcripts, for every viewer: a private transcript with an approved share
+// cannot be read through the collective, so it is neither listed nor counted.
+// The list asks the read_transcript row for the viewer, with the viewer's own
+// membership record (none for a signed-out viewer): it lists exactly the
+// transcripts that the row allows that viewer to read. A call with no viewer
+// lists only the transcripts that the alternatives with collective_is_public
+// allow. The aggregates take only_through_collective_is_public instead, because
+// a viewer who cannot read the page still gets the collective's totals: it is
+// set for a viewer whom the page allows only through the fact
+// collective_is_public, and then they count only the transcripts that the row
+// allows a reader with no role to read.
 func (q *Queries) ListGroupTranscripts(ctx context.Context, arg ListGroupTranscriptsParams) ([]ListGroupTranscriptsRow, error) {
 	rows, err := q.db.Query(ctx, listGroupTranscripts,
 		arg.ViewerID,

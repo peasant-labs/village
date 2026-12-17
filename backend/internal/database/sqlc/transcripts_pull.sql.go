@@ -649,7 +649,7 @@ type ListPullableTranscriptsInCollectiveRow struct {
 // is deliberately absent, so a transcript the requester owns but never shared
 // with a listed collective is NOT returned. Public visibility and
 // collective-owner preview stay excluded, matching the pull policy. The
-// group_members inner join and the pull row enforce membership, so a
+// group_members inner join and the pull_transcript row enforce membership, so a
 // collective the requester does not read contributes no rows and no error (no
 // membership or existence oracle).
 // Projects the same columns as ListPullableTranscripts, including the per-row

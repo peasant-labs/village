@@ -1350,7 +1350,8 @@ func readCell(t *testing.T, ctx context.Context, routes http.Handler, queries *s
 				t.Errorf("%s: counts %+v, want %+v", where(label("collective page counts")), counts, *want.Counts)
 			}
 			record(readerRouteCounts, collective.Name, counts.render())
-			// D1: each row of the page opens on the one-transcript routes.
+			// D1: each listed transcript of the page is served by the
+			// one-transcript routes.
 			for _, row := range pageRows {
 				checks++
 				if !slices.Contains(served, row) {
@@ -1359,7 +1360,7 @@ func readCell(t *testing.T, ctx context.Context, routes http.Handler, queries *s
 			}
 			// D4: in a world with one collective, for a page reader who is
 			// neither the transcript owner nor an owner of the collective, the
-			// page is exactly the open rows with an approved share.
+			// page is exactly the readable transcripts with an approved share.
 			role, hasRole := world.spec.roleOf(cell.Viewer, collective.Name)
 			if len(world.spec.Collectives) == 1 && flat.CanRead && cell.Viewer != readerTranscriptOwner &&
 				!(hasRole && role == schema.VillageCollectiveRoleOwner) {

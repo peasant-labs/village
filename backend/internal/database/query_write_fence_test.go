@@ -34,10 +34,11 @@ type declaredStatement struct {
 	Name string `yaml:"name"`
 	File string `yaml:"file"`
 	Kind string `yaml:"kind"`
-	// Action names the action of the collective policy that the statement
-	// decides through its row function; FactsFor names the action whose facts
-	// the statement reads for Go to decide. Both are empty when the statement
-	// calls no function of the policy. See TestPolicyStatementsAreDeclared.
+	// Action names the action of the collective policy whose row the statement
+	// asks through its row function; FactsFor names the action whose facts the
+	// statement reads for Go to ask its row with. Both are empty when the
+	// statement calls no function of the policy. See
+	// TestPolicyStatementsAreDeclared.
 	Action   statementAction `yaml:"action"`
 	FactsFor statementAction `yaml:"facts_for"`
 	// Filter names a fact that the statement also tests with its own filter

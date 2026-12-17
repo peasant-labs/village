@@ -2294,8 +2294,8 @@ func buildTranscriptListQuery(in transcriptListQueryInput) discoverySnapshotRequ
 	// with the collective's stored data_access) allows; or shared in any state
 	// to a collective the viewer owns. The owner preview is a separate arm
 	// because the row is asked for an approved share only. A join request
-	// lists nothing, and the public read setting of a collective is not part of
-	// a global list. Every closed-set value is a
+	// lists nothing, and the fact collective_is_public is not part of a global
+	// list. Every closed-set value is a
 	// typed argument.
 	if in.Viewer == nil {
 		conditions = append(conditions, fmt.Sprintf(`t.visibility = $%d`, argIdx))

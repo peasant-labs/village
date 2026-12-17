@@ -68,7 +68,7 @@
   after: neutral
 # submitted_under is the collective's data_access when the share was submitted;
 # collective_access is set after the submission. A share submitted while the
-# collective was members_only does not open to every reader after the
+# collective was members_only is not readable by every reader after the
 # collective becomes public (migration 058's consent), so with no member other
 # than the author the check stays neutral.
 - name: a_share_from_before_the_switch_does_not_satisfy_the_check

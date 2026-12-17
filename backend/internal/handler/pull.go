@@ -41,10 +41,10 @@ const (
 // of that collective, or an accepted member when the collective's read setting
 // is in its set, and only for a shared transcript. A join request is refused,
 // and a read setting outside the set admits only an owner. Public visibility,
-// the public read setting, collective-owner preview, and pending or rejected
-// shares do not allow a pull even when the web viewing policy would allow a
-// read. The SQL of the pull list, the counts and the batch read ask the same
-// row through collective_allows_pull_transcript.
+// the fact collective_is_public, collective-owner preview, and pending or
+// rejected shares do not allow a pull even when the web viewing policy would
+// allow a read. The SQL of the pull list, the counts and the batch read ask the
+// same row through collective_allows_pull_transcript.
 //
 // AuthRequired runs upstream, so user is always non-nil here; the nil guard is
 // defensive only.

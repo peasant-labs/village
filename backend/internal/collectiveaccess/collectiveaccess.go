@@ -1,34 +1,38 @@
-// Package collectiveaccess is the one policy that decides what a subject may do
-// through one collective. It is attribute-based: an ACTION names an operation,
-// a FACT is a named predicate over one attribute of the subject, the
-// collective, the transcript or the share, and one POLICY TABLE says, for each
-// action, which conjunctions of facts allow it and which refusal answers
-// otherwise. One evaluator, Allows, reads the table. Its production code is
-// pure: it reads no database and no request. A caller reads the collective row
-// and the subject's membership row, builds a Request with the constructor of
-// its action, and asks Allows.
+// Package collectiveaccess is the collective access policy: it says which
+// actions a subject may do through one collective. It is attribute-based: an
+// ACTION names an operation, a FACT is a named predicate over one attribute of
+// the subject, the collective, the transcript or the share, and one POLICY
+// TABLE holds one ROW for each action. A row lists the ALTERNATIVES that allow
+// the action (each a conjunction of facts) and the REFUSALS that answer
+// otherwise. One evaluator, Allows, reads the table. In SQL, a ROW FUNCTION is
+// the function collective_allows_<action> that states one action's row.
+// "Row" in this package means only one action's entry in the table. Its
+// production code is pure: it reads no database and no request. A caller reads
+// the collective's record and the subject's membership record, builds a
+// Request with the constructor of its action, and asks Allows.
 //
-// Scope. The table decides what a transcript gets through one collective: one
-// approved share of one transcript to one collective. A transcript is also
-// readable in three other ways, and they are outside the table: a public transcript is
-// open to each reader; an author reads, lists and pulls their own transcript;
-// an owner of a collective previews a submission to it in any state. The test
-// of the share state ("approved") is at each call site, and collective
-// discovery is not part of the table. docs/database-invariants.md names where
-// each outside way is written and the test that holds it.
+// Scope. The table says which actions one collective allows on a transcript:
+// through one approved share of one transcript to one collective. A transcript
+// is also readable in three other ways, and they are outside the table: a
+// public transcript is readable by each reader; an author reads, lists and
+// pulls their own transcript; an owner of a collective previews a submission to
+// it in any state. The test of the share state ("approved") is at each call
+// site, and collective discovery is not part of the table.
+// docs/database-invariants.md names where each outside way is written and the
+// test that holds it.
 //
 // Actions. Each has one row and one constructor:
 //
 //	view_collective_page      ViewCollectivePage      the collective page (can_read)
-//	read_transcript           ReadTranscript          whether this collective opens the transcript
+//	read_transcript           ReadTranscript          whether this collective lets the subject read it
 //	pull_transcript           PullTranscript          whether this collective lets the subject pull it
 //	list_transcript_globally  ListTranscriptGlobally  whether this collective puts it in the subject's global lists
 //	read_repositories         ReadRepositories        the repository list and commits
 //	see_retracted_notice      SeeRetractedNotice      the notice of a retracted transcript
 //
-// A collective's page lists what that collective opens to the reader, so its
-// lists ask read_transcript; a global list shows a shared transcript only to an
-// owner and a member of a collective that holds it, so it asks
+// A collective's page lists what that collective allows the reader to read, so
+// its lists ask read_transcript; a global list shows a shared transcript only
+// to an owner and a member of a collective that holds it, so it asks
 // list_transcript_globally.
 //
 // Only members pull today, and that is a policy row, not a property of the
@@ -53,10 +57,10 @@
 //	END POLICY TABLE
 //
 // Facts read by refusals only: subject_is_signed_in and
-// subject_has_join_request. They change only the reason of a refusal.
+// subject_has_join_request. They change only which refusal answers.
 //
 // SQL. Migration 059 writes the same policy for the three actions that a
-// statement decides: a function for each fact that SQL reads (named as the
+// statement asks: a function for each fact that SQL reads (named as the
 // Go fact), and a row function collective_allows_<action> for read_transcript,
 // pull_transcript and list_transcript_globally. A shared fixture,
 // testdata/collective-read-matrix.yaml, holds Go and SQL equal cell by cell.
@@ -76,10 +80,10 @@ import (
 type Standing uint8
 
 const (
-	// StandingNone is a subject with no membership row, or with a stored role
+	// StandingNone is a subject with no membership record, or with a stored role
 	// outside the role set.
 	StandingNone Standing = iota
-	// StandingJoinRequest is a subject whose row is a join request.
+	// StandingJoinRequest is a subject whose membership record is a join request.
 	StandingJoinRequest
 	// StandingMember is an accepted member, owners included.
 	StandingMember
@@ -195,8 +199,8 @@ const (
 	// ActionViewCollectivePage is the collective page: its answer is the
 	// page's can_read.
 	ActionViewCollectivePage
-	// ActionReadTranscript is whether one collective opens one transcript to
-	// the subject through one approved share, on the web. The one-transcript
+	// ActionReadTranscript is whether one collective lets the subject read one
+	// transcript through one approved share, on the web. The one-transcript
 	// read, the prompt check, and the lists and counts of a collective page
 	// ask it. The transcript's own arms (public, its author, the owner's
 	// preview) are outside the table.
@@ -248,7 +252,7 @@ func (a Action) String() string {
 }
 
 // Fact is a named predicate over one attribute. It is not a permission: the
-// table decides what a set of facts allows. The prefix of a name is the owner
+// table says what a set of facts allows. The prefix of a name is the owner
 // of the attribute. The zero value is not a fact.
 type Fact uint8
 
@@ -256,8 +260,8 @@ const (
 	factUnset Fact = iota
 	// FactSubjectIsSignedIn: the request has a session.
 	FactSubjectIsSignedIn
-	// FactSubjectHasJoinRequest: the subject is signed in and their row is a
-	// join request.
+	// FactSubjectHasJoinRequest: the subject is signed in and their membership
+	// record is a join request.
 	FactSubjectHasJoinRequest
 	// FactSubjectIsMember: the subject is signed in and is an accepted member
 	// (member, contributor or owner). It reads no setting.
@@ -275,8 +279,8 @@ const (
 	// FactTranscriptIsPublic: the stored visibility is public.
 	FactTranscriptIsPublic
 	// FactTranscriptIsSharedOrPublic: the stored visibility is shared or
-	// public. One fact, so that the read row does not need one alternative
-	// for each of the two visibilities.
+	// public. One fact, so that the read_transcript row does not need one
+	// alternative for each of the two visibilities.
 	FactTranscriptIsSharedOrPublic
 	// FactShareHasPublicReadingConsent: see Share.HasPublicReadingConsent.
 	// The Go fact receives the value of migration 058's
@@ -385,7 +389,7 @@ const (
 	refusalUnset Refusal = iota
 	// RefusalNotSignedIn: the request has no session.
 	RefusalNotSignedIn
-	// RefusalJoinRequest: the subject's row is a join request.
+	// RefusalJoinRequest: the subject's membership record is a join request.
 	RefusalJoinRequest
 	// RefusalNotAMember: the subject has no accepted membership.
 	RefusalNotAMember
@@ -393,7 +397,7 @@ const (
 	// fault of stored data).
 	RefusalUnknownSetting
 	// RefusalNotShared: the transcript does not have a visibility that the
-	// row opens through a share.
+	// row allows through a share.
 	RefusalNotShared
 	// RefusalNotModelled: the request names no action of the table.
 	RefusalNotModelled
@@ -585,8 +589,8 @@ func ViewCollectivePage(s Subject, c Collective) Request {
 	return Request{action: ActionViewCollectivePage, subject: s, collective: c}
 }
 
-// ReadTranscript asks whether this collective opens the transcript to the
-// subject through one approved share of it.
+// ReadTranscript asks whether this collective lets the subject read the
+// transcript through one approved share of it.
 func ReadTranscript(s Subject, c Collective, t Transcript, sh Share) Request {
 	return Request{action: ActionReadTranscript, subject: s, collective: c, transcript: t, share: sh}
 }
@@ -669,11 +673,11 @@ type Decision struct {
 }
 
 // OnlyThroughCollectiveIsPublic says that the decision allowed through the
-// alternative collective_is_public alone: the subject is neither an owner nor
-// a member. A collective page served on this decision lists and counts only
-// the rows that read_transcript opens to a subject with no role. Ask it on a
-// view_collective_page decision only: no other row has an alternative of
-// collective_is_public alone, so on every other action it is false.
+// alternative collective_is_public alone: the subject is neither an owner nor a
+// member. A collective page served on this decision lists and counts only the
+// transcripts that read_transcript allows a subject with no role to read. Ask
+// it on a view_collective_page decision only: no other row has an alternative
+// of collective_is_public alone, so on every other action it is false.
 func (d Decision) OnlyThroughCollectiveIsPublic() bool {
 	return d.Allowed && d.Through == Facts(FactCollectiveIsPublic)
 }

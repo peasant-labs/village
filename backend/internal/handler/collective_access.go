@@ -9,7 +9,7 @@ import (
 
 // The builders of the attributes that the collective policy (package
 // collectiveaccess) reads. They take stored values alone, type them here once,
-// and read no database; the policy decides what a value outside its set means.
+// and read no database; the policy says what a value outside its set means.
 // Each caller passes them to the constructor of its one action.
 
 // collectiveSubject builds the subject from whether the viewer is signed in
@@ -54,8 +54,8 @@ func shareOf(hasPublicReadingConsent bool) collectiveaccess.Share {
 
 // collectivePageDecision is the view_collective_page decision for one viewer:
 // can_read is its answer, and OnlyThroughCollectiveIsPublic says that the page
-// lists and counts only the rows that read_transcript opens to a subject with
-// no role. It reads no database.
+// lists and counts only the transcripts that read_transcript allows a subject
+// with no role to read. It reads no database.
 func collectivePageDecision(signedIn bool, group sqlc.Group, role string) collectiveaccess.Decision {
 	return collectiveaccess.Allows(collectiveaccess.ViewCollectivePage(collectiveSubject(signedIn, role), collectiveOf(group.DataAccess)))
 }

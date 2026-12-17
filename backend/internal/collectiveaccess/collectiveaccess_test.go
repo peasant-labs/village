@@ -338,8 +338,8 @@ func TestNotSharedIfAndOnlyIfNoAlternativeHasTheTranscriptFacts(t *testing.T) {
 // pull.go asks before it reads any share: pull_transcript with the transcript
 // alone (an empty subject and collective). The answer is not_shared exactly
 // when the transcript is not shared. It depends on the order of the refusal
-// entries of the pull row (not_shared before the entries of the subject), so
-// a change of that order fails here.
+// entries of the pull_transcript row (not_shared before the entries of the
+// subject), so a change of that order fails here.
 func TestPullAskedWithTheTranscriptAloneRefusesNotShared(t *testing.T) {
 	for _, v := range []Visibility{visibilityUnset, VisibilityPrivate, VisibilityShared, VisibilityPublic} {
 		d := Allows(PullTranscript(Subject{}, Collective{}, Transcript{Visibility: v}))

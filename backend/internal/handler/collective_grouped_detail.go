@@ -73,7 +73,8 @@ func (h *Handler) collectiveGroupedDetail(r *http.Request, group sqlc.Group, rol
 		return failure()
 	}
 	response.Group.Creator = creator
-	// The same page decision as the handler made: the counts follow its reason.
+	// The same page decision as the handler made: the counts follow its
+	// alternative.
 	onlyThroughCollectiveIsPublic := collectivePageDecision(GetUser(ctx) != nil, group, role).OnlyThroughCollectiveIsPublic()
 	people, err := h.collectivePeopleFor(ctx, GetUser(ctx), group.ID, schema.VillageCollectiveRole(role) == schema.VillageCollectiveRoleOwner, onlyThroughCollectiveIsPublic)
 	if err != nil {

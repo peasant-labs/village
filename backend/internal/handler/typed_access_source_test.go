@@ -88,8 +88,8 @@ type typedAccessFixture struct {
 	ImportSamples    []typedAccessSample    `yaml:"import_samples"`
 }
 
-// statementAction is the action of the collective policy that a Go-built
-// statement decides: the same closed set as the key `action` of the SQL
+// statementAction is the action of the collective policy whose row a Go-built
+// statement asks: the same closed set as the key `action` of the SQL
 // statement manifest. Only the actions with a SQL row function are accepted.
 type statementAction struct{ collectiveaccess.Action }
 
@@ -115,9 +115,9 @@ func (a statementAction) function() string {
 	return "collective_allows_" + a.String()
 }
 
-// policyStatement is one SQL statement that Go builds and that decides an
-// action of the collective policy. TextIn names the declaration that holds the
-// call of the row function when it is not Declaration itself.
+// policyStatement is one SQL statement that Go builds and that asks the row of
+// an action of the collective policy. TextIn names the declaration that holds
+// the call of the row function when it is not Declaration itself.
 type policyStatement struct {
 	File        string          `yaml:"file"`
 	Declaration string          `yaml:"declaration"`
@@ -767,7 +767,7 @@ func constructorCalls(name, source string) (map[string][]token.Position, error) 
 // handler package to the constructor that action_files names for it: a file
 // that names a constructor of package collectiveaccess is listed, names only
 // its listed constructor, and a listed file names it. No file names
-// ListTranscriptGlobally: only SQL decides that action. Two rows are equal
+// ListTranscriptGlobally: only SQL asks that action's row. Two rows are equal
 // today, so a wrong constructor at a call site changes no answer; this source
 // guard is what sees it.
 func TestEachHandlerFileAsksItsOneAction(t *testing.T) {

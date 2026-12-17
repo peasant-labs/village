@@ -26,8 +26,9 @@ func (h *Handler) transcriptShareReadFacts(ctx context.Context, transcriptID pgt
 	return facts, nil
 }
 
-// shareFactsOpenWithoutMembership reports whether one approved share opens
-// the transcript to a reader with no role in its collective: the
+// shareFactsOpenWithoutMembership reports whether the read_transcript row
+// allows a reader with no role in its collective to read the transcript
+// through one approved share: the
 // read_transcript row, asked with no membership. signedIn changes only the
 // refusal.
 func shareFactsOpenWithoutMembership(signedIn bool, visibility string, facts []sqlc.ListTranscriptShareReadFactsRow) bool {
@@ -40,10 +41,11 @@ func shareFactsOpenWithoutMembership(signedIn bool, visibility string, facts []s
 	return false
 }
 
-// shareFactsOpenForRoles reports whether one approved share opens the
-// transcript to a signed-in person with the given stored roles, keyed by
-// collective: the read_transcript row. A collective with no role in the map is
-// skipped: the caller asks the no-membership question first.
+// shareFactsOpenForRoles reports whether the read_transcript row allows a
+// signed-in person with the given stored roles, keyed by collective, to read
+// the transcript through one approved share: the read_transcript row. A
+// collective with no role in the map is skipped: the caller asks the
+// no-membership question first.
 func shareFactsOpenForRoles(visibility string, facts []sqlc.ListTranscriptShareReadFactsRow, roles map[pgtype.UUID]string) bool {
 	for _, fact := range facts {
 		role, ok := roles[fact.GroupID]
