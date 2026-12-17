@@ -28,7 +28,7 @@
   "policy-db": [
     "TestMigration059CollectiveAccessPolicyLifecycle", "TestCollectiveAccessPolicyIsInlined",
     "TestReadTranscriptTakesTheConsentFromTheRecord", "TestPolicyStatementsAreDeclared",
-    "TestStatementFiltersFollowTheirRows"
+    "TestStatementFiltersFollowTheirRows", "TestVisibilityFilterCheckFailsOnSamples"
   ],
   "policy-matrix": [
     "TestReadMatrixGoAgreesWithFixture", "TestShareMatrixGoAgreesWithFixture",
