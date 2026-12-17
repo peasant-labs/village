@@ -35,7 +35,10 @@
 #             and, when the call of the row function is written in another
 #             declaration that the statement is built from, that declaration as
 #             text_in. This key is not temporary: when the closed-set check above
-#             is deleted, this key and its check stay. Its check reads every file
+#             is deleted, this key and its check stay. filter names a fact
+#             that the statement also tests with its own filter before it
+#             asks its row; TestGoBuiltStatementFiltersFollowTheirRows holds
+#             it to the row. Its check reads every file
 #             of the handler package that is not a test: a string literal that
 #             names a function of migration 059 (a row function
 #             collective_allows_<action>, or a fact function) must be inside a
@@ -65,7 +68,9 @@
 #             file calls ListTranscriptGlobally, which only SQL decides. Equal
 #             rows give equal answers today, so a wrong constructor is seen
 #             only here (TestEachHandlerFileAsksItsOneAction). This key is not
-#             temporary.
+#             temporary. A file that imports the package under another
+#             name (an alias or a dot import) fails, because the guard sees
+#             only collectiveaccess.<Name>; import_samples proves that check.
 # samples     short Go sources the same check reads. `fails` says whether the
 #             check must report the sample. They prove the check can fail.
 # Empty on purpose: every production file of the handler package is read.
@@ -203,6 +208,7 @@ rule_statements:
   - file: transcripts.go
     declaration: buildTranscriptListQuery
     action: list_transcript_globally
+    filter: transcript_is_shared
 samples:
   - name: comparison-with-an-acceptance-mode
     fails: true
@@ -333,3 +339,22 @@ action_files:
   - file: transcripts.go
     constructor: ""
     reason: The one-transcript read asks read_transcript through the helpers of collective_read_facts.go, and the global list decides list_transcript_globally in Go-built SQL (rule_statements); the file calls no constructor itself.
+import_samples:
+  - name: alias-import
+    fails: true
+    source: |
+      package sample
+      import ca "github.com/peasant-labs/village/backend/internal/collectiveaccess"
+      var _ = ca.ReadRepositories
+  - name: dot-import
+    fails: true
+    source: |
+      package sample
+      import . "github.com/peasant-labs/village/backend/internal/collectiveaccess"
+      var _ = ReadRepositories
+  - name: plain-import
+    fails: false
+    source: |
+      package sample
+      import "github.com/peasant-labs/village/backend/internal/collectiveaccess"
+      var _ = collectiveaccess.ReadRepositories

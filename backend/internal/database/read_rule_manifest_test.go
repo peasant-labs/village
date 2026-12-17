@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -137,6 +138,87 @@ func TestReadRuleStatementsAreDeclared(t *testing.T) {
 // name of a fact (the facts statement has one) is not a call.
 func callsFunction(sql, function string) bool {
 	return regexp.MustCompile(`\b` + regexp.QuoteMeta(function) + `\s*\(`).MatchString(sql)
+}
+
+// statementFilter is a fact of the collective access policy that a statement
+// also tests with its own filter. The zero value is no filter.
+type statementFilter struct{ collectiveaccess.Fact }
+
+// UnmarshalYAML accepts only a fact whose filter text the check knows.
+func (f *statementFilter) UnmarshalYAML(node *yaml.Node) error {
+	if node.Value != collectiveaccess.FactTranscriptIsShared.String() {
+		return fmt.Errorf("line %d: filter %q is not a fact whose filter text the check knows; the one known filter is %s", node.Line, node.Value, collectiveaccess.FactTranscriptIsShared)
+	}
+	f.Fact = collectiveaccess.FactTranscriptIsShared
+	return nil
+}
+
+func (f statementFilter) set() bool { return f.Fact != collectiveaccess.Fact(0) }
+
+// sharedFilterOpen is the statement's own filter for transcript_is_shared on
+// the arm that asks a row: the filter, then the EXISTS whose sub-select calls
+// the row function.
+var sharedFilterOpen = regexp.MustCompile(`t\.visibility\s*=\s*'shared'\s+AND\s+EXISTS\s*\(`)
+
+// filtersArm reports whether the SQL text has the shared filter on an arm whose
+// EXISTS calls the row function (before the next EXISTS).
+func filtersArm(sql, rowFunction string) bool {
+	for _, loc := range sharedFilterOpen.FindAllStringIndex(sql, -1) {
+		rest := sql[loc[1]:]
+		if next := strings.Index(rest, "EXISTS"); next >= 0 {
+			rest = rest[:next]
+		}
+		if callsFunction(rest, rowFunction) {
+			return true
+		}
+	}
+	return false
+}
+
+// TestStatementFiltersFollowTheirRows ties a statement's own filter on a fact
+// to its row. A statement declares `filter: transcript_is_shared` if and only
+// if its text has the filter on the arm that asks its row, and only when every
+// alternative of the row holds that fact, so the filter narrows nothing. A row
+// that gains an alternative without the fact, a filter removed from a
+// statement that declares it, or a filter added to a pull or global-list
+// statement that does not declare it fails here. A read_transcript statement
+// may filter by visibility without declaring it: its row also opens a public
+// transcript, which the statement's own public arm (outside the policy) serves.
+func TestStatementFiltersFollowTheirRows(t *testing.T) {
+	declared := map[string]declaredStatement{}
+	for _, row := range loadDeclaredStatements(t) {
+		declared[row.Name] = row
+		if row.Filter.set() && !row.Action.set() {
+			t.Errorf("statement manifest line %q has filter but no action; a filter belongs to the arm that asks a row", row.Name)
+		}
+	}
+	checked := 0
+	for _, statement := range parseQueryStatements(t) {
+		row, ok := declared[statement.Name]
+		if !ok || !row.Action.set() {
+			continue
+		}
+		sql := stripLineComments(statement.Body)
+		has := filtersArm(sql, row.Action.rowFunction())
+		switch {
+		case row.Filter.set() && !has:
+			t.Errorf("query %q in %s declares filter %s but its text has no such filter on the arm that calls %s; remove the declaration or restore the filter",
+				statement.Name, statement.File, row.Filter, row.Action.rowFunction())
+		case !row.Filter.set() && has && row.Action.Action != collectiveaccess.ActionReadTranscript:
+			t.Errorf("query %q in %s filters by %s before it calls %s but its manifest line declares no filter; declare `filter: %s` so the check ties it to the row, or remove the filter",
+				statement.Name, statement.File, collectiveaccess.FactTranscriptIsShared, row.Action.rowFunction(), collectiveaccess.FactTranscriptIsShared)
+		}
+		if row.Filter.set() {
+			checked++
+			if !collectiveaccess.EveryAlternativeNeeds(row.Action.Action, row.Filter.Fact) {
+				t.Errorf("query %q in %s filters by %s before it asks %s, but an alternative of that row does not need %s, so the filter hides an answer the row allows; remove the filter and the declaration",
+					statement.Name, statement.File, row.Filter, row.Action, row.Filter)
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no statement of the manifest declares a filter; the global-list statements declare filter: transcript_is_shared")
+	}
 }
 
 // declaredAction writes the policy key of a line for a message.

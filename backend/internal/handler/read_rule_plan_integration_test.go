@@ -13,6 +13,9 @@ package handler
 // have it. The SQL statements of the query files have the same test
 // in the generated package (TestReadRuleStatementsInlineTheRule).
 //
+// Each text is PREPAREd as the code builds it, so a call of a function that
+// does not resolve with the real column types of the statement fails here.
+//
 // Exit: when the consent becomes a column and no statement calls the function
 // of migration 058, delete this test, rule_statements and its check.
 

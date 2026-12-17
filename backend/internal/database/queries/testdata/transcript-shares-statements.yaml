@@ -20,7 +20,10 @@
 # A statement names a function of the policy if and only if its line has one of
 # the two keys. The plan test in the generated package
 # (TestReadRuleStatementsInlineTheRule) prepares each such statement and checks
-# that the row is inlined into its plan.
+# that the row is inlined into its plan. The key `filter` names a fact that a
+# statement also tests with its own filter before it asks its row (the global
+# lists keep `t.visibility = 'shared'` on that arm); TestStatementFiltersFollowTheirRows
+# holds it to the row: every alternative of the row must need the fact.
 
 - {name: ListUserGroups, file: groups.sql, kind: read}
 - {name: ListVisibleGroups, file: groups.sql, kind: read}
@@ -58,15 +61,15 @@
 # decides the one-transcript pull with the pull_transcript row.
 - {name: ListApprovedShareReadFactsForViewer, file: transcripts_pull.sql, kind: read}
 
-- {name: ListProjectTranscriptsForViewer, file: transcripts.sql, kind: read, action: list_transcript_globally}
-- {name: ListGroupedTranscriptCandidates, file: grouped_transcripts.sql, kind: read, action: list_transcript_globally}
+- {name: ListProjectTranscriptsForViewer, file: transcripts.sql, kind: read, action: list_transcript_globally, filter: transcript_is_shared}
+- {name: ListGroupedTranscriptCandidates, file: grouped_transcripts.sql, kind: read, action: list_transcript_globally, filter: transcript_is_shared}
 
 - {name: ListAttachmentsForCollectiveGrants, file: pull_request_attachments.sql, kind: read}
 
 - {name: ListPublicOwnersForViewer, file: users.sql, kind: read}
 - {name: ListTranscriptsCollectivesForViewer, file: groups.sql, kind: read}
 - {name: ListReadableTranscriptIDs, file: transcripts.sql, kind: read, action: read_transcript}
-- {name: ListOwnersMatchingRepositoryFilter, file: transcripts.sql, kind: read, action: list_transcript_globally}
+- {name: ListOwnersMatchingRepositoryFilter, file: transcripts.sql, kind: read, action: list_transcript_globally, filter: transcript_is_shared}
 
 - {name: ListIntegrityCandidates, file: integrity.sql, kind: read}
 - {name: IsInIntegrityCheckedSet, file: integrity.sql, kind: read}

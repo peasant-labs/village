@@ -82,6 +82,7 @@ type typedAccessFixture struct {
 	RuleSamples    []ruleSample           `yaml:"rule_samples"`
 	Samples        []typedAccessSample    `yaml:"samples"`
 	ActionFiles    []actionFile           `yaml:"action_files"`
+	ImportSamples  []typedAccessSample    `yaml:"import_samples"`
 }
 
 // statementAction is the action of the collective policy that a Go-built
@@ -119,6 +120,22 @@ type ruleStatement struct {
 	Declaration string          `yaml:"declaration"`
 	Action      statementAction `yaml:"action"`
 	TextIn      string          `yaml:"text_in"`
+	// Filter names a fact that the statement also tests with its own filter
+	// before it asks its row (TestGoBuiltStatementFiltersFollowTheirRows).
+	Filter statementFilter `yaml:"filter"`
+}
+
+// statementFilter is a fact of the collective access policy that a Go-built
+// statement also tests with its own filter. The zero value is no filter.
+type statementFilter struct{ collectiveaccess.Fact }
+
+// UnmarshalYAML accepts only a fact whose filter text the check knows.
+func (f *statementFilter) UnmarshalYAML(node *yaml.Node) error {
+	if node.Value != collectiveaccess.FactTranscriptIsShared.String() {
+		return fmt.Errorf("line %d: filter %q is not a fact whose filter text the check knows; the one known filter is %s", node.Line, node.Value, collectiveaccess.FactTranscriptIsShared)
+	}
+	f.Fact = collectiveaccess.FactTranscriptIsShared
+	return nil
 }
 
 func (s ruleStatement) textDeclaration() string {
@@ -706,6 +723,10 @@ var actionConstructors = map[string]collectiveaccess.Action{
 }
 
 // requiredActionFiles is the deletion guard of action_files, by file.
+// requiredImportSamples names the samples of import_samples that prove the
+// import check can fail.
+var requiredImportSamples = []string{"alias-import", "dot-import", "plain-import"}
+
 var requiredActionFiles = []string{
 	"attachment_effects.go", "collective_access.go", "collective_read_facts.go", "collective_repos.go",
 	"pull.go", "transcript_absentee.go", "transcripts.go",
@@ -787,6 +808,9 @@ func TestEachHandlerFileAsksItsOneAction(t *testing.T) {
 		if err != nil {
 			t.Fatalf("parse %s: %v", name, err)
 		}
+		if problem := collectiveAccessImportProblem(name, string(source)); problem != "" {
+			t.Error(problem)
+		}
 		if at, ok := calls["ListTranscriptGlobally"]; ok {
 			t.Errorf("%v: %s names collectiveaccess.ListTranscriptGlobally; only SQL decides list_transcript_globally (collective_allows_list_transcript_globally)", at, name)
 		}
@@ -809,6 +833,27 @@ func TestEachHandlerFileAsksItsOneAction(t *testing.T) {
 	}
 }
 
+// collectiveAccessPackage is the import path of the collective access policy.
+const collectiveAccessPackage = "github.com/peasant-labs/village/backend/internal/collectiveaccess"
+
+// collectiveAccessImportProblem reports an import of the policy package under
+// another name (an alias, a dot import or a blank import). constructorCalls
+// sees only collectiveaccess.<Name>, so such an import would hide a call.
+func collectiveAccessImportProblem(name, source string) string {
+	file, err := parser.ParseFile(token.NewFileSet(), name, source, parser.ImportsOnly)
+	if err != nil {
+		return fmt.Sprintf("parse the imports of %s: %v", name, err)
+	}
+	for _, spec := range file.Imports {
+		path, err := strconv.Unquote(spec.Path.Value)
+		if err != nil || path != collectiveAccessPackage || spec.Name == nil || spec.Name.Name == "collectiveaccess" {
+			continue
+		}
+		return fmt.Sprintf("%s imports %s as %q; import it under its own name so the source guard sees each constructor it calls", name, collectiveAccessPackage, spec.Name.Name)
+	}
+	return ""
+}
+
 func constructorNames(m map[string][]token.Position) []string {
 	var keys []string
 	for k := range m {
@@ -816,4 +861,116 @@ func constructorNames(m map[string][]token.Position) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+// goBuiltSharedFilterOpen is a Go-built statement's own filter for
+// transcript_is_shared on an arm: the visibility compared with a placeholder,
+// then the EXISTS whose sub-select calls the row function.
+var goBuiltSharedFilterOpen = regexp.MustCompile(`t\.visibility = \$%d AND EXISTS \(`)
+
+// declarationLiterals returns the value of each string literal in one
+// top-level function or package-level value of a source.
+func declarationLiterals(t *testing.T, file, declaration string) []string {
+	t.Helper()
+	source, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatalf("read %s: %v", file, err)
+	}
+	fset := token.NewFileSet()
+	parsed, err := parser.ParseFile(fset, file, source, 0)
+	if err != nil {
+		t.Fatalf("parse %s: %v", file, err)
+	}
+	var values []string
+	collect := func(n ast.Node) {
+		ast.Inspect(n, func(node ast.Node) bool {
+			if lit, ok := node.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+				if v, err := strconv.Unquote(lit.Value); err == nil {
+					values = append(values, v)
+				}
+			}
+			return true
+		})
+	}
+	for _, decl := range parsed.Decls {
+		switch d := decl.(type) {
+		case *ast.FuncDecl:
+			if d.Name.Name == declaration {
+				collect(d)
+			}
+		case *ast.GenDecl:
+			for _, spec := range d.Specs {
+				if v, ok := spec.(*ast.ValueSpec); ok {
+					for _, name := range v.Names {
+						if name.Name == declaration {
+							collect(v)
+						}
+					}
+				}
+			}
+		}
+	}
+	return values
+}
+
+// TestGoBuiltStatementFiltersFollowTheirRows ties a Go-built statement's own
+// filter on a fact to its row, as TestStatementFiltersFollowTheirRows does for
+// the query files: an entry of rule_statements declares `filter` if and only if
+// the text of its declaration has the filter on the arm that calls its row
+// function, and only when every alternative of the row holds the fact.
+func TestGoBuiltStatementFiltersFollowTheirRows(t *testing.T) {
+	fixture := loadTypedAccessFixture(t)
+	checked := 0
+	for _, statement := range fixture.RuleStatements {
+		has := false
+		for _, text := range declarationLiterals(t, statement.File, statement.textDeclaration()) {
+			for _, loc := range goBuiltSharedFilterOpen.FindAllStringIndex(text, -1) {
+				rest := text[loc[1]:]
+				if next := strings.Index(rest, "EXISTS"); next >= 0 {
+					rest = rest[:next]
+				}
+				if ruleCallPattern(statement.Action.function()).MatchString(rest) {
+					has = true
+				}
+			}
+		}
+		declared := statement.Filter.Fact != collectiveaccess.Fact(0)
+		switch {
+		case declared && !has:
+			t.Errorf("rule statement %s declares filter %s but %s of %s has no such filter on the arm that calls %s; remove the declaration or restore the filter",
+				statement.Declaration, statement.Filter, statement.textDeclaration(), statement.File, statement.Action.function())
+		case !declared && has && statement.Action.Action != collectiveaccess.ActionReadTranscript:
+			t.Errorf("rule statement %s filters by %s before it calls %s but declares no filter in %s; declare it or remove the filter",
+				statement.Declaration, collectiveaccess.FactTranscriptIsShared, statement.Action.function(), typedAccessFixturePath)
+		}
+		if declared {
+			checked++
+			if !collectiveaccess.EveryAlternativeNeeds(statement.Action.Action, statement.Filter.Fact) {
+				t.Errorf("rule statement %s filters by %s before it asks %s, but an alternative of that row does not need %s; remove the filter and the declaration",
+					statement.Declaration, statement.Filter, statement.Action, statement.Filter)
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatalf("%s declares no filter on rule_statements; buildTranscriptListQuery declares filter: transcript_is_shared", typedAccessFixturePath)
+	}
+}
+
+// TestCollectiveAccessImportCheckFailsOnSamples proves the import check reports
+// an alias and a dot import, and accepts the plain import.
+func TestCollectiveAccessImportCheckFailsOnSamples(t *testing.T) {
+	fixture := loadTypedAccessFixture(t)
+	var names []string
+	for _, sample := range fixture.ImportSamples {
+		names = append(names, sample.Name)
+		if got := collectiveAccessImportProblem(sample.Name+".go", sample.Source) != ""; got != sample.Fails {
+			t.Errorf("import sample %s: the check reported %v, the fixture says fails=%v", sample.Name, got, sample.Fails)
+		}
+	}
+	want := slices.Clone(requiredImportSamples)
+	sort.Strings(names)
+	sort.Strings(want)
+	if !slices.Equal(names, want) {
+		t.Fatalf("%s has import_samples %v, the driver requires exactly %v", typedAccessFixturePath, names, want)
+	}
 }

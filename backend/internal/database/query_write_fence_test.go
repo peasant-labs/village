@@ -40,6 +40,9 @@ type declaredStatement struct {
 	// calls no function of the policy. See TestReadRuleStatementsAreDeclared.
 	Action   statementAction `yaml:"action"`
 	FactsFor statementAction `yaml:"facts_for"`
+	// Filter names a fact that the statement also tests with its own filter
+	// before it asks its row. See TestReadRuleStatementsAreDeclared.
+	Filter statementFilter `yaml:"filter"`
 	// ParamTypes gives PostgreSQL the type of each parameter, in order, when it
 	// cannot infer one while the plan test prepares the statement.
 	ParamTypes []string `yaml:"param_types"`

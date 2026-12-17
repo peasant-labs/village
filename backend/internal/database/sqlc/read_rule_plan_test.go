@@ -13,6 +13,13 @@ package sqlc
 // pull_transcript or list_transcript_globally statement must not have that
 // call.
 //
+// Each statement is PREPAREd from its generated text on the migrated database
+// (queryplan.ExplainGeneric), so PostgreSQL resolves each call of a function
+// with the real column types of that production statement. A call that does
+// not resolve fails at PREPARE, for example on a database that applied an
+// earlier text of migration 059: "function collective_allows_read_transcript(
+// character varying, ...) does not exist".
+//
 // No behaviour test turns red when a function stops inlining; only the plan
 // shows it. Exit: when the consent becomes a column and no statement calls the
 // function of 058, delete this test, the keys and their check.

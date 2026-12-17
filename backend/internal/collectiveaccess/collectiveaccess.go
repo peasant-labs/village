@@ -616,6 +616,23 @@ func SeeRetractedNotice(s Subject, c Collective) Request {
 	return Request{action: ActionSeeRetractedNotice, subject: s, collective: c}
 }
 
+// EveryAlternativeNeeds reports whether every alternative of the action's row
+// holds the fact f, so that a statement which also filters by f before it asks
+// the row narrows nothing. The checks of the statement manifests ask it; it is
+// false for an action outside the table.
+func EveryAlternativeNeeds(a Action, f Fact) bool {
+	r, ok := rowOf(a)
+	if !ok {
+		return false
+	}
+	for _, alt := range r.Alternatives {
+		if !alt.Has(f) {
+			return false
+		}
+	}
+	return true
+}
+
 // heldFacts computes the facts that hold for the request: one line for each
 // fact. No other code names a fact's test.
 func heldFacts(r Request) FactSet {

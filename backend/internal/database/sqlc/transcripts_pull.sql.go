@@ -279,7 +279,7 @@ const countPullableTranscripts = `-- name: CountPullableTranscripts :one
 SELECT COUNT(DISTINCT t.id)
 FROM transcripts t
 LEFT JOIN transcript_shares ts
-    ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
+    ON ts.transcript_id = t.id AND ts.status = 'approved'
 LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
 LEFT JOIN groups g ON g.id = gm.group_id
 WHERE (t.owner_id = $1 OR collective_allows_pull_transcript(g.data_access, gm.role, t.visibility))
@@ -299,7 +299,7 @@ const countPullableTranscriptsInCollective = `-- name: CountPullableTranscriptsI
 SELECT COUNT(DISTINCT t.id)
 FROM transcripts t
 JOIN transcript_shares ts
-    ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
+    ON ts.transcript_id = t.id AND ts.status = 'approved'
 JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
 JOIN groups g ON g.id = gm.group_id
 WHERE ts.group_id = ANY($2::uuid[])
@@ -452,7 +452,7 @@ SELECT DISTINCT t.id, t.local_id, t.owner_id,
               )) AS annotation_count
 FROM transcripts t
 LEFT JOIN transcript_shares ts
-    ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
+    ON ts.transcript_id = t.id AND ts.status = 'approved'
 LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
 LEFT JOIN groups g ON g.id = gm.group_id
 WHERE (t.owner_id = $1 OR collective_allows_pull_transcript(g.data_access, gm.role, t.visibility))
@@ -484,6 +484,8 @@ type ListPullableTranscriptsRow struct {
 	AnnotationCount            int64              `db:"annotation_count" json:"annotation_count"`
 }
 
+// The five pull statements test the transcript's visibility only through
+// collective_allows_pull_transcript; they add no filter of their own.
 // A transcript whose stored content is unavailable is not listed: every pull
 // read of it answers 404, so listing it would offer a row that cannot be
 // fetched. The count and the collective queries below apply the same filter.
@@ -541,7 +543,7 @@ const listPullableTranscriptsByIDs = `-- name: ListPullableTranscriptsByIDs :man
 SELECT DISTINCT t.id, t.content_hash, t.local_id
 FROM transcripts t
 LEFT JOIN transcript_shares ts
-    ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
+    ON ts.transcript_id = t.id AND ts.status = 'approved'
 LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
 LEFT JOIN groups g ON g.id = gm.group_id
 WHERE (t.owner_id = $1 OR collective_allows_pull_transcript(g.data_access, gm.role, t.visibility)) AND t.id = ANY($2::uuid[])
@@ -605,7 +607,7 @@ SELECT DISTINCT t.id, t.local_id, t.owner_id,
                )) AS annotation_count
 FROM transcripts t
 JOIN transcript_shares ts
-    ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
+    ON ts.transcript_id = t.id AND ts.status = 'approved'
 JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
 JOIN groups g ON g.id = gm.group_id
 WHERE ts.group_id = ANY($2::uuid[])

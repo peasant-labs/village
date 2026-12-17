@@ -143,6 +143,11 @@ func sqlFact(t *testing.T, pool *pgxpool.Pool, f Fact, role *string, readSetting
 	return held
 }
 
+// The drivers here cast each argument to text. The proof for the column types
+// of the production statements (varchar columns, untyped parameters) is the
+// plan tests, which PREPARE each real statement: TestReadRuleStatementsInlineTheRule
+// and TestGoBuiltReadRuleStatementsInlineTheRule.
+
 // sqlRow asks PostgreSQL for the row function of one action. consent is read
 // only for read_transcript; nil passes NULL.
 func sqlRow(t *testing.T, pool *pgxpool.Pool, a Action, readSetting string, role *string, visibility string, consent *bool) bool {
