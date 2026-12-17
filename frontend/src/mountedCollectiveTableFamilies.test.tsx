@@ -93,7 +93,7 @@ function servedRows(): GroupTranscript[][] {
   return pages;
 }
 
-async function renderWorld() {
+async function renderWorld(extra: { omitStats?: boolean } = {}) {
   const pages = servedRows();
   const childTotal = fixture.families.reduce((sum, family) => sum + family.children.length, 0);
   const requests = installGroupRouteREST({
@@ -105,6 +105,7 @@ async function renderWorld() {
     transcriptPages: Object.fromEntries(pages.slice(1).map((page, index) => [(index + 1) * fixture.pageSize, page])),
     totalTranscripts: fixture.rootCount + childTotal,
     totalRootTranscripts: fixture.rootCount,
+    ...extra,
   });
   await renderGroupDetailRoute(GROUP_ID);
   await flush();
@@ -224,6 +225,14 @@ describe("a collective's transcripts table, paged by root session", () => {
     expect(child.querySelector(".on-when")?.textContent).toBe(want.when);
     expect(rowOf(want.root).querySelector(".on-when")?.textContent).toBe(want.rootWhen);
     expect(child.querySelector(`a[href="/transcripts/${want.child}?in=collective:${GROUP_ID}"]`)).not.toBeNull();
+  });
+
+  it("absent-stats-still-lists-the-page", async () => {
+    const want = expectationOf<{ firstPage: string; text: string }>("absent-stats-still-lists-the-page");
+    await renderWorld({ omitStats: true });
+    expect(table().querySelectorAll("tbody tr:not([data-child-of])"), want.why).toHaveLength(fixture.pageSize);
+    expect(pagerStatus()).toBe(want.firstPage);
+    expect(table().querySelector("caption [aria-hidden='true']")?.textContent).toBe(want.text);
   });
 
   for (const name of [

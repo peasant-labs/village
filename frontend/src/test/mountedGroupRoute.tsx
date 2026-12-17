@@ -157,6 +157,9 @@ export interface GroupRouteFixture {
   /** Later pages of the flat read, keyed by the `offset` the page asks for
    *  (counted in root sessions). Without it every read answers `transcripts`. */
   transcriptPages?: Record<number, GroupTranscript[]>;
+  /** Leave `stats` out of the flat read, as a response from an older server
+   *  might. */
+  omitStats?: boolean;
   /** `GET /collectives/{id}/pending`, the owner's review queue of a curated
    *  collective. */
   pendingShares?: PendingShareFixtureRow[];
@@ -363,18 +366,19 @@ export function installGroupRouteREST(fixture: GroupRouteFixture): RecordedGroup
       const groupTranscripts = fixture.transcripts ?? [];
       const offset = Number(params.get("offset") ?? 0);
       const served = offset > 0 && fixture.transcriptPages ? (fixture.transcriptPages[offset] ?? []) : groupTranscripts;
+      const stats = {
+        total_transcripts: fixture.totalTranscripts ?? groupTranscripts.length,
+        total_root_transcripts: fixture.totalRootTranscripts ?? groupTranscripts.filter((t) => t.parent_transcript_id == null).length,
+        contributor_count: new Set(groupTranscripts.map((t, index) => publicProfile(t.owner)?.id ?? `anonymous-${index}`)).size,
+        total_turns: 0,
+        total_duration_ms: 0,
+        total_tokens: 0,
+      };
       return json({
         group,
         members,
         transcripts: served,
-        stats: {
-          total_transcripts: fixture.totalTranscripts ?? groupTranscripts.length,
-          total_root_transcripts: fixture.totalRootTranscripts ?? groupTranscripts.filter((t) => t.parent_transcript_id == null).length,
-          contributor_count: new Set(groupTranscripts.map((t, index) => publicProfile(t.owner)?.id ?? `anonymous-${index}`)).size,
-          total_turns: 0,
-          total_duration_ms: 0,
-          total_tokens: 0,
-        },
+        ...(fixture.omitStats ? {} : { stats }),
         models: [],
         contributors: [],
         can_read: fixture.role != null,

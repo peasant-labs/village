@@ -19,6 +19,7 @@ requiredNames:
   - same-owner-child-contributor-is-blank
   - other-owner-child-contributor-is-shown
   - anonymous-child-contributor-is-shown
+  - absent-stats-still-lists-the-page
 now: "2026-08-21T12:00:00Z"
 pageSize: 20
 rootCount: 21
@@ -57,3 +58,6 @@ cases:
   - name: anonymous-child-contributor-is-shown
     why: Two anonymous contributors cannot be known to be one person, so an anonymous child always shows its label.
     expect: {root: root-02, child: child-anon, contributor: anon}
+  - name: absent-stats-still-lists-the-page
+    why: A response without stats still lists its rows; the counts describe the page it holds instead of an empty collective.
+    expect: {firstPage: "showing 1 to 20 of 20", text: "20 | 4"}

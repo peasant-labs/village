@@ -181,11 +181,14 @@ export default function GroupDetailPage({
   const childRows = new Map(
     [...childSessions].map(([rootID, started]) => [rootID, started.map((item) => tableRowOf.get(item.transcript.id)!)]),
   );
-  // The counts come from the collective's stats only, never from this page's
-  // rows, so the tab, the caption and the pager agree on every page.
+  // The counts come from the collective's stats, never from this page's rows,
+  // so the tab, the caption and the pager agree on every page. A response
+  // without stats is described by the page it holds, so rows are never hidden
+  // behind an empty state.
   const { roots: rootCount, children: childCount } = stats
     ? rootChildCounts(stats)
-    : { roots: 0, children: 0 };
+    : { roots: rows.length, children: readable.length - rows.length };
+  const empty = stats ? rootCount === 0 : readable.length === 0;
 
   const policy: PolicyInput = {
     name: group.name,
@@ -305,7 +308,7 @@ export default function GroupDetailPage({
     <div className="on-section on-cpanel">
       {!canRead ? (
         restricted
-      ) : rootCount === 0 ? (
+      ) : empty ? (
         <OnEmpty
           icon={<FileStack />}
           title="no transcripts yet"
