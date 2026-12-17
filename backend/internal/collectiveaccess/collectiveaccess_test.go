@@ -114,9 +114,9 @@ func TestEveryDecisionHasAnAnswer(t *testing.T) {
 		d := Allows(req)
 		switch {
 		case d.Allowed && (d.Through == 0 || d.Refusal != refusalUnset):
-			t.Errorf("%s: decision %+v allows with no alternative, or carries a refusal", req.Action(), d)
+			t.Errorf("%s: decision %+v allows with no alternative, or carries a refusal", req.action, d)
 		case !d.Allowed && (d.Refusal == refusalUnset || d.Refusal == RefusalNotModelled || d.Through != 0):
-			t.Errorf("%s: decision %+v refuses with no refusal of its row", req.Action(), d)
+			t.Errorf("%s: decision %+v refuses with no refusal of its row", req.action, d)
 		}
 	}
 }
@@ -146,8 +146,8 @@ func TestZeroRequestIsNotModelled(t *testing.T) {
 	if d := Allows(req); d != (Decision{Refusal: RefusalNotModelled}) {
 		t.Errorf("an action outside the set: Allows = %+v, want a refusal with not_modelled", d)
 	}
-	if _, ok := RuleOf(req.action); ok {
-		t.Error("RuleOf found a row for an action outside the set")
+	if _, ok := rowOf(req.action); ok {
+		t.Error("rowOf found a row for an action outside the set")
 	}
 }
 
@@ -165,7 +165,7 @@ func TestOwnerAuthorityWithoutMemberStandingIsNotAnOwner(t *testing.T) {
 				ListTranscriptGlobally(s, c, shared), ReadRepositories(s, c), SeeRetractedNotice(s, c),
 			} {
 				if d := Allows(req); d.Allowed || d.Through.Has(FactSubjectOwnsCollective) {
-					t.Errorf("standing %d with owner authority, %s on %q: Allows = %+v, want a refusal", standing, req.Action(), read, d)
+					t.Errorf("standing %d with owner authority, %s on %q: Allows = %+v, want a refusal", standing, req.action, read, d)
 				}
 			}
 		}
@@ -226,12 +226,12 @@ func TestAllFactsIsComplete(t *testing.T) {
 }
 
 func TestAllRefusalsIsComplete(t *testing.T) {
-	completeSet(t, "refusal", refusalUnset, AllRefusals, Refusal.String)
+	completeSet(t, "refusal", refusalUnset, allRefusals, Refusal.String)
 }
 
 // TestEveryActionHasOneRow requires exactly one row of the table for each
-// action, in the order of AllActions, each with an alternative and a last
-// refusal entry that applies always.
+// action, in the order of AllActions, each with at least one alternative, no
+// empty alternative, and a last refusal entry that applies always.
 func TestEveryActionHasOneRow(t *testing.T) {
 	var actions []Action
 	for _, r := range policy {
@@ -239,6 +239,11 @@ func TestEveryActionHasOneRow(t *testing.T) {
 		if len(r.Alternatives) == 0 || len(r.Refusals) == 0 {
 			t.Errorf("row %s has no alternative or no refusal entry", r.Action)
 			continue
+		}
+		for i, alt := range r.Alternatives {
+			if alt == 0 {
+				t.Errorf("row %s: alternative %d has no fact, so it would allow every request; give it its facts or remove it", r.Action, i)
+			}
 		}
 		if last := r.Refusals[len(r.Refusals)-1]; last.Holds != 0 || last.Lacks != 0 {
 			t.Errorf("row %s: its last refusal entry has a condition; the last entry must apply always", r.Action)
@@ -249,17 +254,17 @@ func TestEveryActionHasOneRow(t *testing.T) {
 	}
 }
 
-// TestRuleOfReturnsACopy changes the row that RuleOf returned and asks again.
+// TestRuleOfReturnsACopy changes the row that rowOf returned and asks again.
 func TestRuleOfReturnsACopy(t *testing.T) {
-	r, ok := RuleOf(ActionPullTranscript)
+	r, ok := rowOf(ActionPullTranscript)
 	if !ok {
-		t.Fatal("RuleOf has no row for pull_transcript")
+		t.Fatal("rowOf has no row for pull_transcript")
 	}
 	r.Alternatives[0] = Facts(FactSubjectIsSignedIn)
 	r.Refusals[0].Refusal = RefusalNotModelled
-	again, _ := RuleOf(ActionPullTranscript)
+	again, _ := rowOf(ActionPullTranscript)
 	if again.Alternatives[0] == Facts(FactSubjectIsSignedIn) || again.Refusals[0].Refusal == RefusalNotModelled {
-		t.Fatal("a change to the row that RuleOf returned changed the policy table")
+		t.Fatal("a change to the row that rowOf returned changed the policy table")
 	}
 }
 
@@ -282,7 +287,7 @@ func TestStubFactIsNeverHeldOrNamed(t *testing.T) {
 	}
 	for _, req := range allMatrixRequests(loadReadMatrix(t)) {
 		if heldFacts(req).Has(stub) {
-			t.Fatalf("%s: the held facts include the stub fact %s; it must never hold", req.Action(), stub)
+			t.Fatalf("%s: the held facts include the stub fact %s; it must never hold", req.action, stub)
 		}
 	}
 }
@@ -296,7 +301,7 @@ var transcriptFacts = Facts(FactTranscriptIsShared, FactTranscriptIsPublic, Fact
 // alternative's transcript facts are held, whoever asks.
 func TestNotSharedIfAndOnlyIfNoAlternativeHasTheTranscriptFacts(t *testing.T) {
 	for _, req := range allMatrixRequests(loadReadMatrix(t)) {
-		rule, _ := RuleOf(req.Action())
+		rule, _ := rowOf(req.action)
 		held := heldFacts(req)
 		reachable := false
 		for _, alt := range rule.Alternatives {
@@ -306,10 +311,18 @@ func TestNotSharedIfAndOnlyIfNoAlternativeHasTheTranscriptFacts(t *testing.T) {
 		}
 		if got := Allows(req).Refusal == RefusalNotShared; got != !reachable {
 			t.Errorf("%s with held facts [%s]: not_shared = %v, want %v (no alternative has its transcript facts = %v)",
-				req.Action(), held.join(", "), got, !reachable, !reachable)
+				req.action, held.join(", "), got, !reachable, !reachable)
 		}
 	}
-	// The question pull.go asks: the transcript alone.
+}
+
+// TestPullAskedWithTheTranscriptAloneRefusesNotShared holds the question that
+// pull.go asks before it reads any share: pull_transcript with the transcript
+// alone (an empty subject and collective). The answer is not_shared exactly
+// when the transcript is not shared. It depends on the order of the refusal
+// entries of the pull row (not_shared before the entries of the subject), so
+// a change of that order fails here.
+func TestPullAskedWithTheTranscriptAloneRefusesNotShared(t *testing.T) {
 	for _, v := range []Visibility{visibilityUnset, VisibilityPrivate, VisibilityShared, VisibilityPublic} {
 		d := Allows(PullTranscript(Subject{}, Collective{}, Transcript{Visibility: v}))
 		if got := d.Refusal == RefusalNotShared; got != (v != VisibilityShared) {
@@ -357,7 +370,7 @@ func policyBlock(t *testing.T, file, text string) []string {
 func TestPolicyTableIsDocumented(t *testing.T) {
 	var want []string
 	for _, r := range policy {
-		want = append(want, r.Line())
+		want = append(want, r.line())
 	}
 	for _, file := range []string{
 		"collectiveaccess.go",
@@ -456,8 +469,8 @@ func (c factCase) request() Request {
 }
 
 // loadFactCases decodes the fact fixture strictly and checks its required
-// names, and that each fact of AllFacts has a case, and each fact but the
-// stub a case that holds and a case that does not.
+// names, and that each fact of AllFacts but the stub has a case that holds
+// and a case that does not. The stub has its own test.
 func loadFactCases(t *testing.T) []factCase {
 	t.Helper()
 	var doc struct {
@@ -484,15 +497,15 @@ func loadFactCases(t *testing.T) []factCase {
 		t.Fatalf("%s has cases %v, its required list names exactly %v; add, restore or remove a case in both places on purpose", factsFile, names, want)
 	}
 	for _, f := range AllFacts {
+		if f == FactSubjectAgreedToCollectiveTerms {
+			continue
+		}
 		if !lacks.Has(f) {
 			t.Errorf("%s has no case where %s does not hold", factsFile, f)
 		}
-		if f != FactSubjectAgreedToCollectiveTerms && !holds.Has(f) {
+		if !holds.Has(f) {
 			t.Errorf("%s has no case where %s holds", factsFile, f)
 		}
-	}
-	if holds.Has(FactSubjectAgreedToCollectiveTerms) {
-		t.Errorf("%s has a case where the stub %s holds; it never holds", factsFile, FactSubjectAgreedToCollectiveTerms)
 	}
 	return doc.Cases
 }

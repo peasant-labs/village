@@ -46,11 +46,11 @@ type fixtureRefusal Refusal
 
 // UnmarshalYAML refuses a name that is not a refusal.
 func (r *fixtureRefusal) UnmarshalYAML(node *yaml.Node) error {
-	i := slices.IndexFunc(AllRefusals, func(x Refusal) bool { return x.String() == node.Value })
+	i := slices.IndexFunc(allRefusals, func(x Refusal) bool { return x.String() == node.Value })
 	if i < 0 {
-		return fmt.Errorf("line %d: %q is not a refusal of AllRefusals", node.Line, node.Value)
+		return fmt.Errorf("line %d: %q is not a refusal of allRefusals", node.Line, node.Value)
 	}
-	*r = fixtureRefusal(AllRefusals[i])
+	*r = fixtureRefusal(allRefusals[i])
 	return nil
 }
 

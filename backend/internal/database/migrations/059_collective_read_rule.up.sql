@@ -142,8 +142,7 @@ AS $$
   END
 $$;
 
--- The pull_transcript row. Planned: an alternative with the fact
--- subject_agreed_to_collective_terms, when the gated pull is designed.
+-- The pull_transcript row.
 CREATE FUNCTION collective_allows_pull_transcript(read_setting pg_catalog.text, member_role pg_catalog.text,
                                                   transcript_visibility pg_catalog.text)
 RETURNS pg_catalog.bool

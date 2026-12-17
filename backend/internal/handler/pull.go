@@ -57,9 +57,12 @@ func (h *Handler) canPullTranscript(ctx context.Context, user *AuthUser, t sqlc.
 		return true
 	}
 	// The row asked with the transcript alone: not_shared ends it before a
-	// read. PUBLIC and collective-owner preview are DELIBERATELY excluded.
+	// read. This relies on the order of the refusal entries of the row
+	// (TestPullAskedWithTheTranscriptAloneRefusesNotShared holds it). PUBLIC
+	// and collective-owner preview are DELIBERATELY excluded.
 	transcript := transcriptOf(t.Visibility)
-	if collectiveaccess.Allows(collectiveaccess.PullTranscript(collectiveaccess.Subject{}, collectiveaccess.Collective{}, transcript)).Refusal == collectiveaccess.RefusalNotShared {
+	alone := collectiveaccess.PullTranscript(collectiveaccess.Subject{}, collectiveaccess.Collective{}, transcript)
+	if collectiveaccess.Allows(alone).Refusal == collectiveaccess.RefusalNotShared {
 		return false
 	}
 	// One round trip: the read setting and the viewer's role for each

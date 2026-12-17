@@ -71,8 +71,8 @@ import (
 	"github.com/peasant-labs/schema"
 )
 
-// Standing is how the subject stands in the collective. A join request grants
-// nothing; it only changes the reason of a refusal.
+// Standing is how the subject stands in the collective. A join request adds
+// no fact except subject_has_join_request, which only changes a refusal.
 type Standing uint8
 
 const (
@@ -195,12 +195,11 @@ const (
 	// ActionViewCollectivePage is the collective page: its answer is the
 	// page's can_read.
 	ActionViewCollectivePage
-	// ActionReadTranscript is whether a transcript opens to the subject
-	// through one collective: through one approved share of it to that
-	// collective, on the web: the
-	// one-transcript read, the prompt check, and the lists and counts of the
-	// collective page. The transcript's own arms (public, its author, the
-	// owner's preview) are outside the table.
+	// ActionReadTranscript is whether one collective opens one transcript to
+	// the subject through one approved share, on the web. The one-transcript
+	// read, the prompt check, and the lists and counts of a collective page
+	// ask it. The transcript's own arms (public, its author, the owner's
+	// preview) are outside the table.
 	ActionReadTranscript
 	// ActionPullTranscript is whether this collective lets the subject pull
 	// one transcript, through one approved share of it.
@@ -280,6 +279,9 @@ const (
 	// for each of the two visibilities.
 	FactTranscriptIsSharedOrPublic
 	// FactShareHasPublicReadingConsent: see Share.HasPublicReadingConsent.
+	// The Go fact receives the value of migration 058's
+	// share_opens_to_every_reader, which keeps its name because 058 is
+	// shipped.
 	FactShareHasPublicReadingConsent
 	// FactSubjectAgreedToCollectiveTerms is a STUB: it is never held, and no
 	// row names it. It is filled when the gated pull is designed: a subject
@@ -354,7 +356,7 @@ func (s FactSet) Has(f Fact) bool { return s&(1<<f) != 0 }
 func (s FactSet) HasAll(o FactSet) bool { return s&o == o }
 
 // HasAny reports whether one fact of o is in the set.
-func (s FactSet) HasAny(o FactSet) bool { return s&o != 0 }
+func (s FactSet) hasAny(o FactSet) bool { return s&o != 0 }
 
 // List returns the facts of the set in the order of AllFacts.
 func (s FactSet) List() []Fact {
@@ -397,8 +399,8 @@ const (
 	RefusalNotModelled
 )
 
-// AllRefusals lists every refusal.
-var AllRefusals = []Refusal{
+// allRefusals lists every refusal.
+var allRefusals = []Refusal{
 	RefusalNotSignedIn,
 	RefusalJoinRequest,
 	RefusalNotAMember,
@@ -427,36 +429,36 @@ func (r Refusal) String() string {
 	}
 }
 
-// RefusalWhen is one refusal entry of a row. It applies when every fact of
+// refusalEntry is one refusal entry of a row. It applies when every fact of
 // Holds is held and no fact of Lacks is held; an entry with neither applies
 // always.
-type RefusalWhen struct {
+type refusalEntry struct {
 	Holds   FactSet
 	Lacks   FactSet
 	Refusal Refusal
 }
 
-// Rule is one row of the policy table.
-type Rule struct {
+// row is one row of the collective access policy table.
+type row struct {
 	Action Action
 	// Alternatives allow, in order: the first whose facts are all held
 	// allows, and the decision names it.
 	Alternatives []FactSet
 	// Refusals answer, in order, when no alternative allows: the first entry
 	// that applies is the answer. The last entry applies always.
-	Refusals []RefusalWhen
+	Refusals []refusalEntry
 }
 
 // The refusal entries that several rows share, defined once.
 var (
 	// refusalOfUnknownSettingForMember (entry M): a member under a read
 	// setting outside the set.
-	refusalOfUnknownSettingForMember = RefusalWhen{
+	refusalOfUnknownSettingForMember = refusalEntry{
 		Holds: Facts(FactSubjectIsMember), Lacks: Facts(FactCollectiveReadSettingIsKnown), Refusal: RefusalUnknownSetting,
 	}
 	// refusalsOfSubject (entries S): why a subject that no alternative admits
 	// is refused.
-	refusalsOfSubject = []RefusalWhen{
+	refusalsOfSubject = []refusalEntry{
 		{Lacks: Facts(FactSubjectIsSignedIn), Refusal: RefusalNotSignedIn},
 		{Holds: Facts(FactSubjectHasJoinRequest), Refusal: RefusalJoinRequest},
 		{Refusal: RefusalNotAMember},
@@ -464,8 +466,8 @@ var (
 )
 
 // refusals concatenates refusal entries into one new slice.
-func refusals(groups ...[]RefusalWhen) []RefusalWhen {
-	var out []RefusalWhen
+func refusals(groups ...[]refusalEntry) []refusalEntry {
+	var out []refusalEntry
 	for _, g := range groups {
 		out = append(out, g...)
 	}
@@ -473,8 +475,8 @@ func refusals(groups ...[]RefusalWhen) []RefusalWhen {
 }
 
 // lacks is one refusal entry that applies when f is not held.
-func lacks(f Fact, r Refusal) []RefusalWhen {
-	return []RefusalWhen{{Lacks: Facts(f), Refusal: r}}
+func lacks(f Fact, r Refusal) []refusalEntry {
+	return []refusalEntry{{Lacks: Facts(f), Refusal: r}}
 }
 
 // The alternatives that several rows share.
@@ -484,7 +486,7 @@ var (
 )
 
 // policy is the one policy table. Each action has exactly one row.
-var policy = []Rule{
+var policy = []row{
 	{
 		Action:       ActionViewCollectivePage,
 		Alternatives: []FactSet{altOwner, altMember, Facts(FactCollectiveIsPublic)},
@@ -499,18 +501,16 @@ var policy = []Rule{
 			Facts(FactCollectiveIsPublic, FactTranscriptIsShared, FactShareHasPublicReadingConsent),
 		},
 		Refusals: refusals(lacks(FactTranscriptIsSharedOrPublic, RefusalNotShared),
-			[]RefusalWhen{refusalOfUnknownSettingForMember}, refusalsOfSubject),
+			[]refusalEntry{refusalOfUnknownSettingForMember}, refusalsOfSubject),
 	},
 	{
 		Action: ActionPullTranscript,
-		// Planned: an alternative with subject_agreed_to_collective_terms,
-		// when the gated pull is designed.
 		Alternatives: []FactSet{
 			altOwner | Facts(FactTranscriptIsShared),
 			altMember | Facts(FactTranscriptIsShared),
 		},
 		Refusals: refusals(lacks(FactTranscriptIsShared, RefusalNotShared),
-			[]RefusalWhen{refusalOfUnknownSettingForMember}, refusalsOfSubject),
+			[]refusalEntry{refusalOfUnknownSettingForMember}, refusalsOfSubject),
 	},
 	{
 		Action: ActionListTranscriptGlobally,
@@ -519,34 +519,34 @@ var policy = []Rule{
 			altMember | Facts(FactTranscriptIsShared),
 		},
 		Refusals: refusals(lacks(FactTranscriptIsShared, RefusalNotShared),
-			[]RefusalWhen{refusalOfUnknownSettingForMember}, refusalsOfSubject),
+			[]refusalEntry{refusalOfUnknownSettingForMember}, refusalsOfSubject),
 	},
 	{
 		Action:       ActionReadRepositories,
 		Alternatives: []FactSet{altOwner, altMember},
-		Refusals:     refusals([]RefusalWhen{refusalOfUnknownSettingForMember}, refusalsOfSubject),
+		Refusals:     refusals([]refusalEntry{refusalOfUnknownSettingForMember}, refusalsOfSubject),
 	},
 	{
 		Action:       ActionSeeRetractedNotice,
 		Alternatives: []FactSet{altOwner, altMember},
-		Refusals:     refusals([]RefusalWhen{refusalOfUnknownSettingForMember}, refusalsOfSubject),
+		Refusals:     refusals([]refusalEntry{refusalOfUnknownSettingForMember}, refusalsOfSubject),
 	},
 }
 
-// RuleOf returns a copy of the row of the action, and false for an action
+// rowOf returns a copy of the row of the action, and false for an action
 // outside the table.
-func RuleOf(a Action) (Rule, bool) {
+func rowOf(a Action) (row, bool) {
 	for _, r := range policy {
 		if r.Action == a {
-			return Rule{Action: r.Action, Alternatives: slices.Clone(r.Alternatives), Refusals: slices.Clone(r.Refusals)}, true
+			return row{Action: r.Action, Alternatives: slices.Clone(r.Alternatives), Refusals: slices.Clone(r.Refusals)}, true
 		}
 	}
-	return Rule{}, false
+	return row{}, false
 }
 
 // Line writes the row as one text line: the form of the block in the package
 // doc comment and in docs/database-invariants.md.
-func (r Rule) Line() string {
+func (r row) line() string {
 	var alts []string
 	for _, a := range r.Alternatives {
 		alts = append(alts, a.join(" + "))
@@ -579,9 +579,6 @@ type Request struct {
 	transcript Transcript
 	share      Share
 }
-
-// Action returns the action of the request.
-func (r Request) Action() Action { return r.action }
 
 // ViewCollectivePage asks whether the subject may view the collective's page.
 func ViewCollectivePage(s Subject, c Collective) Request {
@@ -666,7 +663,7 @@ func (d Decision) OnlyThroughPublicSetting() bool {
 // facts are all held; else it answers the first refusal entry that applies.
 // A request with no action of the table is refused with not_modelled.
 func Allows(req Request) Decision {
-	i := slices.IndexFunc(policy, func(r Rule) bool { return r.Action == req.action })
+	i := slices.IndexFunc(policy, func(r row) bool { return r.Action == req.action })
 	if i < 0 {
 		return Decision{Refusal: RefusalNotModelled}
 	}
@@ -678,7 +675,7 @@ func Allows(req Request) Decision {
 		}
 	}
 	for _, e := range rule.Refusals {
-		if held.HasAll(e.Holds) && !held.HasAny(e.Lacks) {
+		if held.HasAll(e.Holds) && !held.hasAny(e.Lacks) {
 			return Decision{Refusal: e.Refusal}
 		}
 	}

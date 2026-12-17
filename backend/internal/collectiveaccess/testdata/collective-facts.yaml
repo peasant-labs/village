@@ -9,9 +9,8 @@
 #     tag). SQL has a function for the seven facts that a row function reads:
 #     a subject fact takes the role (NULL when role is absent or the subject is
 #     signed out), a collective fact the read setting, a transcript fact the
-#     visibility. subject_is_signed_in, subject_has_join_request,
-#     share_has_public_reading_consent and the stub
-#     subject_agreed_to_collective_terms are Go only.
+#     visibility. subject_is_signed_in, subject_has_join_request and
+#     share_has_public_reading_consent are Go only.
 #
 # For each fact a case that holds and cases that do not, on both sides of its
 # set, so that a widened or a narrowed fact fails here. Values outside the
@@ -59,7 +58,6 @@ required:
   - unlisted-is-not-shared-or-public
   - consent-is-consent
   - no-consent-is-not-consent
-  - stub-is-never-held
 cases:
   - {name: signed-in-is-signed-in, fact: subject_is_signed_in, signed_in: true, holds: true}
   - {name: signed-out-is-not-signed-in, fact: subject_is_signed_in, signed_in: false, holds: false}
@@ -100,4 +98,3 @@ cases:
   - {name: unlisted-is-not-shared-or-public, fact: transcript_is_shared_or_public, visibility: unlisted, holds: false}
   - {name: consent-is-consent, fact: share_has_public_reading_consent, read_setting: public, visibility: shared, consent: true, holds: true}
   - {name: no-consent-is-not-consent, fact: share_has_public_reading_consent, read_setting: public, visibility: shared, consent: false, holds: false}
-  - {name: stub-is-never-held, fact: subject_agreed_to_collective_terms, signed_in: true, role: owner, read_setting: public, visibility: public, consent: true, holds: false}
