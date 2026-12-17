@@ -1,12 +1,16 @@
 "use client";
 
 import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
+import RootChildCount from "./RootChildCount";
 
 export interface CollectiveTab<Id extends string> {
   id: Id;
   label: string;
   /** A count shown beside the label; left out while it is unknown. */
   count?: number;
+  /** When set, `count` is a count of root sessions and this is the count of
+   *  the sessions they started; the tab shows both, as `4 | 8`. */
+  childCount?: number;
   panel: ReactNode;
 }
 
@@ -74,7 +78,11 @@ export default function CollectiveTabs<Id extends string>({
               {tab.count !== undefined && (
                 <>
                   {" "}
-                  <span className="on-k">{tab.count.toLocaleString("en-US")}</span>
+                  {tab.childCount !== undefined ? (
+                    <RootChildCount roots={tab.count} childCount={tab.childCount} />
+                  ) : (
+                    <span className="on-k">{tab.count.toLocaleString("en-US")}</span>
+                  )}
                 </>
               )}
             </button>

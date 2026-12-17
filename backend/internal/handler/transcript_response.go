@@ -2,6 +2,10 @@ package handler
 
 import (
 	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/peasant-labs/schema"
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
@@ -202,6 +206,9 @@ type groupTranscriptResponse struct {
 	// Owner is the transcript's owner as the viewer may see them.
 	Owner        schema.VillagePublicOwner         `json:"owner"`
 	PullRequests schema.VillagePullRequestsSummary `json:"pull_requests"`
+	// ContributedAt is when the transcript was submitted to this collective:
+	// the share's shared_at, the time of the submission behind its approval.
+	ContributedAt time.Time `json:"contributed_at"`
 }
 
 // groupTranscriptStoredRow is the stored transcript a collective library row
@@ -210,7 +217,12 @@ func groupTranscriptStoredRow(row sqlc.ListGroupTranscriptsRow) sqlc.Transcript 
 	return sqlc.Transcript{ID: row.ID, OwnerID: row.OwnerID, ParentSessionID: row.ParentSessionID}
 }
 
-func groupTranscriptFromRow(row sqlc.ListGroupTranscriptsRow, owner schema.VillagePublicOwner) groupTranscriptResponse {
+// groupTranscriptFromRow refuses a row with no contribution time rather than
+// serving a substitute: readers order and date the collective by it.
+func groupTranscriptFromRow(row sqlc.ListGroupTranscriptsRow, owner schema.VillagePublicOwner) (groupTranscriptResponse, error) {
+	if !row.SharedAt.Valid {
+		return groupTranscriptResponse{}, fmt.Errorf("collective transcript %s has no contribution time (transcript_shares.shared_at is null) in groupTranscriptFromRow; the collective read cannot order or date it; the share row is derived from transcript_share_attempts, so check that its latest attempt has a recorded_at", uuid.UUID(row.ID.Bytes).String())
+	}
 	dbRow := sqlc.Transcript{
 		ID: row.ID, OwnerID: row.OwnerID, LocalID: row.LocalID, Title: row.Title, Description: row.Description, Visibility: row.Visibility,
 		ModelProvider: row.ModelProvider, ModelName: row.ModelName, HarnessVersion: row.HarnessVersion, SessionStart: row.SessionStart, SessionEnd: row.SessionEnd,
@@ -237,7 +249,8 @@ func groupTranscriptFromRow(row sqlc.ListGroupTranscriptsRow, owner schema.Villa
 		transcriptResponse: toTranscriptResponse(dbRow),
 		Owner:              owner,
 		PullRequests:       emptyPullRequestsSummary(),
-	}
+		ContributedAt:      row.SharedAt.Time.UTC(),
+	}, nil
 }
 
 // jsonColumn serves a stored JSON column as raw JSON. An empty column serves

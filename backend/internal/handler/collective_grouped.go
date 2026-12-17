@@ -269,7 +269,7 @@ func (h *Handler) resolveCollectiveGroupedScope(ctx context.Context, request Gro
 		var projected schema.VillageSessionRow
 		switch request.Variant {
 		case GroupedRouteCollective:
-			projected = collectiveSessionRow(session, owner)
+			projected = collectiveSessionRow(session, owner, row.SharedAt.Time)
 		case GroupedRoutePending:
 			projected = pendingSessionRow(session, owner, row.SharedAt.Time)
 		case GroupedRouteMyShares:

@@ -124,6 +124,7 @@ json_column_fields:
 owner_fields:
   - owner
   - pull_requests
+  - contributed_at
 owner_values:
   owner:
     kind: profile
@@ -132,6 +133,10 @@ owner_values:
     display_name: null
     avatar_url: https://example.test/avatar.png
   pull_requests: {count: 0, recent: []}
+  # contributed_at is served from the share row's shared_at, which the flat
+  # collective query selects beside the transcript columns.
+  contributed_at: '2026-03-04T05:06:07Z'
+  shared_at: '2026-03-04T05:06:07Z'
 source_row:
   id: 10000000-0000-4000-8000-000000000001
   owner_id: 20000000-0000-4000-8000-000000000002

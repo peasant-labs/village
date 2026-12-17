@@ -73,10 +73,13 @@ func TestCollectiveGroupedResponsePreservesRowFields(t *testing.T) {
 			var arm any
 			switch c.Route {
 			case "collective":
-				row = collectiveSessionRow(session, owner)
+				row = collectiveSessionRow(session, owner, f.SharedAt)
 				arm = row.Collective
 				if !reflect.DeepEqual(row.Collective.Owner, owner) || !reflect.DeepEqual(row.Owner, owner) {
 					t.Fatal("owner metadata lost")
+				}
+				if !row.Collective.ContributedAt.Equal(f.SharedAt) {
+					t.Fatalf("collective contributed_at = %s; want the share time %s", row.Collective.ContributedAt, f.SharedAt)
 				}
 			case "pending":
 				row = pendingSessionRow(session, owner, f.SharedAt)

@@ -470,3 +470,10 @@ section.on-choices {
   .on-waiting-table .on-waiting-status { display: none; }
   .on-waiting-table .on-when { grid-column: 2; grid-row: 2; }
 }
+
+/* A session another session started, as a row of a collective's transcripts
+   table right under the row that started it: its title steps in one space
+   unit so it reads as belonging to that row. */
+.on-ctable .on-ctable-child .on-ctable-title {
+  padding-left: calc(var(--sp-3) + var(--sp-4));
+}

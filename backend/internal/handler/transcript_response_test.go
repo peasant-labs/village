@@ -114,8 +114,8 @@ func loadTranscriptResponseContract(t *testing.T) transcriptResponseContract {
 	if err != nil {
 		t.Fatalf("decode transcript response contract fixture: %v", err)
 	}
-	if len(fixture.AllowedFields) != 63 || len(fixture.DeniedFields) != 5 || len(fixture.FutureInternalFields) != 3 || len(fixture.MountedPaths) != 5 || len(fixture.OwnerFields) != 2 || len(fixture.ConditionalValidators) != 4 || len(fixture.JSONColumnFields) != 2 {
-		t.Fatalf("transcript response contract counts = allowed %d, denied %d, paths %d, owner %d, validators %d; want 63/5/5/2/4", len(fixture.AllowedFields), len(fixture.DeniedFields), len(fixture.MountedPaths), len(fixture.OwnerFields), len(fixture.ConditionalValidators))
+	if len(fixture.AllowedFields) != 63 || len(fixture.DeniedFields) != 5 || len(fixture.FutureInternalFields) != 3 || len(fixture.MountedPaths) != 5 || len(fixture.OwnerFields) != 3 || len(fixture.ConditionalValidators) != 4 || len(fixture.JSONColumnFields) != 2 {
+		t.Fatalf("transcript response contract counts = allowed %d, denied %d, paths %d, owner %d, validators %d; want 63/5/5/3/4", len(fixture.AllowedFields), len(fixture.DeniedFields), len(fixture.MountedPaths), len(fixture.OwnerFields), len(fixture.ConditionalValidators))
 	}
 	return fixture
 }
@@ -171,7 +171,10 @@ func TestTranscriptResponseContractExact(t *testing.T) {
 				if err := json.Unmarshal(ownerJSON, &owner); err != nil {
 					t.Fatalf("decode public-group owner fixture: %v", err)
 				}
-				responseValue = groupTranscriptFromRow(groupRow, owner)
+				responseValue, err = groupTranscriptFromRow(groupRow, owner)
+				if err != nil {
+					t.Fatalf("compose public-group response: %v", err)
+				}
 			default:
 				t.Fatalf("unknown mounted response fixture path %q; add its production composition explicitly", mountedPath.Name)
 			}

@@ -638,6 +638,7 @@ export function groupedDetailPage(
     members: [],
     stats: {
       total_transcripts: fixtures.rows.length,
+      total_root_transcripts: fixtures.rows.length,
       contributor_count: 1,
       total_turns: 0,
       total_duration_ms: 0,

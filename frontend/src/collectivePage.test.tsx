@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { pullRequestCells } from "@/lib/adapters/collective";
 import type { GroupTranscript } from "@/lib/types";
 import { pushedRoutes } from "@/test/nextNavigationMock";
-import { CollectiveHeadLabel } from "@/components/collective/page/collectiveHeadLabel";
+import { CollectiveHeadLabel, CollectivePageTestId } from "@/components/collective/page/collectiveHeadLabel";
 import { loadCollectivePageFixtures, loadCollectiveRecoveryFixtures } from "@/test/collectivePageFixtures";
 import {
   installCollectivePagesTeardown,
@@ -111,7 +111,7 @@ describe("the collective page", () => {
     expect(screen.queryByTestId("collective-joins-by-invitation") !== null, pageCase.why).toBe(
       world.group.acceptance_mode === "curated" && pageCase.role === "",
     );
-    expect(screen.getAllByRole("tab").map((tab) => textOf(tab).replace(/\s*[\d,]+$/, ""))).toEqual(expected.tabs);
+    expect(screen.getAllByRole("tab").map(tabLabel)).toEqual(expected.tabs);
     expect(screen.getByRole("tab", { name: /^transcripts/ })).toHaveAttribute("aria-selected", "true");
 
     // The transcripts tab: the table (with a status column only where approval
@@ -253,7 +253,10 @@ describe("the collective page", () => {
     await renderCollectivePage(world);
 
     expect(textOf(document.querySelector(".on-pager > span"))).toBe(`showing 1 to ${world.transcripts.length} of 30`);
-    expect(textOf(screen.getByRole("tab", { name: /^transcripts/ }))).toBe("transcripts 30");
+    // Every world transcript is a root, so the tab reads 30 roots and no child
+    // session, drawn as "30 | 0" and named in words.
+    const tab = screen.getByRole("tab", { name: "transcripts 30 sessions, 0 child sessions" });
+    expect(textOf(tab.querySelector('[aria-hidden="true"]'))).toBe("30 | 0");
     fireEvent.click(screen.getByRole("button", { name: "next page" }));
 
     await waitFor(() => {
@@ -499,3 +502,11 @@ describe("direct decisions on the collective waiting tab", () => {
     } finally { release(); }
   });
 });
+
+/** A tab's label without its count: a plain count, or the root and child count
+ *  with its words for screen readers. */
+function tabLabel(tab: HTMLElement): string {
+  const copy = tab.cloneNode(true) as HTMLElement;
+  within(copy).queryAllByTestId(CollectivePageTestId.RootChildCount.wire).forEach((count) => count.remove());
+  return textOf(copy).replace(/\s*[\d,]+$/, "");
+}
