@@ -60,6 +60,8 @@ WHERE ts.transcript_id = $1;
 -- page root is followed by its family, so a family is never split across
 -- pages. The listed set and the root rule are repeated in
 -- GetGroupTranscriptStats; keep the two in step.
+-- family uses UNION as a spare guard only: a row has one parent, so the walk
+-- down from a seed can never enter a cycle.
 WITH RECURSIVE listed AS (
     SELECT t.id, t.owner_id, t.local_id, t.parent_session_id, ts.shared_at
     FROM transcripts t

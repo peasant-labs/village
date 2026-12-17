@@ -11,6 +11,9 @@
 # whose localId is the row's parent. A root is a listed row with no listed
 # direct parent, or a row in a parent cycle or below one. The page size counts
 # roots; each root is served with every listed row below it.
+# The walk down from a seed cannot reach a cycle (a row has one parent), so
+# the family CTE's UNION is a spare guard; no case here can tell it from
+# UNION ALL. How to re-run the named mutants: testdata/collective-root-paging-mutants.md.
 #
 # Row fields:
 #   name                   the row's name in expectations

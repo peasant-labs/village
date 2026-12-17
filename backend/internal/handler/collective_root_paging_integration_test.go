@@ -287,7 +287,7 @@ func checkRootPagingViewer(t *testing.T, ctx context.Context, h *Handler, querie
 			if !reflect.DeepEqual(got, wantRows) {
 				t.Fatalf("SQL page size %d offset %d = %v; want %v (%s)", size, offset, got, wantRows, c.Why)
 			}
-			checkRootPagingHTTPPage(t, h, world, userID, size, offset, wantRows, roots, int32(len(roots)))
+			checkRootPagingHTTPPage(t, h, world, userID, size, offset, wantRows, roots, int32(len(roots)), expectedParents(c, order))
 		}
 		if len(seen) != len(order) {
 			t.Fatalf("size %d: the pages served %d rows; the collective lists %d", size, len(seen), len(order))
@@ -301,11 +301,41 @@ func checkRootPagingViewer(t *testing.T, ctx context.Context, h *Handler, querie
 	}
 }
 
+// expectedParents maps each listed row to the name of the row its
+// parent_transcript_id must name: the listed row of the same owner whose
+// localId the row names as its parent, or "" (null on the wire) when there is
+// none. A seed root therefore expects null, and so does a row naming itself
+// (the server never names a row its own parent); a row in a longer cycle names
+// its listed cycle neighbour, because the server resolves every readable parent.
+func expectedParents(c rootPagingCase, listed []string) map[string]string {
+	isListed := map[string]bool{}
+	for _, name := range listed {
+		isListed[name] = true
+	}
+	parents := map[string]string{}
+	for _, row := range c.Rows {
+		if !isListed[row.Name] {
+			continue
+		}
+		parents[row.Name] = ""
+		if row.Parent == nil {
+			continue
+		}
+		for _, p := range c.Rows {
+			if p.Name != row.Name && p.Owner == row.Owner && p.LocalID == *row.Parent && isListed[p.Name] {
+				parents[row.Name] = p.Name
+			}
+		}
+	}
+	return parents
+}
+
 // checkRootPagingHTTPPage reads one page through GET /collectives/{id} and
 // checks only what the wire states: the rows and their order, the root count,
-// and that every non-root row's parent_transcript_id names a row on the page.
-// The fold itself is the frontend test's; it is not restated here.
-func checkRootPagingHTTPPage(t *testing.T, h *Handler, world rootPagingWorld, userID *pgtype.UUID, size int, offset int32, wantRows, roots []string, totalRoots int32) {
+// each row's parent_transcript_id against the parent the case's rows name, and
+// that every non-root row's parent is on the page. The fold itself is the
+// frontend test's; it is not restated here.
+func checkRootPagingHTTPPage(t *testing.T, h *Handler, world rootPagingWorld, userID *pgtype.UUID, size int, offset int32, wantRows, roots []string, totalRoots int32, parents map[string]string) {
 	t.Helper()
 	detail := getRootPagingDetail[schema.VillageCollectiveDetailResponse](t, h, world, userID, fmt.Sprintf("?limit=%d&offset=%d", size, offset))
 	if detail.Stats.TotalRootTranscripts != totalRoots {
@@ -334,6 +364,16 @@ func checkRootPagingHTTPPage(t *testing.T, h *Handler, world rootPagingWorld, us
 	}
 	for _, row := range detail.Transcripts {
 		name := world.nameOf[string(row.ID)]
+		gotParent := ""
+		if row.ParentTranscriptID != nil {
+			gotParent = world.nameOf[string(*row.ParentTranscriptID)]
+			if gotParent == "" {
+				gotParent = "unknown id " + string(*row.ParentTranscriptID)
+			}
+		}
+		if gotParent != parents[name] {
+			t.Fatalf("GET offset %d: %q names parent_transcript_id %q; want %q (empty is null)", offset, name, gotParent, parents[name])
+		}
 		if isRoot[name] {
 			continue
 		}

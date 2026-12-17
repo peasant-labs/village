@@ -480,6 +480,8 @@ type ListGroupTranscriptsRow struct {
 // page root is followed by its family, so a family is never split across
 // pages. The listed set and the root rule are repeated in
 // GetGroupTranscriptStats; keep the two in step.
+// family uses UNION as a spare guard only: a row has one parent, so the walk
+// down from a seed can never enter a cycle.
 func (q *Queries) ListGroupTranscripts(ctx context.Context, arg ListGroupTranscriptsParams) ([]ListGroupTranscriptsRow, error) {
 	rows, err := q.db.Query(ctx, listGroupTranscripts,
 		arg.GroupID,
