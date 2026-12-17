@@ -644,7 +644,8 @@ type ListCollectiveReadSettingsRow struct {
 }
 
 // The stored read setting of each named collective, in one round trip. The
-// retracted notice asks the see_retracted_notice row of each audience collective with it.
+// retracted notice asks the see_retracted_notice row of each audience
+// collective with it.
 func (q *Queries) ListCollectiveReadSettings(ctx context.Context, groupIds []pgtype.UUID) ([]ListCollectiveReadSettingsRow, error) {
 	rows, err := q.db.Query(ctx, listCollectiveReadSettings, groupIds)
 	if err != nil {
@@ -1077,22 +1078,23 @@ type ListProjectTranscriptsForViewerParams struct {
 // share to a collective whose list_transcript_globally row
 // (collective_allows_list_transcript_globally) allows the viewer; or shared in
 // any state to a collective the viewer owns. A join request lists nothing, and
-// the public read setting of a collective is not part of a global list. This route introduces no visibility rule of its own. An
-// anonymous viewer passes a NULL id, which makes the owner and membership arms
-// unsatisfiable and leaves only the public arm.
+// the public read setting of a collective is not part of a global list. This
+// route introduces no visibility rule of its own. An anonymous viewer passes a
+// NULL id, which makes the owner and membership arms unsatisfiable and leaves
+// only the public arm.
 //
 // The membership arms are EXISTS rather than joins so a transcript shared into
 // several of the viewer's collectives is still returned exactly once, with no
-// DISTINCT over the whole wide row.
-// The owner preview is a separate arm on purpose: the row
-// (collective_allows_list_transcript_globally) is asked for an APPROVED share only, while an owner
-// of the collective also sees a share that is pending or rejected, so the owner
-// can review it. A global list writes the preview for a shared transcript only.
-// The same arms are written at every global list: ListTranscripts builds them
-// as Go-built SQL in handler/transcripts.go, and
-// ListGroupedTranscriptCandidates, ListProjectTranscriptsForViewer and
-// ListOwnersMatchingRepositoryFilter write them here. The fixtures
-// public-collective-reads.yaml and reader-surfaces.yaml read each one.
+// DISTINCT over the whole wide row. The owner preview is a separate arm on
+// purpose: the row (collective_allows_list_transcript_globally) is asked for an
+// APPROVED share only, while an owner of the collective also sees a share that
+// is pending or rejected, so the owner can review it. A global list writes the
+// preview for a shared transcript only. The same arms are written at every
+// global list: ListTranscripts builds them as Go-built SQL in
+// handler/transcripts.go, and ListGroupedTranscriptCandidates,
+// ListProjectTranscriptsForViewer and ListOwnersMatchingRepositoryFilter write
+// them here. The fixtures public-collective-reads.yaml and reader-surfaces.yaml
+// read each one.
 func (q *Queries) ListProjectTranscriptsForViewer(ctx context.Context, arg ListProjectTranscriptsForViewerParams) ([]Transcript, error) {
 	rows, err := q.db.Query(ctx, listProjectTranscriptsForViewer, arg.OwnerID, arg.ProjectHash, arg.ViewerID)
 	if err != nil {
@@ -1231,14 +1233,14 @@ type ListReadableTranscriptIDsParams struct {
 // Which of the named transcripts a viewer may read, for a whole page at once.
 // It is the transcript read policy (handler.transcriptViewAccess) in one
 // statement: public; or the viewer owns it; or it is shared with an approved
-// share whose read_transcript row (collective_allows_read_transcript,
-// migration 059) allows this viewer, with the collective's stored read
-// setting and the viewer's own row in it (absent for a NULL viewer or a viewer
-// with no row); or the viewer owns a collective holding any share of it (the
-// review preview, which also covers a private submission). The rule is asked
-// in one EXISTS with a LEFT JOIN to the viewer's row, so a reader with no row
-// is still asked: the alternatives with collective_is_public need no membership. A test holds the two
-// equal per viewer and transcript.
+// share whose read_transcript row (collective_allows_read_transcript, migration
+// 059) allows this viewer, with the collective's stored read setting and the
+// viewer's own row in it (absent for a NULL viewer or a viewer with no row); or
+// the viewer owns a collective holding any share of it (the review preview,
+// which also covers a private submission). The rule is asked in one EXISTS with
+// a LEFT JOIN to the viewer's row, so a reader with no row is still asked: the
+// alternatives with collective_is_public need no membership. A test holds the
+// two equal per viewer and transcript.
 func (q *Queries) ListReadableTranscriptIDs(ctx context.Context, arg ListReadableTranscriptIDsParams) ([]pgtype.UUID, error) {
 	rows, err := q.db.Query(ctx, listReadableTranscriptIDs, arg.TranscriptIds, arg.ViewerID)
 	if err != nil {

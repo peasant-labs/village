@@ -309,8 +309,8 @@ type ListAttachedPullRequestCandidatesByGroupRow struct {
 // The attached pull requests bound to a transcript a collective counts: the
 // transcripts with an approved share to it, which is the set
 // GetGroupTranscriptStats totals: approved shares of public and shared
-// transcripts only, and for only_through_collective_is_public only the rows the read_transcript
-// row opens to a reader with no role.
+// transcripts only, and for only_through_collective_is_public only the rows the
+// read_transcript row opens to a reader with no role.
 func (q *Queries) ListAttachedPullRequestCandidatesByGroup(ctx context.Context, arg ListAttachedPullRequestCandidatesByGroupParams) ([]ListAttachedPullRequestCandidatesByGroupRow, error) {
 	rows, err := q.db.Query(ctx, listAttachedPullRequestCandidatesByGroup, arg.ViewerID, arg.GroupID, arg.OnlyThroughCollectiveIsPublic)
 	if err != nil {
