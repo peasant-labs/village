@@ -1,15 +1,17 @@
 package database
 
 import (
+	"bytes"
+	_ "embed"
 	"fmt"
 	"regexp"
 	"slices"
-	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/peasant-labs/village/backend/internal/collectiveaccess"
+	"github.com/peasant-labs/village/backend/internal/database/queryplan"
 )
 
 // The policy keys of the statement manifest
@@ -155,35 +157,53 @@ func (f *statementFilter) UnmarshalYAML(node *yaml.Node) error {
 
 func (f statementFilter) set() bool { return f.Fact != collectiveaccess.Fact(0) }
 
-// sharedFilterOpen is the statement's own filter for transcript_is_shared on
-// the arm that asks a row: the filter, then the EXISTS whose sub-select calls
-// the row function.
-var sharedFilterOpen = regexp.MustCompile(`t\.visibility\s*=\s*'shared'\s+AND\s+EXISTS\s*\(`)
+//go:embed testdata/visibility-filter-samples.yaml
+var visibilityFilterSamplesYAML []byte
 
-// filtersArm reports whether the SQL text has the shared filter on an arm whose
-// EXISTS calls the row function (before the next EXISTS).
-func filtersArm(sql, rowFunction string) bool {
-	for _, loc := range sharedFilterOpen.FindAllStringIndex(sql, -1) {
-		rest := sql[loc[1]:]
-		if next := strings.Index(rest, "EXISTS"); next >= 0 {
-			rest = rest[:next]
-		}
-		if callsFunction(rest, rowFunction) {
-			return true
-		}
-	}
-	return false
+const visibilityFilterSamplesFile = "testdata/visibility-filter-samples.yaml"
+
+// requiredVisibilityFilterSamples names each sample of the visibility filter
+// check; the fixture must hold exactly these.
+var requiredVisibilityFilterSamples = []string{
+	"old-pull-join-form", "trailing-comment-holds-the-text", "block-comment-holds-the-text",
+	"in-list-of-shared", "filter-on-one-of-two-arms", "declared-filter-on-each-arm",
+	"pull-without-a-filter", "read-row-with-its-own-arms",
 }
 
-// TestStatementFiltersFollowTheirRows ties a statement's own filter on a fact
-// to its row. A statement declares `filter: transcript_is_shared` if and only
-// if its text has the filter on the arm that asks its row, and only when every
-// alternative of the row holds that fact, so the filter narrows nothing. A row
-// that gains an alternative without the fact, a filter removed from a
-// statement that declares it, or a filter added to a pull or global-list
-// statement that does not declare it fails here. A read_transcript statement
-// may filter by visibility without declaring it: its row also opens a public
-// transcript, which the statement's own public arm (outside the policy) serves.
+type visibilityFilterSample struct {
+	Name     string          `yaml:"name"`
+	Action   statementAction `yaml:"action"`
+	Declared bool            `yaml:"declared"`
+	SQL      string          `yaml:"sql"`
+	Fails    bool            `yaml:"fails"`
+}
+
+// statementFilterProblems is the one check of a statement's own visibility
+// filter against its manifest line: see TestStatementFiltersFollowTheirRows.
+func statementFilterProblems(sql string, action statementAction, filter statementFilter) []string {
+	problems := queryplan.FilterProblems(sql, action.rowFunction(), filter.set(),
+		action.Action == collectiveaccess.ActionReadTranscript)
+	if filter.set() && !collectiveaccess.EveryAlternativeNeeds(action.Action, filter.Fact) {
+		problems = append(problems, fmt.Sprintf("filters by %s before it asks %s, but an alternative of that row does not need %s, so the filter hides an answer the row allows; remove the filter and the declaration",
+			filter, action, filter))
+	}
+	return problems
+}
+
+// TestStatementFiltersFollowTheirRows ties a statement's own filter of the
+// transcript's visibility to its row. With the SQL comments stripped (line
+// and block), it finds each comparison of the transcript's visibility with a
+// literal or a list in the scope of each call of the statement's row function:
+// the EXISTS arm that holds the call, or, for a call in no EXISTS, the join
+// conditions and WHERE of the statement. A line that declares
+// `filter: transcript_is_shared` must have such a filter on 'shared' alone in
+// the scope of EVERY call, and every alternative of the row must need the
+// fact; a line of a pull_transcript or list_transcript_globally statement that
+// declares none must have no visibility comparison in the scope of any call.
+// A read_transcript statement may compare the visibility without declaring
+// it: its own public arm is outside the policy. The samples of
+// testdata/visibility-filter-samples.yaml prove that the check fails where it
+// must (TestVisibilityFilterCheckFailsOnSamples).
 func TestStatementFiltersFollowTheirRows(t *testing.T) {
 	declared := map[string]declaredStatement{}
 	for _, row := range loadDeclaredStatements(t) {
@@ -198,26 +218,46 @@ func TestStatementFiltersFollowTheirRows(t *testing.T) {
 		if !ok || !row.Action.set() {
 			continue
 		}
-		sql := stripLineComments(statement.Body)
-		has := filtersArm(sql, row.Action.rowFunction())
-		switch {
-		case row.Filter.set() && !has:
-			t.Errorf("query %q in %s declares filter %s but its text has no such filter on the arm that calls %s; remove the declaration or restore the filter",
-				statement.Name, statement.File, row.Filter, row.Action.rowFunction())
-		case !row.Filter.set() && has && row.Action.Action != collectiveaccess.ActionReadTranscript:
-			t.Errorf("query %q in %s filters by %s before it calls %s but its manifest line declares no filter; declare `filter: %s` so the check ties it to the row, or remove the filter",
-				statement.Name, statement.File, collectiveaccess.FactTranscriptIsShared, row.Action.rowFunction(), collectiveaccess.FactTranscriptIsShared)
-		}
 		if row.Filter.set() {
 			checked++
-			if !collectiveaccess.EveryAlternativeNeeds(row.Action.Action, row.Filter.Fact) {
-				t.Errorf("query %q in %s filters by %s before it asks %s, but an alternative of that row does not need %s, so the filter hides an answer the row allows; remove the filter and the declaration",
-					statement.Name, statement.File, row.Filter, row.Action, row.Filter)
-			}
+		}
+		for _, problem := range statementFilterProblems(statement.Body, row.Action, row.Filter) {
+			t.Errorf("query %q in %s (action %s, filter %s): %s", statement.Name, statement.File, row.Action, row.Filter, problem)
 		}
 	}
 	if checked == 0 {
 		t.Fatal("no statement of the manifest declares a filter; the global-list statements declare filter: transcript_is_shared")
+	}
+}
+
+// TestVisibilityFilterCheckFailsOnSamples proves the check of
+// TestStatementFiltersFollowTheirRows on short statements.
+func TestVisibilityFilterCheckFailsOnSamples(t *testing.T) {
+	var doc struct {
+		Samples []visibilityFilterSample `yaml:"samples"`
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(visibilityFilterSamplesYAML))
+	dec.KnownFields(true)
+	if err := dec.Decode(&doc); err != nil {
+		t.Fatalf("decode %s (an unknown key fails on purpose): %v", visibilityFilterSamplesFile, err)
+	}
+	var names []string
+	for _, sample := range doc.Samples {
+		names = append(names, sample.Name)
+		filter := statementFilter{}
+		if sample.Declared {
+			filter.Fact = collectiveaccess.FactTranscriptIsShared
+		}
+		problems := statementFilterProblems(sample.SQL, sample.Action, filter)
+		if got := len(problems) > 0; got != sample.Fails {
+			t.Errorf("sample %s: the check reported %v, the fixture says fails=%v", sample.Name, problems, sample.Fails)
+		}
+	}
+	want := slices.Clone(requiredVisibilityFilterSamples)
+	slices.Sort(names)
+	slices.Sort(want)
+	if !slices.Equal(names, want) {
+		t.Fatalf("%s has samples %v, requiredVisibilityFilterSamples requires exactly %v", visibilityFilterSamplesFile, names, want)
 	}
 }
 

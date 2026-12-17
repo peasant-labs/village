@@ -123,7 +123,9 @@ func TestEveryDecisionHasAnAnswer(t *testing.T) {
 
 // TestOnlyThroughCollectiveIsPublicIsExact asks the flag of the page decision for
 // every cell: it is true only when the page is allowed through the
-// alternative collective_is_public alone.
+// alternative collective_is_public alone. On every other action it is false,
+// for every request of the matrix (the read_transcript alternatives that hold
+// collective_is_public included).
 func TestOnlyThroughCollectiveIsPublicIsExact(t *testing.T) {
 	for _, c := range loadReadMatrix(t).Cells {
 		d := Allows(ViewCollectivePage(subjectOf(c.SignedIn, c.Role), collectiveOf(c.ReadSetting)))
@@ -131,6 +133,22 @@ func TestOnlyThroughCollectiveIsPublicIsExact(t *testing.T) {
 		if got := d.OnlyThroughCollectiveIsPublic(); got != want {
 			t.Errorf("cell %q: OnlyThroughCollectiveIsPublic = %v for decision %+v, want %v", c.Name, got, d, want)
 		}
+	}
+	throughPublic := 0
+	for _, req := range allMatrixRequests(loadReadMatrix(t)) {
+		if req.action == ActionViewCollectivePage {
+			continue
+		}
+		d := Allows(req)
+		if d.Allowed && d.Through.Has(FactCollectiveIsPublic) {
+			throughPublic++
+		}
+		if d.OnlyThroughCollectiveIsPublic() {
+			t.Errorf("%s: OnlyThroughCollectiveIsPublic is true for decision %+v; it is true only on view_collective_page", req.action, d)
+		}
+	}
+	if throughPublic == 0 {
+		t.Fatal("no request of another action is allowed through an alternative with collective_is_public; the false answer above was not asked where it matters")
 	}
 }
 
@@ -301,10 +319,10 @@ var transcriptFacts = Facts(FactTranscriptIsShared, FactTranscriptIsPublic, Fact
 // alternative's transcript facts are held, whoever asks.
 func TestNotSharedIfAndOnlyIfNoAlternativeHasTheTranscriptFacts(t *testing.T) {
 	for _, req := range allMatrixRequests(loadReadMatrix(t)) {
-		rule, _ := rowOf(req.action)
+		r, _ := rowOf(req.action)
 		held := heldFacts(req)
 		reachable := false
-		for _, alt := range rule.Alternatives {
+		for _, alt := range r.Alternatives {
 			if held.HasAll(alt & transcriptFacts) {
 				reachable = true
 			}

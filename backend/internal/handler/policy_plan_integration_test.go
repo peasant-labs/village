@@ -3,7 +3,7 @@
 package handler
 
 // The plan test of the collective policy for the statements that Go builds.
-// Each entry of rule_statements in testdata/typed-access-files.yaml is planned
+// Each entry of policy_statements in testdata/typed-access-files.yaml is planned
 // here on a migrated database: the census and its sample with the text of
 // their package constants, and the flat list with each text that
 // buildTranscriptListQuery returns for a signed-in viewer, with no filter and
@@ -17,7 +17,7 @@ package handler
 // does not resolve with the real column types of the statement fails here.
 //
 // Exit: when the consent becomes a column and no statement calls the function
-// of migration 058, delete this test, rule_statements and its check.
+// of migration 058, delete this test, policy_statements and its check.
 
 import (
 	"context"
@@ -43,9 +43,9 @@ import (
 // query parameters (the owner filter and the origin scope).
 var goBuiltListFilters = []string{"", "q", "provider", "project", "repo", "tags", "sort", "owner-filter", "origin-scope"}
 
-// goBuiltRuleTexts returns each text that the declaration of one entry of
-// rule_statements gives. A new entry needs a case here.
-func goBuiltRuleTexts(t *testing.T, declaration string) map[string]string {
+// goBuiltPolicyTexts returns each text that the declaration of one entry of
+// policy_statements gives. A new entry needs a case here.
+func goBuiltPolicyTexts(t *testing.T, declaration string) map[string]string {
 	t.Helper()
 	switch declaration {
 	case "pagedReadCensusQuery":
@@ -79,7 +79,7 @@ func goBuiltRuleTexts(t *testing.T, declaration string) map[string]string {
 		}
 		return texts
 	default:
-		t.Fatalf("rule_statements lists %s, and the plan test has no text for it; add a case to goBuiltRuleTexts", declaration)
+		t.Fatalf("policy_statements lists %s, and the plan test has no text for it; add a case to goBuiltPolicyTexts", declaration)
 		return nil
 	}
 }
@@ -114,14 +114,14 @@ func TestGoBuiltPolicyStatementsInlineTheirRows(t *testing.T) {
 	}
 
 	planned := 0
-	for _, statement := range fixture.RuleStatements {
-		for label, text := range goBuiltRuleTexts(t, statement.Declaration) {
-			plan, err := queryplan.ExplainGeneric(ctx, tx, fmt.Sprintf("go_rule_%d", planned), text, nil)
+	for _, statement := range fixture.PolicyStatements {
+		for label, text := range goBuiltPolicyTexts(t, statement.Declaration) {
+			plan, err := queryplan.ExplainGeneric(ctx, tx, fmt.Sprintf("go_policy_%d", planned), text, nil)
 			if err != nil {
 				t.Fatalf("plan %s: %v", label, err)
 			}
 			planned++
-			for _, fn := range ruleFunctionNames {
+			for _, fn := range policyFunctionNames {
 				if strings.Contains(plan, fn+"(") {
 					t.Errorf("the plan of %s calls %s instead of inlining it. Pass a column, a parameter or a constant for each argument (no sub-select), "+
 						"and keep the functions of migration 059 free of a SET clause:\n%s", label, fn, plan)
@@ -142,7 +142,7 @@ func TestGoBuiltPolicyStatementsInlineTheirRows(t *testing.T) {
 		AS $$ SELECT collective_allows_list_transcript_globally(read_setting, member_role, 'shared') $$`); err != nil {
 		t.Fatalf("create the pinned probe function: %v", err)
 	}
-	probe, err := queryplan.ExplainGeneric(ctx, tx, "go_rule_probe",
+	probe, err := queryplan.ExplainGeneric(ctx, tx, "go_policy_probe",
 		`SELECT g.id FROM groups g LEFT JOIN group_members gm ON gm.group_id = g.id AND gm.user_id = $1::uuid WHERE pinned_go_plan_probe(g.data_access, gm.role)`, nil)
 	if err != nil {
 		t.Fatalf("plan the probe: %v", err)

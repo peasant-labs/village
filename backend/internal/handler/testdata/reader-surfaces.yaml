@@ -35,7 +35,7 @@
 #                With the defaults a share in a public collective is submitted
 #                while the collective is public, so it carries consent. Each
 #                cell of the first twelve worlds that has a public collective
-#                was checked against the consent rule on that ground and holds
+#                was checked against the consent fact on that ground and holds
 #                as written. The viewer
 #                transcript-owner owns every row; no other viewer owns one.
 #   roles        optional. For the named viewers, the role in each collective
@@ -56,7 +56,7 @@
 #   web          the rows whose metadata and content answer 200 (the metadata
 #                with the row's own id, the content with the row's own marker,
 #                which only that row's stored content carries); every other
-#                row answers the missing-id 404. The batched id rule
+#                row answers the missing-id 404. The batched id read
 #                (ListReadableTranscriptIDs) over all rows must return exactly
 #                these rows.
 #   Every list must hold each row at most once, and every count (the pull
@@ -101,7 +101,7 @@
 # This file is the one source of the answers of each world. A wrong cell is
 # corrected here.
 #
-# cases: named claims of the access rule. Each `expect`
+# cases: named claims of the collective access policy. Each `expect`
 # entry names a cell (world/viewer), a route and the answer; the driver
 # compares it with the answer the router actually gave in that cell.
 #   route web | global | pull | page | can_read | pull_collective | repositories
@@ -219,7 +219,7 @@ worlds:
     roles:
       collective-owner: {a: owner}
       invited-member: {a: member, b: owner}
-  # The consent rule of migration 058. A share in a public collective opens
+  # The consent of migration 058 (share_has_public_reading_consent). A share in a public collective opens
   # to a reader who is not a member only when its latest attempt is
   # approved, was submitted while the collective was public, and the
   # collective is public now. submitted_under sets the read setting at the
@@ -1144,7 +1144,7 @@ cells:
         pull_ids: []
         repositories: admitted
         pending_review: {answer: owner_required}
-  # Worlds of the consent rule. Every answer follows the specification's
+  # Worlds of the consent fact. Every answer follows the specification's
   # tables; the derived checks D1 to D4 run on each.
   - world: public-consent-mixed
     viewer: signed-out
@@ -1597,7 +1597,7 @@ cases:
       - {cell: public/signed-out, route: web, rows: [subject]}
       - {cell: public/no-row, route: web, rows: [subject]}
       - {cell: two-collectives-members-only-and-public/no-row, route: global, rows: []}
-  - name: repository-filter-follows-the-list-rule
+  - name: repository-filter-follows-the-list-transcript-globally-row
     expect:
       - {cell: members-only/invited-member, route: global, rows: [subject]}
       - {cell: members-only/join-request, route: global, rows: []}
@@ -1645,7 +1645,7 @@ cases:
       - {cell: owner-preview-pairing/invited-member, route: web, rows: [approved-in-a, pending-in-b]}
       - {cell: owner-preview-pairing/invited-member, route: pending_review, collective: b, rows: [pending-in-b]}
       - {cell: owner-preview-pairing/transcript-owner, route: global, rows: [approved-in-a, pending-in-b]}
-  # The named cases of the consent rule.
+  # The named cases of the consent fact.
   - name: signed-out-reads-only-a-consented-share-of-a-public-collective
     expect:
       - {cell: public-consent-mixed/signed-out, route: web, rows: [consented, public-row]}

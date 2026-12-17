@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
@@ -14,10 +15,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/peasant-labs/schema"
 	"gopkg.in/yaml.v3"
 
 	"github.com/peasant-labs/village/backend/internal/collectiveaccess"
+	"github.com/peasant-labs/village/backend/internal/database/queryplan"
 )
 
 // This is a source check, not a behaviour check. The unstring guard does not
@@ -76,13 +79,13 @@ type typedAccessExclusion struct {
 }
 
 type typedAccessFixture struct {
-	Excluded       []typedAccessExclusion `yaml:"excluded_files"`
-	Exceptions     []typedAccessException `yaml:"exceptions"`
-	RuleStatements []ruleStatement        `yaml:"rule_statements"`
-	RuleSamples    []ruleSample           `yaml:"rule_samples"`
-	Samples        []typedAccessSample    `yaml:"samples"`
-	ActionFiles    []actionFile           `yaml:"action_files"`
-	ImportSamples  []typedAccessSample    `yaml:"import_samples"`
+	Excluded         []typedAccessExclusion `yaml:"excluded_files"`
+	Exceptions       []typedAccessException `yaml:"exceptions"`
+	PolicyStatements []policyStatement      `yaml:"policy_statements"`
+	PolicySamples    []policySample         `yaml:"policy_samples"`
+	Samples          []typedAccessSample    `yaml:"samples"`
+	ActionFiles      []actionFile           `yaml:"action_files"`
+	ImportSamples    []typedAccessSample    `yaml:"import_samples"`
 }
 
 // statementAction is the action of the collective policy that a Go-built
@@ -112,10 +115,10 @@ func (a statementAction) function() string {
 	return "collective_allows_" + a.String()
 }
 
-// ruleStatement is one SQL statement that Go builds and that decides an
+// policyStatement is one SQL statement that Go builds and that decides an
 // action of the collective policy. TextIn names the declaration that holds the
 // call of the row function when it is not Declaration itself.
-type ruleStatement struct {
+type policyStatement struct {
 	File        string          `yaml:"file"`
 	Declaration string          `yaml:"declaration"`
 	Action      statementAction `yaml:"action"`
@@ -138,36 +141,36 @@ func (f *statementFilter) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
-func (s ruleStatement) textDeclaration() string {
+func (s policyStatement) textDeclaration() string {
 	if s.TextIn != "" {
 		return s.TextIn
 	}
 	return s.Declaration
 }
 
-// ruleSample is a short Go source that the check of rule literals reads, with
+// policySample is a short Go source that the check of row-function literals reads, with
 // the declarations that may name a row function in it.
-type ruleSample struct {
+type policySample struct {
 	Name    string                     `yaml:"name"`
 	Fails   bool                       `yaml:"fails"`
 	Allowed map[string]statementAction `yaml:"allowed"`
 	Source  string                     `yaml:"source"`
 }
 
-var requiredRuleSamples = []string{
-	"rule-name-outside-a-listed-declaration", "rule-name-in-its-listed-declaration",
-	"rule-name-with-space-before-the-parenthesis", "rule-name-split-across-joined-literals",
-	"consent-lookup-named-in-go", "other-rule-function-in-a-listed-declaration",
-	"rule-name-in-a-comment-only", "method-with-the-name-of-a-listed-function",
+var requiredPolicySamples = []string{
+	"row-function-name-outside-a-listed-declaration", "row-function-name-in-its-listed-declaration",
+	"row-function-name-with-space-before-the-parenthesis", "row-function-name-split-across-joined-literals",
+	"consent-lookup-named-in-go", "other-row-function-in-a-listed-declaration",
+	"row-function-name-in-a-comment-only", "method-with-the-name-of-a-listed-function",
 }
 
-// requiredRuleStatements is the deletion guard of rule_statements, by
+// requiredPolicyStatements is the deletion guard of policy_statements, by
 // declaration: the fixture's list must equal it.
-var requiredRuleStatements = []string{"pagedReadCensusQuery", "pagedReadSampleQuery", "buildTranscriptListQuery"}
+var requiredPolicyStatements = []string{"pagedReadCensusQuery", "pagedReadSampleQuery", "buildTranscriptListQuery"}
 
-// ruleFunctionNames are the SQL functions of the collective policy
+// policyFunctionNames are the SQL functions of the collective policy
 // (migration 059): each row function and each fact function.
-var ruleFunctionNames = func() []string {
+var policyFunctionNames = func() []string {
 	names := []string{"collective_allows_read_transcript_from_facts"}
 	for _, a := range collectiveaccess.AllActions {
 		names = append(names, "collective_allows_"+a.String())
@@ -470,28 +473,28 @@ func describeLiterals(literals []closedSetLiteral) string {
 	return strings.Join(parts, "; ")
 }
 
-// ruleLiteral is one string literal that names a rule function, with the
+// rowFunctionLiteral is one string literal that names a row function, with the
 // top-level declaration it is in.
-type ruleLiteral struct {
+type rowFunctionLiteral struct {
 	Function    string
 	Declaration string
 	Position    token.Position
 }
 
-// findRuleLiterals returns each string literal of a source that names a rule
+// findRowFunctionLiterals returns each string literal of a source that names a row
 // function or the consent lookup, with its top-level declaration (a function
 // name, or the name of a package-level const or var).
-func findRuleLiterals(name, source string) ([]ruleLiteral, error) {
+func findRowFunctionLiterals(name, source string) ([]rowFunctionLiteral, error) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, name, source, 0)
 	if err != nil {
 		return nil, err
 	}
-	var found []ruleLiteral
+	var found []rowFunctionLiteral
 	report := func(value string, pos token.Pos, declaration string) {
-		for _, function := range append(slices.Clone(ruleFunctionNames), consentLookupName) {
-			if ruleCallPattern(function).MatchString(value) {
-				found = append(found, ruleLiteral{Function: function, Declaration: declaration, Position: fset.Position(pos)})
+		for _, function := range append(slices.Clone(policyFunctionNames), consentLookupName) {
+			if functionCallPattern(function).MatchString(value) {
+				found = append(found, rowFunctionLiteral{Function: function, Declaration: declaration, Position: fset.Position(pos)})
 			}
 		}
 	}
@@ -548,9 +551,9 @@ func findRuleLiterals(name, source string) ([]ruleLiteral, error) {
 	return found, nil
 }
 
-// ruleCallPattern matches a call of one function in SQL text, with any white
+// functionCallPattern matches a call of one function in SQL text, with any white
 // space before the opening parenthesis.
-func ruleCallPattern(function string) *regexp.Regexp {
+func functionCallPattern(function string) *regexp.Regexp {
 	return regexp.MustCompile(`\b` + regexp.QuoteMeta(function) + `\s*\(`)
 }
 
@@ -582,12 +585,12 @@ func concatenatedLiterals(expr ast.Expr, inChain map[ast.Node]bool) (string, boo
 	return "", false
 }
 
-// ruleLiteralProblems checks one source against the declarations that may
-// name a rule function in it (declaration -> the one function it may name).
+// rowFunctionLiteralProblems checks one source against the declarations that may
+// name a row function in it (declaration -> the one function it may name).
 // It returns each problem as text, and the declarations that named their
 // function.
-func ruleLiteralProblems(name, source string, allowed map[string]string) ([]string, map[string]bool, error) {
-	literals, err := findRuleLiterals(name, source)
+func rowFunctionLiteralProblems(name, source string, allowed map[string]string) ([]string, map[string]bool, error) {
+	literals, err := findRowFunctionLiterals(name, source)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -601,7 +604,7 @@ func ruleLiteralProblems(name, source string, allowed map[string]string) ([]stri
 		}
 		function, listed := allowed[literal.Declaration]
 		if !listed {
-			problems = append(problems, fmt.Sprintf("%s: a string literal in %s names %s, and %s lists no rule statement there. Add the declaration that holds or returns the statement to rule_statements, "+
+			problems = append(problems, fmt.Sprintf("%s: a string literal in %s names %s, and %s lists no policy statement there. Add the declaration that holds or returns the statement to policy_statements, "+
 				"with its action, so that the plan test checks that the row is inlined", literal.Position, functionLabel(literal.Declaration), literal.Function, typedAccessFixturePath))
 			continue
 		}
@@ -614,21 +617,21 @@ func ruleLiteralProblems(name, source string, allowed map[string]string) ([]stri
 	return problems, seen, nil
 }
 
-// TestRuleLiteralCheckFailsOnSamples proves that the check of rule literals
+// TestRowFunctionLiteralCheckFailsOnSamples proves that the check of row-function literals
 // reports a name outside a listed declaration, a name with white space before
 // its parenthesis, a name split across joined literals and the consent lookup,
 // and that it accepts a listed declaration.
-func TestRuleLiteralCheckFailsOnSamples(t *testing.T) {
+func TestRowFunctionLiteralCheckFailsOnSamples(t *testing.T) {
 	fixture := loadTypedAccessFixture(t)
 	var names []string
-	for _, sample := range fixture.RuleSamples {
+	for _, sample := range fixture.PolicySamples {
 		names = append(names, sample.Name)
 		t.Run(sample.Name, func(t *testing.T) {
 			allowed := map[string]string{}
 			for declaration, action := range sample.Allowed {
 				allowed[declaration] = action.function()
 			}
-			problems, _, err := ruleLiteralProblems(sample.Name+".go", sample.Source, allowed)
+			problems, _, err := rowFunctionLiteralProblems(sample.Name+".go", sample.Source, allowed)
 			if err != nil {
 				t.Fatalf("parse the sample: %v", err)
 			}
@@ -637,37 +640,37 @@ func TestRuleLiteralCheckFailsOnSamples(t *testing.T) {
 			}
 		})
 	}
-	want := slices.Clone(requiredRuleSamples)
+	want := slices.Clone(requiredPolicySamples)
 	sort.Strings(names)
 	sort.Strings(want)
 	if !slices.Equal(names, want) {
-		t.Fatalf("%s has rule_samples %v, the driver's manifest requires exactly %v", typedAccessFixturePath, names, want)
+		t.Fatalf("%s has policy_samples %v, the driver's manifest requires exactly %v", typedAccessFixturePath, names, want)
 	}
 }
 
-// TestPolicyStatementsBuiltInGo holds rule_statements to the source of the
+// TestPolicyStatementsBuiltInGo holds policy_statements to the source of the
 // handler package. A string literal that names a function of the policy is
 // inside a listed declaration (or its text_in) and names that entry's row
 // function; no string literal names share_opens_to_every_reader or a fact
 // function; and each listed text names its row function. With the check of the
-// key `rule` of the SQL statement manifest, this is the closed set of places
+// keys `action` and `facts_for` of the SQL statement manifest, this is the closed set of places
 // that name the consent lookup.
 func TestPolicyStatementsBuiltInGo(t *testing.T) {
 	fixture := loadTypedAccessFixture(t)
 	var declared []string
 	allowed := map[string]map[string]string{} // file -> declaration -> function
-	for _, statement := range fixture.RuleStatements {
+	for _, statement := range fixture.PolicyStatements {
 		declared = append(declared, statement.Declaration)
 		if allowed[statement.File] == nil {
 			allowed[statement.File] = map[string]string{}
 		}
 		allowed[statement.File][statement.textDeclaration()] = statement.Action.function()
 	}
-	want := slices.Clone(requiredRuleStatements)
+	want := slices.Clone(requiredPolicyStatements)
 	sort.Strings(declared)
 	sort.Strings(want)
 	if !slices.Equal(declared, want) {
-		t.Fatalf("%s lists rule_statements %v, the driver's manifest requires exactly %v; add or remove the entry in both places", typedAccessFixturePath, declared, want)
+		t.Fatalf("%s lists policy_statements %v, the driver's manifest requires exactly %v; add or remove the entry in both places", typedAccessFixturePath, declared, want)
 	}
 
 	files, err := os.ReadDir(".")
@@ -684,7 +687,7 @@ func TestPolicyStatementsBuiltInGo(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read %s: %v", name, err)
 		}
-		problems, named, err := ruleLiteralProblems(name, string(source), allowed[name])
+		problems, named, err := rowFunctionLiteralProblems(name, string(source), allowed[name])
 		if err != nil {
 			t.Fatalf("parse %s: %v", name, err)
 		}
@@ -695,9 +698,9 @@ func TestPolicyStatementsBuiltInGo(t *testing.T) {
 			seen[name+"/"+declaration] = true
 		}
 	}
-	for _, statement := range fixture.RuleStatements {
+	for _, statement := range fixture.PolicyStatements {
 		if !seen[statement.File+"/"+statement.textDeclaration()] {
-			t.Errorf("rule statement %s (action %s) of %s: no string literal of %s in %s names %s; correct the entry or the statement",
+			t.Errorf("policy statement %s (action %s) of %s: no string literal of %s in %s names %s; correct the entry or the statement",
 				statement.Declaration, statement.Action, typedAccessFixturePath, statement.textDeclaration(), statement.File, statement.Action.function())
 		}
 	}
@@ -864,96 +867,75 @@ func constructorNames(m map[string][]token.Position) []string {
 	return keys
 }
 
-// goBuiltSharedFilterOpen is a Go-built statement's own filter for
-// transcript_is_shared on an arm: the visibility compared with a placeholder,
-// then the EXISTS whose sub-select calls the row function.
-var goBuiltSharedFilterOpen = regexp.MustCompile(`t\.visibility = \$%d AND EXISTS \(`)
-
-// declarationLiterals returns the value of each string literal in one
-// top-level function or package-level value of a source.
-func declarationLiterals(t *testing.T, file, declaration string) []string {
+// goBuiltStatementTexts returns each text that the declaration of one entry of
+// policy_statements builds, with each string argument written into its
+// placeholder as a quoted literal (and every other argument as NULL), so the
+// visibility comparison the code makes is in the text. A new entry needs a
+// case here.
+func goBuiltStatementTexts(t *testing.T, declaration string) []string {
 	t.Helper()
-	source, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatalf("read %s: %v", file, err)
-	}
-	fset := token.NewFileSet()
-	parsed, err := parser.ParseFile(fset, file, source, 0)
-	if err != nil {
-		t.Fatalf("parse %s: %v", file, err)
-	}
-	var values []string
-	collect := func(n ast.Node) {
-		ast.Inspect(n, func(node ast.Node) bool {
-			if lit, ok := node.(*ast.BasicLit); ok && lit.Kind == token.STRING {
-				if v, err := strconv.Unquote(lit.Value); err == nil {
-					values = append(values, v)
-				}
-			}
-			return true
-		})
-	}
-	for _, decl := range parsed.Decls {
-		switch d := decl.(type) {
-		case *ast.FuncDecl:
-			if d.Name.Name == declaration {
-				collect(d)
-			}
-		case *ast.GenDecl:
-			for _, spec := range d.Specs {
-				if v, ok := spec.(*ast.ValueSpec); ok {
-					for _, name := range v.Names {
-						if name.Name == declaration {
-							collect(v)
-						}
-					}
-				}
-			}
+	switch declaration {
+	case "pagedReadCensusQuery":
+		return []string{pagedReadCensusQuery}
+	case "pagedReadSampleQuery":
+		return []string{pagedReadSampleQuery}
+	case "buildTranscriptListQuery":
+		viewer := &AuthUser{ID: uuid.MustParse("00000000-0000-0000-0000-000000000001"), Username: "filter-viewer"}
+		built := buildTranscriptListQuery(transcriptListQueryInput{Viewer: viewer, Query: url.Values{}, Paging: transcriptListPage{page: 1, perPage: 20}})
+		return []string{
+			withArguments(built.selectQuery, built.selectArgs),
+			withArguments(built.countQuery, built.countArgs),
+			withArguments(built.agentCountQuery, built.agentCountArgs),
 		}
+	default:
+		t.Fatalf("policy_statements lists %s, and the filter check has no text for it; add a case to goBuiltStatementTexts", declaration)
+		return nil
 	}
-	return values
 }
 
-// TestGoBuiltStatementFiltersFollowTheirRows ties a Go-built statement's own
-// filter on a fact to its row, as TestStatementFiltersFollowTheirRows does for
-// the query files: an entry of rule_statements declares `filter` if and only if
-// the text of its declaration has the filter on the arm that calls its row
-// function, and only when every alternative of the row holds the fact.
+var placeholder = regexp.MustCompile(`\$(\d+)`)
+
+// withArguments writes each string argument into its placeholder as a quoted
+// literal, and NULL for any other argument.
+func withArguments(text string, args []any) string {
+	return placeholder.ReplaceAllStringFunc(text, func(p string) string {
+		n, _ := strconv.Atoi(p[1:])
+		if n < 1 || n > len(args) {
+			return p
+		}
+		if v, ok := args[n-1].(string); ok {
+			return "'" + strings.ReplaceAll(v, "'", "''") + "'"
+		}
+		return "NULL"
+	})
+}
+
+// TestGoBuiltStatementFiltersFollowTheirRows applies the check of
+// TestStatementFiltersFollowTheirRows (database package) to the statements
+// that Go builds: it builds each text with its arguments, and holds the
+// visibility comparisons in the scope of each call of the entry's row function
+// to the entry's `filter`, and the filter to the row.
 func TestGoBuiltStatementFiltersFollowTheirRows(t *testing.T) {
 	fixture := loadTypedAccessFixture(t)
 	checked := 0
-	for _, statement := range fixture.RuleStatements {
-		has := false
-		for _, text := range declarationLiterals(t, statement.File, statement.textDeclaration()) {
-			for _, loc := range goBuiltSharedFilterOpen.FindAllStringIndex(text, -1) {
-				rest := text[loc[1]:]
-				if next := strings.Index(rest, "EXISTS"); next >= 0 {
-					rest = rest[:next]
-				}
-				if ruleCallPattern(statement.Action.function()).MatchString(rest) {
-					has = true
-				}
-			}
-		}
+	for _, statement := range fixture.PolicyStatements {
 		declared := statement.Filter.Fact != collectiveaccess.Fact(0)
-		switch {
-		case declared && !has:
-			t.Errorf("rule statement %s declares filter %s but %s of %s has no such filter on the arm that calls %s; remove the declaration or restore the filter",
-				statement.Declaration, statement.Filter, statement.textDeclaration(), statement.File, statement.Action.function())
-		case !declared && has && statement.Action.Action != collectiveaccess.ActionReadTranscript:
-			t.Errorf("rule statement %s filters by %s before it calls %s but declares no filter in %s; declare it or remove the filter",
-				statement.Declaration, collectiveaccess.FactTranscriptIsShared, statement.Action.function(), typedAccessFixturePath)
-		}
 		if declared {
 			checked++
 			if !collectiveaccess.EveryAlternativeNeeds(statement.Action.Action, statement.Filter.Fact) {
-				t.Errorf("rule statement %s filters by %s before it asks %s, but an alternative of that row does not need %s; remove the filter and the declaration",
+				t.Errorf("policy statement %s filters by %s before it asks %s, but an alternative of that row does not need %s; remove the filter and the declaration",
 					statement.Declaration, statement.Filter, statement.Action, statement.Filter)
+			}
+		}
+		for _, text := range goBuiltStatementTexts(t, statement.Declaration) {
+			for _, problem := range queryplan.FilterProblems(text, statement.Action.function(), declared,
+				statement.Action.Action == collectiveaccess.ActionReadTranscript) {
+				t.Errorf("policy statement %s (action %s, filter %s): %s", statement.Declaration, statement.Action, statement.Filter, problem)
 			}
 		}
 	}
 	if checked == 0 {
-		t.Fatalf("%s declares no filter on rule_statements; buildTranscriptListQuery declares filter: transcript_is_shared", typedAccessFixturePath)
+		t.Fatalf("%s declares no filter on policy_statements; buildTranscriptListQuery declares filter: transcript_is_shared", typedAccessFixturePath)
 	}
 }
 

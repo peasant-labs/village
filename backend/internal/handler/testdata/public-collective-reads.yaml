@@ -135,7 +135,7 @@ cases:
   # pull request counts for them: the count flag is false for a member.
   - {name: public-list-member-counts-the-pull-request-of-an-approval-before-switch, family: list, collectives: [{data_access: public, share: approved, submitted: before-public}], visibility: shared, viewer: member, steps: [attach-pull-request], expect_list: {rows: [subject], count: 1, pull_request_count: 1}}
   # Every case below with a public collective submits under public (the
-  # default), so it holds under the consent rule as written.
+  # default), so it holds under the consent of migration 058 as written.
   # The member alternative: both accepted roles read whatever the collective sets.
   - {name: own-join-member-sees-the-members-list, family: list, collectives: [{data_access: members_only, share: approved}], visibility: shared, viewer: self-joiner, expect_list: {rows: [subject], count: 1}}
   - {name: members-only-approved-self-joiner-reads, collectives: [{data_access: members_only, share: approved}], visibility: shared, viewer: self-joiner, expect: ok}

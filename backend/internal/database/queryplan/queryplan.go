@@ -1,8 +1,10 @@
 // Package queryplan reads PostgreSQL query plans for the tests that hold the
-// functions of the collective access policy (migration 059) inlined. It is test support that no production
-// code imports (TestNoProductionFileImportsQueryPlan holds that): it lives
-// outside a _test.go file only so that the tests of three packages (database,
-// its generated package and handler) share one reader.
+// functions of the collective access policy (migration 059) inlined, and reads
+// statement text for the tests that tie a statement's own visibility filter to
+// its row (visibility_filter.go). It is test support that no production code
+// imports (TestNoProductionFileImportsQueryPlan holds that): it lives outside
+// a _test.go file only so that the tests of three packages (database, its
+// generated package and handler) share one reader.
 package queryplan
 
 import (

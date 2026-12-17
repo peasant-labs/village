@@ -43,7 +43,7 @@ import (
 // encrypted object store. Each world is seeded once. For each world and viewer
 // it requires exactly the rows each list shows, the answer of each
 // one-transcript read (a refusal equal to a missing id, an allowance that
-// returns the row's own id), and that the batched id rule, the pull list, the
+// returns the row's own id), and that the batched id read, the pull list, the
 // pull count and the one-transcript pull agree. Then each named case is
 // compared with the answers the router gave.
 //
@@ -360,7 +360,7 @@ var requiredReaderCases = []string{
 	"stored-contributors-collective-is-unchanged", "accepted-member-still-pulls",
 	"global-lists-hide-a-pending-submission", "global-lists-hide-a-rejected-submission",
 	"global-lists-keep-the-collective-owners-view", "collective-owner-still-previews",
-	"global-lists-do-not-carry-collective-is-public", "repository-filter-follows-the-list-rule",
+	"global-lists-do-not-carry-collective-is-public", "repository-filter-follows-the-list-transcript-globally-row",
 	"a-retracted-submission-allows-nothing", "a-private-row-with-an-approved-share-allows-no-read",
 	"collective-owner-previews-a-private-row-on-the-web-only", "visible-ids-are-exact",
 	"a-row-allowed-by-two-collectives-is-listed-once", "owner-preview-pairs-the-owner-with-the-share",
@@ -1159,7 +1159,7 @@ func readCell(t *testing.T, ctx context.Context, routes http.Handler, queries *s
 		return ""
 	}
 
-	// One transcript on the web, for every row, and the batched id rule over
+	// One transcript on the web, for every row, and the batched id read over
 	// all rows of the world at once.
 	var served []readerRowName
 	var batch []pgtype.UUID

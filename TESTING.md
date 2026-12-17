@@ -1069,7 +1069,7 @@ fact alone in Go and in SQL. Change a row in the matrix first.
 - **Which statements ask the policy.** The key `action` (`read_transcript`,
   `pull_transcript`, `list_transcript_globally`) and the key `facts_for` of
   `database/queries/testdata/transcript-shares-statements.yaml`, and
-  `rule_statements` of `handler/testdata/typed-access-files.yaml` (for SQL built
+  `policy_statements` of `handler/testdata/typed-access-files.yaml` (for SQL built
   in Go), list them. `TestPolicyStatementsAreDeclared` and
   `TestPolicyStatementsBuiltInGo` fail when a statement names a function of
   the policy without a line, names a fact function, or when any other place
@@ -1094,7 +1094,7 @@ fact alone in Go and in SQL. Change a row in the matrix first.
 - **Closed-set literals.** `TestNoPlainStringForAClosedSet` reads every
   production file of the handler package; `excluded_files` of
   `handler/testdata/typed-access-files.yaml` lists a file it skips, with the
-  reason. `rule_samples` and `samples` prove that each check can fail.
+  reason. `policy_samples` and `samples` prove that each check can fail.
 - **The gate requires these tests by name.** The `access` group of
   `scripts/gate-required-tests.yaml` (handler package) and the `policy-plan`
   group (generated package) fail the integration gate when one of them did not
@@ -1243,7 +1243,8 @@ cd backend && go test -tags=integration -race ./...
 
 `-migrate-only` applies every registered migration and exits without starting the
 HTTP listener (`cmd/server/main.go`). Migrate-only requires database authority,
-not JWT, S3, or KEK authority.
+not JWT, S3, or KEK authority. A local database that applied an earlier text
+of migration 059 must be created again: the runner skips a recorded version.
 
 ### Skip-when-unreachable
 

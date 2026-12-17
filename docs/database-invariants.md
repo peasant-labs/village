@@ -1782,7 +1782,7 @@ authenticating. Both are custom Postgres parameters read via
   holds the Go policy and the SQL row functions equal. The key `action` (and
   `facts_for` for the facts statement) of
   `backend/internal/database/queries/testdata/transcript-shares-statements.yaml`
-  and `rule_statements` of `backend/internal/handler/testdata/typed-access-files.yaml`
+  and `policy_statements` of `backend/internal/handler/testdata/typed-access-files.yaml`
   name every statement that asks the policy; their checks hold that closed set,
   and `TestPolicyStatementsInlineTheirRows` and
   `TestGoBuiltPolicyStatementsInlineTheirRows` hold that each plan inlines the
@@ -1826,10 +1826,10 @@ authenticating. Both are custom Postgres parameters read via
   the repositories and the notice are decided in Go only.
 
   **Scope.** The table decides what a transcript gets through one approved
-  share to one collective. Three other rules also open a transcript; they are
-  outside the table:
+  share to one collective. A transcript is also readable in three other ways;
+  they are outside the table:
 
-  | rule outside the table | where it is written | test that holds it |
+  | way outside the table | where it is written | test that holds it |
   |---|---|---|
   | A public transcript is open to each reader | Go: `transcriptViewAccess` (`handler/transcripts.go`). SQL: the arm `t.visibility = 'public'` of the three global lists, the Go-built list and `ListReadableTranscriptIDs` | the router proof, each world |
   | An author reads, lists and pulls their own transcript | Go: `transcriptViewAccess`, `canPullTranscript`. SQL: `t.owner_id = <viewer>` in the same five statements and in three pull statements | the router proof, viewer `transcript-owner` |
@@ -1844,9 +1844,13 @@ authenticating. Both are custom Postgres parameters read via
   function holds the policy. The pull statements have no such filter. The
   global lists keep `t.visibility = 'shared'` before the `EXISTS` that asks
   their row, because it spares a sub-select per row; the manifest key
-  `filter` names it, and `TestStatementFiltersFollowTheirRows` (and
-  `TestGoBuiltStatementFiltersFollowTheirRows` for the Go-built list) fail if
-  the row gains an alternative that does not need the fact.
+  `filter` names it. `TestStatementFiltersFollowTheirRows` (and
+  `TestGoBuiltStatementFiltersFollowTheirRows` for the Go-built list) strip
+  the SQL comments, find each comparison of the transcript's visibility in the
+  scope of each call of the row function, and fail when a declared filter is
+  missing on one of the calls, when a pull or global-list statement compares
+  the visibility without declaring it, or when the row gains an alternative
+  that does not need the fact.
   `t.visibility IN ('public', 'shared')` in the collective's list and
   aggregates narrows the same way.
 - **Transcript association disclosure is separate from content access.** A

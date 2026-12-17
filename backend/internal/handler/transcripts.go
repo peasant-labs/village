@@ -2286,7 +2286,7 @@ func buildTranscriptListQuery(in transcriptListQueryInput) discoverySnapshotRequ
 	args := []any{}
 	argIdx := 1
 
-	// The rule of the global lists, as Go-built SQL: the same arms that
+	// The arms of the global lists, as Go-built SQL: the same arms that
 	// ListProjectTranscriptsForViewer, ListGroupedTranscriptCandidates and
 	// ListOwnersMatchingRepositoryFilter write in their query files. Public; the
 	// viewer's own; shared with an approved share where the

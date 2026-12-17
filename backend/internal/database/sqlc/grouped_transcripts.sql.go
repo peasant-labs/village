@@ -117,7 +117,8 @@ type ListGroupedTranscriptCandidatesParams struct {
 
 // No pagination here: group counts and top-level pages share this exact selected
 // set. EXISTS avoids duplicating identities when tags or share memberships join.
-// The visibility arms are the rule of the global lists; the full reason for
+// The visibility arms are those of the global lists (the
+// list_transcript_globally row and the arms outside it); the full reason for
 // the separate owner-preview arm is on ListProjectTranscriptsForViewer. This
 // site has no difference.
 // The owner, org and repository filters (project name, project hash,

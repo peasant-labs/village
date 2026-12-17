@@ -1,0 +1,105 @@
+# Samples of the visibility filter check (TestStatementFiltersFollowTheirRows,
+# driven by TestVisibilityFilterCheckFailsOnSamples). Each sample is one short
+# statement, the action its manifest line names, whether that line declares
+# `filter: transcript_is_shared`, and whether the check must report it.
+samples:
+  - name: old-pull-join-form
+    action: pull_transcript
+    declared: false
+    fails: true
+    sql: |
+      SELECT DISTINCT t.id FROM transcripts t
+      LEFT JOIN transcript_shares ts
+          ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
+      LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
+      LEFT JOIN groups g ON g.id = gm.group_id
+      WHERE (t.owner_id = $1 OR collective_allows_pull_transcript(g.data_access, gm.role, t.visibility));
+  - name: trailing-comment-holds-the-text
+    action: list_transcript_globally
+    declared: true
+    fails: true
+    sql: |
+      SELECT t.id FROM transcripts t
+      WHERE t.visibility = 'public'
+         OR (EXISTS ( -- t.visibility = 'shared' AND EXISTS (
+             SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
+             JOIN group_members gm ON gm.group_id = ts.group_id
+             WHERE ts.transcript_id = t.id
+               AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)));
+  - name: block-comment-holds-the-text
+    action: list_transcript_globally
+    declared: true
+    fails: true
+    sql: |
+      SELECT t.id FROM transcripts t
+      WHERE t.visibility = 'public'
+         OR (/* t.visibility = 'shared' AND */ EXISTS (
+             SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
+             JOIN group_members gm ON gm.group_id = ts.group_id
+             WHERE ts.transcript_id = t.id
+               AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)));
+  - name: in-list-of-shared
+    action: list_transcript_globally
+    declared: false
+    fails: true
+    sql: |
+      SELECT t.id FROM transcripts t
+      WHERE t.visibility = 'public'
+         OR (t.visibility IN ('shared') AND EXISTS (
+             SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
+             JOIN group_members gm ON gm.group_id = ts.group_id
+             WHERE ts.transcript_id = t.id
+               AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)));
+  - name: filter-on-one-of-two-arms
+    action: list_transcript_globally
+    declared: true
+    fails: true
+    sql: |
+      SELECT t.id FROM transcripts t
+      WHERE (t.visibility = 'shared' AND EXISTS (
+             SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
+             JOIN group_members gm ON gm.group_id = ts.group_id
+             WHERE ts.transcript_id = t.id AND gm.user_id = $1
+               AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)))
+         OR (EXISTS (
+             SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
+             JOIN group_members gm ON gm.group_id = ts.group_id
+             WHERE ts.transcript_id = t.id AND gm.user_id = $2
+               AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)));
+  - name: declared-filter-on-each-arm
+    action: list_transcript_globally
+    declared: true
+    fails: false
+    sql: |
+      SELECT t.id FROM transcripts t
+      WHERE t.visibility = 'public' -- the public arm is outside the policy
+         OR (t.visibility = 'shared' AND EXISTS (
+             SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
+             JOIN group_members gm ON gm.group_id = ts.group_id
+             WHERE ts.transcript_id = t.id AND gm.user_id = $1
+               AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)))
+         OR (t.visibility = 'shared' AND EXISTS (
+             SELECT 1 FROM transcript_shares ts JOIN group_members gm ON gm.group_id = ts.group_id
+             WHERE ts.transcript_id = t.id AND gm.user_id = $1 AND gm.role = 'owner'));
+  - name: pull-without-a-filter
+    action: pull_transcript
+    declared: false
+    fails: false
+    sql: |
+      SELECT DISTINCT t.id FROM transcripts t
+      LEFT JOIN transcript_shares ts ON ts.transcript_id = t.id AND ts.status = 'approved'
+      LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
+      LEFT JOIN groups g ON g.id = gm.group_id
+      WHERE (t.owner_id = $1 OR collective_allows_pull_transcript(g.data_access, gm.role, t.visibility));
+  - name: read-row-with-its-own-arms
+    action: read_transcript
+    declared: false
+    fails: false
+    sql: |
+      SELECT t.id FROM transcripts t
+      WHERE t.visibility = 'public'
+         OR (t.visibility = 'shared' AND EXISTS (
+             SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
+             LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
+             WHERE ts.transcript_id = t.id
+               AND collective_allows_read_transcript(g.data_access, gm.role, t.visibility, t.id, g.id)));

@@ -9,13 +9,13 @@
 // its action, and asks Allows.
 //
 // Scope. The table decides what a transcript gets through one collective: one
-// approved share of one transcript to one collective. Three other rules also
-// open a transcript, and they are outside the table: a public transcript is
+// approved share of one transcript to one collective. A transcript is also
+// readable in three other ways, and they are outside the table: a public transcript is
 // open to each reader; an author reads, lists and pulls their own transcript;
 // an owner of a collective previews a submission to it in any state. The test
 // of the share state ("approved") is at each call site, and collective
 // discovery is not part of the table. docs/database-invariants.md names where
-// each outside rule is written and the test that holds it.
+// each outside way is written and the test that holds it.
 //
 // Actions. Each has one row and one constructor:
 //
@@ -616,10 +616,11 @@ func SeeRetractedNotice(s Subject, c Collective) Request {
 	return Request{action: ActionSeeRetractedNotice, subject: s, collective: c}
 }
 
-// EveryAlternativeNeeds reports whether every alternative of the action's row
-// holds the fact f, so that a statement which also filters by f before it asks
-// the row narrows nothing. The checks of the statement manifests ask it; it is
-// false for an action outside the table.
+// EveryAlternativeNeeds reports on the fixed table, not on a request: whether
+// every alternative of the action's row holds the fact f, so that a statement
+// which also filters by f before it asks the row narrows nothing. It exists for
+// tests and checks of statements; it takes no request and must not be used to
+// decide access. It is false for an action outside the table.
 func EveryAlternativeNeeds(a Action, f Fact) bool {
 	r, ok := rowOf(a)
 	if !ok {
@@ -670,7 +671,9 @@ type Decision struct {
 // OnlyThroughCollectiveIsPublic says that the decision allowed through the
 // alternative collective_is_public alone: the subject is neither an owner nor
 // a member. A collective page served on this decision lists and counts only
-// the rows that read_transcript opens to a subject with no role.
+// the rows that read_transcript opens to a subject with no role. Ask it on a
+// view_collective_page decision only: no other row has an alternative of
+// collective_is_public alone, so on every other action it is false.
 func (d Decision) OnlyThroughCollectiveIsPublic() bool {
 	return d.Allowed && d.Through == Facts(FactCollectiveIsPublic)
 }
@@ -684,14 +687,14 @@ func Allows(req Request) Decision {
 	if i < 0 {
 		return Decision{Refusal: RefusalNotModelled}
 	}
-	rule := policy[i]
+	r := policy[i]
 	held := heldFacts(req)
-	for _, alt := range rule.Alternatives {
+	for _, alt := range r.Alternatives {
 		if held.HasAll(alt) {
 			return Decision{Allowed: true, Through: alt}
 		}
 	}
-	for _, e := range rule.Refusals {
+	for _, e := range r.Refusals {
 		if held.HasAll(e.Holds) && !held.hasAny(e.Lacks) {
 			return Decision{Refusal: e.Refusal}
 		}

@@ -989,8 +989,9 @@ type ListOwnersMatchingRepositoryFilterParams struct {
 // shared with an approved share to a collective whose list_transcript_globally
 // row (collective_allows_list_transcript_globally) allows the viewer; or shared
 // in any state to a collective the viewer owns. The public read setting of a
-// collective is not part of the rule of the global lists.
-// The member and owner-preview arms are the rule of the global lists; the
+// collective is not part of the list_transcript_globally row.
+// The arm that asks the list_transcript_globally row and the owner-preview arm
+// are written at every global list; the
 // full reason for the separate preview arm is on
 // ListProjectTranscriptsForViewer. This site has no difference.
 // The handler keeps only the owners the viewer may see as a profile before
@@ -1073,7 +1074,7 @@ type ListProjectTranscriptsForViewerParams struct {
 }
 
 // The transcripts of one owner's project that one viewer may see. The predicate
-// is the rule of the global lists, the same disjunction the flat list and its
+// is that of the global lists, the same disjunction the flat list and its
 // grouped view apply: public; or the viewer's own; or shared with an approved
 // share to a collective whose list_transcript_globally row
 // (collective_allows_list_transcript_globally) allows the viewer; or shared in
@@ -1237,7 +1238,7 @@ type ListReadableTranscriptIDsParams struct {
 // 059) allows this viewer, with the collective's stored read setting and the
 // viewer's own row in it (absent for a NULL viewer or a viewer with no row); or
 // the viewer owns a collective holding any share of it (the review preview,
-// which also covers a private submission). The rule is asked in one EXISTS with
+// which also covers a private submission). The row is asked in one EXISTS with
 // a LEFT JOIN to the viewer's row, so a reader with no row is still asked: the
 // alternatives with collective_is_public need no membership. A test holds the
 // two equal per viewer and transcript.

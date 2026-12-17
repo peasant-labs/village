@@ -26,7 +26,7 @@
 #             and so does a stale one (fewer occurrences, or none).
 #             A literal in a package-level const or var (the named-constant
 #             idiom) is never refused and needs no exception.
-# rule_statements
+# policy_statements
 #             the SQL statements that Go builds and that decide an action of
 #             the collective policy: the file, the declaration that holds or
 #             returns the statement, the action (read_transcript or
@@ -37,8 +37,9 @@
 #             text_in. This key is not temporary: when the closed-set check above
 #             is deleted, this key and its check stay. filter names a fact
 #             that the statement also tests with its own filter before it
-#             asks its row; TestGoBuiltStatementFiltersFollowTheirRows holds
-#             it to the row. Its check reads every file
+#             asks its row; TestGoBuiltStatementFiltersFollowTheirRows builds
+#             each text with its arguments and holds it to the row as the
+#             query-file check does. Its check reads every file
 #             of the handler package that is not a test: a string literal that
 #             names a function of migration 059 (a row function
 #             collective_allows_<action>, or a fact function) must be inside a
@@ -48,8 +49,8 @@
 #             entry. It reads only this package; cmd/server, cmd/contribution-bench
 #             and internal/backfill also build SQL in Go, and none of them serves
 #             a read to a viewer (not verified).
-# rule_samples
-#             short Go sources that the check of rule literals reads, with the
+# policy_samples
+#             short Go sources that the check of row-function literals reads, with the
 #             declarations that may name a row function (allowed: declaration
 #             -> action; a method is named Receiver.Method, so it
 #             never shares the key of a function of the same name). `fails` says whether the check must report
@@ -196,7 +197,7 @@ exceptions:
     context: return value
     count: 1
     reason: The stable name of the census audience kind, not a role.
-rule_statements:
+policy_statements:
   - file: paged_read_run.go
     declaration: pagedReadCensusQuery
     action: read_transcript
@@ -270,24 +271,24 @@ samples:
     source: |
       package sample
       func message() string { return "only contributors may read this collective" }
-rule_samples:
-  - name: rule-name-outside-a-listed-declaration
+policy_samples:
+  - name: row-function-name-outside-a-listed-declaration
     fails: true
     source: |
       package sample
       func list() string { return "SELECT 1 WHERE collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)" }
-  - name: rule-name-in-its-listed-declaration
+  - name: row-function-name-in-its-listed-declaration
     fails: false
     allowed: {list: list_transcript_globally}
     source: |
       package sample
       func list() string { return "SELECT 1 WHERE collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)" }
-  - name: rule-name-with-space-before-the-parenthesis
+  - name: row-function-name-with-space-before-the-parenthesis
     fails: true
     source: |
       package sample
       func list() string { return "SELECT 1 WHERE collective_allows_read_transcript (g.data_access, NULL, t.visibility, t.id, g.id)" }
-  - name: rule-name-split-across-joined-literals
+  - name: row-function-name-split-across-joined-literals
     fails: true
     source: |
       package sample
@@ -298,13 +299,13 @@ rule_samples:
     source: |
       package sample
       func list() string { return "SELECT 1 WHERE share_opens_to_every_reader(t.id, g.id)" }
-  - name: other-rule-function-in-a-listed-declaration
+  - name: other-row-function-in-a-listed-declaration
     fails: true
     allowed: {list: list_transcript_globally}
     source: |
       package sample
       func list() string { return "SELECT 1 WHERE collective_allows_read_transcript(g.data_access, gm.role, t.visibility, t.id, g.id)" }
-  - name: rule-name-in-a-comment-only
+  - name: row-function-name-in-a-comment-only
     fails: false
     source: |
       package sample
@@ -338,7 +339,7 @@ action_files:
     reason: The retracted notice asks the see_retracted_notice row of each audience collective.
   - file: transcripts.go
     constructor: ""
-    reason: The one-transcript read asks read_transcript through the helpers of collective_read_facts.go, and the global list decides list_transcript_globally in Go-built SQL (rule_statements); the file calls no constructor itself.
+    reason: The one-transcript read asks read_transcript through the helpers of collective_read_facts.go, and the global list decides list_transcript_globally in Go-built SQL (policy_statements); the file calls no constructor itself.
 import_samples:
   - name: alias-import
     fails: true
