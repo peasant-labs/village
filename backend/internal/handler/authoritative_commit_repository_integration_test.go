@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/peasant-labs/schema"
+	"github.com/peasant-labs/schema/route"
 )
 
 // authoritativeRepositoryRequest builds an authoritative publish request whose
@@ -51,7 +52,7 @@ func mountedAuthoritativeRepositoryPublish(t *testing.T, h *Handler, owner pgtyp
 		t.Fatal(err)
 	}
 	body, boundary := multipartBody(t, map[string]string{"metadata": string(metadata)}, string(content))
-	r := httptest.NewRequest(http.MethodPost, "/api/v1/transcripts/publish", body)
+	r := httptest.NewRequest(http.MethodPost, route.VillagePublishTranscript.Pattern(), body)
 	r.Header.Set("Content-Type", "multipart/form-data; boundary="+boundary)
 	r = r.WithContext(context.WithValue(context.Background(), UserContextKey, &AuthUser{ID: uuid.UUID(owner.Bytes), Username: "auth-repo-owner"}))
 	w := httptest.NewRecorder()

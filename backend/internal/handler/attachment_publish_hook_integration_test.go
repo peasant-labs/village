@@ -543,7 +543,7 @@ func TestPublishedPolyrepoCommitCompletesAttachmentForCommitRepository(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if updated.State != "attached" {
+	if updated.State != string(promptattach.Attached) {
 		t.Fatalf("state = %q after the polyrepo publish, want attached", updated.State)
 	}
 	if !updated.CommentID.Valid {
@@ -588,7 +588,7 @@ func TestPublishedPolyrepoCommitOutsidePullRequestLeavesRequestWaiting(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if updated.State != "waiting" {
+	if updated.State != string(promptattach.Waiting) {
 		t.Fatalf("state = %q, want waiting: a commit outside the pull request must not complete it", updated.State)
 	}
 	if updated.CommentID.Valid || len(updated.Digest) > 0 {
@@ -636,7 +636,7 @@ func TestPublishCompletionSweepsRemoteAndCommitRepositories(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: read attachment: %v", name, err)
 		}
-		if updated.State != "attached" {
+		if updated.State != string(promptattach.Attached) {
 			t.Fatalf("%s: state = %q after the publish, want attached", name, updated.State)
 		}
 	}
@@ -669,7 +669,7 @@ func TestPublishedCommitRepositoryWithoutRemoteCompletesAttachment(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if updated.State != "attached" {
+	if updated.State != string(promptattach.Attached) {
 		t.Fatalf("state = %q after the remote-less publish, want attached", updated.State)
 	}
 	var storedRemote, storedRepository *string
@@ -726,7 +726,7 @@ func TestPublishedPolyrepoCommitRefreshesAnAttachedAttachment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if attached.State != "attached" {
+	if attached.State != string(promptattach.Attached) {
 		t.Fatalf("state = %q after the first publish, want attached", attached.State)
 	}
 	before := attached.Digest
@@ -744,7 +744,7 @@ func TestPublishedPolyrepoCommitRefreshesAnAttachedAttachment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if updated.State != "attached" {
+	if updated.State != string(promptattach.Attached) {
 		t.Fatalf("state = %q after the second publish, want attached", updated.State)
 	}
 	if string(updated.Digest) == string(before) {

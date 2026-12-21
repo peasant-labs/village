@@ -45,13 +45,13 @@ func TestMigration059TranscriptCommitRepository(t *testing.T) {
 		t.Fatalf("run migration 059: %v", err)
 	}
 
-	var dataType, isNullable string
-	if err := pool.QueryRow(ctx, `SELECT data_type, is_nullable FROM information_schema.columns
-		WHERE table_name = 'transcript_commits' AND column_name = 'repository'`).Scan(&dataType, &isNullable); err != nil {
+	var isText, isNullable bool
+	if err := pool.QueryRow(ctx, `SELECT data_type = 'text', is_nullable = 'YES' FROM information_schema.columns
+		WHERE table_name = 'transcript_commits' AND column_name = 'repository'`).Scan(&isText, &isNullable); err != nil {
 		t.Fatalf("read migration 059 column: %v", err)
 	}
-	if dataType != "text" || isNullable != "YES" {
-		t.Fatalf("transcript_commits.repository = %s nullable=%s, want nullable text", dataType, isNullable)
+	if !isText || !isNullable {
+		t.Fatalf("transcript_commits.repository isText=%t nullable=%t, want nullable text", isText, isNullable)
 	}
 
 	var existing *string
