@@ -25,6 +25,7 @@ func TestSchemaToCommitRecords_MapsAllFields(t *testing.T) {
 			Message:     "feat: add SHA bridge",
 			AuthorName:  "Alice Dev",
 			AuthorEmail: "alice@example.com",
+			Repository:  "git@github.com:peasant-labs/village.git",
 			CommitTime:  1708700060000,
 			AuthorTime:  1708700050000,
 		},
@@ -56,6 +57,9 @@ func TestSchemaToCommitRecords_MapsAllFields(t *testing.T) {
 	if r0.AuthorEmail == nil || *r0.AuthorEmail != "alice@example.com" {
 		t.Errorf("AuthorEmail = %v, want 'alice@example.com'", r0.AuthorEmail)
 	}
+	if r0.Repository == nil || *r0.Repository != "git@github.com:peasant-labs/village.git" {
+		t.Errorf("Repository = %v, want 'git@github.com:peasant-labs/village.git'", r0.Repository)
+	}
 	// Payload carries no additions/deletions — fields stay null.
 	if r0.Additions != nil || r0.Deletions != nil {
 		t.Errorf("Additions/Deletions should be nil: %v %v", r0.Additions, r0.Deletions)
@@ -70,9 +74,12 @@ func TestSchemaToCommitRecords_MapsAllFields(t *testing.T) {
 	if recs[1].CommitOrder != 1 {
 		t.Errorf("second commit CommitOrder = %d, want 1", recs[1].CommitOrder)
 	}
-	// Second commit has no email -> null.
+	// Second commit has no email or repository -> null.
 	if recs[1].AuthorEmail != nil {
 		t.Errorf("second AuthorEmail should be nil, got %v", recs[1].AuthorEmail)
+	}
+	if recs[1].Repository != nil {
+		t.Errorf("second Repository should be nil, got %v", *recs[1].Repository)
 	}
 }
 

@@ -33,10 +33,41 @@ func attachmentPublish(t *testing.T, h *Handler, owner pgtype.UUID, username, re
 	return attachmentPublishSession(t, h, owner, username, remote, commitSHA, uuid.NewString(), attachmentPublicationContent())
 }
 
+// attachmentPublishWithCommitRepository publishes a transcript whose recorded
+// commit names the repository it belongs to, the shape a polyrepo host session
+// produces: the transcript remote names the host, the commit names the nested
+// repository it changed.
+func attachmentPublishWithCommitRepository(t *testing.T, h *Handler, owner pgtype.UUID, username, remote, commitSHA, repository string) (int, string) {
+	t.Helper()
+	commits := []schema.CommitInfo{{
+		Hash:        commitSHA,
+		Repository:  repository,
+		Message:     "m",
+		AuthorName:  "A",
+		AuthorEmail: "a@x.io",
+		CommitTime:  1700000000000,
+		AuthorTime:  1700000000000,
+	}}
+	return attachmentPublishCommits(t, h, owner, username, remote, commits, uuid.NewString(), attachmentPublicationContent())
+}
+
 // attachmentPublishSession publishes under a chosen session id and body, so a
 // test can publish the same session twice and drive the republish path: the
 // second publish replaces the content of a transcript that already exists.
 func attachmentPublishSession(t *testing.T, h *Handler, owner pgtype.UUID, username, remote, commitSHA, sessionID string, content []byte) (int, string) {
+	t.Helper()
+	commits := []schema.CommitInfo{{
+		Hash:        commitSHA,
+		Message:     "m",
+		AuthorName:  "A",
+		AuthorEmail: "a@x.io",
+		CommitTime:  1700000000000,
+		AuthorTime:  1700000000000,
+	}}
+	return attachmentPublishCommits(t, h, owner, username, remote, commits, sessionID, content)
+}
+
+func attachmentPublishCommits(t *testing.T, h *Handler, owner pgtype.UUID, username, remote string, commits []schema.CommitInfo, sessionID string, content []byte) (int, string) {
 	t.Helper()
 	remoteCopy := remote
 	branch := "feat/x"
@@ -45,7 +76,7 @@ func attachmentPublishSession(t *testing.T, h *Handler, owner pgtype.UUID, usern
 		Model:       schema.ModelInfo{Harness: schema.HarnessClaudeCode, Model: "attachment-test"},
 		Timestamp:   schema.TimestampInfo{Start: 1700000000000, End: 1700000060000},
 		Source:      schema.SourceInfo{FilePath: "/fixtures/attachment.jsonl", Format: "jsonl"},
-		Git:         schema.GitContext{Remote: &remoteCopy, Branch: &branch, Commits: []schema.CommitInfo{{Hash: commitSHA, Message: "m", AuthorName: "A", AuthorEmail: "a@x.io", CommitTime: 1700000000000, AuthorTime: 1700000000000}}},
+		Git:         schema.GitContext{Remote: &remoteCopy, Branch: &branch, Commits: commits},
 		Project:     schema.ProjectContext{Hash: testProjectHash, Name: "attachment-fixture"},
 		Stats:       schema.SessionStats{TurnCount: 2, ToolCallCount: 0, DurationMs: 1000, TokensIn: 60, TokensOut: 40},
 		Diagnostics: schema.DiagnosticsInfo{Warnings: []schema.DiagnosticEntry{}},
@@ -475,5 +506,135 @@ func TestPublishedTranscriptDoesNotAnswerForAPendingPreview(t *testing.T) {
 	fake.mu.Unlock()
 	if comments != previewCreates || edits != previewEdits || checks != 0 || last != previewBody {
 		t.Fatalf("a publish over a pending preview made comments %d->%d, edits %d->%d, checks %d, want nothing new: nothing but the preview is posted before the author confirms", previewCreates, comments, previewEdits, edits, checks)
+	}
+}
+
+// TestPublishedPolyrepoCommitCompletesAttachmentForCommitRepository is the
+// polyrepo case: the transcript remote names the host repository, while the
+// recorded commit names the nested repository the pull request belongs to. The
+// commit repository admits the transcript as a candidate and the commit resolves
+// into the pull request, so the waiting attachment completes, and the commit's
+// repository is persisted on transcript_commits.
+func TestPublishedPolyrepoCommitCompletesAttachmentForCommitRepository(t *testing.T) {
+	h, pool, _, fake := attachmentTestHandler(t)
+	ctx := context.Background()
+	owner := attachmentInsertOwner(t, ctx, pool, 993015)
+	defer cleanupOwners(t, ctx, pool, owner)
+
+	repoName := "publish-commit-repo-" + fmt.Sprintf("%d", time.Now().UnixNano())[:8]
+	groupID := attachmentLinkCollective(t, ctx, pool, owner, "acme", repoName, true, "informational")
+	sha := "aaa1234000000000000000000000000000051"
+	attachment := attachmentWaiting(t, ctx, h, groupID, owner, repoName, sha, 61)
+	commitRepository := "git@github.com:acme/" + repoName + ".git"
+
+	fake.setPullRequest(sha, 993015)
+	fake.setPullCommits(sha)
+
+	code, body := attachmentPublishWithCommitRepository(t, h, owner, "attachment-owner",
+		"git@github.com:peasant-labs/polyrepo.git", sha, commitRepository)
+	if code != http.StatusCreated {
+		t.Fatalf("publish status = %d (%s), want 201", code, body)
+	}
+
+	updated, err := h.queries.GetPullRequestAttachment(ctx, attachment.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.State != "attached" {
+		t.Fatalf("state = %q after the polyrepo publish, want attached", updated.State)
+	}
+	if !updated.CommentID.Valid {
+		t.Error("no sticky comment was recorded")
+	}
+	var storedRepository *string
+	if err := pool.QueryRow(ctx, `
+		SELECT tc.repository FROM transcript_commits tc
+		JOIN transcripts t ON t.id = tc.transcript_id
+		WHERE t.owner_id = $1 AND tc.sha = $2`, owner, sha).Scan(&storedRepository); err != nil {
+		t.Fatalf("read the stored commit repository: %v", err)
+	}
+	if storedRepository == nil || *storedRepository != commitRepository {
+		t.Fatalf("stored transcript_commits.repository = %v, want %q", storedRepository, commitRepository)
+	}
+}
+
+// A commit repository admits the transcript as a candidate, but acceptance is
+// unchanged: when the recorded commit does not resolve into the pull request,
+// the waiting request completes nothing.
+func TestPublishedPolyrepoCommitOutsidePullRequestLeavesRequestWaiting(t *testing.T) {
+	h, pool, _, fake := attachmentTestHandler(t)
+	ctx := context.Background()
+	owner := attachmentInsertOwner(t, ctx, pool, 993016)
+	defer cleanupOwners(t, ctx, pool, owner)
+
+	repoName := "publish-commit-miss-" + fmt.Sprintf("%d", time.Now().UnixNano())[:8]
+	groupID := attachmentLinkCollective(t, ctx, pool, owner, "acme", repoName, true, "informational")
+	headSHA := "bbb1234000000000000000000000000000052"
+	attachment := attachmentWaiting(t, ctx, h, groupID, owner, repoName, headSHA, 62)
+
+	fake.setPullRequest(headSHA, 993016)
+	fake.setPullCommits("9991234000000000000000000000000000054")
+
+	code, body := attachmentPublishWithCommitRepository(t, h, owner, "attachment-owner",
+		"git@github.com:peasant-labs/polyrepo.git", "8881234000000000000000000000000000053", "git@github.com:acme/"+repoName+".git")
+	if code != http.StatusCreated {
+		t.Fatalf("publish status = %d (%s), want 201", code, body)
+	}
+
+	updated, err := h.queries.GetPullRequestAttachment(ctx, attachment.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.State != "waiting" {
+		t.Fatalf("state = %q, want waiting: a commit outside the pull request must not complete it", updated.State)
+	}
+	if updated.CommentID.Valid || len(updated.Digest) > 0 {
+		t.Fatalf("attachment = %+v, want no digest and no comment", updated)
+	}
+	fake.mu.Lock()
+	comments := fake.commentCreates
+	fake.mu.Unlock()
+	if comments != 0 {
+		t.Fatalf("a commit outside the pull request posted %d comments", comments)
+	}
+}
+
+// A single publish completes waiting attachments for every repository the
+// transcript names: its stored remote and the repository recorded on its commit.
+func TestPublishCompletionSweepsRemoteAndCommitRepositories(t *testing.T) {
+	h, pool, _, fake := attachmentTestHandler(t)
+	ctx := context.Background()
+	owner := attachmentInsertOwner(t, ctx, pool, 993017)
+	defer cleanupOwners(t, ctx, pool, owner)
+
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())[:8]
+	remoteRepo := "publish-sweep-remote-" + suffix
+	commitRepo := "publish-sweep-commit-" + suffix
+	remoteGroup := attachmentLinkCollective(t, ctx, pool, owner, "acme", remoteRepo, true, "informational")
+	commitGroup := attachmentLinkCollective(t, ctx, pool, owner, "acme", commitRepo, true, "informational")
+	sha := "ccc1234000000000000000000000000000055"
+	remoteAttachment := attachmentWaiting(t, ctx, h, remoteGroup, owner, remoteRepo, sha, 63)
+	commitAttachment := attachmentWaiting(t, ctx, h, commitGroup, owner, commitRepo, sha, 64)
+
+	fake.setPullRequest(sha, 993017)
+	fake.setPullCommits(sha)
+
+	code, body := attachmentPublishWithCommitRepository(t, h, owner, "attachment-owner",
+		"git@github.com:peasant-labs/"+remoteRepo+".git", sha, "git@github.com:acme/"+commitRepo+".git")
+	if code != http.StatusCreated {
+		t.Fatalf("publish status = %d (%s), want 201", code, body)
+	}
+
+	for name, attachment := range map[string]sqlc.PullRequestAttachment{
+		"transcript remote repository": remoteAttachment,
+		"commit repository":            commitAttachment,
+	} {
+		updated, err := h.queries.GetPullRequestAttachment(ctx, attachment.ID)
+		if err != nil {
+			t.Fatalf("%s: read attachment: %v", name, err)
+		}
+		if updated.State != "attached" {
+			t.Fatalf("%s: state = %q after the publish, want attached", name, updated.State)
+		}
 	}
 }

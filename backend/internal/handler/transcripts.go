@@ -926,14 +926,26 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 	//
 	// Schedule both operations together on return: completion runs first, and
 	// the narrowing refresh sees the state completion left behind.
-	var completionRepo string
+	var completionRepos []string
 	defer func() {
-		if completionRepo != "" || narrowedFrom != "" {
-			repo := completionRepo
-			if repo == "" {
-				repo = narrowedRepo
+		if len(completionRepos) == 0 && narrowedFrom == "" {
+			return
+		}
+		if len(completionRepos) == 0 {
+			h.startPublishAttachmentWork(r.Context(), ownerPgID, narrowedRepo, false, narrowedID, true)
+			return
+		}
+		// Every repository the transcript names gets its own coalesced sweep:
+		// the stored remote, and each recorded commit's repository, so a
+		// polyrepo host session completes attachments for the repositories it
+		// actually changed. The narrowing refresh rides on the first sweep.
+		for i, repo := range completionRepos {
+			refresh := narrowedFrom != "" && i == 0
+			refreshID := pgtype.UUID{}
+			if refresh {
+				refreshID = narrowedID
 			}
-			h.startPublishAttachmentWork(r.Context(), ownerPgID, repo, completionRepo != "", narrowedID, narrowedFrom != "")
+			h.startPublishAttachmentWork(r.Context(), ownerPgID, repo, true, refreshID, refresh)
 		}
 	}()
 	if err != nil {
@@ -952,10 +964,11 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The transcript is stored, so it can complete a waiting request or refresh
-	// an attachment for the same repository without a second click. A failure
-	// here must not fail the publish: the transcript is already durable, and the
-	// next push or a Refresh retries the attachment work.
-	completionRepo = reponame.NormalizeRemote(transcript.GitRemote.String)
+	// an attachment for any repository it names -- its stored remote and the
+	// repository recorded on each of its commits -- without a second click. A
+	// failure here must not fail the publish: the transcript is already durable,
+	// and the next push or a Refresh retries the attachment work.
+	completionRepos = publishCompletionRepositories(transcript.GitRemote.String, req.Git.Commits)
 	// Note: Tags are not part of schema.PublishRequest in the new wire format
 	// Tags linking is deferred to a future enhancement
 
@@ -2910,6 +2923,7 @@ type commitJSONRecord struct {
 	Message     *string    `json:"message"`
 	AuthorName  *string    `json:"author_name"`
 	AuthorEmail *string    `json:"author_email"`
+	Repository  *string    `json:"repository"`
 	Additions   *int32     `json:"additions"`
 	Deletions   *int32     `json:"deletions"`
 	AuthoredAt  *time.Time `json:"authored_at"`

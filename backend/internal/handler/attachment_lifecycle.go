@@ -145,9 +145,10 @@ func (h *Handler) matchAttachmentCandidates(ctx context.Context, attachment sqlc
 }
 
 // loadAttachmentCandidates reads the author's own transcripts that carry a
-// stored remote, each with its recorded commits, in the shape the matcher takes.
-// It reads through the same query the matcher's pool boundary uses, so the
-// candidate rule (owner, stored remote) is not re-stated here.
+// stored remote, each with its recorded commits and their repositories, in the
+// shape the matcher takes. It reads through the same query the matcher's pool
+// boundary uses, so the candidate rule (owner, stored remote) is not re-stated
+// here.
 func (h *Handler) loadAttachmentCandidates(ctx context.Context, authorID pgtype.UUID) ([]matcher.Transcript, error) {
 	rows, err := h.queries.ListOwnerTranscriptsForMatching(ctx, authorID)
 	if err != nil {
@@ -185,6 +186,7 @@ func (h *Handler) loadAttachmentCandidates(ctx context.Context, authorID pgtype.
 		for _, commit := range commits {
 			candidate.Commits = append(candidate.Commits, matcher.RecordedCommit{
 				SHA:        commit.Sha,
+				Repository: commit.Repository.String,
 				AuthoredAt: commit.AuthoredAt.Time,
 				Additions:  intPointerFromPg(commit.Additions),
 				Deletions:  intPointerFromPg(commit.Deletions),

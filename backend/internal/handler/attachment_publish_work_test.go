@@ -111,3 +111,27 @@ func TestPublishAnswersBeforeAttachmentWork(t *testing.T) {
 		t.Fatal("attachment work did not finish")
 	}
 }
+
+// TestPublishCompletionRepositories pins the repository set a publish sweeps:
+// the transcript remote first, then each persisted commit's repository,
+// normalized and deduplicated case-insensitively, skipping commits with no SHA
+// (which are never persisted) and commits that name no repository.
+func TestPublishCompletionRepositories(t *testing.T) {
+	got := publishCompletionRepositories("git@github.com:peasant-labs/polyrepo.git", []schema.CommitInfo{
+		{Hash: "a", Repository: "peasant-labs/peasant"},
+		{Hash: "b", Repository: "git@github.com:peasant-labs/polyrepo.git"},
+		{Hash: "c", Repository: "https://github.com/peasant-labs/schema.git"},
+		{Hash: "d", Repository: "git@github.com:someone-else/SCHEMA.git"},
+		{Hash: "", Repository: "git@github.com:peasant-labs/ghost.git"},
+		{Hash: "e", Repository: ""},
+	})
+	want := []string{"polyrepo", "peasant", "schema"}
+	if len(got) != len(want) {
+		t.Fatalf("publishCompletionRepositories = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("publishCompletionRepositories = %v, want %v", got, want)
+		}
+	}
+}

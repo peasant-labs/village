@@ -7,7 +7,41 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/peasant-labs/schema"
+
+	"github.com/peasant-labs/village/backend/internal/reponame"
 )
+
+// publishCompletionRepositories returns every repository name a published
+// transcript names: its stored git remote and the repository recorded on each
+// of its persisted commits, normalized through reponame.NormalizeRemote and
+// deduplicated case-insensitively because attachment sweeps coalesce by
+// lowercased name. A polyrepo host session names the host repository in its
+// remote while its commits name the nested repositories they changed, and a
+// waiting attachment for any of them completes on the publish.
+func publishCompletionRepositories(gitRemote string, commits []schema.CommitInfo) []string {
+	var repos []string
+	seen := make(map[string]bool)
+	add := func(raw string) {
+		name := reponame.NormalizeRemote(raw)
+		if name == "" {
+			return
+		}
+		key := strings.ToLower(name)
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		repos = append(repos, name)
+	}
+	add(gitRemote)
+	for _, record := range dedupeCommitsBySHA(schemaToCommitRecords(commits)) {
+		if record.Repository != nil {
+			add(*record.Repository)
+		}
+	}
+	return repos
+}
 
 type publishAttachmentKey struct {
 	owner pgtype.UUID

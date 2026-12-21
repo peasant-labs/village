@@ -540,3 +540,132 @@ cases:
       unresolved: []
       excluded: []
 
+
+  # A polyrepo host session's remote names the host repository while its
+  # commits record the nested repository each one changed. Any recorded
+  # commit's repository is enough to admit the transcript as a candidate; the
+  # commit still has to resolve into the pull request to be accepted.
+  - name: commit-repository-matches-when-transcript-remote-differs
+    pull_request:
+      base_repo: village
+      head_repo: village
+      head_ref: feat/picker
+      commit_set_complete: true
+      commits:
+        - "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
+    candidates:
+      - transcript: t-polyrepo-commit
+        project_name: /workspace/polyrepo
+        git_remote: github.com/peasant-labs/polyrepo.git
+        git_branch: feat/something-else
+        session_start: 2026-01-01T00:00:00Z
+        commits:
+          - sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
+            repository: git@github.com:peasant-labs/village.git
+            authored_at: 2026-01-02T03:04:05Z
+            additions: 7
+            deletions: 2
+            files_changed: 1
+    expect:
+      accepted:
+        - transcript: t-polyrepo-commit
+          anchors: ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"]
+          anchor_details:
+            - sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
+              authored_at: 2026-01-02T03:04:05Z
+              additions: 7
+              deletions: 2
+              files_changed: 1
+      unresolved: []
+      excluded: []
+
+  # Admission by commit repository is discovery only: a candidate whose
+  # recorded commit does not resolve into the pull request is reported
+  # unresolved with the reason, never accepted and never silently dropped.
+  - name: commit-repository-unresolved-still-reported
+    pull_request:
+      base_repo: village
+      head_ref: feat/picker
+      commit_set_complete: true
+      commits:
+        - "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
+    candidates:
+      - transcript: t-polyrepo-unresolved
+        git_remote: github.com/peasant-labs/polyrepo.git
+        session_start: 2026-01-01T00:00:00Z
+        commits:
+          - sha: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+            repository: git@github.com:peasant-labs/village.git
+    expect:
+      accepted: []
+      unresolved:
+        - transcript: t-polyrepo-unresolved
+          branch_matched: false
+          reasons:
+            deadbeefdeadbeefdeadbeefdeadbeefdeadbeef: not_in_pull_request
+      excluded: []
+
+  # Neither the transcript remote nor the commit repository names the pull
+  # request's repository, so the transcript is not a candidate at all, even
+  # though its recorded SHA is a commit the pull request contains.
+  - name: commit-repository-not-matching-transcript-remote-excluded
+    pull_request:
+      base_repo: village
+      head_ref: feat/picker
+      commit_set_complete: true
+      commits:
+        - "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
+    candidates:
+      - transcript: t-other-commit-repo
+        git_remote: github.com/peasant-labs/polyrepo.git
+        session_start: 2026-01-01T00:00:00Z
+        commits:
+          - sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
+            repository: git@github.com:peasant-labs/another-project.git
+    expect:
+      accepted: []
+      unresolved: []
+      excluded: [t-other-commit-repo]
+
+  # A fork pull request is named by its head repository too, and a commit's
+  # recorded repository reaches it the same way the transcript remote does.
+  - name: fork-pull-request-matches-commit-repository-of-head-repo
+    pull_request:
+      base_repo: village
+      head_repo: village-fork
+      head_ref: feature/x
+      is_fork: true
+      commit_set_complete: true
+      commits:
+        - "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
+    candidates:
+      - transcript: t-polyrepo-fork
+        git_remote: git@github.com:peasant-labs/polyrepo.git
+        session_start: 2026-01-01T00:00:00Z
+        commits:
+          - sha: "aaaaaaa"
+            repository: git@github.com:author/village-fork.git
+    expect:
+      accepted:
+        - transcript: t-polyrepo-fork
+          anchors: ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"]
+      unresolved: []
+      excluded: []
+
+  # A no-commit transcript is gated by its remote alone, exactly as before:
+  # an unrelated remote leaves it out of the candidate pool.
+  - name: no-commit-transcript-with-unrelated-remote-is-excluded
+    pull_request:
+      base_repo: village
+      head_ref: feat/picker
+      commit_set_complete: true
+      commits:
+        - "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
+    candidates:
+      - transcript: t-no-commits-other-remote
+        git_remote: github.com/peasant-labs/another-project.git
+        session_start: 2026-01-01T00:00:00Z
+    expect:
+      accepted: []
+      unresolved: []
+      excluded: [t-no-commits-other-remote]

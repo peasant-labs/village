@@ -10,8 +10,9 @@
 // The rule has two layers, and keeping them apart is the whole point:
 //
 //   - Discovery is cheap and permissive. A transcript is a candidate when the
-//     author owns it and its stored remote names the pull request's repository.
-//     That is only a reason to look, never a reason to attach.
+//     author owns it and its stored remote names the pull request's repository,
+//     or any recorded commit's repository does. That is only a reason to look,
+//     never a reason to attach.
 //   - Acceptance is strict. A candidate is accepted only when at least one of
 //     its recorded commits resolves, unambiguously, to a commit the pull
 //     request currently contains. That intersection is the evidence. Because an
@@ -46,10 +47,14 @@ import (
 const minSHALength = 7
 
 // RecordedCommit is one commit a transcript recorded, as stored in
-// transcript_commits. The change counts are the provider's and are either all
-// present or all absent.
+// transcript_commits. Repository is the repository the commit belongs to when
+// the publish payload named one, such as a commit a polyrepo host session made
+// in a nested repository; empty means the commit belongs to the transcript's
+// git_remote. The change counts are the provider's and are either all present
+// or all absent.
 type RecordedCommit struct {
 	SHA          string
+	Repository   string
 	AuthoredAt   time.Time
 	Additions    *int
 	Deletions    *int
@@ -206,18 +211,35 @@ func Match(pr PullRequest, candidates []Transcript) Result {
 	return result
 }
 
-// namesPullRequestRepository reports whether the candidate's stored remote
-// names the pull request's base repository, or its head repository when the
-// pull request comes from a fork. The comparison is case-insensitive because
-// GitHub repository names are, and it goes through reponame.NormalizeRemote so
-// the publish path and the matcher cannot disagree about what a remote names.
+// namesPullRequestRepository reports whether the candidate names the pull
+// request's base repository, or its head repository when the pull request comes
+// from a fork. It consults the transcript's stored remote and the repository
+// recorded on each of its commits: a polyrepo host session's remote names the
+// host repository while its commits can name nested repositories, so either is
+// a reason to look. The comparison is case-insensitive because GitHub
+// repository names are, and it goes through reponame.NormalizeRemote so the
+// publish path and the matcher cannot disagree about what a remote names.
 //
-// Only the remote is consulted. A transcript with no remote is not a candidate
-// even when its local project path happens to name the repository: the project
-// path is a display-name fallback, and the candidate query the caller runs
-// requires a remote anyway, so a directory name must never widen the pool.
+// Only stored repository facts are consulted. A transcript with no remote and no
+// recorded commit repository is not a candidate even when its local project
+// path happens to name the repository: the project path is a display-name
+// fallback, and a directory name must never widen the pool.
 func namesPullRequestRepository(pr PullRequest, candidate Transcript) bool {
-	name := reponame.NormalizeRemote(candidate.GitRemote)
+	if namesRepository(pr, reponame.NormalizeRemote(candidate.GitRemote)) {
+		return true
+	}
+	for _, commit := range candidate.Commits {
+		if namesRepository(pr, reponame.NormalizeRemote(commit.Repository)) {
+			return true
+		}
+	}
+	return false
+}
+
+// namesRepository reports whether a normalized repository name names the pull
+// request's base repository, or its head repository when the pull request comes
+// from a fork. An empty name names nothing.
+func namesRepository(pr PullRequest, name string) bool {
 	if name == "" {
 		return false
 	}

@@ -181,9 +181,9 @@ func TestPersistCommits_NullFieldsPreserved(t *testing.T) {
 		},
 	}
 
-	// Empty message/author and negative (=> unset) timestamps map to NULL.
+	// Empty message/author/repository and negative (=> unset) timestamps map to NULL.
 	commits := []schema.CommitInfo{
-		{Hash: "only", Message: "", AuthorName: "", AuthorEmail: "", AuthorTime: -1, CommitTime: -1},
+		{Hash: "only", Message: "", AuthorName: "", AuthorEmail: "", Repository: "", AuthorTime: -1, CommitTime: -1},
 	}
 	if err := persistCommits(context.Background(), q, transcriptID, commits); err != nil {
 		t.Fatalf("persistCommits: %v", err)
@@ -197,7 +197,7 @@ func TestPersistCommits_NullFieldsPreserved(t *testing.T) {
 		t.Fatalf("records: got %d, want 1", len(recs))
 	}
 	r := recs[0]
-	if r.Message != nil || r.AuthorName != nil || r.AuthorEmail != nil {
+	if r.Message != nil || r.AuthorName != nil || r.AuthorEmail != nil || r.Repository != nil {
 		t.Errorf("empty string fields must marshal to null: %+v", r)
 	}
 	if r.Additions != nil || r.Deletions != nil {

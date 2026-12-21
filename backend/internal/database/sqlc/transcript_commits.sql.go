@@ -25,13 +25,13 @@ func (q *Queries) DeleteTranscriptCommits(ctx context.Context, transcriptID pgty
 const insertTranscriptCommits = `-- name: InsertTranscriptCommits :exec
 INSERT INTO transcript_commits (
     transcript_id, commit_order, sha, message,
-    author_name, author_email, additions, deletions,
+    author_name, author_email, repository, additions, deletions,
     authored_at, committed_at
 )
 SELECT
     $1::uuid,
     r.commit_order, r.sha, r.message,
-    r.author_name, r.author_email, r.additions, r.deletions,
+    r.author_name, r.author_email, r.repository, r.additions, r.deletions,
     r.authored_at, r.committed_at
 FROM jsonb_to_recordset($2::jsonb) AS r(
     commit_order int,
@@ -39,6 +39,7 @@ FROM jsonb_to_recordset($2::jsonb) AS r(
     message text,
     author_name text,
     author_email text,
+    repository text,
     additions int,
     deletions int,
     authored_at timestamptz,
@@ -49,6 +50,7 @@ ON CONFLICT (transcript_id, sha) DO UPDATE SET
     message      = EXCLUDED.message,
     author_name  = EXCLUDED.author_name,
     author_email = EXCLUDED.author_email,
+    repository   = EXCLUDED.repository,
     additions    = EXCLUDED.additions,
     deletions    = EXCLUDED.deletions,
     authored_at  = EXCLUDED.authored_at,
@@ -72,7 +74,7 @@ func (q *Queries) InsertTranscriptCommits(ctx context.Context, arg InsertTranscr
 }
 
 const listTranscriptCommits = `-- name: ListTranscriptCommits :many
-SELECT id, transcript_id, commit_order, sha, message, author_name, author_email, additions, deletions, authored_at, committed_at, created_at FROM transcript_commits
+SELECT id, transcript_id, commit_order, sha, message, author_name, author_email, additions, deletions, authored_at, committed_at, created_at, repository FROM transcript_commits
 WHERE transcript_id = $1
 ORDER BY commit_order ASC, id ASC
 `
@@ -100,6 +102,7 @@ func (q *Queries) ListTranscriptCommits(ctx context.Context, transcriptID pgtype
 			&i.AuthoredAt,
 			&i.CommittedAt,
 			&i.CreatedAt,
+			&i.Repository,
 		); err != nil {
 			return nil, err
 		}
@@ -112,7 +115,7 @@ func (q *Queries) ListTranscriptCommits(ctx context.Context, transcriptID pgtype
 }
 
 const listTranscriptCommitsForTranscripts = `-- name: ListTranscriptCommitsForTranscripts :many
-SELECT id, transcript_id, commit_order, sha, message, author_name, author_email, additions, deletions, authored_at, committed_at, created_at FROM transcript_commits
+SELECT id, transcript_id, commit_order, sha, message, author_name, author_email, additions, deletions, authored_at, committed_at, created_at, repository FROM transcript_commits
 WHERE transcript_id = ANY($1::uuid[])
 ORDER BY transcript_id ASC, commit_order ASC, id ASC
 `
@@ -144,6 +147,7 @@ func (q *Queries) ListTranscriptCommitsForTranscripts(ctx context.Context, trans
 			&i.AuthoredAt,
 			&i.CommittedAt,
 			&i.CreatedAt,
+			&i.Repository,
 		); err != nil {
 			return nil, err
 		}
