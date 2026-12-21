@@ -22,9 +22,8 @@ import (
 	gh "github.com/peasant-labs/village/backend/internal/github"
 )
 
-// commitReadTracer counts the reads of recorded commits, so a test can assert that
-// matching a candidate pool reads them once for the pool rather than once per
-// candidate.
+// commitReadTracer counts queries that touch transcript_commits, so a test can
+// assert candidate-pool commit reads do not scale per candidate.
 type commitReadTracer struct {
 	mu    sync.Mutex
 	reads int
@@ -86,12 +85,13 @@ func candidateCorpusHandler(t *testing.T, tracer *commitReadTracer) (*Handler, *
 }
 
 // TestCandidateCommitReadsDoNotScaleWithTheCorpus is the measurement #206 asks
-// for. The candidate pool is every transcript the author owns that carries a
-// stored remote, so it grows with what they have published, and matching it runs
-// on a confirm, a refresh, and inside every publish by them. Here the author has
-// seventeen such transcripts, sixteeen of them unrelated to the pull request plus
-// one that matches: reading the recorded commits costs one round trip, not one
-// per candidate.
+// for. The candidate pool is every transcript the author owns that names a
+// repository (stored remote or recorded commit repository), so it grows with
+// what they have published, and matching it runs on a confirm, a refresh, and
+// inside every publish by them. Here the author has seventeen such transcripts,
+// sixteen of them unrelated to the pull request plus one that matches: the
+// candidate-pool query's repository existence check and the one batched
+// recorded-commit read are two round trips, not one per candidate.
 func TestCandidateCommitReadsDoNotScaleWithTheCorpus(t *testing.T) {
 	tracer := &commitReadTracer{}
 	h, pool, blobs, fake := candidateCorpusHandler(t, tracer)
@@ -120,12 +120,12 @@ func TestCandidateCommitReadsDoNotScaleWithTheCorpus(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("confirm status = %d (%s), want 200", rec.Code, rec.Body.String())
 	}
-	if reads := tracer.count(); reads != 1 {
-		t.Fatalf("recorded-commit reads while matching a %d-transcript corpus = %d, want 1: the pool grows with what the author has published, so the read must not", corpus, reads)
+	if reads := tracer.count(); reads != 2 {
+		t.Fatalf("commit-table queries while matching a %d-transcript corpus = %d, want 2 (the candidate-pool repository existence check and the one batched recorded-commit read): the pool grows with what the author has published, so neither may run per candidate", corpus, reads)
 	}
 
-	// The one read has to be the pool's, not the count of a matcher that never
-	// ran: the attachment attached, and its digest names the transcript that the
+	// Both reads have to be real, not the count of a matcher that never ran:
+	// the attachment attached, and its digest names the transcript that the
 	// pool's commits were read for.
 	attached, err := h.queries.GetPullRequestAttachment(ctx, attachment.ID)
 	if err != nil {
