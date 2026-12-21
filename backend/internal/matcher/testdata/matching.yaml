@@ -669,3 +669,27 @@ cases:
       accepted: []
       unresolved: []
       excluded: [t-no-commits-other-remote]
+
+  # Repository names compare case-insensitively, for a commit's recorded
+  # repository exactly as for the transcript remote.
+  - name: commit-repository-comparison-is-case-insensitive
+    pull_request:
+      base_repo: village
+      head_repo: village
+      head_ref: feat/picker
+      commit_set_complete: true
+      commits:
+        - "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
+    candidates:
+      - transcript: t-polyrepo-upper-repo
+        git_remote: git@github.com:peasant-labs/polyrepo.git
+        session_start: 2026-01-01T00:00:00Z
+        commits:
+          - sha: "aaaaaaa"
+            repository: git@github.com:Peasant-Labs/VILLAGE.git
+    expect:
+      accepted:
+        - transcript: t-polyrepo-upper-repo
+          anchors: ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"]
+      unresolved: []
+      excluded: []

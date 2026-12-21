@@ -30,6 +30,7 @@ var requiredMatchCaseNames = []string{
 	"accepted-transcripts-order-by-session-start",
 	"ambiguous-abbreviated-sha-names-no-commit",
 	"branch-only-evidence-stays-unresolved",
+	"commit-repository-comparison-is-case-insensitive",
 	"commit-repository-matches-when-transcript-remote-differs",
 	"commit-repository-not-matching-transcript-remote-excluded",
 	"commit-repository-unresolved-still-reported",

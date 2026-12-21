@@ -26,6 +26,8 @@ var ownerMatchingCandidatesYAML []byte
 // fixture: every row exists to pin one arm of the owner/remote boundary, so
 // losing one must name itself rather than shrink a count.
 var requiredOwnerCandidateRowNames = []string{
+	"a-commit-repository-only",
+	"a-empty-commit-repository",
 	"a-empty-remote",
 	"a-no-session-start",
 	"a-null-remote",
@@ -41,13 +43,19 @@ type candidateOwnerFixture struct {
 	Username string `yaml:"username"`
 }
 
+type candidateCommitFixture struct {
+	SHA        string `yaml:"sha"`
+	Repository string `yaml:"repository"`
+}
+
 type candidateRowFixture struct {
-	Name         string     `yaml:"name"`
-	Owner        string     `yaml:"owner"`
-	LocalID      string     `yaml:"local_id"`
-	GitRemote    *string    `yaml:"git_remote"`
-	GitBranch    string     `yaml:"git_branch"`
-	SessionStart *time.Time `yaml:"session_start"`
+	Name         string                   `yaml:"name"`
+	Owner        string                   `yaml:"owner"`
+	LocalID      string                   `yaml:"local_id"`
+	GitRemote    *string                  `yaml:"git_remote"`
+	GitBranch    string                   `yaml:"git_branch"`
+	SessionStart *time.Time               `yaml:"session_start"`
+	Commits      []candidateCommitFixture `yaml:"commits"`
 }
 
 type candidateExpectation struct {
@@ -114,8 +122,9 @@ func loadCandidateFixture(t *testing.T) candidateFixture {
 
 // TestListOwnerTranscriptsForMatchingOwnerAndRemoteBoundary proves the query the
 // matcher's candidate pool rests on: it returns one owner's rows and no other
-// owner's, it drops rows with an empty or missing remote, and it returns them in
-// session-start order with unknown last.
+// owner's, it drops rows with neither a stored remote nor a recorded commit
+// repository, it keeps a remote-less row whose recorded commit names a
+// repository, and it returns them in session-start order with unknown last.
 //
 // Losing the owner predicate would silently widen matching to every user's
 // transcripts and nothing else in the suite would notice, which is why this
@@ -129,6 +138,10 @@ func TestListOwnerTranscriptsForMatchingOwnerAndRemoteBoundary(t *testing.T) {
 	fixture := loadCandidateFixture(t)
 	ownerIDs := seedCandidateOwners(t, ctx, pool, fixture.Owners)
 	rowIDs := seedCandidateTranscripts(t, ctx, pool, fixture, ownerIDs)
+	rowsByLocalID := make(map[string]candidateRowFixture, len(fixture.Rows))
+	for _, row := range fixture.Rows {
+		rowsByLocalID[row.LocalID] = row
+	}
 
 	for _, owner := range fixture.Owners {
 		want, ok := fixture.Expect[owner.Key]
@@ -146,7 +159,16 @@ func TestListOwnerTranscriptsForMatchingOwnerAndRemoteBoundary(t *testing.T) {
 			localID := rowIDs[pgtype.UUID{Bytes: row.ID.Bytes, Valid: row.ID.Valid}]
 			gotOrder = append(gotOrder, localID)
 			if !row.GitRemote.Valid || row.GitRemote.String == "" {
-				t.Errorf("owner %s returned %s with an empty remote; the query must drop those", owner.Key, localID)
+				fixtureRow := rowsByLocalID[localID]
+				namesRecordedRepository := false
+				for _, commit := range fixtureRow.Commits {
+					if commit.Repository != "" {
+						namesRecordedRepository = true
+					}
+				}
+				if !namesRecordedRepository {
+					t.Errorf("owner %s returned %s with no stored remote and no recorded commit repository; the query must drop those", owner.Key, localID)
+				}
 			}
 			wantBranch, ok := want.Branches[localID]
 			if !ok {
@@ -231,6 +253,18 @@ func seedCandidateTranscripts(t *testing.T, ctx context.Context, pool *pgxpool.P
 			        decode('01','hex'), 'aes-256-gcm-random-nonce-v1', 1, $4, $5, $6) RETURNING id
 		`, ownerID, row.LocalID, "transcripts/"+uuid.NewString()+".bin", remote, branch, sessionStart).Scan(&id); err != nil {
 			t.Fatalf("seed transcript %s: %v", row.Name, err)
+		}
+		for order, commit := range row.Commits {
+			repository := pgtype.Text{}
+			if commit.Repository != "" {
+				repository = pgtype.Text{String: commit.Repository, Valid: true}
+			}
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO transcript_commits (transcript_id, commit_order, sha, repository)
+				VALUES ($1, $2, $3, $4)
+			`, id, order, commit.SHA, repository); err != nil {
+				t.Fatalf("seed transcript %s commit %s: %v", row.Name, commit.SHA, err)
+			}
 		}
 		localIDs[id] = row.LocalID
 	}

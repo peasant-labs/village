@@ -457,10 +457,10 @@ boundary are documented in
   existing index, and the pull-request matcher normalizes the value in Go with
   `reponame.NormalizeRemote` rather than restating the rule in SQL. Adding the
   nullable column takes a brief `ACCESS EXCLUSIVE` lock on `transcript_commits`
-  without a rewrite. The commit read queries select `*`, so older binaries
-  (which scan a fixed column list) must be drained before the migration
-  applies, and the new binary must be rolled back before the down migration
-  drops the column.
+  without a rewrite. Generated commit queries list their columns explicitly, so
+  older binaries ignore the added nullable column; the down migration drops
+  the column that the new binary's generated queries read, so the new binary
+  must be rolled back before the down migration runs.
 
 ## 2. Licensing data model
 
