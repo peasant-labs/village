@@ -13,6 +13,7 @@ import { relativeWhen } from "@/lib/adapters/collective";
 import { resolveAttribution } from "@/lib/format";
 import type { PendingShare } from "@/lib/review/types";
 import { AgentCell } from "./CollectiveTranscriptsTable";
+import { CollectivePageTestId } from "./collectiveHeadLabel";
 import { transcriptHref } from "@/lib/transcriptContext";
 
 /** The curated owner's queue, with direct decisions and a deeper review exit. */
@@ -46,6 +47,13 @@ export default function CollectiveWaiting({
     }
   }
 
+  // The refetched list drops a skipped row, so this line is what stays.
+  const skipped = stale.size > 0 && (
+    <div className="on-notice" role="status" data-testid={CollectivePageTestId.WaitingSkipped.wire}>
+      <p>that transcript was not decided. it was already decided, or its author made it private.</p>
+    </div>
+  );
+
   if (pending.isLoading) {
     return (
       <div className="on-section" aria-busy="true">
@@ -74,19 +82,23 @@ export default function CollectiveWaiting({
   const rows = pending.data ?? [];
   if (rows.length === 0) {
     return (
-      <OnEmpty
-        icon={<CircleCheck />}
-        title="nothing is waiting for approval"
-        body="when someone publishes a session here, it waits in this list until you approve it."
-        headingLevel={3}
-        testId="collective-waiting-empty"
-      />
+      <>
+        {skipped}
+        <OnEmpty
+          icon={<CircleCheck />}
+          title="nothing is waiting for approval"
+          body="when someone publishes a session here, it waits in this list until you approve it."
+          headingLevel={3}
+          testId="collective-waiting-empty"
+        />
+      </>
     );
   }
 
   const now = new Date();
   return (
     <div className="on-section">
+      {skipped}
       <div className="on-row on-waiting-head">
         <p className="on-muted">
           {rows.length === 1 ? "1 session waits" : `${rows.length} sessions wait`} for your approval before members can
@@ -137,7 +149,7 @@ export default function CollectiveWaiting({
                         <AgentCell provider={row.model_provider} />
                       </span>
                       <span className="on-tag" data-tone={isStale ? undefined : "wait"}>
-                        {isStale ? "already decided" : "waiting"}
+                        {isStale ? "no longer waiting" : "waiting"}
                       </span>
                     </span>
                   </td>
@@ -149,7 +161,7 @@ export default function CollectiveWaiting({
                   </td>
                   <td className="is-wide on-waiting-decision">
                     <div className="on-waiting-actions">
-                      <span className="on-tag on-waiting-status" data-tone={isStale ? undefined : "wait"}>{isStale ? "already decided" : "waiting"}</span>
+                      <span className="on-tag on-waiting-status" data-tone={isStale ? undefined : "wait"}>{isStale ? "no longer waiting" : "waiting"}</span>
                       {canReview && <>
                         <Button size="sm" variant="secondary" aria-label={`approve ${row.title || "untitled"}`}
                           disabled={review.isPending || pending.isFetching || isStale}

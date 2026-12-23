@@ -147,7 +147,7 @@ var requiredPublicCollectiveReads = []string{
 	"members-only-list-member-excludes-private-row", "members-only-list-collective-owner-excludes-private-row",
 	"public-list-anonymous-excludes-pending-row", "members-only-list-anonymous-lists-nothing",
 	"public-list-anonymous-with-attached-pull-request", "public-list-anonymous-private-row-pull-request-not-counted",
-	"public-list-anonymous-lists-shared-row-beside-private-row", "pending-review-collective-owner-keeps-private-row",
+	"public-list-anonymous-lists-shared-row-beside-private-row", "pending-review-collective-owner-lists-shared-row", "pending-review-collective-owner-excludes-private-row",
 	"public-revoked-anonymous-404", "public-list-flipped-back-revokes-anonymous",
 	"public-list-flipped-back-revokes-nonmember", "contributors-list-anonymous-lists-nothing",
 	"approved-after-switch-to-public-anonymous-reads", "approved-before-switch-to-public-anonymous-404",

@@ -1,6 +1,7 @@
 "use client";
 
-import { VillageCollectiveViewerRole, VillageShareStatus } from "@peasant-labs/schema";
+import { VillageCollectiveViewerRole, VillageShareStatus, VillageTranscriptVisibility } from "@peasant-labs/schema";
+import { heldCollectives } from "@/lib/transcriptAudience";
 
 import { use, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -90,6 +91,9 @@ export default function TranscriptDetailPage({
     const ownedGroupIds = new Set(
       myGroups.filter((g) => g.role === VillageCollectiveViewerRole.Owner).map((g) => g.id)
     );
+    // A private transcript cannot be decided, not even by an author who owns
+    // the collective.
+    if (data.transcript.visibility === VillageTranscriptVisibility.Private) return [];
     return (data.enriched_shares ?? [])
       .filter((s) => s.status === VillageShareStatus.Pending && ownedGroupIds.has(s.group_id))
       .map((s) => ({ groupId: s.group_id, groupName: s.group_name }));
@@ -189,6 +193,7 @@ export default function TranscriptDetailPage({
         sessionId={t.local_id || id}
         transcriptId={t.id}
         transcriptVisibility={t.visibility}
+        heldBy={heldCollectives(data.enriched_shares ?? [])}
         transcriptTitle={t.title}
         transcriptDescription={t.description}
         owner={data.owner}

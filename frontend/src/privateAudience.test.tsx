@@ -1,0 +1,178 @@
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  Harness,
+  VillageCollectiveAcceptanceMode,
+  VillageCollectiveDataAccess,
+  VillageCollectiveViewerRole,
+  VillageShareStatus,
+  VillageTranscriptVisibility,
+  type SessionDetailPayload,
+} from "@peasant-labs/schema";
+import { describe, expect, it } from "vitest";
+import { ConfirmContributeTestId } from "@/components/transcript/confirmContributeTestId";
+import { confirmLabel, consentLabel } from "@/components/transcript/confirmContributeLabel";
+import {
+  ManageAccessLabel,
+  PrivateAudienceLabel,
+  TranscriptApprovalTestId,
+  TranscriptReadersTestId,
+} from "@/components/transcript/transcriptHeaderActionsNames";
+import {
+  installMountedRouteTeardown,
+  installRESTFixture,
+  renderProductionRoute,
+  type MountedRouteTranscriptMetadata,
+} from "@/test/mountedProductionRoute";
+import { loadPrivateAudienceFixtures, type PrivateAudienceCase } from "@/test/privateAudienceFixtures";
+
+/**
+ * The transcript page of a private transcript, to its author, mounted through
+ * its real route with only REST faked: it says nobody else can read it, names
+ * the collectives that hold it, and asks before opening it to them again.
+ */
+
+const fx = loadPrivateAudienceFixtures();
+const AUTHOR = { id: "author-1", github_username: "author", orgs: [] };
+const SHARED_AT = "2026-08-22T00:00:00.000Z";
+const idOf = (name: string) => fx.collectives.find((c) => c.name === name)!.id;
+
+installMountedRouteTeardown();
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+const detail: SessionDetailPayload = {
+  id: "session-private",
+  harness: Harness.ClaudeCode,
+  startTime: SHARED_AT,
+  endTime: SHARED_AT,
+  durationMins: 0,
+  totalTokens: 0,
+  tokensIn: 0,
+  tokensOut: 0,
+  turnCount: 0,
+  toolCallCount: 0,
+  project: "village",
+  model: "anthropic/claude-fable-5",
+  turns: [],
+};
+
+type World = Pick<PrivateAudienceCase, "accepted" | "waiting" | "left" | "public" | "owned" | "answer">;
+
+/** Mounts the page and returns the requests that changed something, as
+ *  `METHOD path body`. A share opens the transcript, as the server's does. */
+async function mount(world: World): Promise<string[]> {
+  const writes: string[] = [];
+  let waiting = [...world.waiting];
+  const share = (name: string, status: VillageShareStatus) => ({
+    transcript_id: fx.transcriptId,
+    group_id: idOf(name),
+    group_name: name,
+    acceptance_mode: VillageCollectiveAcceptanceMode.Open,
+    status,
+    shared_at: SHARED_AT,
+  });
+  const shares = () => [
+    ...world.accepted.map((name) => share(name, VillageShareStatus.Approved)),
+    ...waiting.map((name) => share(name, VillageShareStatus.Pending)),
+  ];
+  const served: MountedRouteTranscriptMetadata = {
+    transcript: {
+      id: fx.transcriptId,
+      local_id: detail.id,
+      visibility: VillageTranscriptVisibility.Private,
+      title: "a private session",
+      description: null,
+      project_name: "village",
+    },
+    owner: { id: AUTHOR.id, github_username: AUTHOR.github_username },
+    enriched_shares: shares(),
+    viewer_collectives: world.accepted.map((name) => ({ id: idOf(name), name })),
+  };
+
+  installRESTFixture(fx.transcriptId, served, detail, "private-audience", AUTHOR, (url, init) => {
+    const path = url.replace(/^.*\/api\/v1/, "");
+    if (path.startsWith(`/transcripts/${fx.transcriptId}/share`)) {
+      writes.push([init?.method, path, init?.body].filter(Boolean).join(" "));
+      if (world.answer !== 200) return json({ error: "refused" }, world.answer);
+      if (init?.body) served.transcript.visibility = VillageTranscriptVisibility.Shared;
+      else waiting = waiting.filter((name) => !path.endsWith(idOf(name)));
+      served.enriched_shares = shares();
+      return json([]);
+    }
+    if (path === "/collectives") {
+      return json(fx.collectives.map((c) => ({
+        ...c,
+        acceptance_mode: VillageCollectiveAcceptanceMode.Open,
+        data_access: world.public.includes(c.name) ? VillageCollectiveDataAccess.Public : VillageCollectiveDataAccess.MembersOnly,
+        member_count: 3,
+        role: world.owned.includes(c.name) ? VillageCollectiveViewerRole.Owner
+          : world.left.includes(c.name) ? null : VillageCollectiveViewerRole.Member,
+      })));
+    }
+    // The author's counters leave a private transcript out.
+    if (path === "/users/me/collectives/contributions") return json({ collectives: [] });
+    if (path.endsWith("/my-shares")) return json([]);
+    return undefined;
+  });
+  await renderProductionRoute(fx.transcriptId, "", { signedIn: true });
+  return writes;
+}
+
+describe("a private transcript, to its author", () => {
+  it.each(fx.cases.map((c) => [c.name, c] as const))("%s", async (_name, c) => {
+    const writes = await mount(c);
+    const line = await screen.findByTestId(TranscriptReadersTestId.Private.wire);
+    expect(line).toHaveTextContent(PrivateAudienceLabel.OnlyYou.wire);
+    expect(within(line).queryAllByRole("listitem").map((chip) => chip.textContent)).toEqual(c.expectClosedTo);
+    expect(screen.queryByTestId(TranscriptReadersTestId.Root.wire)).toBeNull();
+
+    const again = () => within(line).queryByRole("button", { name: PrivateAudienceLabel.ShareAgain.wire });
+    if (c.expectClosedTo.length === 0) {
+      expect(again()).toBeNull();
+      return;
+    }
+    await waitFor(() => expect(again()).toBeEnabled());
+    expect(screen.queryByTestId(TranscriptApprovalTestId.Bar.wire)).toBeNull();
+    fireEvent.click(again()!);
+    if (c.expectTarget === null) {
+      // The author belongs to none of them, so they choose where to share it.
+      expect(await screen.findByRole("dialog", { name: ManageAccessLabel.Title.wire })).toBeInTheDocument();
+      return;
+    }
+
+    const readers = await screen.findByTestId(ConfirmContributeTestId.Readers.wire);
+    const confirm = readers.closest<HTMLElement>('[role="dialog"]')!;
+    expect(confirm).toHaveAccessibleName(`publish 1 transcript to ${c.expectTarget}?`);
+    expect(readers.textContent).toBe(c.expectReaders);
+    expect(within(confirm).queryByTestId(ConfirmContributeTestId.Reopened.wire)?.textContent ?? null).toBe(c.expectReopened);
+    expect(writes, "nothing is sent before consent").toEqual([]);
+
+    fireEvent.click(within(confirm).getByRole("checkbox", { name: consentLabel(1) }));
+    fireEvent.click(within(confirm).getByRole("button", { name: confirmLabel(1) }));
+    await waitFor(() => expect(writes).toEqual([
+      `POST /transcripts/${fx.transcriptId}/share ${JSON.stringify({ group_ids: [idOf(c.expectTarget!)] })}`,
+    ]));
+    if (c.answer !== 200) {
+      expect(await within(line).findByRole("alert")).toBeInTheDocument();
+      expect(line).toHaveTextContent(PrivateAudienceLabel.OnlyYou.wire);
+      return;
+    }
+    await waitFor(() => expect(screen.queryByTestId(TranscriptReadersTestId.Private.wire)).toBeNull());
+    // Shared again, an owner of a collective it waits in may decide it.
+    const decides = c.owned.some((name) => c.waiting.includes(name));
+    expect(screen.queryAllByTestId(TranscriptApprovalTestId.Bar.wire)).toHaveLength(decides ? 1 : 0);
+  });
+
+  it(fx.withdrawal.name, async () => {
+    const { collective } = fx.withdrawal;
+    const writes = await mount({ accepted: [], waiting: [collective], left: [collective], public: [], owned: [], answer: 200 });
+    const again = await screen.findByRole("button", { name: PrivateAudienceLabel.ShareAgain.wire });
+    await waitFor(() => expect(again).toBeEnabled());
+    fireEvent.click(again);
+    const held = await screen.findByRole("list", { name: ManageAccessLabel.HeldList.wire });
+    fireEvent.click(within(held).getByRole("button", { name: `remove ${collective}` }));
+    await waitFor(() => expect(writes).toEqual([`DELETE /transcripts/${fx.transcriptId}/share/${idOf(collective)}`]));
+    await waitFor(() => expect(screen.queryByRole("list", { name: ManageAccessLabel.HeldList.wire })).toBeNull());
+  });
+});

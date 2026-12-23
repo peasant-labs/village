@@ -2,10 +2,9 @@
 
 import { useId } from "react";
 import { VillageTranscriptVisibility } from "@peasant-labs/schema";
-import Link from "next/link";
 import { Eye } from "lucide-react";
 import { TranscriptReadersTestId } from "./transcriptHeaderActionsNames";
-import { CollectiveSwatch } from "@/components/online/Page";
+import { CollectiveChip } from "./CollectiveChip";
 
 /** How many collectives show before `+N`. */
 const COLLECTIVES_SHOWN = 2;
@@ -24,7 +23,8 @@ export default function TranscriptReaders({
   onManageAccess,
 }: {
   collectives: { id: string; name: string }[] | undefined;
-  visibility: "private" | "shared" | "public";
+  /** A private transcript has {@link PrivateAudience} instead. */
+  visibility: "shared" | "public";
   onManageAccess: () => void;
 }) {
   const titleId = useId();
@@ -46,10 +46,7 @@ export default function TranscriptReaders({
         ) : (
           collectives!.slice(0, COLLECTIVES_SHOWN).map((collective) => (
             <li key={collective.id}>
-              <Link className="chip" href={`/collectives/${encodeURIComponent(collective.id)}`}>
-                <CollectiveSwatch id={collective.id} />
-                {collective.name}
-              </Link>
+              <CollectiveChip collective={collective} />
             </li>
           ))
         )}

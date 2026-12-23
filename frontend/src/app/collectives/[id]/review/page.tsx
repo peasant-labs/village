@@ -2,7 +2,7 @@
 
 import { VillageReviewDecision } from "@peasant-labs/schema";
 
-import { use, useCallback, useMemo, useState } from "react";
+import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Lock } from "lucide-react";
 import { useAuth } from "@/providers/AuthProvider";
@@ -62,11 +62,17 @@ export default function GroupReviewPage({
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [quickDecisionID, setQuickDecisionID] = useState<string | null>(null);
   const [filters, setFilters] = useState<ContributeFilters>({ search: "", harness: null });
-  // Rows the server reported as already decided on the LAST action. They stay
+  // Rows the server reported as no longer waiting on the LAST action: another
+  // owner decided them, or their author made them private. They stay
   // on screen, marked and unselectable, until the refetched queue drops them:
   // a reviewer must be able to see which of their rows went stale, not just
   // watch a selection silently shrink.
-  const [stale, setStale] = useState<ReadonlySet<string>>(new Set());
+  const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
+  // Rows whose preview the server stopped serving while the page was open.
+  const [unreadable, setUnreadable] = useState<ReadonlySet<string>>(new Set());
+  const stale = useMemo(() => new Set([...skipped, ...unreadable]), [skipped, unreadable]);
+  // The transcript being read left the queue and nobody decided it here.
+  const [previewLost, setPreviewLost] = useState(false);
 
   // The grouped read of the SAME queue: it supplements the flat review tree
   // with the saved helper threads the server grouped under each submission.
@@ -114,6 +120,41 @@ export default function GroupReviewPage({
   // Reading the first submission is safe; selection always waits for a checkbox.
   const activePreviewId = rows.some((row) => row.id === previewId && !row.stale)
     ? previewId : tree.flatMap((project) => project.children.flatMap((branch) => branch.children)).find((session) => !session.locked)?.id ?? null;
+
+  const forgetSelection = helper.forget;
+  const refetchListing = listing.refetch;
+  const refetchGrouped = grouped.refreshOrigin;
+  const handleUnavailable = useCallback(
+    (transcriptID: string) => {
+      setUnreadable((current) => (current.has(transcriptID) ? current : new Set([...current, transcriptID])));
+      setPreviewLost(true);
+      forgetSelection(new Set([transcriptID]));
+      void refetchListing();
+      void refetchGrouped();
+    },
+    [forgetSelection, refetchListing, refetchGrouped],
+  );
+  const handlePreview = useCallback((transcriptID: string) => {
+    setPreviewLost(false);
+    setPreviewId(transcriptID);
+  }, []);
+  // The queue can also drop the transcript being read on its own refetch,
+  // before the preview asks for it again. A row decided here is not lost.
+  const decidedHere = useRef(new Set<string>());
+  const lastPreviewId = useRef<string | null>(null);
+  useEffect(() => {
+    const last = lastPreviewId.current;
+    lastPreviewId.current = activePreviewId;
+    if (last != null && last !== activePreviewId && !rowByID.has(last) && !decidedHere.current.has(last)) {
+      setPreviewLost(true);
+    }
+  }, [activePreviewId, rowByID]);
+  // Once the queue drops an unreadable row its mark is spent: if the author
+  // shares the transcript again, it returns as an ordinary waiting row.
+  if (pending != null && [...unreadable].some((rowID) => !rowByID.has(rowID))) {
+    setUnreadable(new Set([...unreadable].filter((rowID) => rowByID.has(rowID))));
+  }
+
   // Every transcript the flat tree actually draws, folded rows included. A
   // grouped owner named here is ALREADY represented, so the grouped exit below
   // skips it instead of mounting a second owner row.
@@ -264,10 +305,11 @@ export default function GroupReviewPage({
       // is done, and a stale row can never be decided from here — leaving it
       // ticked would resend it on every later action and make the count
       // disagree with the row, which is drawn disabled. The stale ids stay
-      // VISIBLE and marked, so the reviewer can see what someone else already
-      // decided instead of the rows simply vanishing.
+      // VISIBLE and marked, so the reviewer can see what was not decided
+      // instead of the rows simply vanishing.
       const answered = new Set([...outcome.decided, ...outcome.already_decided]);
-      setStale(new Set(outcome.already_decided));
+      for (const answeredID of answered) decidedHere.current.add(answeredID);
+      setSkipped(new Set(outcome.already_decided));
       helper.forget(answered);
     } catch {
       // The mutation keeps its error beside the action, with selection intact.
@@ -287,6 +329,14 @@ export default function GroupReviewPage({
       />
       <OnHead title="review transcripts" />
 
+      {previewLost && (
+        <div role="status" className="on-notice" data-testid={ReviewPageTestId.PreviewLost.wire}>
+          <p>
+            the transcript you were reading is no longer available to review. its author made it private or withdrew it,
+            or another owner decided it.
+          </p>
+        </div>
+      )}
       {listingFailed && (
         <RequestFailureState
           title="the review queue could not load"
@@ -300,7 +350,7 @@ export default function GroupReviewPage({
         />
       )}
       {listingUnavailable ? null : tree.length === 0 && !hasGroupedExit ? (
-        <div className="border border-rule bg-surface px-5 py-12 text-center" data-testid="review-empty-queue">
+        <div className="border border-rule bg-surface px-5 py-12 text-center" data-testid={ReviewPageTestId.EmptyQueue.wire}>
           <p className="text-sm text-ink-3">nothing is waiting for review in this collective.</p>
         </div>
       ) : (
@@ -314,7 +364,7 @@ export default function GroupReviewPage({
                     selection={selected}
                     onToggleNode={handleToggle}
                     onToggleAll={handleToggleAll}
-                    onPreview={setPreviewId}
+                    onPreview={handlePreview}
                     previewId={activePreviewId}
                     layout="sessions"
                     selectionSummary={<MetaItems items={[
@@ -366,7 +416,7 @@ export default function GroupReviewPage({
                   />
                 </div>
                 <div className="on-contribute-preview">
-                  <TranscriptPreview transcriptId={activePreviewId} />
+                  <TranscriptPreview transcriptId={activePreviewId} onUnavailable={handleUnavailable} />
                 </div>
               </div>
             </div>
@@ -398,15 +448,15 @@ export default function GroupReviewPage({
       {review.isSuccess && (review.data?.decided.length ?? 0) > 0 && <p role="status" className="on-review-result">
         {review.data!.decided.length} {review.variables?.status === VillageReviewDecision.Approved ? "approved" : "rejected"}
       </p>}
-      {(selectedCount > 0 || stale.size > 0 || (review.isError && quickDecisionID == null)) && <div className="on-contribute-footer">
+      {(selectedCount > 0 || skipped.size > 0 || (review.isError && quickDecisionID == null)) && <div className="on-contribute-footer">
         <div className="on-contribute-footer-inner">
           <div className="flex flex-col gap-1 min-w-0">
             <p className="text-[length:var(--fs-label)] font-mono text-ink-3 tabular-nums">
               {selectedCount} selected
             </p>
-            {stale.size > 0 && (
+            {skipped.size > 0 && (
               <p className="text-[length:var(--fs-label)] font-mono text-ink-3 tabular-nums" data-testid="review-stale-notice">
-                {stale.size} already decided by someone else
+                {skipped.size} skipped: already decided, or made private by the author
               </p>
             )}
             {review.isError && quickDecisionID == null && (

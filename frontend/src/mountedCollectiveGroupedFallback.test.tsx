@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, expect, it, vi } from "vitest";
 import GroupDetailPage from "@/app/collectives/[id]/page";
 import GroupReviewPage from "@/app/collectives/[id]/review/page";
+import { ReviewPageTestId } from "@/app/collectives/[id]/review/reviewTestId";
 import { AuthProvider } from "@/providers/AuthProvider";
 import type { Group, User } from "@/lib/types";
 import {
@@ -290,7 +291,7 @@ function expectEmptyStateConsideringGrouped(surface: ActionSurface): void {
   if (surface === "browse") {
     expect(screen.queryByText("No transcripts shared yet.")).toBeNull();
   } else {
-    expect(screen.queryByTestId("review-empty-queue")).toBeNull();
+    expect(screen.queryByTestId(ReviewPageTestId.EmptyQueue.wire)).toBeNull();
   }
 }
 

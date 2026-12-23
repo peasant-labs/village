@@ -462,6 +462,7 @@ waitingDecisionCases:
     targetIndex: 0
     fail: null
     hold: false
+    leftQueue: false
     expectControls: true
   - name: owner-rejects-one-waiting-session
     why: rejection from the waiting tab names only the clicked submission
@@ -471,6 +472,7 @@ waitingDecisionCases:
     targetIndex: 1
     fail: null
     hold: false
+    leftQueue: false
     expectControls: true
   - name: waiting-decision-failure-keeps-the-row-for-retry
     why: a failed mutation keeps its row and error next to the same decision controls
@@ -480,6 +482,7 @@ waitingDecisionCases:
     targetIndex: 0
     fail: { status: 500, error: the review service is temporarily unavailable }
     hold: false
+    leftQueue: false
     expectControls: true
   - name: pending-decision-disables-other-row-actions
     why: only the clicked action is busy while every row waits for the same outstanding decision
@@ -489,6 +492,17 @@ waitingDecisionCases:
     targetIndex: 1
     fail: null
     hold: true
+    leftQueue: false
+    expectControls: true
+  - name: skipped-waiting-decision-says-why
+    why: the author made the transcript private before the click, so nothing is decided, the row leaves and a line says why
+    role: owner
+    acceptance_mode: curated
+    decision: approved
+    targetIndex: 0
+    fail: null
+    hold: false
+    leftQueue: true
     expectControls: true
   - name: member-is-not-offered-waiting-decisions
     why: membership does not grant the owner-only pending queue or its actions
@@ -498,6 +512,7 @@ waitingDecisionCases:
     targetIndex: 0
     fail: null
     hold: false
+    leftQueue: false
     expectControls: false
   - name: open-owner-is-not-offered-waiting-decisions
     why: an open collective has no pending-approval workflow
@@ -507,4 +522,5 @@ waitingDecisionCases:
     targetIndex: 0
     fail: null
     hold: false
+    leftQueue: false
     expectControls: false

@@ -48,7 +48,9 @@ import TurnLabelPopover from '@/components/transcript/TurnLabelPopover';
 import ContributePicker from '@/components/transcript/ContributePicker';
 import TranscriptHeaderActions from '@/components/transcript/TranscriptHeaderActions';
 import TranscriptPullRequests from '@/components/transcript/TranscriptPullRequests';
+import PrivateAudience from '@/components/transcript/PrivateAudience';
 import TranscriptReaders from '@/components/transcript/TranscriptReaders';
+import type { HeldCollective } from '@/lib/transcriptAudience';
 import ManageAccessDialog from '@/components/transcript/ManageAccessDialog';
 import { useTranscriptCollectives } from '@/lib/queries/collectives';
 import { useTranscriptPullRequests } from '@/lib/queries/pulls';
@@ -78,6 +80,12 @@ interface SessionDetailV2Props {
   transcriptId: string;
   /** The transcript's real, stored visibility. */
   transcriptVisibility?: TranscriptVisibility;
+  /** The collectives that hold the transcript, for its owner. */
+  heldBy?: HeldCollective[];
+  /** Called when a positioned read answers 404, for a host that must notice a
+   *  transcript its viewer may no longer read. It must keep one identity: the
+   *  reader restarts when it changes. */
+  onReadNotFound?: () => void;
   /** The transcript's stored title — drives the edit form's initial value. */
   transcriptTitle?: string | null;
   /** The transcript's stored description — drives the edit form's initial value. */
@@ -184,8 +192,11 @@ export function SessionDetailV2(props: SessionDetailV2Props) {
  * when the transcript no longer serves it.
  */
 function PositionedSessionDetailV2(props: SessionDetailV2Props) {
-  const { transcriptId, transcriptTitle, transcriptContentHash, variant } = props;
-  const transport = useMemo(() => villagePositionedTransport(transcriptId), [transcriptId]);
+  const { transcriptId, transcriptTitle, transcriptContentHash, variant, onReadNotFound } = props;
+  const transport = useMemo(
+    () => villagePositionedTransport(transcriptId, Date.now, onReadNotFound),
+    [transcriptId, onReadNotFound],
+  );
   // A preview column sits on another page, whose query is not a deep link,
   // and it opens at the start rather than where the full page was read.
   const [{ target, opening }] = useState(() => {
@@ -256,6 +267,7 @@ function SessionDetailV2Content({
   sessionId,
   transcriptId,
   transcriptVisibility,
+  heldBy = [],
   transcriptTitle,
   transcriptDescription,
   owner,
@@ -786,7 +798,9 @@ function SessionDetailV2Content({
   const project = projectName;
   const projectHref = buildProjectHref(owner, projectHash);
   const visibility = transcriptVisibility ?? 'private';
-  const hasReaders = isOwner && (visibility === VillageTranscriptVisibility.Public || (ownerCollectives.data?.length ?? 0) > 0);
+  // An unknown visibility is not a private one: the page then says nothing.
+  const saysPrivate = isOwner && transcriptVisibility === VillageTranscriptVisibility.Private;
+  const hasReaders = saysPrivate || (isOwner && (visibility === VillageTranscriptVisibility.Public || (ownerCollectives.data?.length ?? 0) > 0));
 
   return (
     // Bounded host: the composite's .txn-app is height:100%, so a bounded
@@ -911,7 +925,15 @@ function SessionDetailV2Content({
                         linked={!!user}
                       />
                     )}
-                    {hasReaders && (
+                    {saysPrivate && (
+                      <PrivateAudience
+                        transcriptId={transcriptId}
+                        transcriptTitle={transcriptTitle ?? null}
+                        held={heldBy}
+                        onManageAccess={() => setAccessOpen(true)}
+                      />
+                    )}
+                    {hasReaders && visibility !== VillageTranscriptVisibility.Private && (
                       <TranscriptReaders
                         collectives={ownerCollectives.data}
                         visibility={visibility}
@@ -1046,6 +1068,7 @@ function SessionDetailV2Content({
           transcriptId={transcriptId}
           transcriptTitle={transcriptTitle ?? null}
           transcriptVisibility={visibility}
+          held={heldBy}
         />
       )}
     </div>

@@ -454,7 +454,7 @@ func (q *Queries) ListGroupPendingMembers(ctx context.Context, groupID pgtype.UU
 const listOwnerCollectiveContributions = `-- name: ListOwnerCollectiveContributions :many
 SELECT g.id, g.name, g.description, g.linked_github_org,
        COUNT(DISTINCT CASE WHEN ts.status = 'approved' THEN ts.transcript_id END)::int AS approved_count,
-       COUNT(DISTINCT CASE WHEN ts.status = 'pending'  THEN ts.transcript_id END)::int AS pending_count,
+       COUNT(DISTINCT CASE WHEN ts.status = 'pending' AND t.visibility <> 'private' THEN ts.transcript_id END)::int AS pending_count,
        COUNT(CASE WHEN a.status = 'rejected' THEN 1 END)::int AS rejected_attempt_count,
        COUNT(CASE WHEN a.status IN ('retracted', 'revoked') THEN 1 END)::int AS withdrawn_attempt_count
 FROM transcript_share_attempts a
@@ -483,7 +483,8 @@ type ListOwnerCollectiveContributionsRow struct {
 //
 // approved_count and pending_count count DISTINCT TRANSCRIPTS: a transcript is
 // either in a collective or it is not, so a contribution that was withdrawn and
-// accepted again is still one contribution. rejected_attempt_count and
+// accepted again is still one contribution. A private transcript is not counted
+// as pending, because no reviewer can see it. rejected_attempt_count and
 // withdrawn_attempt_count count EVENTS, because one transcript can be refused
 // or withdrawn by one collective repeatedly and each occurrence is its own
 // instance. The wire fields say attempt for that reason.

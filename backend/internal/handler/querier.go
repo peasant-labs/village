@@ -186,7 +186,7 @@ type Querier interface {
 	RemoveGroupTranscript(ctx context.Context, arg sqlc.RemoveGroupTranscriptParams) error
 	ListSharesByTranscriptIDs(ctx context.Context, transcriptIds []pgtype.UUID) ([]sqlc.ListSharesByTranscriptIDsRow, error)
 	ListPendingGroupShares(ctx context.Context, groupID pgtype.UUID) ([]sqlc.ListPendingGroupSharesRow, error)
-	UpdateShareStatus(ctx context.Context, arg sqlc.UpdateShareStatusParams) error
+	UpdateShareStatus(ctx context.Context, arg sqlc.UpdateShareStatusParams) (int64, error)
 	BatchUpdateShareStatus(ctx context.Context, arg sqlc.BatchUpdateShareStatusParams) ([]pgtype.UUID, error)
 	ListUserSharesInGroup(ctx context.Context, arg sqlc.ListUserSharesInGroupParams) ([]sqlc.ListUserSharesInGroupRow, error)
 	RetractUserSharesInGroup(ctx context.Context, arg sqlc.RetractUserSharesInGroupParams) error

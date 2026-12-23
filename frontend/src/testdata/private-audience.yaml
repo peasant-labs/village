@@ -1,0 +1,129 @@
+# Case corpus for `src/privateAudience.test.tsx`: the transcript page of a
+# private transcript, through the real `/transcripts/[id]` route.
+#
+# A private transcript, to its author. `accepted` and `waiting` are the
+# collectives that hold it, `left` the ones the author no longer belongs to and
+# `public` the ones anyone can read. `expectClosedTo` is the line's chips.
+# Sharing again opens it to every collective that holds it, so the confirmation
+# names the one it is sent to and `expectReopened` the others. A null target
+# means the author belongs to none, and `manage access` opens instead.
+# `owned` are the collectives the author also owns: their approval bar must not
+# offer a decision on a private transcript.
+transcriptId: 3f9c0a17-5b2e-4c1d-9a8f-2d6e7b40e21a
+collectives:
+  - {id: 11111111-1111-4111-8111-111111111111, name: Acme Platform}
+  - {id: 22222222-2222-4222-8222-222222222222, name: Acme Company}
+  - {id: 44444444-4444-4444-8444-444444444444, name: ML Reading Group}
+
+cases:
+  - name: accepted-then-private-is-not-readable-by-the-collective
+    accepted: [Acme Platform]
+    waiting: []
+    left: []
+    public: []
+    owned: []
+    answer: 200
+    expectClosedTo: [Acme Platform]
+    expectTarget: Acme Platform
+    expectReaders: its members can read it.
+    expectReopened: null
+
+  - name: waiting-then-private-names-the-collective
+    accepted: []
+    waiting: [ML Reading Group]
+    left: []
+    public: []
+    owned: []
+    answer: 200
+    expectClosedTo: [ML Reading Groupwaiting]
+    expectTarget: ML Reading Group
+    expectReaders: its owners can read it now, to review it. once one approves, its members can read it.
+    expectReopened: null
+
+  - name: sharing-again-names-every-collective-it-opens-to
+    accepted: [Acme Platform, Acme Company]
+    waiting: [ML Reading Group]
+    left: []
+    public: []
+    owned: []
+    answer: 200
+    expectClosedTo: [Acme Platform, Acme Company, "+1"]
+    expectTarget: Acme Platform
+    expectReaders: its members can read it.
+    expectReopened: everyone who reads in Acme Company can read it again too. the owners of ML Reading Group can read it again too, to review it.
+
+  - name: sharing-again-to-a-public-collective-says-anyone-can-read-it
+    accepted: [Acme Platform]
+    waiting: []
+    left: []
+    public: [Acme Platform]
+    owned: []
+    answer: 200
+    expectClosedTo: [Acme Platform]
+    expectTarget: Acme Platform
+    expectReaders: "anyone can read what you share here, signed in or not."
+    expectReopened: null
+
+  - name: a-collective-the-author-left-is-named-but-not-the-target
+    accepted: [Acme Platform, Acme Company]
+    waiting: []
+    left: [Acme Platform]
+    public: []
+    owned: []
+    answer: 200
+    expectClosedTo: [Acme Platform, Acme Company]
+    expectTarget: Acme Company
+    expectReaders: its members can read it.
+    expectReopened: everyone who reads in Acme Platform can read it again too.
+
+  - name: an-author-who-left-every-collective-chooses-where
+    accepted: [Acme Platform]
+    waiting: []
+    left: [Acme Platform]
+    public: []
+    owned: []
+    answer: 200
+    expectClosedTo: [Acme Platform]
+    expectTarget: null
+    expectReaders: null
+    expectReopened: null
+
+  - name: a-failed-share-keeps-saying-private
+    accepted: [Acme Platform]
+    waiting: []
+    left: []
+    public: []
+    owned: []
+    answer: 500
+    expectClosedTo: [Acme Platform]
+    expectTarget: Acme Platform
+    expectReaders: its members can read it.
+    expectReopened: null
+
+  - name: private-with-no-collective-says-only-that
+    accepted: []
+    waiting: []
+    left: []
+    public: []
+    owned: []
+    answer: 200
+    expectClosedTo: []
+    expectTarget: null
+    expectReaders: null
+    expectReopened: null
+
+  - name: an-author-who-owns-the-collective-is-not-offered-a-decision
+    accepted: []
+    waiting: [ML Reading Group]
+    left: []
+    public: []
+    owned: [ML Reading Group]
+    answer: 200
+    expectClosedTo: [ML Reading Groupwaiting]
+    expectTarget: ML Reading Group
+    expectReaders: its owners can read it now, to review it. once one approves, its members can read it.
+    expectReopened: null
+
+withdrawal:
+  name: a-private-waiting-submission-can-still-be-withdrawn
+  collective: ML Reading Group

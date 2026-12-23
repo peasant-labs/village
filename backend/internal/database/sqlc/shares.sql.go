@@ -12,11 +12,12 @@ import (
 )
 
 const batchUpdateShareStatus = `-- name: BatchUpdateShareStatus :many
-UPDATE transcript_share_attempts
+UPDATE transcript_share_attempts a
 SET status = $1, decided_at = now(), decided_by = $2
-WHERE transcript_id = ANY($3::uuid[])
-  AND group_id = $4
-  AND status = 'pending'
+WHERE a.transcript_id = ANY($3::uuid[])
+  AND a.group_id = $4
+  AND a.status = 'pending'
+  AND EXISTS (SELECT 1 FROM transcripts t WHERE t.id = a.transcript_id AND t.visibility <> 'private')
 RETURNING transcript_id
 `
 
@@ -34,7 +35,8 @@ type BatchUpdateShareStatusParams struct {
 // caller reads the returned ids as the decisions that happened, and treats
 // every requested id missing from them as already decided. group_id scopes
 // the statement to ONE collective, so an id belonging to another collective
-// can never be decided from here.
+// can never be decided from here. A private transcript is not matched either,
+// as in UpdateShareStatus.
 func (q *Queries) BatchUpdateShareStatus(ctx context.Context, arg BatchUpdateShareStatusParams) ([]pgtype.UUID, error) {
 	rows, err := q.db.Query(ctx, batchUpdateShareStatus,
 		arg.Status,
@@ -272,13 +274,16 @@ func (q *Queries) ListGroupModelBreakdown(ctx context.Context, arg ListGroupMode
 const listGroupOwnersForTranscript = `-- name: ListGroupOwnersForTranscript :many
 SELECT DISTINCT gm.user_id
 FROM transcript_shares ts
+JOIN transcripts t ON t.id = ts.transcript_id
 JOIN group_members gm ON gm.group_id = ts.group_id
-WHERE ts.transcript_id = $1 AND gm.role = 'owner'
+WHERE ts.transcript_id = $1 AND ts.status = 'pending' AND t.visibility <> 'private' AND gm.role = 'owner'
 `
 
-// Returns the owner user_ids of every collective that has a share row
-// (any status) for the given transcript. Used to grant collective owners
-// read access on pending submissions before they approve.
+// The review preview: the owner user_ids of every collective where a
+// submission of the transcript waits for a decision, while the transcript is not
+// private. The decision ends it, and so does the author making the transcript
+// private. An approved share is read through ListApprovedTranscriptShareGroups, by the
+// collective's owner as by every other member.
 func (q *Queries) ListGroupOwnersForTranscript(ctx context.Context, transcriptID pgtype.UUID) ([]pgtype.UUID, error) {
 	rows, err := q.db.Query(ctx, listGroupOwnersForTranscript, transcriptID)
 	if err != nil {
@@ -725,7 +730,7 @@ SELECT ts.transcript_id, t.title, t.model_provider,
        ts.shared_at
 FROM transcript_shares ts
 JOIN transcripts t ON ts.transcript_id = t.id
-WHERE ts.group_id = $1 AND ts.status = 'pending'
+WHERE ts.group_id = $1 AND ts.status = 'pending' AND t.visibility <> 'private'
 ORDER BY ts.shared_at
 `
 
@@ -749,6 +754,8 @@ type ListPendingGroupSharesRow struct {
 // the project and may be absent, so a reader falls back to project_hash.
 // The submitter is owner_id only: the handler shows them as the reviewer may
 // see them (ListPublicOwnersForViewer), never from columns read here.
+// A private transcript is left out, because the reviewer may not read it. Its
+// submission stays pending and returns when the author shares it again.
 func (q *Queries) ListPendingGroupShares(ctx context.Context, groupID pgtype.UUID) ([]ListPendingGroupSharesRow, error) {
 	rows, err := q.db.Query(ctx, listPendingGroupShares, groupID)
 	if err != nil {
@@ -872,16 +879,19 @@ func (q *Queries) ListSharesByTranscriptIDs(ctx context.Context, dollar_1 []pgty
 const listSubmittedCollectiveOwnersForTranscript = `-- name: ListSubmittedCollectiveOwnersForTranscript :many
 SELECT DISTINCT gm.user_id
 FROM transcript_shares ts
+JOIN transcripts t ON t.id = ts.transcript_id
 JOIN group_members gm ON gm.group_id = ts.group_id
 WHERE ts.transcript_id = $1
+  AND t.visibility <> 'private'
   AND ts.status IN ('pending', 'approved')
   AND gm.role = 'owner'
 `
 
 // Returns the owner user_ids of every collective the transcript is submitted
 // to and not decided against: a share row whose status is pending or approved.
-// Unlike ListGroupOwnersForTranscript, a rejected share does not count. It
-// decides who may read the transcript's stored publish metadata.
+// Unlike ListGroupOwnersForTranscript, an approved share counts too. It
+// decides who may read the transcript's stored publish metadata, and names
+// nobody while the transcript is private.
 func (q *Queries) ListSubmittedCollectiveOwnersForTranscript(ctx context.Context, transcriptID pgtype.UUID) ([]pgtype.UUID, error) {
 	rows, err := q.db.Query(ctx, listSubmittedCollectiveOwnersForTranscript, transcriptID)
 	if err != nil {
@@ -1194,12 +1204,13 @@ func (q *Queries) UnshareTranscript(ctx context.Context, arg UnshareTranscriptPa
 	return err
 }
 
-const updateShareStatus = `-- name: UpdateShareStatus :exec
+const updateShareStatus = `-- name: UpdateShareStatus :execrows
 UPDATE transcript_share_attempts
 SET status = $3, decided_at = now(), decided_by = $4
 WHERE transcript_id = $1
   AND group_id = $2
   AND status = 'pending'
+  AND EXISTS (SELECT 1 FROM transcripts t WHERE t.id = $1 AND t.visibility <> 'private')
 `
 
 type UpdateShareStatusParams struct {
@@ -1211,13 +1222,17 @@ type UpdateShareStatusParams struct {
 
 // A moderator decides the open attempt. Only a still-open attempt can be
 // decided; a decided attempt is history, and changing a decision means a new
-// submission and a new attempt.
-func (q *Queries) UpdateShareStatus(ctx context.Context, arg UpdateShareStatusParams) error {
-	_, err := q.db.Exec(ctx, updateShareStatus,
+// submission and a new attempt. A private transcript is not decided either:
+// the moderator may not read it. The row count says whether it was decided.
+func (q *Queries) UpdateShareStatus(ctx context.Context, arg UpdateShareStatusParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateShareStatus,
 		arg.TranscriptID,
 		arg.GroupID,
 		arg.Status,
 		arg.DecidedBy,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

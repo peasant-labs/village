@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, X, Clock } from "lucide-react";
 import { Button } from "@/lib/ft-ui";
 import { api } from "@/lib/api";
+import { TranscriptApprovalTestId } from "./transcriptHeaderActionsNames";
 
 export interface PendingReview {
   groupId: string;
@@ -39,7 +40,7 @@ export default function PendingApprovalBar({
   if (pending.length === 0 && Object.keys(resolved).length === 0) return null;
 
   return (
-    <div className="border-b border-warning/40 bg-warning-soft">
+    <div className="border-b border-warning/40 bg-warning-soft" data-testid={TranscriptApprovalTestId.Bar.wire}>
       <div className="max-w-[1600px] mx-auto px-6 py-2.5 flex flex-col gap-2">
         {pending.map((r) => (
           <div key={r.groupId} className="flex items-center justify-between gap-3">

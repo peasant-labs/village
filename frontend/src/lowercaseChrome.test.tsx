@@ -470,7 +470,7 @@ async function mountSurface(c: LowercaseChromeCase): Promise<Element> {
           onClose={() => {}}
           transcriptId={TRANSCRIPT_ID}
           transcriptTitle={content.transcript}
-          transcriptVisibility="shared"
+          transcriptVisibility="shared" held={[]}
         />,
       );
       if (c.state === "no-collectives") {

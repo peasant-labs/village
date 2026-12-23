@@ -133,7 +133,7 @@ type rowShapeFacts struct {
 	Public       bool
 	Shared       bool
 	MemberRoles  []string // roles of non-owner members of approved-share collectives
-	PreviewOwner bool     // a non-owner owns a collective the transcript is submitted to
+	PreviewOwner bool     // a non-owner owns a collective where a submission of the shared row waits for a decision
 	// PublicCollective: an approved share opens the row to every reader
 	// (share_opens_to_every_reader: submitted while its collective was
 	// public, which it still is).
@@ -170,7 +170,7 @@ const collectiveOwnerRole = "owner"
 // shapeFactColumns selects the facts of rowShapeFacts for transcripts t, in
 // order. $1 is the hash syntax, $2 the present content state, $3 and $4 the
 // public and shared visibilities, $5 the approved share status, $6 the
-// collective owner role. It selects no hash, key, size value or content.
+// collective owner role, $7 the waiting share status. It selects no hash, key, size value or content.
 const shapeFactColumns = `
 	t.content_hash IS NULL,
 	COALESCE(t.content_hash ~ $1, false),
@@ -185,8 +185,8 @@ const shapeFactColumns = `
 	COALESCE((SELECT array_agg(DISTINCT gm.role ORDER BY gm.role)
 		FROM transcript_shares ts JOIN group_members gm ON gm.group_id = ts.group_id
 		WHERE ts.transcript_id = t.id AND ts.status = $5 AND gm.user_id <> t.owner_id), '{}'::text[]),
-	EXISTS (SELECT 1 FROM transcript_shares ts JOIN group_members gm ON gm.group_id = ts.group_id
-		WHERE ts.transcript_id = t.id AND gm.role = $6 AND gm.user_id <> t.owner_id),
+	t.visibility = $4 AND EXISTS (SELECT 1 FROM transcript_shares ts JOIN group_members gm ON gm.group_id = ts.group_id
+		WHERE ts.transcript_id = t.id AND ts.status = $7 AND gm.role = $6 AND gm.user_id <> t.owner_id),
 	EXISTS (SELECT 1 FROM transcript_shares ts
 		WHERE ts.transcript_id = t.id AND ts.status = $5 AND share_opens_to_every_reader(ts.transcript_id, ts.group_id))`
 
@@ -201,7 +201,7 @@ const pagedReadCensusQuery = `SELECT ` + shapeFactColumns + `, count(*) FROM tra
 const pagedReadSampleQuery = `SELECT t.id, t.owner_id, t.blob_size_bytes, ` + shapeFactColumns + ` FROM transcripts t ORDER BY t.id`
 
 func shapeFactArgs() []any {
-	return []any{storage.CanonicalContentHashPattern, string(contentstate.Present), dbVisibilityPublic, dbVisibilityShared, string(ShareStatusApproved), collectiveOwnerRole}
+	return []any{storage.CanonicalContentHashPattern, string(contentstate.Present), dbVisibilityPublic, dbVisibilityShared, string(ShareStatusApproved), collectiveOwnerRole, string(ShareStatusPending)}
 }
 
 func scanShapeFacts(dest []any, f *rowShapeFacts) []any {

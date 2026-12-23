@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import RequestFailureState from "@/components/RequestFailureState";
 import { isApiErrorStatus } from "@/lib/api";
 import { useTranscript, useTranscriptContent } from "@/lib/queries/transcripts";
@@ -9,12 +9,16 @@ import { SessionDetailV2 } from "@/components/session-detail/v2/SessionDetailV2"
 import { isSessionDetailPayload } from "@/lib/sessionDetailPayload";
 import type { SessionDetailPayload } from "@/types/messages";
 import { FileText, FileX2 } from "lucide-react";
+import { TranscriptPreviewTestId } from "./contributeTestId";
 
 interface TranscriptPreviewProps {
   /** The clicked session's transcript id, or `null` before any row has been
    *  clicked. `null` (never an empty string) is the one "nothing selected"
    *  value the empty state gates on. */
   transcriptId: string | null;
+  /** Called once the server answers that the viewer may not read this
+   *  transcript any more, or that it is gone. The review page moves on. */
+  onUnavailable?: (transcriptId: string) => void;
 }
 
 /**
@@ -25,7 +29,7 @@ interface TranscriptPreviewProps {
  * `SessionDetailV2`'s `variant="preview"` — turns + tool calls, read-only,
  * every owner action and the trajectory graph hidden.
  */
-export default function TranscriptPreview({ transcriptId }: TranscriptPreviewProps) {
+export default function TranscriptPreview({ transcriptId, onUnavailable }: TranscriptPreviewProps) {
   const metadata = useTranscript(transcriptId ?? "");
   const { data, isLoading } = metadata;
   const [retryingId, setRetryingId] = useState<string | null>(null);
@@ -44,6 +48,14 @@ export default function TranscriptPreview({ transcriptId }: TranscriptPreviewPro
   });
 
   const content = contentRead?.content;
+
+  // A refetch that answers 404 keeps the earlier answer in the cache, so the
+  // error decides, not the data. A read still running has not answered yet.
+  const unavailable =
+    (isApiErrorStatus(metadata.error, 404) && !metadata.isFetching) || isApiErrorStatus(contentError, 404);
+  useEffect(() => {
+    if (transcriptId != null && unavailable) onUnavailable?.(transcriptId);
+  }, [transcriptId, unavailable, onUnavailable]);
 
   if (transcriptId == null) {
     return (
@@ -87,6 +99,16 @@ export default function TranscriptPreview({ transcriptId }: TranscriptPreviewPro
     );
   }
 
+  if (data && unavailable) {
+    return (
+      <div className="on-preview-state">
+        <p className="text-[length:var(--fs-body)] text-ink-3" data-testid={TranscriptPreviewTestId.Ended.wire}>
+          this transcript is no longer available
+        </p>
+      </div>
+    );
+  }
+
   if (!data) {
     return (
       <div className="on-preview-state">
@@ -119,6 +141,7 @@ export default function TranscriptPreview({ transcriptId }: TranscriptPreviewPro
       sessionId={t.local_id || transcriptId}
       transcriptId={t.id}
       transcriptVisibility={t.visibility}
+      onReadNotFound={metadata.refetch}
       transcriptTitle={t.title}
       transcriptDescription={t.description}
       owner={data.owner}

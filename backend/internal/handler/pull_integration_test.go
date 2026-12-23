@@ -285,7 +285,7 @@ func TestPull_AuthorizationEquivalence_RealPostgres(t *testing.T) {
 	assertEquivalence("pending-share by-ids", byIDsSet())
 
 	// Approving the pending share admits it.
-	if err := h.queries.UpdateShareStatus(ctx, sqlc.UpdateShareStatusParams{
+	if _, err := h.queries.UpdateShareStatus(ctx, sqlc.UpdateShareStatusParams{
 		TranscriptID: tPending, GroupID: groupB, Status: "approved", DecidedBy: owner,
 	}); err != nil {
 		t.Fatalf("UpdateShareStatus pending->approved: %v", err)

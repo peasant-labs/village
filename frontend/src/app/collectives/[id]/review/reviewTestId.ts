@@ -11,5 +11,7 @@ import { closed } from "@peasant-labs/fairtrade/closed-value";
 export const ReviewPageTestId = {
   NonOwnerNotice: closed("review-non-owner-notice", "the notice a person who is not an owner of the collective sees"),
   Loading: closed("review-loading", "the placeholder while the session, the collective and its review queue are read"),
+  EmptyQueue: closed("review-empty-queue", "the box saying nothing waits for review"),
+  PreviewLost: closed("review-preview-lost", "the line saying the transcript being read is no longer available"),
   SelectionCount: closed("review-selection-count", "the count of contributions selected for a decision"),
 } as const;

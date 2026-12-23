@@ -1,7 +1,8 @@
 import { Suspense } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { SessionDetailPayload } from "@peasant-labs/schema";
+import { VillageShareStatus, VillageTranscriptVisibility, type SessionDetailPayload } from "@peasant-labs/schema";
+import { ManageAccessLabel } from "@/components/transcript/transcriptHeaderActionsNames";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import TranscriptPreview from "@/components/contribute/TranscriptPreview";
 import {
@@ -78,6 +79,17 @@ const json = (body: unknown, status = 200) =>
  *  way the server's own reads would answer afterwards. */
 function audienceRoutes(served: MountedRouteTranscriptMetadata, answer: number, log: string[]): MountedRouteHandler {
   const pending = new Set<string>();
+  const share = (g: { id: string; name: string }, status: VillageShareStatus) => ({
+    transcript_id: content.transcriptId, group_id: g.id, group_name: g.name, acceptance_mode: "open", status, shared_at: "2026-08-22T00:00:00.000Z",
+  });
+  // The detail read serves the author every submission with its status.
+  const serveShares = () => {
+    served.enriched_shares = [
+      ...served.viewer_collectives!.map((c) => share(c, VillageShareStatus.Approved)),
+      ...content.groups.filter((g) => pending.has(g.id)).map((g) => share(g, VillageShareStatus.Pending)),
+    ];
+  };
+  serveShares();
   return (url, init) => {
     const method = init?.method ?? "GET";
     const path = url.replace(API_PREFIX, "");
@@ -109,11 +121,14 @@ function audienceRoutes(served: MountedRouteTranscriptMetadata, answer: number, 
       if (answer !== 200) return json({ error: "share failed" }, answer);
       const { group_ids } = JSON.parse(String(init?.body)) as { group_ids: string[] };
       for (const id of group_ids) {
+        // A live submission is not opened twice.
+        if (pending.has(id) || served.viewer_collectives!.some((c) => c.id === id)) continue;
         const group = content.groups.find((g) => g.id === id)!;
         if (group.takes === "approved") served.viewer_collectives!.push({ id, name: group.name });
         if (group.takes === "pending") pending.add(id);
       }
       if (served.transcript.visibility === "private") served.transcript.visibility = "shared";
+      serveShares();
       return json(content.groups.filter((g) => pending.has(g.id) || served.viewer_collectives!.some((c) => c.id === g.id))
         .map((g) => ({ group_id: g.id, group_name: g.name, shared_at: "2026-08-22T00:00:00.000Z" })));
     }
@@ -124,6 +139,7 @@ function audienceRoutes(served: MountedRouteTranscriptMetadata, answer: number, 
       const at = served.viewer_collectives!.findIndex((c) => c.id === unshare[1]);
       if (at >= 0) served.viewer_collectives!.splice(at, 1);
       pending.delete(unshare[1]);
+      serveShares();
       return json({ status: "unshared" });
     }
     return undefined;
@@ -203,8 +219,8 @@ function readableBy(): string[] {
   return readers ? within(readers).getAllByRole("listitem").map((chip) => chip.textContent ?? "") : [];
 }
 
-function accessRows(): string[] {
-  const list = screen.queryByRole("list", { name: "who can read it" });
+function accessRows(name = "who can read it"): string[] {
+  const list = screen.queryByRole("list", { name });
   if (!list) return [];
   return within(list)
     .getAllByRole("listitem")
@@ -277,7 +293,8 @@ describe("mounted transcript route: the owner's manage access popup", () => {
       const menu = await openMore();
       fireEvent.click(within(menu).getByRole("menuitem", { name: "manage access" }));
       const dialog = await screen.findByRole("dialog", { name: "manage access" });
-      await waitFor(() => expect(accessRows()).toEqual(content.collectives.map((g) => g.name)));
+      const isPrivate = c.visibility === VillageTranscriptVisibility.Private;
+      await waitFor(() => expect(accessRows(isPrivate ? ManageAccessLabel.HeldList.wire : undefined)).toEqual(content.collectives.map((g) => g.name)));
       await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
       const readsBefore = fetchMock.mock.calls.filter((call) => String(call[0]).endsWith("/collectives")).length;
 

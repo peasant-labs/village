@@ -18,7 +18,8 @@ export interface ReviewRow extends TreeRowFacts {
   /** The publisher as the server resolved them for this viewer: the handle,
    *  or "anon". */
   owner_label: string;
-  /** Another reviewer decided this row after the page loaded. It stays visible
+  /** The submission stopped waiting after the page loaded: another reviewer
+   *  decided it, or its author made it private. It stays visible
    *  and marked rather than vanishing, so a reviewer sees WHY their selection
    *  shrank instead of watching rows disappear. */
   stale: boolean;
@@ -38,7 +39,7 @@ function formatDate(iso: string): string {
  * Restates the pending queue as review rows.
  *
  * `stale` names the ids the server reported in `already_decided` on the last
- * action. `project_name` is optional on the wire, so a project with no name
+ * action, and those whose preview the server no longer serves. `project_name` is optional on the wire, so a project with no name
  * falls back to its hash: a reviewer can still tell two projects apart, which
  * is what the grouping is for.
  *
@@ -94,7 +95,7 @@ export function buildReviewTree(rows: ReviewRow[]): ProjectNode<ReviewRow>[] {
     rows,
     (row) => ({
       meta: ["by @" + row.owner_label, formatDate(row.share.shared_at), row.model_provider || "unknown harness"],
-      mark: row.stale ? "already decided" : null,
+      mark: row.stale ? "no longer waiting" : null,
       locked: row.stale,
     }),
     (row) => row.share.parent_transcript_id,

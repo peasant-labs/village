@@ -6,6 +6,7 @@ import { ConsentDialog } from "@/lib/ft-ui";
 import { PublicReadNotice, readsPublicly } from "@/components/collective/publicReadNotice";
 import { countOf } from "@/components/contribute/contributeLabel";
 import { listedTranscriptTitle } from "@/lib/untitledTranscript";
+import { reopenedLine, type HeldCollective } from "@/lib/transcriptAudience";
 import IntegrityDisclosure from "./IntegrityDisclosure";
 import { ConfirmContributeLabel, confirmLabel, consentLabel } from "./confirmContributeLabel";
 import { ConfirmContributeTestId } from "./confirmContributeTestId";
@@ -32,6 +33,9 @@ interface ConfirmContributeDialogProps {
   /** Everything the confirmation publishes, the private ones first. */
   transcripts: TranscriptTarget[];
   collective: CollectiveTarget | null;
+  /** The other collectives that hold the private transcript, which this opens
+   *  again as well. */
+  alsoReopens?: HeldCollective[];
   isSubmitting?: boolean;
 }
 
@@ -65,6 +69,7 @@ export default function ConfirmContributeDialog({
   onConfirm,
   transcripts,
   collective,
+  alsoReopens = [],
   isSubmitting = false,
 }: ConfirmContributeDialogProps) {
   if (transcripts.length === 0 || !collective) return null;
@@ -72,6 +77,7 @@ export default function ConfirmContributeDialog({
   const count = transcripts.length;
   const listed = transcripts.slice(0, MAX_LISTED);
   const rest = transcripts.slice(MAX_LISTED);
+  const reopened = reopenedLine(alsoReopens);
   const restPrivate = rest.filter((t) => t.privateNow).length;
 
   return (
@@ -83,7 +89,12 @@ export default function ConfirmContributeDialog({
           publish {countOf(count, "transcript")} to <span className="cns-name">{collective.name}</span>?
         </>
       }
-      intro={<p data-testid={ConfirmContributeTestId.Readers.wire}>{readersLine(collective, count)}</p>}
+      intro={
+        <>
+          <p data-testid={ConfirmContributeTestId.Readers.wire}>{readersLine(collective, count)}</p>
+          {reopened && <p data-testid={ConfirmContributeTestId.Reopened.wire}>{reopened}</p>}
+        </>
+      }
       consentLabel={consentLabel(count)}
       confirmLabel={confirmLabel(count)}
       cancelLabel={ConfirmContributeLabel.Cancel.wire}

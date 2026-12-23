@@ -189,9 +189,9 @@ cases:
 
   - name: already_decided_row_is_marked_stale
     why: >
-      A row another reviewer decided between the page loading and this click
-      comes back in already_decided. It stays on screen marked "already
-      decided" and leaves the selection, so the reviewer sees WHY their
+      A row another reviewer decided, or whose author made it private, between
+      the page loading and this click comes back in already_decided. It stays on
+      screen marked "no longer waiting" and leaves the selection, so the reviewer sees WHY their
       selection shrank instead of watching a row vanish.
     viewer: mod
     role: owner
@@ -202,8 +202,79 @@ cases:
     decided: [fresh]
     alreadyDecided: [stale]
     expect:
-      staleNotice: 1 already decided by someone else
+      staleNotice: "1 skipped: already decided, or made private by the author"
       selectedAfter: 0
+
+  - name: preview_that_turned_private_says_so_and_moves_on
+    why: >
+      The author made the first submission private after the queue was read, so
+      its preview answers 404. The page says it is no longer available, drops it
+      from the selection and opens the next one.
+    viewer: mod
+    role: owner
+    pending:
+      - {transcript_id: private, local_id: private, project_hash: pa, project_name: alpha, owner_username: pat}
+      - {transcript_id: next, local_id: next, project_hash: pa, project_name: alpha, owner_username: pat}
+    pendingAfterRefetch: [next]
+    readableReads: {private: 0}
+    select: []
+    decided: []
+    alreadyDecided: []
+    expect:
+      rowGone: private
+      previewed: next
+
+  - name: open_preview_that_turns_private_moves_on
+    why: >
+      The reviewer already has the transcript open. The next read answers 404
+      while the first answer is still cached, and the cached copy must not stay.
+    viewer: mod
+    role: owner
+    pending:
+      - {transcript_id: private, local_id: private, project_hash: pa, project_name: alpha, owner_username: pat}
+      - {transcript_id: next, local_id: next, project_hash: pa, project_name: alpha, owner_username: pat}
+    pendingAfterRefetch: [next]
+    readableReads: {private: 1}
+    select: []
+    decided: []
+    alreadyDecided: []
+    expect:
+      rowGone: private
+      previewed: next
+
+  - name: queue_drops_the_open_preview
+    why: >
+      The queue is read again before the preview is, and no longer holds the
+      transcript being read. The page still says what happened to it.
+    viewer: mod
+    role: owner
+    pending:
+      - {transcript_id: private, local_id: private, project_hash: pa, project_name: alpha, owner_username: pat}
+      - {transcript_id: next, local_id: next, project_hash: pa, project_name: alpha, owner_username: pat}
+    pendingAfterRefetch: [next]
+    select: []
+    decided: []
+    alreadyDecided: []
+    expect:
+      rowGone: private
+      previewed: next
+
+  - name: last_preview_turned_private_leaves_an_explained_empty_queue
+    why: >
+      The only submission turned private. The page must say why and then that
+      nothing is waiting, never an empty screen or a bare error.
+    viewer: mod
+    role: owner
+    pending:
+      - {transcript_id: private, local_id: private, project_hash: pa, project_name: alpha, owner_username: pat}
+    pendingAfterRefetch: []
+    readableReads: {private: 0}
+    select: []
+    decided: []
+    alreadyDecided: []
+    expect:
+      rowGone: private
+      previewed: null
 
   - name: non_owner_sees_the_owner_only_notice
     why: >

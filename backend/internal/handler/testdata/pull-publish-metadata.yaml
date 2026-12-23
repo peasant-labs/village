@@ -7,7 +7,8 @@
 # Every case publishes one transcript as `owner` with the production publish
 # handler, then shapes it:
 #   publish: authoritative (stores the metadata object) | legacy (stores none)
-#   visibility: private (the default) | public
+#   visibility: private | public; left out, the transcript is private, or
+#     shared once it has a share, as submitting it makes it
 #   share: pending | approved | rejected, the state of one submission to a
 #     collective that `collective_owner` owns and `member` belongs to
 #   fault: tamper_stored_object overwrites the metadata object's ciphertext in
@@ -62,11 +63,24 @@ cases:
     want_status: 200
     want_metadata: true
 
+  - name: collective_owner_pending_made_private_404
+    why: the author made the waiting transcript private, so only they read its metadata
+    caller: collective_owner
+    share: pending
+    visibility: private
+    want_status: 404
+
+  - name: collective_owner_approved_made_private_404
+    why: the author made the accepted transcript private, so only they read its metadata
+    caller: collective_owner
+    share: approved
+    visibility: private
+    want_status: 404
+
   - name: collective_owner_rejected_404
-    why: a rejected submission no longer admits the collective's owner, although they can still read the transcript
+    why: a rejected submission does not admit the collective's owner
     caller: collective_owner
     share: rejected
-    reads_transcript: true
     want_status: 404
 
   - name: other_member_of_that_collective_404
@@ -166,6 +180,8 @@ cases:
     why: every 404 is the same bytes, so the answer reveals nothing about the transcript
     compare_not_found:
       - collective_owner_rejected_404
+      - collective_owner_pending_made_private_404
+      - collective_owner_approved_made_private_404
       - other_member_of_that_collective_404
       - public_reader_404
       - none_stored_404

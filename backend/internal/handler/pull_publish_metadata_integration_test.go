@@ -57,6 +57,8 @@ var requiredPullPublishMetadataCases = []string{
 	"collective_owner_pending_reads_it",
 	"collective_owner_approved_reads_it",
 	"collective_owner_rejected_404",
+	"collective_owner_pending_made_private_404",
+	"collective_owner_approved_made_private_404",
 	"other_member_of_that_collective_404",
 	"public_reader_404",
 	"signed_out_401",
@@ -251,7 +253,7 @@ func TestPullPublishMetadata(t *testing.T) {
 				group := pullInsertGroup(t, ctx, pool, collectiveOwner, "pmeta-grp-"+suffix)
 				pullAddMember(t, ctx, pool, group, collectiveOwner, "owner")
 				pullAddMember(t, ctx, pool, group, member, "member")
-				if c.Share == "approved" {
+				if c.Visibility == "" {
 					execAsSystem(t, ctx, pool, "UPDATE transcripts SET visibility = 'shared' WHERE id = $1", transcriptID)
 				}
 				pullShare(t, ctx, pool, transcriptID, group, c.Share)

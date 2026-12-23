@@ -9,8 +9,9 @@ export const CollectiveHeadLabel = {
   SignInToJoin: closed("log in to join", "the link a signed-out reader follows to sign in and join"),
 } as const;
 
-/** The collective page's own test id. */
+/** The collective page's own test ids. */
 export const CollectivePageTestId = {
+  WaitingSkipped: closed("collective-waiting-skipped", "the line saying a waiting transcript was not decided"),
   Page: closed("collective-page", "the collective page's mounted frame"),
   RootChildCount: closed("collective-root-child-count", "the count of root sessions and the sessions they started, drawn as 4 | 8 and named in words"),
 } as const;
