@@ -70,6 +70,7 @@ const listPopularTags = `-- name: ListPopularTags :many
 SELECT t.id, t.name, count(tt.transcript_id) as usage_count
 FROM tags t
 JOIN transcript_tags tt ON t.id = tt.tag_id
+JOIN transcripts tr ON tr.id = tt.transcript_id AND tr.visibility = 'public'
 GROUP BY t.id, t.name
 ORDER BY usage_count DESC
 LIMIT $1
@@ -104,7 +105,8 @@ func (q *Queries) ListPopularTags(ctx context.Context, limit int32) ([]ListPopul
 const listTags = `-- name: ListTags :many
 SELECT t.id, t.name, count(tt.transcript_id) as usage_count
 FROM tags t
-LEFT JOIN transcript_tags tt ON t.id = tt.tag_id
+JOIN transcript_tags tt ON t.id = tt.tag_id
+JOIN transcripts tr ON tr.id = tt.transcript_id AND tr.visibility = 'public'
 GROUP BY t.id, t.name
 ORDER BY t.name
 `
@@ -115,6 +117,8 @@ type ListTagsRow struct {
 	UsageCount int64       `db:"usage_count" json:"usage_count"`
 }
 
+// The tag lists have no viewer, so they name and count tags of public
+// transcripts only, here and in ListPopularTags.
 func (q *Queries) ListTags(ctx context.Context) ([]ListTagsRow, error) {
 	rows, err := q.db.Query(ctx, listTags)
 	if err != nil {

@@ -1729,6 +1729,8 @@ authenticating. Both are custom Postgres parameters read via
   that says how many transcripts a collective holds counts approved shares of
   transcripts that are not `private`, as its own page does. The project page's
   collectives and the repository picker's publisher count follow the same rule.
+- **The tag lists name and count tags of public transcripts only.** `ListTags`
+  and `ListPopularTags` answer anyone, signed in or not.
 - **A private transcript waits for nobody's decision.** Its submission stays
   `pending`, because the author withdrew nothing, but the waiting list
   (`ListPendingGroupShares` and its grouped view), the author's count of waiting

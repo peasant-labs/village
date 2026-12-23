@@ -285,6 +285,7 @@ func TestTranscriptListsFollowTheReadRule(t *testing.T) {
 			}
 
 			w.assertCollectiveCounts(t, ctx, h, org, map[bool]int32{true: 2}[c.Counted])
+			assertTagUsage(t, h, tag, map[bool]int64{true: 2}[c.Visibility == dbVisibilityPublic])
 		})
 	}
 }
@@ -349,5 +350,23 @@ func (w *shareWorld) assertCollectiveCounts(t *testing.T, ctx context.Context, h
 	}
 	if (len(remotes) == 1) != (want > 0) {
 		t.Errorf("the repository picker sees %d publishers, want one = %t", len(remotes), want > 0)
+	}
+}
+
+// assertTagUsage asks both tag lists, which anyone may read, how often a tag is
+// used; a tag with no public transcript is not named at all.
+func assertTagUsage(t *testing.T, h *Handler, tag string, want int64) {
+	t.Helper()
+	for name, list := range map[string]http.HandlerFunc{"tags": h.ListTags, "popular tags": h.PopularTags} {
+		rec := httptest.NewRecorder()
+		list(rec, httptest.NewRequest(http.MethodGet, "/?limit=100000", nil))
+		var tags []schema.VillageTagUsage
+		if err := json.Unmarshal(rec.Body.Bytes(), &tags); err != nil || rec.Code != http.StatusOK {
+			t.Fatalf("%s answered %d: %v", name, rec.Code, err)
+		}
+		i := slices.IndexFunc(tags, func(u schema.VillageTagUsage) bool { return u.Name == tag })
+		if (i >= 0) != (want > 0) || (i >= 0 && tags[i].UsageCount != want) {
+			t.Errorf("%s name the tag = %t, want usage %d", name, i >= 0, want)
+		}
 	}
 }
