@@ -1,0 +1,14 @@
+# Which sqlc statements must carry the canonical text of the read rule
+# (handler/shared_read_rule.go), ignoring whitespace.
+#
+# file is the queries file, statement the sqlc name inside it, kind the fragment
+# (shared_read or accepted_role), viewer the placeholder the statement passes.
+- {name: grouped_list, file: grouped_transcripts.sql, statement: ListGroupedTranscriptCandidates, kind: shared_read, viewer: "sqlc.narg(viewer_id)::uuid"}
+- {name: project_page, file: transcripts.sql, statement: ListProjectTranscriptsForViewer, kind: shared_read, viewer: "@viewer_id"}
+- {name: repository_filter, file: transcripts.sql, statement: ListOwnersMatchingRepositoryFilter, kind: shared_read, viewer: "sqlc.narg(viewer_id)::uuid"}
+- {name: readable_ids, file: transcripts.sql, statement: ListReadableTranscriptIDs, kind: shared_read, viewer: "sqlc.narg(viewer_id)::uuid"}
+- {name: pull_list, file: transcripts_pull.sql, statement: ListPullableTranscripts, kind: accepted_role}
+- {name: pull_count, file: transcripts_pull.sql, statement: CountPullableTranscripts, kind: accepted_role}
+- {name: pull_collective_list, file: transcripts_pull.sql, statement: ListPullableTranscriptsInCollective, kind: accepted_role}
+- {name: pull_collective_count, file: transcripts_pull.sql, statement: CountPullableTranscriptsInCollective, kind: accepted_role}
+- {name: pull_by_ids, file: transcripts_pull.sql, statement: ListPullableTranscriptsByIDs, kind: accepted_role}

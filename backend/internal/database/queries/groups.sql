@@ -50,16 +50,26 @@ DELETE FROM groups WHERE id = $1;
 -- ListCollectivesByGitHubOrg) INCLUDE pending members in their member_count.
 -- This per-surface split is intentional: the user-groups endpoint mirrors its
 -- member roster, while discovery surfaces report all memberships.
+-- transcript_count is read for all of the caller's collectives at once: a count
+-- per collective scans transcripts once for each.
+WITH held AS (
+    SELECT ts.group_id, COUNT(*) AS transcript_count
+    FROM group_members own
+    JOIN transcript_shares ts ON ts.group_id = own.group_id AND ts.status = 'approved'
+    JOIN transcripts t ON t.id = ts.transcript_id AND t.visibility <> 'private'
+    WHERE own.user_id = $1
+    GROUP BY ts.group_id
+)
 SELECT g.id, g.name, g.description, g.created_by, g.created_at, g.updated_at,
        g.acceptance_mode, g.data_access, g.linked_github_org, g.display_members,
        g.transcript_deletion_policy,
        gm.role, gm.joined_at AS member_since,
        (SELECT COUNT(*) FROM group_members gm2
           WHERE gm2.group_id = g.id AND gm2.role != 'pending')::int AS member_count,
-       (SELECT COUNT(*) FROM transcript_shares ts
-          WHERE ts.group_id = g.id AND ts.status = 'approved')::int AS transcript_count
+       COALESCE(held.transcript_count, 0)::int AS transcript_count
 FROM groups g
 JOIN group_members gm ON g.id = gm.group_id
+LEFT JOIN held ON held.group_id = g.id
 WHERE gm.user_id = $1
 ORDER BY g.name;
 
@@ -75,18 +85,26 @@ ORDER BY g.name;
 -- `member_since` are NULL for a collective the caller sees through the public
 -- or open rule alone. member_count excludes role='pending' to match
 -- ListUserGroups and the members roster; transcript_count counts approved
--- shares, as it does there.
+-- shares and leaves private transcripts out, as it does there and as the
+-- collective's own page does.
 -- $1 = caller user_id.
+WITH held AS (
+    SELECT ts.group_id, COUNT(*) AS transcript_count
+    FROM transcript_shares ts
+    JOIN transcripts t ON t.id = ts.transcript_id AND t.visibility <> 'private'
+    WHERE ts.status = 'approved'
+    GROUP BY ts.group_id
+)
 SELECT g.id, g.name, g.description, g.created_by, g.created_at, g.updated_at,
        g.acceptance_mode, g.data_access, g.linked_github_org, g.display_members,
        g.transcript_deletion_policy,
        gm.role, gm.joined_at AS member_since,
        (SELECT COUNT(*) FROM group_members gm2
           WHERE gm2.group_id = g.id AND gm2.role != 'pending')::int AS member_count,
-       (SELECT COUNT(*) FROM transcript_shares ts
-          WHERE ts.group_id = g.id AND ts.status = 'approved')::int AS transcript_count
+       COALESCE(held.transcript_count, 0)::int AS transcript_count
 FROM groups g
 LEFT JOIN group_members gm ON gm.group_id = g.id AND gm.user_id = $1
+LEFT JOIN held ON held.group_id = g.id
 WHERE g.data_access = 'public'
    OR g.acceptance_mode = 'open'
    OR gm.user_id IS NOT NULL
@@ -158,10 +176,11 @@ ORDER BY gm.joined_at, u.github_username;
 -- name: ListAllGroups :many
 SELECT g.id, g.name, g.description, g.acceptance_mode, g.data_access, g.linked_github_org, g.created_at,
        COUNT(DISTINCT gm.user_id)::int AS member_count,
-       COUNT(DISTINCT CASE WHEN ts.status = 'approved' THEN ts.transcript_id END)::int AS transcript_count
+       COUNT(DISTINCT t.id)::int AS transcript_count
 FROM groups g
 LEFT JOIN group_members gm ON g.id = gm.group_id
-LEFT JOIN transcript_shares ts ON g.id = ts.group_id
+LEFT JOIN transcript_shares ts ON g.id = ts.group_id AND ts.status = 'approved'
+LEFT JOIN transcripts t ON t.id = ts.transcript_id AND t.visibility <> 'private'
 GROUP BY g.id
 ORDER BY member_count DESC, g.name;
 
@@ -179,10 +198,11 @@ UPDATE group_members SET role = $3 WHERE group_id = $1 AND user_id = $2;
 -- $3 = limit.
 SELECT g.id, g.name, g.description, g.linked_github_org,
        COUNT(DISTINCT gm.user_id)::int AS member_count,
-       COUNT(DISTINCT CASE WHEN ts.status = 'approved' THEN ts.transcript_id END)::int AS transcript_count
+       COUNT(DISTINCT t.id)::int AS transcript_count
 FROM groups g
 LEFT JOIN group_members gm ON g.id = gm.group_id
-LEFT JOIN transcript_shares ts ON g.id = ts.group_id
+LEFT JOIN transcript_shares ts ON g.id = ts.group_id AND ts.status = 'approved'
+LEFT JOIN transcripts t ON t.id = ts.transcript_id AND t.visibility <> 'private'
 WHERE (
         g.name ILIKE '%' || $1 || '%'
         OR g.description ILIKE '%' || $1 || '%'
@@ -207,10 +227,11 @@ LIMIT $3;
 -- $2 = caller user_id (nullable: use NULL for unauthenticated callers).
 SELECT g.id, g.name, g.description, g.linked_github_org,
        COUNT(DISTINCT gm.user_id)::int AS member_count,
-       COUNT(DISTINCT CASE WHEN ts.status = 'approved' THEN ts.transcript_id END)::int AS transcript_count
+       COUNT(DISTINCT t.id)::int AS transcript_count
 FROM groups g
 LEFT JOIN group_members gm ON g.id = gm.group_id
-LEFT JOIN transcript_shares ts ON g.id = ts.group_id
+LEFT JOIN transcript_shares ts ON g.id = ts.group_id AND ts.status = 'approved'
+LEFT JOIN transcripts t ON t.id = ts.transcript_id AND t.visibility <> 'private'
 WHERE lower(g.linked_github_org) = lower($1)
   AND (
         g.data_access = 'public'
@@ -290,6 +311,7 @@ JOIN groups g ON g.id = ts.group_id
 JOIN users u ON u.id = t.owner_id
 WHERE t.owner_id = $1
   AND t.project_hash = $2
+  AND t.visibility <> 'private'
   AND (u.is_discoverable = TRUE OR @viewer_is_owner::boolean)
   AND (
         g.data_access = 'public'

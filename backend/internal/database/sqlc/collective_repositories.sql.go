@@ -201,6 +201,7 @@ FROM transcript_shares ts
 JOIN transcripts t ON t.id = ts.transcript_id
 WHERE ts.group_id = $1
   AND ts.status = 'approved'
+  AND t.visibility <> 'private'
   AND t.git_remote IS NOT NULL
   AND t.git_remote <> ''
 `
@@ -211,8 +212,9 @@ type ListCollectiveSharedRemotesRow struct {
 }
 
 // The git remotes of the transcripts already shared with one collective (an
-// approved share, not a submission awaiting review), with each transcript's
-// owner, for the repository picker's publisher count. A remote is reduced to its
+// approved share, not a submission awaiting review, and not a transcript its
+// author made private), with each transcript's owner, for the repository
+// picker's publisher count. A remote is reduced to its
 // repository in Go by schema.RemoteLabel, the contract's rule for naming a
 // remote's repository (githubRepositoryKey), so no SQL here parses one.
 func (q *Queries) ListCollectiveSharedRemotes(ctx context.Context, groupID pgtype.UUID) ([]ListCollectiveSharedRemotesRow, error) {

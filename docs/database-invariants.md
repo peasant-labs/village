@@ -1710,6 +1710,25 @@ authenticating. Both are custom Postgres parameters read via
   `ListOwnersMatchingRepositoryFilter` and the paged-read census;
   `TestCollectiveOwnerReadWindow` walks a submission through its states and
   holds the first three equal.
+- **A list shows a row only to someone its transcript page opens for.** The flat
+  and grouped transcript lists and the project page show a `shared` transcript
+  to its owner, to an accepted member of a collective that approved it, and,
+  while it waits, to the owners of the collective that must decide it. A request
+  to join that was not accepted, and a rejected submission, show nothing. Totals
+  and filters read the same condition, so a count never includes a row that is
+  not shown. `sharedReadSQL` (`handler/shared_read_rule.go`) is its one text;
+  the flat list is built from it, and `TestSharedReadRuleMatchesTheStatements`
+  holds the sqlc statements to it. One case is narrower than the page: a
+  transcript open to everyone through a public collective is listed to that
+  collective's members here, and to everyone else on the collective's own page.
+  `TestTranscriptListsFollowTheReadRule` compares every list with the page.
+- **Pull asks for the same accepted roles.** `canPullTranscript` and the pull
+  lists require `owner`, `member` or `contributor` in a collective that approved
+  the transcript (`canReadTranscriptGroups`, `acceptedReaderRoleSQL`).
+- **A collective's transcript count leaves private transcripts out.** Every read
+  that says how many transcripts a collective holds counts approved shares of
+  transcripts that are not `private`, as its own page does. The project page's
+  collectives and the repository picker's publisher count follow the same rule.
 - **A private transcript waits for nobody's decision.** Its submission stays
   `pending`, because the author withdrew nothing, but the waiting list
   (`ListPendingGroupShares` and its grouped view), the author's count of waiting

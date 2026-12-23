@@ -34,7 +34,8 @@ const (
 
 // canPullTranscript is the pull-surface authorization policy and future ABAC
 // seam. Owners may pull their own transcripts. Other callers may pull only when
-// the transcript has an approved share to a group they belong to. Public
+// the transcript has an approved share to a group where they hold an accepted
+// role, the same roles the transcript page reads for. Public
 // visibility, collective-owner preview, and pending or rejected shares do not
 // grant pull access even when the web viewing policy would allow a preview.
 // Group acceptance modes determine how a share reaches approved status; they do
@@ -56,14 +57,8 @@ func (h *Handler) canPullTranscript(ctx context.Context, user *AuthUser, t sqlc.
 		if err != nil {
 			return false
 		}
-		for _, gid := range groupIDs {
-			if _, err := h.queries.GetGroupMember(ctx, sqlc.GetGroupMemberParams{
-				GroupID: gid,
-				UserID:  user.PgID(),
-			}); err == nil {
-				return true
-			}
-		}
+		allowed, err := h.canReadTranscriptGroups(ctx, user, groupIDs)
+		return err == nil && allowed
 	}
 	// PUBLIC and collective-owner preview are DELIBERATELY excluded (divergence).
 	return false

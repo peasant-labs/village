@@ -203,7 +203,7 @@ func TestPull_NotFound_Variants(t *testing.T) {
 				// a member — proving the deny comes from the status filter, not from
 				// non-membership.
 				getGroupMember: func(_ context.Context, arg sqlc.GetGroupMemberParams) (sqlc.GroupMember, error) {
-					return sqlc.GroupMember{GroupID: arg.GroupID, UserID: arg.UserID}, nil
+					return sqlc.GroupMember{GroupID: arg.GroupID, UserID: arg.UserID, Role: "member"}, nil
 				},
 			},
 		},
@@ -356,7 +356,7 @@ func TestPull_GetMeta_SharedMember_CanPull(t *testing.T) {
 		},
 		getGroupMember: func(_ context.Context, arg sqlc.GetGroupMemberParams) (sqlc.GroupMember, error) {
 			if arg.GroupID == pgUUIDFrom(shareGroup) && arg.UserID == pgUUIDFrom(puller) {
-				return sqlc.GroupMember{GroupID: arg.GroupID, UserID: arg.UserID}, nil
+				return sqlc.GroupMember{GroupID: arg.GroupID, UserID: arg.UserID, Role: "member"}, nil
 			}
 			return sqlc.GroupMember{}, errors.New("not a member")
 		},

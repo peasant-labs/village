@@ -1,0 +1,33 @@
+# Who each list shows a transcript to, for every visibility and share status.
+#
+# Seven people ask in every row: author, collective_owner, member, contributor,
+# join_request (asked to join, not accepted yet), stranger, and signed_out.
+#
+#   listed        who the transcript lists and the project page show a row to,
+#                 and whose totals count it
+#   page_only     who may open the transcript page without the lists showing a
+#                 row; only a public collective does this, and its own page lists
+#                 the transcript for them. Empty unless stated.
+#   pulls         who may pull the content, and whose pull list shows it
+#   counted       whether the collective's transcript counts include it
+#
+# The test also asks the transcript page for every person, so listed plus
+# page_only must be exactly who it opens for.
+- {name: private_not_submitted, visibility: private, share: not_submitted, listed: [author], pulls: [author], counted: false}
+- {name: private_waiting, visibility: private, share: pending, listed: [author], pulls: [author], counted: false}
+- {name: private_approved, visibility: private, share: approved, listed: [author], pulls: [author], counted: false}
+- {name: private_rejected, visibility: private, share: rejected, listed: [author], pulls: [author], counted: false}
+
+- {name: shared_not_submitted, visibility: shared, share: not_submitted, listed: [author], pulls: [author], counted: false}
+- {name: shared_waiting, visibility: shared, share: pending, listed: [author, collective_owner], pulls: [author], counted: false}
+- {name: shared_approved, visibility: shared, share: approved, listed: [author, collective_owner, member, contributor], pulls: [author, collective_owner, member, contributor], counted: true}
+- {name: shared_rejected, visibility: shared, share: rejected, listed: [author], pulls: [author], counted: false}
+
+- {name: public_not_submitted, visibility: public, share: not_submitted, listed: [author, collective_owner, member, contributor, join_request, stranger, signed_out], pulls: [author], counted: false}
+- {name: public_waiting, visibility: public, share: pending, listed: [author, collective_owner, member, contributor, join_request, stranger, signed_out], pulls: [author], counted: false}
+- {name: public_approved, visibility: public, share: approved, listed: [author, collective_owner, member, contributor, join_request, stranger, signed_out], pulls: [author], counted: true}
+- {name: public_rejected, visibility: public, share: rejected, listed: [author, collective_owner, member, contributor, join_request, stranger, signed_out], pulls: [author], counted: false}
+
+- {name: shared_waiting_in_a_public_collective, visibility: shared, share: pending, public_collective: true, listed: [author, collective_owner], pulls: [author], counted: false}
+- {name: shared_approved_in_a_public_collective, visibility: shared, share: approved, public_collective: true, listed: [author, collective_owner, member, contributor], page_only: [join_request, stranger, signed_out], pulls: [author, collective_owner, member, contributor], counted: true}
+- {name: private_approved_in_a_public_collective, visibility: private, share: approved, public_collective: true, listed: [author], pulls: [author], counted: false}

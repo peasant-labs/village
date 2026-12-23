@@ -1,6 +1,7 @@
 -- name: ListGroupedTranscriptCandidates :many
 -- No pagination here: group counts and top-level pages share this exact selected
 -- set. EXISTS avoids duplicating identities when tags or share memberships join.
+-- The shared arm is handler.sharedReadSQL; a test holds the two equal.
 SELECT t.* FROM transcripts t
 WHERE (
     t.visibility = 'public'
@@ -9,6 +10,8 @@ WHERE (
         SELECT 1 FROM transcript_shares ts
         JOIN group_members gm ON gm.group_id = ts.group_id
         WHERE ts.transcript_id = t.id AND gm.user_id = sqlc.narg(viewer_id)::uuid
+          AND ((ts.status = 'approved' AND gm.role IN ('owner', 'member', 'contributor'))
+            OR (ts.status = 'pending' AND gm.role = 'owner'))
     ))
 )
 AND (sqlc.arg(search_text)::text = '' OR t.title ILIKE sqlc.arg(search_pattern)::text OR t.description ILIKE sqlc.arg(search_pattern)::text)
