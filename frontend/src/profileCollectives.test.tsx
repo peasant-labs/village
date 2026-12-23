@@ -77,7 +77,7 @@ describe("mounted profile route: the collectives section exists only for the own
         // Not merely invisible: the page must not have ASKED either. A
         // request fired for a viewer who may not read the answer is the same
         // disclosure moved onto the network.
-        expect(document.body.textContent).not.toMatch(/collectives you contribute to/i);
+        expect(document.body.textContent).not.toMatch(/collectives you publish to/i);
       }
       expect(requested.includes(CONTRIBUTIONS_PATH)).toBe(c.expectContributionsRequest);
     });

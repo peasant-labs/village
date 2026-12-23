@@ -76,14 +76,14 @@ test.describe('home', () => {
       )
     }
 
-    // The agent column leads with the provider's mark beside its name. The
+    // The harness column leads with the provider's mark beside its name. The
     // header order is the reader's own: transcript, project, who can read,
-    // agent, when.
+    // harness, when.
     const headers = await page.locator('[data-testid="home-transcripts"] thead th').allInnerTexts()
     const firstRow = page.locator('[data-row-kind="row"]').first()
-    const agent = cellOf(firstRow, headers, 'agent')
-    await expect(agent.locator('svg[data-brand]')).toHaveAttribute('data-brand', 'claude')
-    await expect(agent).toHaveText('claude-code')
+    const harness = cellOf(firstRow, headers, 'harness')
+    await expect(harness.locator('svg[data-brand]')).toHaveAttribute('data-brand', 'claude')
+    await expect(harness).toHaveText('claude-code')
 
     // The pull requests column is one the person turns on: two numbers, then
     // the true count of the rest.

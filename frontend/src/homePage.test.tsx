@@ -500,14 +500,14 @@ describe("mounted home route: your transcripts, their totals and your collective
         expect(named.length > 0 ? named : [text(td)]).toEqual(cell.text);
       }
       for (const mark of c.expectProviderMarks ?? []) {
-        const agent = cellOf(rowTitled(mark.title), "agent");
-        const icons = [...agent.querySelectorAll<SVGElement>("svg[data-brand]")];
+        const harness = cellOf(rowTitled(mark.title), "harness");
+        const icons = [...harness.querySelectorAll<SVGElement>("svg[data-brand]")];
         expect(icons.map((icon) => icon.dataset.brand)).toEqual(mark.brand === null ? [] : [mark.brand]);
         // The mark leads the name and is decorative beside it: the name is
         // what is read, so the mark is not announced a second time.
-        expect(text(agent)).toBe(mark.name);
+        expect(text(harness)).toBe(mark.name);
         for (const icon of icons) expect(icon).not.toHaveAttribute("role", "img");
-        // And the title names no provider: the agent has its own column.
+        // And the title names no provider: the harness has its own column.
         const titleMarks = [
           ...rowTitled(mark.title).querySelectorAll('[data-testid="home-transcript-row"] svg[data-brand]'),
         ];

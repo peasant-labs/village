@@ -263,12 +263,12 @@ export function readersOf(item: TranscriptListItem): string[] {
 /** What a row with no named readers says: approved collectives are the only readers a row names. */
 export const NO_READERS = "not shared with collective members";
 
-/** The agent a row was recorded with, by the harness name fairtrade's
+/** The harness a row came from, by the harness name fairtrade's
  *  `ProviderName` prints beside its mark. */
 export function agentLabel(item: TranscriptListItem): string {
   const provider = item.transcript.model_provider;
   if (isHarness(provider)) return provider;
-  return provider?.trim() || "unknown agent";
+  return provider?.trim() || "unknown harness";
 }
 
 /**

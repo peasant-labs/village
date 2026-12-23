@@ -40,7 +40,7 @@ cases:
     expect:
       groups: [ingest-api, web]
       rows: [Fix flaky ingest test, Guard empty turns, Paginate the collectives list, Reproduce the benchmark]
-      columns: [transcript, project, who can read, agent, when]
+      columns: [transcript, project, who can read, harness, when]
       stored: null
 
   - name: closing-a-group-hides-its-rows-and-is-remembered
@@ -51,7 +51,7 @@ cases:
     expect:
       groups: [ingest-api, web]
       rows: [Paginate the collectives list, Reproduce the benchmark]
-      columns: [transcript, project, who can read, agent, when]
+      columns: [transcript, project, who can read, harness, when]
       stored: { hiddenColumns: [pullRequests, turns], collapsedGroups: 1 }
 
   - name: the-group-picker-regroups-and-the-url-carries-it
@@ -65,7 +65,7 @@ cases:
     expect:
       groups: [Acme Platform, Acme Company, anyone with the link, not shared with collective members]
       rows: [Fix flaky ingest test, Paginate the collectives list, Fix flaky ingest test, Guard empty turns, Reproduce the benchmark]
-      columns: [transcript, project, who can read, agent, when]
+      columns: [transcript, project, who can read, harness, when]
       stored: { hiddenColumns: [pullRequests, turns], collapsedGroups: 0 }
       urlGroupBy: collective
 
@@ -79,7 +79,7 @@ cases:
     expect:
       groups: [ingest-api, web]
       rows: [Fix flaky ingest test, Guard empty turns, Paginate the collectives list, Reproduce the benchmark]
-      columns: [transcript, project, who can read, agent, turns, when]
+      columns: [transcript, project, who can read, harness, turns, when]
       stored: { hiddenColumns: [pullRequests], collapsedGroups: 0 }
 
   - name: a-saved-columns-record-migrates-to-the-closed-list
@@ -93,7 +93,7 @@ cases:
     expect:
       groups: [ingest-api, web]
       rows: [Fix flaky ingest test, Guard empty turns, Paginate the collectives list, Reproduce the benchmark]
-      columns: [transcript, project, who can read, agent, when]
+      columns: [transcript, project, who can read, harness, when]
       stored: { hiddenColumns: [pullRequests, turns], collapsedGroups: 0 }
 
   - name: a-saved-visible-columns-array-migrates-and-drops-an-unknown-member
@@ -105,7 +105,7 @@ cases:
     expect:
       groups: [ingest-api, web]
       rows: [Fix flaky ingest test, Guard empty turns, Paginate the collectives list, Reproduce the benchmark]
-      columns: [transcript, project, agent]
+      columns: [transcript, project, harness]
       stored: { hiddenColumns: [readers, pullRequests, turns, when], collapsedGroups: 0 }
 
   - name: an-unreadable-remembered-view-falls-back-to-the-default
@@ -115,7 +115,7 @@ cases:
     expect:
       groups: [ingest-api, web]
       rows: [Fix flaky ingest test, Guard empty turns, Paginate the collectives list, Reproduce the benchmark]
-      columns: [transcript, project, who can read, agent, when]
+      columns: [transcript, project, who can read, harness, when]
       stored: null
 
   - name: a-url-grouping-overrides-the-default
@@ -126,7 +126,7 @@ cases:
     expect:
       groups: [claude-code, codex]
       rows: [Fix flaky ingest test, Reproduce the benchmark, Paginate the collectives list, Guard empty turns]
-      columns: [transcript, project, who can read, agent, when]
+      columns: [transcript, project, who can read, harness, when]
       stored: null
 
   - name: hiding-a-project-narrows-this-visit-only
@@ -139,7 +139,7 @@ cases:
     expect:
       groups: [ingest-api]
       rows: [Fix flaky ingest test, Guard empty turns]
-      columns: [transcript, project, who can read, agent, when]
+      columns: [transcript, project, who can read, harness, when]
       stored: { hiddenColumns: [pullRequests, turns], collapsedGroups: 0 }
 
   - name: hiding-every-project-says-so-and-offers-them-back
