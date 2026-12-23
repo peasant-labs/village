@@ -163,14 +163,13 @@ export function ChildSessionDisclosureControl({
 }) {
   // The shared control is always compact: no indent, no trailing show/hide
   // hint, and the label on one line (clipped with its full text in `title`).
-  const label = state.label;
   return (
     <div data-parent-transcript-id={parentTranscriptID}>
       <SessionGroupDisclosure
-        label={label}
+        label={state.label}
         // No leading `+`. The chip hangs off its own parent's row, where the
         // count reads as part of that row rather than as an item being offered.
-        collapsedLabel={label}
+        collapsedLabel={state.label}
         expanded={state.expanded}
         onToggle={state.toggle}
         rowsID={state.rowsID}
