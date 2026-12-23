@@ -146,8 +146,8 @@ export {
  * SessionGroupDisclosure, widened. The published `.d.ts` (0.9.1) stops reading
  * the JSDoc after the deprecated `indent` entry, so it drops `testID` and
  * `children`, which the component still takes and renders. The control is
- * compact in every form; `indent` and `showActionHint` are accepted and
- * ignored.
+ * compact in every form; `indent` and `showActionHint` are ignored, so this
+ * type leaves them out.
  */
 export const SessionGroupDisclosure = FtSessionGroupDisclosure as ComponentType<{
   label: ReactNode;
@@ -156,10 +156,6 @@ export const SessionGroupDisclosure = FtSessionGroupDisclosure as ComponentType<
   onToggle: () => void;
   rowsID: string;
   bare?: boolean;
-  /** @deprecated ignored by the shared control. */
-  indent?: boolean;
-  /** @deprecated ignored by the shared control. */
-  showActionHint?: boolean;
   testID?: string;
   children?: ReactNode;
 }>;

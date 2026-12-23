@@ -156,7 +156,6 @@ function FamilyView({
             rowsID={rowsId}
             testID={ChildSessionDisclosureTestId.Root.wire}
             bare
-            indent
           >
             <div id={rowsId} data-testid={ChildSessionDisclosureTestId.Rows.wire} className="contribute-subtree">
               {family.helpers.map((helper) => (

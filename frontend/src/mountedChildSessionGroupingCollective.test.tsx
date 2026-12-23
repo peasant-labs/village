@@ -443,9 +443,10 @@ describe("the collective's transcripts table reads a started session under the s
     const group = testCase.expectedGroups[0];
     const { toggle, label } = disclosureFor(group.parent, transcriptsTable());
     // In a table cell the control states only its count: no trailing
-    // show/hide hint, and the count kept on one line.
+    // show/hide hint. The shared control keeps the label on one line and
+    // carries its full text in `title`, which it sets only for a plain string.
     expect(toggle.textContent?.trim()).toBe(label.textContent?.trim());
-    expect(label.querySelector(".whitespace-nowrap")).not.toBeNull();
+    expect(label.getAttribute("title")).toBe(label.textContent);
     await act(async () => {
       await userEvent.click(toggle);
     });

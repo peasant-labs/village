@@ -90,7 +90,7 @@ function MyContributionChildren({ parentShareID, startedShares, groupID, onUnsha
     if (startedShares.length === 0)
         return null;
     return (<div data-parent-transcript-id={parentShareID}>
-      <SessionGroupDisclosure label={childSessionGroupLabel(startedShares.length)} collapsedLabel={childSessionGroupLabel(startedShares.length)} expanded={expanded} onToggle={() => setExpanded((open) => !open)} rowsID={rowsID} testID={ChildSessionDisclosureTestId.Root.wire} bare indent>
+      <SessionGroupDisclosure label={childSessionGroupLabel(startedShares.length)} collapsedLabel={childSessionGroupLabel(startedShares.length)} expanded={expanded} onToggle={() => setExpanded((open) => !open)} rowsID={rowsID} testID={ChildSessionDisclosureTestId.Root.wire} bare>
         <div id={rowsID} data-testid={ChildSessionDisclosureTestId.Rows.wire} className="border-t border-rule divide-y divide-rule">
           {startedShares.map((child) => (<MyContributionRow key={child.id} share={child} groupID={groupID} onUnshare={onUnshare} unsharing={unsharing} helperGroups={helperGroupsByRowID.get(child.id)} onRefreshOrigin={onRefreshOrigin}/>))}
         </div>

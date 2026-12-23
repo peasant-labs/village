@@ -164,7 +164,7 @@ function CollectiveFamily({
   // Called for every root, with or without children: a hook is never skipped.
   const disclosure = useChildSessionDisclosure(childSessions);
   const control = started.length > 0 ? (
-    <ChildSessionDisclosureControl parentTranscriptID={root.id} state={disclosure} compact />
+    <ChildSessionDisclosureControl parentTranscriptID={root.id} state={disclosure} />
   ) : null;
   return (
     <tbody data-collective-family={root.id}>

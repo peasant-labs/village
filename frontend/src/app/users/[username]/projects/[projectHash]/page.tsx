@@ -235,7 +235,6 @@ export default function UserProjectPage({
             rowsID="project-orphan-session-rows"
             testID="project-orphan-session-group"
             bare
-            indent
           >
             <div
               id="project-orphan-session-rows"

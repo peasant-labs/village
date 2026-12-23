@@ -36,9 +36,6 @@ interface ChildSessionDisclosureProps {
   helperGroupSlot?: (item: TranscriptRow) => React.ReactNode;
   /** Carried through so a revealed row's link names the same place. */
   context?: TranscriptContext;
-  /** Draw the chip for a table title cell: no indent, no trailing show/hide
-   *  hint, and the count on one line, so it fits a narrow phone column. */
-  compact?: boolean;
 }
 
 /**
@@ -71,16 +68,15 @@ export default function ChildSessionDisclosure({
   linkOwner = false,
   helperGroupSlot,
   context,
-  compact = false,
 }: ChildSessionDisclosureProps) {
   const disclosure = useChildSessionDisclosure(childSessions, selection);
 
   if (childSessions.length === 0) return null;
 
   return (
-    // Indented by the control itself, so the chip reads as belonging to the
-    // row above it rather than as another row of the list.
-    <ChildSessionDisclosureControl parentTranscriptID={parentTranscriptID} state={disclosure} compact={compact}>
+    // The chip sits directly under the row above it, so it reads as belonging
+    // to that row rather than as another row of the list.
+    <ChildSessionDisclosureControl parentTranscriptID={parentTranscriptID} state={disclosure}>
       <div
         id={disclosure.rowsID}
         data-testid={ChildSessionDisclosureTestId.Rows.wire}
@@ -157,18 +153,17 @@ export function useChildSessionDisclosure(
 export function ChildSessionDisclosureControl({
   parentTranscriptID,
   state,
-  compact = false,
   children,
 }: {
   /** The id of the row this control hangs under. */
   parentTranscriptID: string;
   state: ChildSessionDisclosureState;
-  /** The table form: no indent, no trailing show/hide hint, the count on one line. */
-  compact?: boolean;
   /** The revealed rows, shown only while open; left out when the caller draws them. */
   children?: ReactNode;
 }) {
-  const label = compact ? <span className="whitespace-nowrap">{state.label}</span> : state.label;
+  // The shared control is always compact: no indent, no trailing show/hide
+  // hint, and the label on one line (clipped with its full text in `title`).
+  const label = state.label;
   return (
     <div data-parent-transcript-id={parentTranscriptID}>
       <SessionGroupDisclosure
@@ -181,8 +176,6 @@ export function ChildSessionDisclosureControl({
         rowsID={state.rowsID}
         testID={ChildSessionDisclosureTestId.Root.wire}
         bare
-        indent={!compact}
-        showActionHint={!compact}
       >
         {children}
       </SessionGroupDisclosure>

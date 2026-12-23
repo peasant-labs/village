@@ -153,7 +153,6 @@ function SessionRow({
         rowsID={ContributeRowTestId.childSessions(session.id)}
         testID={ChildSessionDisclosureTestId.Root.wire}
         bare
-        indent
       >
         <div
           id={ContributeRowTestId.childSessions(session.id)}
