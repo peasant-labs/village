@@ -88,7 +88,7 @@ func (h *Handler) GitHubCallback(w http.ResponseWriter, r *http.Request) {
 		page := h.signInFailed(providerDidNotFinish(r, "github"))
 		if cliErr == nil {
 			if cliLoginIsLive(cliSession) {
-				log.Printf("GitHubCallback: a CLI login did not finish: %v", err)
+				slog.Warn("CLI login did not finish", "operation", "cli_login", "stage", "github", "cause_type", fmt.Sprintf("%T", err))
 				reason := oauthErrorServerError
 				if providerRefused(r) {
 					reason = oauthErrorAccessDenied
@@ -738,7 +738,7 @@ func (h *Handler) handleCLICallback(w http.ResponseWriter, r *http.Request, user
 	// Generate 32-byte random hex exchange_code (same pattern as GenerateAPIKey).
 	exchangeCodeBytes := make([]byte, 32)
 	if _, err := rand.Read(exchangeCodeBytes); err != nil {
-		log.Printf("handleCLICallback: could not generate an exchange code: %v", err)
+		slog.Error("CLI login could not be handed back", "operation", "cli_login", "stage", "generate_code", "cause_type", fmt.Sprintf("%T", err))
 		redirectToCLI(w, r, cliSession, url.Values{"error": {oauthErrorServerError}})
 		return
 	}
@@ -752,7 +752,7 @@ func (h *Handler) handleCLICallback(w http.ResponseWriter, r *http.Request, user
 		UserID:       toPgUUID(userID),
 		Username:     toPgText(user.GithubUsername),
 	}); err != nil {
-		log.Printf("handleCLICallback: could not store the exchange code: %v", err)
+		slog.Error("CLI login could not be handed back", "operation", "cli_login", "stage", "store_code", "cause_type", fmt.Sprintf("%T", err))
 		redirectToCLI(w, r, cliSession, url.Values{"error": {oauthErrorServerError}})
 		return
 	}
