@@ -15,15 +15,17 @@ import {
   PositionedReadStatus,
   TranscriptScrollCause,
   usePositionedTranscript,
+  notesFromAnnotations,
+  NoteReader,
   type PositionedTranscript,
+  type TranscriptNotes,
   type TranscriptScrollHandle,
   type TurnLabel,
 } from '@peasant-labs/fairtrade/ui';
 import '@xyflow/react/dist/style.css';
 import { SessionDetailV2TestId } from './readModeTestIds';
 import { WholeDocumentGraph } from './WholeDocumentGraph';
-import { useWholeDocumentGraph, type WholeDocumentReadEpoch } from './useWholeDocumentGraph';
-import { TranscriptViewMode } from './transcriptViewMode';
+import { useWholeTranscript, type WholeDocumentReadEpoch } from './useWholeTranscript';
 import type { SessionDetailPayload } from '@/types/messages';
 import { VillageTranscriptVisibility, type SessionRelationshipNavigation, type UnverifiedPullRequestSource, type VillageTranscriptIntegrity } from '@peasant-labs/schema';
 import {
@@ -652,10 +654,7 @@ function SessionDetailV2Content({
       downloadEpoch.current = { id: epoch.id + 1, abort: new AbortController() };
     };
   }, [transcriptId, positionedRevision]);
-  const [viewMode, setViewMode] = useState<TranscriptViewMode>(TranscriptViewMode.List);
-  const positionedGraph = useWholeDocumentGraph({
-    positioned: positioned !== undefined,
-    viewMode,
+  const { wholeDocument, renderFlow } = useWholeTranscript({
     revision: positionedRevision,
     transcriptId,
     storedTitle: transcriptTitle,
@@ -701,6 +700,13 @@ function SessionDetailV2Content({
     () => buildSavedLabelsByEntry(annotationsQuery.data?.annotations ?? []),
     [annotationsQuery.data],
   );
+
+  // Notes are read here, not written: this server has no way to take one back.
+  // Everyone who can read the transcript is served them.
+  const notes = useMemo<TranscriptNotes | undefined>(() => {
+    const items = isPreview ? [] : notesFromAnnotations(annotationsQuery.data?.annotations, { reader: NoteReader.Readers, mine: () => false });
+    return items.length > 0 ? { items, turnHref: (turn) => `/transcripts/${transcriptId}?turn=${turn}` } : undefined;
+  }, [annotationsQuery.data, isPreview, transcriptId]);
 
   // POST a manual label; the chips refresh through the annotations query.
   async function handleLabelSave(label: TurnLabel): Promise<TurnLabel> {
@@ -995,27 +1001,29 @@ function SessionDetailV2Content({
               ? `/transcripts/${transcriptId}?turn=${turnIndex}`
               : `#turn-${turnIndex}`
           }
-          // The graph toggle mounts fairtrade's @xyflow engine (graph
-          // topology/pan/zoom; node visuals are the design-system's own).
+          // The "flow" tab of the graphs mounts fairtrade's @xyflow engine
+          // (graph topology/pan/zoom; node visuals are the design-system's own).
           // The preview variant omits this render-prop entirely so the
           // trajectory graph is never mounted there. The composite's own
           // list/graph toggle is not conditioned on graphSlot, so it still
           // renders in preview and shows the composite's built-in "no graph
           // engine" empty state; hiding the toggle itself is a fairtrade
           // follow-up.
-          // A positioned page holds only some segments, so its graph draws
-          // the whole stored copy it reads when the graph opens.
+          // A positioned page holds only some segments, so its graphs draw
+          // the whole stored copy, which the viewer asks for when they open.
           graphSlot={
             isPreview
               ? undefined
               : positioned
-              ? positionedGraph
+              ? renderFlow
               : detail && vm
               ? () => <WholeDocumentGraph detail={detail} viewModel={vm} />
               : undefined
           }
-          viewMode={positioned ? viewMode : undefined}
-          onViewModeChange={positioned ? setViewMode : undefined}
+          wholeDocument={positioned ? wholeDocument : undefined}
+          showOverview={!isPreview}
+          showGraphs={!isPreview}
+          notes={notes}
           // Village's typed label model — saved chips + the single-panel
           // popover both host-owned (the composite's good/neutral/bad model
           // stays the demo's).
