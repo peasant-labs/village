@@ -250,6 +250,51 @@ func (q *Queries) ListStoredTranscriptUploadParts(ctx context.Context, uploadID 
 	return items, nil
 }
 
+const listUnstoredTranscriptUploadParts = `-- name: ListUnstoredTranscriptUploadParts :many
+SELECT object_key, upload_id, number, wrapped_data_key, encryption_algorithm, key_version, content_hash, stored, created_at FROM transcript_upload_parts
+WHERE NOT stored AND created_at <= now() - $1::interval AND object_key > $2
+ORDER BY object_key
+LIMIT $3
+`
+
+type ListUnstoredTranscriptUploadPartsParams struct {
+	WriteHold pgtype.Interval `db:"write_hold" json:"write_hold"`
+	AfterKey  string          `db:"after_key" json:"after_key"`
+	PageSize  int32           `db:"page_size" json:"page_size"`
+}
+
+// Copies of a part that never counted, of any upload: a write that failed, a
+// crash, or a copy a newer one replaced. Pages by key.
+func (q *Queries) ListUnstoredTranscriptUploadParts(ctx context.Context, arg ListUnstoredTranscriptUploadPartsParams) ([]TranscriptUploadPart, error) {
+	rows, err := q.db.Query(ctx, listUnstoredTranscriptUploadParts, arg.WriteHold, arg.AfterKey, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TranscriptUploadPart{}
+	for rows.Next() {
+		var i TranscriptUploadPart
+		if err := rows.Scan(
+			&i.ObjectKey,
+			&i.UploadID,
+			&i.Number,
+			&i.WrappedDataKey,
+			&i.EncryptionAlgorithm,
+			&i.KeyVersion,
+			&i.ContentHash,
+			&i.Stored,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockOpenTranscriptUpload = `-- name: LockOpenTranscriptUpload :one
 SELECT id FROM transcript_uploads
 WHERE id = $1 AND owner_id = $2 AND created_at > now() - $3::interval

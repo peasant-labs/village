@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -46,6 +47,8 @@ type transcriptUploadLimits struct {
 	writeHold time.Duration
 	// responseWindow is the time an answer has after the last part was read.
 	responseWindow time.Duration
+	// publishWait is how long a complete waits for its turn.
+	publishWait time.Duration
 }
 
 var defaultTranscriptUploadLimits = transcriptUploadLimits{
@@ -55,6 +58,7 @@ var defaultTranscriptUploadLimits = transcriptUploadLimits{
 	lifetime:       24 * time.Hour,
 	writeHold:      time.Hour,
 	responseWindow: PublishResponseWriteTimeout,
+	publishWait:    10 * time.Second,
 }
 
 // transcriptUploadCleanupTimeout bounds the removal of parts that no longer
@@ -237,7 +241,9 @@ func (h *Handler) PutTranscriptUploadPart(w http.ResponseWriter, r *http.Request
 // storeTranscriptUploadPart writes the part's row, then its encrypted object,
 // then makes it the stored copy of its number. It reports false when the upload
 // ended meanwhile. Whatever happens, an object it wrote is either the stored
-// copy or named by a row that says it must go.
+// copy or named by a row that says it must go. Once the object is stored the
+// client cannot interrupt the rest: a client that hangs up on purpose would
+// otherwise leave copies its limits do not count.
 func (h *Handler) storeTranscriptUploadPart(ctx context.Context, upload sqlc.TranscriptUpload, number int32, body []byte) (bool, error) {
 	lifetime := pgInterval(h.transcriptUploadLimits().lifetime)
 	var written storage.BlobDescriptor
@@ -260,13 +266,17 @@ func (h *Handler) storeTranscriptUploadPart(ctx context.Context, upload sqlc.Tra
 	}
 	if err != nil {
 		if written.ObjectKey() != "" {
-			h.dropTranscriptUploadParts(ctx, written)
+			// The row stays: a write whose answer was lost can still land after
+			// this delete, and the sweep then finds the object by its row.
+			h.deleteTranscriptUploadObject(ctx, written)
 		}
 		return false, err
 	}
 
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), transcriptUploadCleanupTimeout)
+	defer cancel()
 	var replaced []storage.BlobDescriptor
-	err = h.inTxAs(ctx, upload.OwnerID, func(q Querier) error {
+	result := h.inEncryptedTx(ctx, upload.OwnerID, func(q Querier) error {
 		if _, err := q.LockOpenTranscriptUpload(ctx, sqlc.LockOpenTranscriptUploadParams{ID: upload.ID, OwnerID: upload.OwnerID, Lifetime: lifetime}); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return errUploadEnded
@@ -293,15 +303,17 @@ func (h *Handler) storeTranscriptUploadPart(ctx context.Context, upload sqlc.Tra
 		}
 		return nil
 	})
-	if errors.Is(err, errUploadEnded) {
-		h.dropTranscriptUploadParts(ctx, written)
-		return false, nil
-	}
-	if err != nil {
-		// The commit may have landed, and then this copy is the stored one. It is
-		// kept: the client sends the part again and that replaces it, or the
-		// upload ends and the sweep removes it.
-		return false, err
+	if result.Err != nil {
+		// After an ambiguous commit this copy may be the stored one, so it is
+		// kept. The part sent again replaces it if it is, and the sweep removes it
+		// if it is not.
+		if result.Completion == TransactionKnownRollback {
+			h.dropTranscriptUploadParts(ctx, written)
+		}
+		if errors.Is(result.Err, errUploadEnded) {
+			return false, nil
+		}
+		return false, result.Err
 	}
 	h.dropTranscriptUploadParts(ctx, replaced...)
 	return true, nil
@@ -327,6 +339,16 @@ func (h *Handler) dropTranscriptUploadParts(ctx context.Context, parts ...storag
 	}
 }
 
+// deleteTranscriptUploadObject deletes the object of a failed write and leaves its
+// row to the sweep.
+func (h *Handler) deleteTranscriptUploadObject(ctx context.Context, d storage.BlobDescriptor) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), transcriptUploadCleanupTimeout)
+	defer cancel()
+	if err := h.blobs.Delete(ctx, d); err != nil {
+		slog.Warn("upload part removal failed", "operation", "transcript_upload_drop_part", "consequence", "the encrypted part stays until the sweep removes it", "error", err)
+	}
+}
+
 func (h *Handler) dropTranscriptUploadPart(ctx context.Context, d storage.BlobDescriptor) error {
 	if err := h.blobs.Delete(ctx, d); err != nil {
 		return err
@@ -337,8 +359,20 @@ func (h *Handler) dropTranscriptUploadPart(ctx context.Context, d storage.BlobDe
 	return nil
 }
 
-// CompleteTranscriptUpload publishes an upload whose parts all arrived.
+// CompleteTranscriptUpload publishes an upload whose parts all arrived. The
+// upload ends in the transaction that stores the transcript, so a cancel that
+// was answered stops the publish, and one upload publishes once.
 func (h *Handler) CompleteTranscriptUpload(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.openTranscriptUpload(w, r, "complete"); !ok {
+		return
+	}
+	release, ok := h.takeUploadPublishTurn(r.Context(), GetUser(r.Context()).ID)
+	if !ok {
+		writeError(w, http.StatusServiceUnavailable, "Village is publishing other large transcripts. Nothing was published and the upload stays open. Complete it again in a moment")
+		return
+	}
+	defer release()
+	// The upload may have been published or cancelled during the wait.
 	upload, ok := h.openTranscriptUpload(w, r, "complete")
 	if !ok {
 		return
@@ -354,48 +388,96 @@ func (h *Handler) CompleteTranscriptUpload(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusPreconditionFailed, fmt.Sprintf("%d of %d parts are missing. Nothing was published and the upload stays open. Send them, then complete the upload again", missing, transcriptUploadParts(upload)))
 		return
 	}
-	release, ok := h.takeUploadPublishSlot(r.Context())
-	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "Village is publishing other large transcripts. Nothing was published and the upload stays open. Complete it again in a moment")
-		return
-	}
-	defer release()
 	documents, err := h.readTranscriptUpload(w, r, upload, parts)
 	if err != nil {
-		h.uploadStoreFailed(w, "complete", err)
+		// A cancel takes the parts away while they are read.
+		if _, open := h.openTranscriptUpload(w, r, "complete"); open {
+			h.uploadStoreFailed(w, "complete", err)
+		}
 		return
 	}
 	metadata, transcript := documents[:upload.MetadataBytes:upload.MetadataBytes], documents[upload.MetadataBytes:]
-	h.publishDocuments(w, r, metadata, func() ([]byte, error) { return transcript, nil }, func() {
-		if _, err := h.endTranscriptUpload(r.Context(), upload); err != nil {
-			slog.Warn("published upload could not be closed", "operation", "transcript_upload_complete", "consequence", "its parts stay until the upload expires", "error", err)
+	ended := false
+	h.publishDocuments(w, r, metadata, func() ([]byte, error) { return transcript, nil }, func(ctx context.Context, q Querier) error {
+		rows, err := q.EndTranscriptUpload(ctx, h.endTranscriptUploadParams(upload))
+		if err != nil {
+			return fmt.Errorf("end the upload with its publish: %w", err)
 		}
-		h.nudgeUploadSweep()
+		if rows == 0 {
+			return errUploadEnded
+		}
+		ended = true
+		return nil
 	})
+	if ended {
+		h.nudgeUploadSweep()
+	}
 }
 
-const (
-	// uploadPublishSlots is how many uploads one process puts back together at a
-	// time. Each holds both documents in memory, up to 256 MiB, and unlike a
-	// publish in one request it costs the client one small call, so nothing else
-	// slows a client that repeats it.
-	uploadPublishSlots = 4
-	// uploadPublishSlotWait is how long a complete waits for a slot.
-	uploadPublishSlotWait = 10 * time.Second
-)
+// uploadPublishSlots is how many uploads one process puts back together at a
+// time. Each holds both documents in memory, up to 256 MiB, and unlike a publish
+// in one request it costs the client one small call, so nothing else slows a
+// client that repeats it.
+const uploadPublishSlots = 4
 
-// takeUploadPublishSlot waits for a turn to publish an upload. It reports false
-// when none came free in time.
-func (h *Handler) takeUploadPublishSlot(ctx context.Context) (func(), bool) {
-	if h.uploadPublishes == nil {
+// uploadPublishTurns hands out the slots. An account waits for its own turn
+// first, so it holds one slot at most and one that repeats a large complete
+// cannot keep the others out.
+type uploadPublishTurns struct {
+	slots    chan struct{}
+	mu       sync.Mutex
+	accounts map[uuid.UUID]*uploadAccountTurn
+}
+
+type uploadAccountTurn struct {
+	turn chan struct{}
+	// users counts the requests that hold or wait for the turn, so the entry
+	// goes with the last of them.
+	users int
+}
+
+func newUploadPublishTurns() *uploadPublishTurns {
+	return &uploadPublishTurns{slots: make(chan struct{}, uploadPublishSlots), accounts: map[uuid.UUID]*uploadAccountTurn{}}
+}
+
+// takeUploadPublishTurn waits for a turn to publish an upload. It reports false
+// when none came in time.
+func (h *Handler) takeUploadPublishTurn(ctx context.Context, account uuid.UUID) (func(), bool) {
+	t := h.uploadPublishes
+	if t == nil {
 		return func() {}, true
 	}
-	ctx, cancel := context.WithTimeout(ctx, uploadPublishSlotWait)
+	ctx, cancel := context.WithTimeout(ctx, h.transcriptUploadLimits().publishWait)
 	defer cancel()
+
+	t.mu.Lock()
+	mine := t.accounts[account]
+	if mine == nil {
+		mine = &uploadAccountTurn{turn: make(chan struct{}, 1)}
+		t.accounts[account] = mine
+	}
+	mine.users++
+	t.mu.Unlock()
+	leave := func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		if mine.users--; mine.users == 0 {
+			delete(t.accounts, account)
+		}
+	}
+
 	select {
-	case h.uploadPublishes <- struct{}{}:
-		return func() { <-h.uploadPublishes }, true
+	case mine.turn <- struct{}{}:
 	case <-ctx.Done():
+		leave()
+		return nil, false
+	}
+	select {
+	case t.slots <- struct{}{}:
+		return func() { <-t.slots; <-mine.turn; leave() }, true
+	case <-ctx.Done():
+		<-mine.turn
+		leave()
 		return nil, false
 	}
 }
@@ -466,13 +548,17 @@ func (h *Handler) CancelTranscriptUpload(w http.ResponseWriter, r *http.Request)
 }
 
 // endTranscriptUpload takes the upload away from its owner, so no request can
-// reach it again. It is detached from the request: a publish that is stored must
-// close its upload even when the client has hung up.
+// reach it again. It is detached from the request, because a client that cancels
+// may hang up without waiting for the answer.
 func (h *Handler) endTranscriptUpload(ctx context.Context, upload sqlc.TranscriptUpload) (bool, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), transcriptUploadCleanupTimeout)
 	defer cancel()
-	rows, err := h.queries.EndTranscriptUpload(ctx, sqlc.EndTranscriptUploadParams{ID: upload.ID, OwnerID: upload.OwnerID, Lifetime: pgInterval(h.transcriptUploadLimits().lifetime)})
+	rows, err := h.queries.EndTranscriptUpload(ctx, h.endTranscriptUploadParams(upload))
 	return rows > 0, err
+}
+
+func (h *Handler) endTranscriptUploadParams(upload sqlc.TranscriptUpload) sqlc.EndTranscriptUploadParams {
+	return sqlc.EndTranscriptUploadParams{ID: upload.ID, OwnerID: upload.OwnerID, Lifetime: pgInterval(h.transcriptUploadLimits().lifetime)}
 }
 
 // removeTranscriptUpload deletes the objects of an upload that is over, then its

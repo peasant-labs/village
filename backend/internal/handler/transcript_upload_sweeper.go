@@ -94,9 +94,46 @@ func (h *Handler) nudgeUploadSweep() {
 	}
 }
 
-// sweepTranscriptUploads removes every upload that is over. One that cannot be
-// removed does not stop the others.
+// sweepTranscriptUploads removes the copies of parts that never counted, also of
+// uploads still open, and then every upload that is over. One removal that fails
+// does not stop the others.
 func (h *Handler) sweepTranscriptUploads(ctx context.Context) error {
+	return errors.Join(h.sweepUnstoredUploadParts(ctx), h.sweepEndedUploads(ctx))
+}
+
+func (h *Handler) sweepUnstoredUploadParts(ctx context.Context) error {
+	hold, after := pgInterval(h.transcriptUploadLimits().writeHold), ""
+	var failures []error
+	for {
+		parts, err := h.queries.ListUnstoredTranscriptUploadParts(ctx, sqlc.ListUnstoredTranscriptUploadPartsParams{WriteHold: hold, AfterKey: after, PageSize: uploadSweepPageSize})
+		if err != nil {
+			return errors.Join(append(failures, fmt.Errorf("list upload parts that never counted: %w", err))...)
+		}
+		for _, part := range parts {
+			after = part.ObjectKey
+			d, err := descriptorFromUploadPart(part)
+			if err == nil {
+				err = withUploadRemovalTimeout(ctx, func(ctx context.Context) error { return h.dropTranscriptUploadPart(ctx, d) })
+			}
+			if err != nil {
+				failures = append(failures, err)
+			}
+		}
+		if len(parts) < uploadSweepPageSize {
+			return errors.Join(failures...)
+		}
+	}
+}
+
+// withUploadRemovalTimeout bounds one removal, so a store that never answers
+// cannot stop the sweep for good.
+func withUploadRemovalTimeout(ctx context.Context, remove func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(ctx, transcriptUploadCleanupTimeout)
+	defer cancel()
+	return remove(ctx)
+}
+
+func (h *Handler) sweepEndedUploads(ctx context.Context) error {
 	lifetime := pgInterval(h.transcriptUploadLimits().lifetime)
 	after := pgtype.UUID{Valid: true}
 	var failures []error
@@ -106,7 +143,7 @@ func (h *Handler) sweepTranscriptUploads(ctx context.Context) error {
 			return errors.Join(append(failures, fmt.Errorf("list ended uploads: %w", err))...)
 		}
 		for _, id := range ids {
-			if err := h.removeTranscriptUpload(ctx, id); err != nil {
+			if err := withUploadRemovalTimeout(ctx, func(ctx context.Context) error { return h.removeTranscriptUpload(ctx, id) }); err != nil {
 				failures = append(failures, err)
 			}
 			after = id

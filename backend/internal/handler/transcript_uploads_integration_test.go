@@ -170,14 +170,16 @@ type uploadObjects struct {
 	readDelay  time.Duration
 	// beforePut, when set, runs before the next object is written.
 	beforePut func()
+	// afterPut, when set, runs once the next object is stored.
+	afterPut func()
 }
 
 var errUploadTestStorage = errors.New("object storage is away")
 
 func (o *uploadObjects) Put(ctx context.Context, key storage.ObjectKey, body []byte, contentType string) error {
 	o.mu.Lock()
-	hook, fail := o.beforePut, o.failPut
-	o.beforePut = nil
+	hook, after, fail := o.beforePut, o.afterPut, o.failPut
+	o.beforePut, o.afterPut = nil, nil
 	o.keys[key] = true
 	o.mu.Unlock()
 	if hook != nil {
@@ -185,6 +187,9 @@ func (o *uploadObjects) Put(ctx context.Context, key storage.ObjectKey, body []b
 	}
 	if err := o.ObjectStore.Put(ctx, key, body, contentType); err != nil {
 		return err
+	}
+	if after != nil {
+		after()
 	}
 	if fail {
 		// The object landed and the answer was lost: the case a client of any
@@ -618,6 +623,71 @@ func TestTranscriptUploadReplacesLikeOneRequest(t *testing.T) {
 	}
 }
 
+// TestTranscriptUploadCancelWinsOverARunningComplete cancels an update while its
+// publish is running, after the parts were read back. A cancel that answered 204
+// has to hold: the public transcript keeps its content and its readers.
+func TestTranscriptUploadCancelWinsOverARunningComplete(t *testing.T) {
+	w := newUploadWorld(t)
+	localID := uuid.NewString()
+	content := []byte(`[{"role":"user","content":"first version"}]`)
+	answer := publishEvidencePost(t, w.h, &AuthUser{ID: uuidFromPg(w.owner), Username: "upload-owner"}, publishEvidenceRequest(localID, content, ""), content)
+	created := w.receipt(answer.Code, answer.Body.Bytes(), http.StatusCreated)
+	execAsSystem(t, context.Background(), w.pool, `UPDATE transcripts SET visibility = 'public' WHERE id = $1`, string(created.TranscriptID))
+
+	u := w.start(localID, "changed my mind")
+	for number := 1; number <= u.parts(); number++ {
+		w.mustPut(u, number)
+	}
+	// The next object written is the publish's own, not a part.
+	w.objects.set(func(o *uploadObjects) {
+		o.beforePut = func() {
+			if status, answer := w.cancel(u); status != http.StatusNoContent {
+				t.Errorf("cancel = %d %s, want 204", status, answer)
+			}
+		}
+	})
+	if status, answer := w.complete(u); status != http.StatusNotFound {
+		t.Fatalf("complete = %d %s, want 404", status, answer)
+	}
+	if n := w.count(`SELECT count(*) FROM transcripts WHERE id = $1 AND visibility = 'public' AND content_hash = $2`, string(created.TranscriptID), string(created.ContentHash)); n != 1 {
+		t.Fatal("the cancelled publish changed the transcript")
+	}
+	if err := w.sweep(); err != nil {
+		t.Fatal(err)
+	}
+	w.assertGone(u)
+}
+
+// TestTranscriptUploadCompletesOnce completes one upload several times at once,
+// as a client does that lost an answer. One publishes and the others find no
+// upload.
+func TestTranscriptUploadCompletesOnce(t *testing.T) {
+	w := newUploadWorld(t)
+	u := w.start(uuid.NewString(), "completed at once")
+	for number := 1; number <= u.parts(); number++ {
+		w.mustPut(u, number)
+	}
+	statuses := make(chan int, 4)
+	var group sync.WaitGroup
+	for range cap(statuses) {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			status, _ := w.complete(u)
+			statuses <- status
+		}()
+	}
+	group.Wait()
+	close(statuses)
+	got := map[int]int{}
+	for status := range statuses {
+		got[status]++
+	}
+	if got[http.StatusCreated] != 1 || got[http.StatusNotFound] != cap(statuses)-1 {
+		t.Fatalf("answers = %v, want one 201 and the rest 404", got)
+	}
+}
+
 // TestTranscriptUploadRefusedByThePublishStaysOpen sends documents the publish
 // refuses, because their hash does not match. The refusal is the publish's own,
 // and sending the right parts again publishes the same upload.
@@ -694,7 +764,9 @@ func TestTranscriptUploadRemovals(t *testing.T) {
 }
 
 // TestTranscriptUploadPartStorageFailure loses the answer of an object write.
-// The part does not count, its object goes, and sending it again works.
+// The part does not count and sending it again works. Its row stays although the
+// object was deleted, because a write whose answer was lost can still land. The
+// sweep deletes both once that is over, while the upload is still open.
 func TestTranscriptUploadPartStorageFailure(t *testing.T) {
 	w := newUploadWorld(t)
 	u := w.start(uuid.NewString(), "storage failure")
@@ -702,12 +774,47 @@ func TestTranscriptUploadPartStorageFailure(t *testing.T) {
 	if status, answer := w.put(u, 1, u.part(1)); status != http.StatusServiceUnavailable {
 		t.Fatalf("part = %d %s, want 503", status, answer)
 	}
-	if keys := w.partKeys(u); len(keys) != 0 {
-		t.Fatalf("a failed part left rows %v", keys)
+	w.objects.set(func(o *uploadObjects) { o.failPut = false })
+	lost := w.partKeys(u)
+	if len(lost) != 1 || objectExists(t, context.Background(), w.objects.ObjectStore, lost[0]) {
+		t.Fatalf("a failed part left rows %v, want one row whose object is gone", lost)
+	}
+	if err := w.objects.ObjectStore.Put(context.Background(), storage.ObjectKey(lost[0]), []byte("landed late"), "application/octet-stream"); err != nil {
+		t.Fatal(err)
+	}
+	w.mustPut(u, 1)
+	w.exec(`UPDATE transcript_upload_parts SET created_at = now() - interval '1 hour' WHERE upload_id = $1`, u.id)
+	if err := w.sweep(); err != nil {
+		t.Fatal(err)
+	}
+	if keys := w.partKeys(u); len(keys) != 1 || keys[0] == lost[0] {
+		t.Fatalf("the sweep left rows %v, want only the part that arrived", keys)
 	}
 	w.assertNoStrayObjects()
-	w.objects.set(func(o *uploadObjects) { o.failPut = false })
 	w.publish(u, http.StatusCreated)
+}
+
+// TestTranscriptUploadPartOutlivesItsClient hangs up right after the object is
+// stored. The part still counts, so a client that hangs up on purpose cannot
+// leave objects its limits do not see.
+func TestTranscriptUploadPartOutlivesItsClient(t *testing.T) {
+	w := newUploadWorld(t)
+	u := w.start(uuid.NewString(), "hung up")
+	upload, err := w.h.queries.GetOpenTranscriptUpload(context.Background(), sqlc.GetOpenTranscriptUploadParams{ID: toPgUUID(uuid.MustParse(u.id)), OwnerID: w.owner, Lifetime: pgInterval(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		ctx, hangUp := context.WithCancel(context.Background())
+		w.objects.set(func(o *uploadObjects) { o.afterPut = hangUp })
+		if stored, err := w.h.storeTranscriptUploadPart(ctx, upload, 1, u.part(1)); err != nil || !stored {
+			t.Fatalf("stored = %t, %v, want the part to count", stored, err)
+		}
+	}
+	if keys := w.partKeys(u); len(keys) != 1 {
+		t.Fatalf("three copies of one part left rows %v, want one", keys)
+	}
+	w.assertNoStrayObjects()
 }
 
 // TestTranscriptUploadCancelledWhileAPartArrives cancels between a part's row

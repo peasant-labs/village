@@ -226,10 +226,11 @@ var errPublishTranscriptMissing = errors.New("publish has no transcript document
 // publishDocuments runs one publish over its two documents and answers the
 // request. Every way to send a publish ends here, so the way the bytes arrived
 // changes no check, no receipt and no refusal. readTranscript is called once,
-// after the metadata is accepted. published, when it is not nil, is called once
-// the transcript is stored and before the answer is written; a refused or
-// failed publish never calls it.
-func (h *Handler) publishDocuments(w http.ResponseWriter, r *http.Request, metadata []byte, readTranscript func() ([]byte, error), published func()) {
+// after the metadata is accepted. closeUpload, when it is not nil, ends the upload
+// the documents came from. It runs in the transaction that stores the
+// transcript, so an upload that ended meanwhile stops the publish: it answers
+// errUploadEnded, and the client gets a 404.
+func (h *Handler) publishDocuments(w http.ResponseWriter, r *http.Request, metadata []byte, readTranscript func() ([]byte, error), closeUpload func(context.Context, Querier) error) {
 	user := GetUser(r.Context())
 	if len(metadata) == 0 {
 		writeError(w, http.StatusBadRequest, "Missing metadata field")
@@ -535,6 +536,17 @@ func (h *Handler) publishDocuments(w http.ResponseWriter, r *http.Request, metad
 				if currentErr != nil {
 					return currentErr
 				}
+				if closeUpload != nil {
+					currentErr = h.inTxAsOnConn(r.Context(), conn, ownerPgID, func(q Querier) error { return closeUpload(r.Context(), q) })
+					if errors.Is(currentErr, errUploadEnded) {
+						writeError(w, http.StatusNotFound, uploadNotFoundMessage)
+						responseWritten = true
+						return nil
+					}
+					if currentErr != nil {
+						return currentErr
+					}
+				}
 				transcript = current
 				replayed = true
 				return nil
@@ -707,6 +719,11 @@ func (h *Handler) publishDocuments(w http.ResponseWriter, r *http.Request, metad
 				if lockErr != nil {
 					return lockErr
 				}
+				if closeUpload != nil {
+					if err := closeUpload(replaceCtx, q); err != nil {
+						return err
+					}
+				}
 				oldIdentity, lockErr := h.lockedPredecessor(r.Context(), predecessor, locked, identity)
 				if lockErr != nil {
 					return lockErr
@@ -855,6 +872,11 @@ func (h *Handler) publishDocuments(w http.ResponseWriter, r *http.Request, metad
 			// One txn, actor = the publisher; the migration-026 AFTER INSERT trigger
 			// appends the 'published' snapshot — there is no application audit writer.
 			persistence = h.inEncryptedTxAsOnConn(r.Context(), conn, ownerPgID, func(q Querier) error {
+				if closeUpload != nil {
+					if err := closeUpload(r.Context(), q); err != nil {
+						return err
+					}
+				}
 				newAssociations, associationErr := validatePublishedAssociationBindings(r.Context(), q, ownerPgID, pgtype.UUID{}, req.Git.Associations)
 				if associationErr != nil {
 					return associationErr
@@ -917,6 +939,11 @@ func (h *Handler) publishDocuments(w http.ResponseWriter, r *http.Request, metad
 				responseWritten = true
 				return nil
 			}
+			if errors.Is(err, errUploadEnded) {
+				writeError(w, http.StatusNotFound, uploadNotFoundMessage+republishAudienceNote(narrowedFrom, audienceLeftPrivate))
+				responseWritten = true
+				return nil
+			}
 			if writePublishRevisionRefusal(w, err, republishAudienceNote(narrowedFrom, audienceLeftPrivate)) {
 				responseWritten = true
 				return nil
@@ -962,9 +989,6 @@ func (h *Handler) publishDocuments(w http.ResponseWriter, r *http.Request, metad
 	}
 	if responseWritten {
 		return
-	}
-	if published != nil {
-		published()
 	}
 	if !replayed {
 		h.nudgeIntegrity()

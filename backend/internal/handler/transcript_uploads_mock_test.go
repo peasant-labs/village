@@ -66,3 +66,7 @@ func (m *mockQuerier) ListRemovableTranscriptUploadParts(ctx context.Context, ar
 func (m *mockQuerier) DeleteEmptyTranscriptUpload(ctx context.Context, id pgtype.UUID) error {
 	panic("DeleteEmptyTranscriptUpload: not stubbed")
 }
+
+func (m *mockQuerier) ListUnstoredTranscriptUploadParts(ctx context.Context, arg sqlc.ListUnstoredTranscriptUploadPartsParams) ([]sqlc.TranscriptUploadPart, error) {
+	panic("ListUnstoredTranscriptUploadParts: not stubbed")
+}

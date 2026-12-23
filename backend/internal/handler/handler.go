@@ -83,7 +83,7 @@ type Handler struct {
 	uploadSweeper *uploadSweeper
 	// uploadPublishes bounds the uploads being put back together at once; nil
 	// means no bound.
-	uploadPublishes chan struct{}
+	uploadPublishes *uploadPublishTurns
 
 	// contentCache is the process-local transcript content cache the positioned
 	// reads open generations through. Nil means no caching and no purging, so a
@@ -234,7 +234,7 @@ func NewWithTitlePipeline(cfg *config.Config, pool *pgxpool.Pool, blobs storage.
 	h.integrity = newIntegrityService(cfg)
 
 	h.uploadSweeper = newUploadSweeper()
-	h.uploadPublishes = make(chan struct{}, uploadPublishSlots)
+	h.uploadPublishes = newUploadPublishTurns()
 
 	return h
 }

@@ -203,6 +203,17 @@ func (e *objectLookupError) Unwrap() []error {
 	return []error{ErrObjectLookupUncertain, e.cause}
 }
 
+// objectMutationError reports a failed object write or delete. The provider's own
+// error names the endpoint, the bucket and the object key, so it stays out of the
+// text and is reachable only through Unwrap.
+type objectMutationError struct {
+	message string
+	cause   error
+}
+
+func (e *objectMutationError) Error() string { return e.message }
+func (e *objectMutationError) Unwrap() error { return e.cause }
+
 // UncommittedObjectCleanupError reports an uploaded generation that no
 // descriptor references and that could not be deleted after a later step of the
 // same write failed. The caller must emit reconciliation evidence for ObjectKey;

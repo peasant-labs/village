@@ -58,3 +58,5 @@ CREATE TABLE transcript_upload_parts (
 CREATE INDEX idx_transcript_upload_parts_upload ON transcript_upload_parts (upload_id);
 -- An upload has at most one stored copy of a part.
 CREATE UNIQUE INDEX idx_transcript_upload_parts_stored ON transcript_upload_parts (upload_id, number) WHERE stored;
+-- The sweep for copies that never counted. Few parts are in this state at once.
+CREATE INDEX idx_transcript_upload_parts_unstored ON transcript_upload_parts (object_key) WHERE NOT stored;

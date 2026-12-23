@@ -71,6 +71,14 @@ LIMIT @page_size;
 SELECT * FROM transcript_upload_parts
 WHERE upload_id = @upload_id AND (stored OR created_at <= now() - @write_hold::interval);
 
+-- name: ListUnstoredTranscriptUploadParts :many
+-- Copies of a part that never counted, of any upload: a write that failed, a
+-- crash, or a copy a newer one replaced. Pages by key.
+SELECT * FROM transcript_upload_parts
+WHERE NOT stored AND created_at <= now() - @write_hold::interval AND object_key > @after_key
+ORDER BY object_key
+LIMIT @page_size;
+
 -- name: DeleteEmptyTranscriptUpload :exec
 DELETE FROM transcript_uploads u
 WHERE u.id = @id AND NOT EXISTS (SELECT 1 FROM transcript_upload_parts p WHERE p.upload_id = u.id);

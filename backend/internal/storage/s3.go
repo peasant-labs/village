@@ -71,7 +71,7 @@ func (s *S3ObjectStore) Put(ctx context.Context, key ObjectKey, body []byte, con
 		ContentType: aws.String(contentType),
 	})
 	if err != nil {
-		return fmt.Errorf("object upload failed because the S3-compatible provider rejected the request in storage.S3ObjectStore.Put during ciphertext persistence; the object was not confirmed stored; verify endpoint, credentials, bucket, and connectivity, then retry: %w", err)
+		return &objectMutationError{message: "object upload failed because the S3-compatible provider rejected the request in storage.S3ObjectStore.Put during ciphertext persistence; the object was not confirmed stored; verify endpoint, credentials, bucket, and connectivity, then retry", cause: err}
 	}
 	return nil
 }
@@ -124,7 +124,7 @@ func (s *S3ObjectStore) Delete(ctx context.Context, key ObjectKey) error {
 		Key:    aws.String(string(key)),
 	})
 	if err != nil {
-		return fmt.Errorf("object deletion failed because the S3-compatible provider rejected the request in storage.S3ObjectStore.Delete during ciphertext cleanup; encrypted bytes may remain; verify provider access and retry cleanup: %w", err)
+		return &objectMutationError{message: "object deletion failed because the S3-compatible provider rejected the request in storage.S3ObjectStore.Delete during ciphertext cleanup; encrypted bytes may remain; verify provider access and retry cleanup", cause: err}
 	}
 	return nil
 }

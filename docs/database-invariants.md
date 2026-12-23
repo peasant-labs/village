@@ -468,9 +468,17 @@ boundary are documented in
   - The number of parts, a part's size and the expiry are not stored. The two
     document sizes, `part_bytes` and `created_at` give them.
 
+  - An upload ends in the transaction that stores its transcript. A cancel that
+    was answered therefore stops a publish that is still running, and one upload
+    publishes once.
+  - A part whose write failed keeps its row, because a write whose answer was lost
+    can still land. The sweep removes every copy that never counted after one
+    hour, also while its upload is open.
+
   The down migration refuses while a part exists, because it would forget the
-  part's object. The binary that serves uploads must be rolled back first. The
-  version leaves a gap after 058 for migrations that were in review when it was
+  part's object. Only the binary that serves uploads removes parts, so run the
+  down before that binary is rolled back: refuse new uploads, let the sweep
+  finish, run the down, then roll back. The version leaves a gap after 058 for migrations that were in review when it was
   written.
 
 ## 2. Licensing data model

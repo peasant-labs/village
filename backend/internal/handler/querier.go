@@ -47,6 +47,7 @@ type Querier interface {
 	ListStoredTranscriptUploadParts(ctx context.Context, uploadID pgtype.UUID) ([]sqlc.TranscriptUploadPart, error)
 	DeleteTranscriptUploadPart(ctx context.Context, objectKey string) error
 	ListEndedTranscriptUploads(ctx context.Context, arg sqlc.ListEndedTranscriptUploadsParams) ([]pgtype.UUID, error)
+	ListUnstoredTranscriptUploadParts(ctx context.Context, arg sqlc.ListUnstoredTranscriptUploadPartsParams) ([]sqlc.TranscriptUploadPart, error)
 	ListRemovableTranscriptUploadParts(ctx context.Context, arg sqlc.ListRemovableTranscriptUploadPartsParams) ([]sqlc.TranscriptUploadPart, error)
 	DeleteEmptyTranscriptUpload(ctx context.Context, id pgtype.UUID) error
 	UpdateUserDiscoverable(ctx context.Context, arg sqlc.UpdateUserDiscoverableParams) (sqlc.User, error)
