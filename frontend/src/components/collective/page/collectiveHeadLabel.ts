@@ -12,5 +12,5 @@ export const CollectiveHeadLabel = {
 /** The collective page's own test id. */
 export const CollectivePageTestId = {
   Page: closed("collective-page", "the collective page's mounted frame"),
-  RootChildCount: closed("collective-root-child-count", "a root and child session count, drawn as 4 | 8 and named in words"),
+  RootChildCount: closed("collective-root-child-count", "the count of root sessions and the sessions they started, drawn as 4 | 8 and named in words"),
 } as const;
