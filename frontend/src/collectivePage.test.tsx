@@ -161,16 +161,21 @@ describe("the collective page", () => {
     }
 
     // Stats contain only numbers; repository controls live with repositories.
-    const stats = openTab("stats");
-    const numbers = within(stats).getByLabelText(`${world.group.name} in numbers`);
-    const transcripts = world.totalTranscripts ?? world.transcripts.length;
-    expect(within(numbers).getAllByRole("listitem").map(textOf)).toEqual([
-      `${transcripts} ${transcripts === 1 ? "transcript" : "transcripts"}`,
-      "3 contributors",
-      "1h in sessions",
-      "400 turns",
-      "7 pull requests",
-    ]);
+    // Somebody who cannot read the transcripts is offered no stats.
+    if (pageCase.canRead) {
+      const stats = openTab("stats");
+      const numbers = within(stats).getByLabelText(`${world.group.name} in numbers`);
+      const transcripts = world.totalTranscripts ?? world.transcripts.length;
+      expect(within(numbers).getAllByRole("listitem").map(textOf)).toEqual([
+        `${transcripts} ${transcripts === 1 ? "transcript" : "transcripts"}`,
+        "3 contributors",
+        "1h in sessions",
+        "400 turns",
+        "7 pull requests",
+      ]);
+    } else {
+      expect(screen.queryByLabelText(`${world.group.name} in numbers`)).toBeNull();
+    }
     const repositories = openTab("repositories");
     await waitFor(() => expect(textOf(within(repositories).getByTestId("collective-org-line").querySelector(".on-orgline-text"))).toBe(expected.orgLine));
     expect(within(repositories).queryByRole("searchbox", { name: "search repos" }) !== null, "manage").toBe(expected.manage);
@@ -333,6 +338,7 @@ describe("the collective page's tabs", () => {
     expect(shown).toHaveLength(1);
     expect(shown[0]).toHaveAttribute("aria-labelledby", selected[0].id);
     expect(window.location.search).toBe(tabCase.expectSearch);
+    expect(screen.getAllByRole("tab").some((tab) => tab.id.endsWith("-tab-stats")), "only a reader is offered the stats").toBe(tabCase.canRead);
 
     const asksForQueue = requests.some((r) => r.path === `/collectives/${world.group.id}/pending`);
     expect(asksForQueue, "only a curated collective's owner reads the queue").toBe(

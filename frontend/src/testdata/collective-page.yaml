@@ -170,7 +170,7 @@ cases:
       actions: [more, leave]
       overflow:
         - { label: publish transcripts, route: "/collectives/{id}/contribute" }
-      tabs: [transcripts, members, repositories, stats]
+      tabs: [transcripts, members, repositories]
       transcriptRows: 0
       orgLine: acme
       manage: false
@@ -192,7 +192,7 @@ cases:
       yourRole: you are not a member
       actions: [join]
       overflow: []
-      tabs: [transcripts, members, repositories, stats]
+      tabs: [transcripts, members, repositories]
       transcriptRows: 0
       orgLine: acme
       manage: false
@@ -215,7 +215,7 @@ cases:
       yourRole: the owner invites members
       actions: []
       overflow: []
-      tabs: [transcripts, members, repositories, stats]
+      tabs: [transcripts, members, repositories]
       transcriptRows: 0
       orgLine: nothing linked
       manage: false
@@ -271,13 +271,14 @@ cases:
 # The collective page's tabs: which one an address opens, and where the arrow
 # keys take the selection. `keys` are pressed in order on the selected tab;
 # `expectSearch` is the address's query afterwards. `withPending` serves the
-# root `pending` list on the owner's queue.
+# root `pending` list on the owner's queue. `canRead` is the server's can_read.
 tabCases:
   - name: no-tab-in-the-address-opens-transcripts
     why: the transcripts tab is where a collective opens.
     role: member
     acceptance_mode: open
     withPending: false
+    canRead: true
     search: ""
     keys: []
     expectSelected: transcripts
@@ -288,6 +289,7 @@ tabCases:
     role: member
     acceptance_mode: open
     withPending: false
+    canRead: true
     search: "?tab=stats"
     keys: []
     expectSelected: stats
@@ -298,10 +300,37 @@ tabCases:
     role: member
     acceptance_mode: open
     withPending: false
+    canRead: true
     search: "?tab=pull-requests"
     keys: []
     expectSelected: transcripts
     expectSearch: "?tab=pull-requests"
+
+  - name: a-contributor-who-cannot-read-is-sent-from-stats-to-transcripts
+    why: >-
+      a contributor of a members-only collective cannot open its transcripts,
+      so no stats tab is offered and its address opens the first tab.
+    role: contributor
+    acceptance_mode: open
+    withPending: false
+    canRead: false
+    search: "?tab=stats"
+    keys: []
+    expectSelected: transcripts
+    expectSearch: "?tab=stats"
+
+  - name: a-stranger-who-cannot-read-is-sent-from-stats-to-transcripts
+    why: >-
+      somebody signed in who has not joined and cannot read the transcripts is
+      offered no stats tab either, whatever the address asks for.
+    role: ""
+    acceptance_mode: open
+    withPending: false
+    canRead: false
+    search: "?tab=stats"
+    keys: []
+    expectSelected: transcripts
+    expectSearch: "?tab=stats"
 
   - name: waiting-is-not-offered-to-a-member-of-a-curated-collective
     why: >-
@@ -310,6 +339,7 @@ tabCases:
     role: member
     acceptance_mode: curated
     withPending: false
+    canRead: true
     search: "?tab=waiting"
     keys: []
     expectSelected: transcripts
@@ -320,6 +350,7 @@ tabCases:
     role: owner
     acceptance_mode: curated
     withPending: true
+    canRead: true
     search: "?tab=waiting"
     keys: []
     expectSelected: waiting
@@ -332,6 +363,7 @@ tabCases:
     role: member
     acceptance_mode: open
     withPending: false
+    canRead: true
     search: ""
     keys: [ArrowRight, ArrowRight, ArrowRight]
     expectSelected: stats
@@ -342,6 +374,7 @@ tabCases:
     role: owner
     acceptance_mode: curated
     withPending: true
+    canRead: true
     search: ""
     keys: [ArrowLeft]
     expectSelected: stats
@@ -354,6 +387,7 @@ tabCases:
     role: owner
     acceptance_mode: curated
     withPending: true
+    canRead: true
     search: "?tab=members"
     keys: [End, Home]
     expectSelected: transcripts

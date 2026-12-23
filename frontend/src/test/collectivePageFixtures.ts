@@ -59,6 +59,8 @@ export interface TabCase {
   role: string;
   acceptance_mode: string;
   withPending: boolean;
+  /** The server's can_read for this viewer. */
+  canRead: boolean;
   search: string;
   keys: string[];
   expectSelected: string;
@@ -138,6 +140,8 @@ const REQUIRED_TAB_CASES = [
   "no-tab-in-the-address-opens-transcripts",
   "the-address-opens-the-stats-tab",
   "an-unknown-tab-falls-back-to-transcripts",
+  "a-contributor-who-cannot-read-is-sent-from-stats-to-transcripts",
+  "a-stranger-who-cannot-read-is-sent-from-stats-to-transcripts",
   "waiting-is-not-offered-to-a-member-of-a-curated-collective",
   "the-curated-owner-opens-waiting-from-the-address",
   "arrow-keys-move-between-tabs-and-keep-the-address",
@@ -238,7 +242,7 @@ export function loadCollectivePageFixtures(): CollectivePageFixtures {
   for (const c of tabCases) {
     assertExactKeys(
       c,
-      ["name", "why", "role", "acceptance_mode", "withPending", "search", "keys", "expectSelected", "expectSearch"],
+      ["name", "why", "role", "acceptance_mode", "withPending", "canRead", "search", "keys", "expectSelected", "expectSearch"],
       `tab case ${c.name}`,
     );
     if (!c.why?.trim()) fail(`tab case "${c.name}"`, "states no reason it exists");
@@ -348,9 +352,9 @@ export function loadCollectivePageFixtures(): CollectivePageFixtures {
     }),
     tabWorld: (c) => ({
       ...baseWorld(),
-      group: makeGroup({ id: collective.id, name: collective.name, description: collective.description, acceptance_mode: c.acceptance_mode } as never),
+      group: makeGroup({ id: collective.id, name: collective.name, description: collective.description, acceptance_mode: c.acceptance_mode, data_access: "members_only" } as never),
       role: c.role,
-      canRead: true,
+      canRead: c.canRead,
       pending: c.withPending ? pending.map((row) => ({ ...row })) : [],
     }),
     listWorld: () => ({ ...baseWorld(), visible, searchable }),

@@ -113,7 +113,7 @@ export default function GroupDetailPage({
   const [notice, setNotice] = useState<Notice | null>(null);
 
   // The open tab lives in the address, so a link can open one and a reload keeps it.
-  const offeredTabs = collectiveTabsFor({ role, acceptanceMode });
+  const offeredTabs = collectiveTabsFor({ role, acceptanceMode, canRead });
   const askedTab = searchParams.get(TAB_PARAM);
   const [chosenTab, setChosenTab] = useState<string | null>(askedTab);
   // A link that changes the tab while the page is open (the sidebar, say) wins.
