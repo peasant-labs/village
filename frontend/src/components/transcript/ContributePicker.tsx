@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/lib/ft-ui";
 import { useGroups } from "@/lib/queries/groups";
 import { useBulkShareTranscripts } from "@/lib/queries/transcripts";
+import type { HeldCollective } from "@/lib/transcriptAudience";
 import ConfirmContributeDialog from "@/components/transcript/ConfirmContributeDialog";
 import { PublicReadNotice, PublicReadTestId, readsPublicly } from "@/components/collective/publicReadNotice";
 
@@ -14,6 +15,8 @@ interface ContributePickerProps {
   transcriptId: string;
   transcriptTitle: string | null;
   transcriptVisibility: "private" | "public" | "shared";
+  /** The collectives that hold it already. */
+  held: HeldCollective[];
 }
 
 /**
@@ -29,6 +32,7 @@ export default function ContributePicker({
   transcriptId,
   transcriptTitle,
   transcriptVisibility,
+  held,
 }: ContributePickerProps) {
   // Asked for when the picker opens, which needs a session; the transcript page
   // has usually read the same list already.
@@ -168,6 +172,7 @@ export default function ContributePicker({
         onConfirm={runShare}
         transcripts={[{ id: transcriptId, title: transcriptTitle, privateNow: true }]}
         collective={selectedGroup ? { name: selectedGroup.name, dataAccess: selectedGroup.data_access, acceptanceMode: selectedGroup.acceptance_mode } : null}
+        alsoReopens={held.filter((c) => c.id !== selected)}
         isSubmitting={share.isPending}
       />
     </>

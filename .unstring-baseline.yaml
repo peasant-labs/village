@@ -263,7 +263,7 @@ rules:
     frontend/src/test/mountedCollectivePages.tsx: 2
     frontend/src/test/mountedCollectivesSurfaces.tsx: 3
     frontend/src/transcriptContextRoute.test.tsx: 5
-    frontend/src/transcriptHeaderActions.test.tsx: 31
+    frontend/src/transcriptHeaderActions.test.tsx: 30
     frontend/src/transcriptPullRequests.test.tsx: 2
   data-path-literal:
     frontend/scripts/journey/collectives-built.journey.mjs: 1
