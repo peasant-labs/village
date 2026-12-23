@@ -869,8 +869,15 @@ const listOwnerTranscriptsForMatching = `-- name: ListOwnerTranscriptsForMatchin
 SELECT t.id, t.git_remote, t.git_branch, t.session_start
 FROM transcripts t
 WHERE t.owner_id = $1
-  AND t.git_remote IS NOT NULL
-  AND t.git_remote <> ''
+  AND (
+    (t.git_remote IS NOT NULL AND t.git_remote <> '')
+    OR EXISTS (
+      SELECT 1 FROM transcript_commits tc
+      WHERE tc.transcript_id = t.id
+        AND tc.repository IS NOT NULL
+        AND tc.repository <> ''
+    )
+  )
 ORDER BY t.session_start ASC NULLS LAST, t.id ASC
 `
 
@@ -881,14 +888,16 @@ type ListOwnerTranscriptsForMatchingRow struct {
 	SessionStart pgtype.Timestamptz `db:"session_start" json:"session_start"`
 }
 
-// Every transcript one author owns that carries a stored remote: the candidate
-// pool for pull-request matching. Ordered by session start so the accepted set
-// is already in attachment order.
+// Every transcript one author owns that names a repository: a stored remote,
+// a recorded commit repository, or both: the candidate pool for pull-request
+// matching. A transcript with neither is not a candidate even when its project
+// path names a repository. Ordered by session start so the accepted set is
+// already in attachment order.
 //
-// Repository normalization stays in Go (reponame.Normalize) instead of being
-// restated as SQL. The rule that reads a repository name out of a remote is
-// shared with the publish path, and a second copy here would let the two
-// answers drift; this query returns the raw field and the matcher applies the
+// Repository normalization stays in Go (reponame.NormalizeRemote) instead of
+// being restated as SQL. The rule that reads a repository name out of a remote
+// is shared with the publish path, and a second copy here would let the two
+// answers drift; this query returns the raw fields and the matcher applies the
 // one rule.
 func (q *Queries) ListOwnerTranscriptsForMatching(ctx context.Context, ownerID pgtype.UUID) ([]ListOwnerTranscriptsForMatchingRow, error) {
 	rows, err := q.db.Query(ctx, listOwnerTranscriptsForMatching, ownerID)

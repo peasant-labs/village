@@ -7,13 +7,13 @@
 -- (transcript_id, sha): a repeated SHA refreshes the row in place.
 INSERT INTO transcript_commits (
     transcript_id, commit_order, sha, message,
-    author_name, author_email, additions, deletions,
+    author_name, author_email, repository, additions, deletions,
     authored_at, committed_at
 )
 SELECT
     @transcript_id::uuid,
     r.commit_order, r.sha, r.message,
-    r.author_name, r.author_email, r.additions, r.deletions,
+    r.author_name, r.author_email, r.repository, r.additions, r.deletions,
     r.authored_at, r.committed_at
 FROM jsonb_to_recordset(@commits::jsonb) AS r(
     commit_order int,
@@ -21,6 +21,7 @@ FROM jsonb_to_recordset(@commits::jsonb) AS r(
     message text,
     author_name text,
     author_email text,
+    repository text,
     additions int,
     deletions int,
     authored_at timestamptz,
@@ -31,6 +32,7 @@ ON CONFLICT (transcript_id, sha) DO UPDATE SET
     message      = EXCLUDED.message,
     author_name  = EXCLUDED.author_name,
     author_email = EXCLUDED.author_email,
+    repository   = EXCLUDED.repository,
     additions    = EXCLUDED.additions,
     deletions    = EXCLUDED.deletions,
     authored_at  = EXCLUDED.authored_at,

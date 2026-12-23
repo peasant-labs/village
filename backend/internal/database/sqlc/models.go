@@ -325,6 +325,7 @@ type TranscriptCommit struct {
 	AuthoredAt   pgtype.Timestamptz `db:"authored_at" json:"authored_at"`
 	CommittedAt  pgtype.Timestamptz `db:"committed_at" json:"committed_at"`
 	CreatedAt    pgtype.Timestamptz `db:"created_at" json:"created_at"`
+	Repository   pgtype.Text        `db:"repository" json:"repository"`
 }
 
 type TranscriptContentRepair struct {

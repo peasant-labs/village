@@ -1,10 +1,11 @@
 # Rows for the candidate query that decides whose transcripts may be matched.
 #
 # The query is the pool's only boundary: it must return the requested owner's
-# transcripts and nothing else, and it must drop rows with no stored remote,
-# because the matcher compares a remote and a project path is not a remote.
-# Order is session start ascending with unknown last, so the accepted set is
-# already in attachment order.
+# transcripts and nothing else, and it must drop rows with neither a stored
+# remote nor a recorded commit repository, because the matcher compares those
+# repository facts and a project path is not a repository. Order is session
+# start ascending with unknown last, so the accepted set is already in
+# attachment order.
 owners:
   - key: a
     github_id: 927101
@@ -41,6 +42,20 @@ rows:
     owner: a
     local_id: a-null
     session_start: 2026-01-16T00:00:00Z
+  - name: a-commit-repository-only
+    owner: a
+    local_id: a-commit-repo
+    session_start: 2026-02-15T00:00:00Z
+    commits:
+      - sha: repoarm01
+        repository: "git@github.com:peasant-labs/village.git"
+  - name: a-empty-commit-repository
+    owner: a
+    local_id: a-empty-commit
+    session_start: 2026-02-20T00:00:00Z
+    commits:
+      - sha: repoarm02
+        repository: ""
   - name: a-no-session-start
     owner: a
     local_id: a-no-start
@@ -55,10 +70,11 @@ rows:
 
 expect:
   a:
-    order: ["a-oldest", "a-middle", "a-newest", "a-no-start"]
+    order: ["a-oldest", "a-middle", "a-commit-repo", "a-newest", "a-no-start"]
     branches:
       a-oldest: ""
       a-middle: "feat/other"
+      a-commit-repo: ""
       a-newest: "feat/picker"
       a-no-start: "feat/picker"
   b:

@@ -515,13 +515,19 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 				return fmt.Errorf("republish descriptor load failed before candidate write: %w", currentErr)
 			}
 			if authoritative && current.AcceptedRequestOperationFingerprint.Valid && current.AcceptedRequestOperationFingerprint.String == fingerprint.String() {
-				appliedAssociations, currentErr = readPublishedAssociations(r.Context(), lockedQueries, transcriptID)
-				if currentErr != nil {
-					return currentErr
+				repositoriesMatch, err := authoritativeCommitRepositoriesMatch(r.Context(), lockedQueries, transcriptID, req.Git.Commits)
+				if err != nil {
+					return err
 				}
-				transcript = current
-				replayed = true
-				return nil
+				if repositoriesMatch {
+					appliedAssociations, currentErr = readPublishedAssociations(r.Context(), lockedQueries, transcriptID)
+					if currentErr != nil {
+						return currentErr
+					}
+					transcript = current
+					replayed = true
+					return nil
+				}
 			}
 			predecessor, currentErr = h.classifyPredecessor(r.Context(), lockedQueries, current, candidateIdentity)
 			if currentErr != nil {
@@ -924,16 +930,29 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 	// narrows nothing and would never repost them, and a refresh that ran while
 	// it was briefly private has already dropped it from the digest.
 	//
-	// Schedule both operations together on return: completion runs first, and
-	// the narrowing refresh sees the state completion left behind.
-	var completionRepo string
+	// Schedule both operations together on return: each completion sweep runs
+	// independently, and the narrowing refresh rides on the first sweep so it
+	// sees the state that sweep's completion left behind.
+	var completionRepos []string
 	defer func() {
-		if completionRepo != "" || narrowedFrom != "" {
-			repo := completionRepo
-			if repo == "" {
-				repo = narrowedRepo
+		if len(completionRepos) == 0 && narrowedFrom == "" {
+			return
+		}
+		if len(completionRepos) == 0 {
+			h.startPublishAttachmentWork(r.Context(), ownerPgID, narrowedRepo, false, narrowedID, true)
+			return
+		}
+		// Every repository the transcript names gets its own coalesced sweep:
+		// the stored remote, and each recorded commit's repository, so a
+		// polyrepo host session completes attachments for the repositories it
+		// actually changed. The narrowing refresh rides on the first sweep.
+		for i, repo := range completionRepos {
+			refresh := narrowedFrom != "" && i == 0
+			refreshID := pgtype.UUID{}
+			if refresh {
+				refreshID = narrowedID
 			}
-			h.startPublishAttachmentWork(r.Context(), ownerPgID, repo, completionRepo != "", narrowedID, narrowedFrom != "")
+			h.startPublishAttachmentWork(r.Context(), ownerPgID, repo, true, refreshID, refresh)
 		}
 	}()
 	if err != nil {
@@ -952,10 +971,11 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The transcript is stored, so it can complete a waiting request or refresh
-	// an attachment for the same repository without a second click. A failure
-	// here must not fail the publish: the transcript is already durable, and the
-	// next push or a Refresh retries the attachment work.
-	completionRepo = reponame.NormalizeRemote(transcript.GitRemote.String)
+	// an attachment for any repository it names -- its stored remote and the
+	// repository recorded on each of its commits -- without a second click. A
+	// failure here must not fail the publish: the transcript is already durable,
+	// and the next push or a Refresh retries the attachment work.
+	completionRepos = publishCompletionRepositories(transcript.GitRemote.String, req.Git.Commits)
 	// Note: Tags are not part of schema.PublishRequest in the new wire format
 	// Tags linking is deferred to a future enhancement
 
@@ -1054,6 +1074,47 @@ func republishAudienceNote(narrowedFrom string, leftPrivate bool) string {
 	}
 	return "; the transcript was made private before its content was replaced and may not have been returned to " +
 		narrowedFrom + " visibility, so it may now be private: " + remedy
+}
+
+// authoritativeCommitRepositoriesMatch reports whether the commits stored for
+// a transcript carry exactly the repository each commit of an authoritative
+// publish request names. The accepted-operation fingerprint in the pinned
+// schema module frames a commit's hash, message, author and dates but not
+// CommitInfo.Repository, so a republish that changes only a commit's
+// repository has the same fingerprint as the accepted operation. Village must
+// not skip that write as a replay: it verifies the stored repositories first
+// and lets a mismatch fall through to persist the changed set.
+func authoritativeCommitRepositoriesMatch(ctx context.Context, q Querier, transcriptID pgtype.UUID, commits []schema.CommitInfo) (bool, error) {
+	stored, err := q.ListTranscriptCommits(ctx, transcriptID)
+	if err != nil {
+		return false, fmt.Errorf("read stored commit repositories before authoritative replay: %w", err)
+	}
+	expected := dedupeCommitsBySHA(schemaToCommitRecords(commits))
+	if len(stored) != len(expected) {
+		return false, nil
+	}
+	type repositoryFact struct {
+		present bool
+		value   string
+	}
+	storedBySHA := make(map[string]repositoryFact, len(stored))
+	for _, row := range stored {
+		storedBySHA[row.Sha] = repositoryFact{present: row.Repository.Valid, value: row.Repository.String}
+	}
+	for _, record := range expected {
+		storedFact, ok := storedBySHA[record.Sha]
+		if !ok {
+			return false, nil
+		}
+		want := repositoryFact{}
+		if record.Repository != nil {
+			want = repositoryFact{present: true, value: *record.Repository}
+		}
+		if storedFact != want {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 func finalizeAuthoritativePublish(ctx context.Context, q Querier, transcriptID pgtype.UUID, contentHash schema.TranscriptContentHash, fingerprint schema.PublishRequestFingerprint, commits []schema.CommitInfo, associations *[]schema.PublishedAssociation) error {
@@ -2910,6 +2971,7 @@ type commitJSONRecord struct {
 	Message     *string    `json:"message"`
 	AuthorName  *string    `json:"author_name"`
 	AuthorEmail *string    `json:"author_email"`
+	Repository  *string    `json:"repository"`
 	Additions   *int32     `json:"additions"`
 	Deletions   *int32     `json:"deletions"`
 	AuthoredAt  *time.Time `json:"authored_at"`

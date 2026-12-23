@@ -1,0 +1,15 @@
+# Migration 059: the repository each recorded commit belongs to. The column is
+# nullable with no default and no backfill: an absent payload value stays NULL,
+# meaning the commit belongs to the transcript's own git_remote.
+required_up:
+  - ALTER TABLE transcript_commits
+  - ADD COLUMN repository TEXT
+required_down:
+  - ALTER TABLE transcript_commits
+  - DROP COLUMN repository
+forbidden_up:
+  - NOT NULL
+  - DEFAULT
+  - UPDATE transcript_commits
+  - DELETE FROM transcript_commits
+  - CREATE INDEX

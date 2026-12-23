@@ -30,9 +30,15 @@ var requiredMatchCaseNames = []string{
 	"accepted-transcripts-order-by-session-start",
 	"ambiguous-abbreviated-sha-names-no-commit",
 	"branch-only-evidence-stays-unresolved",
+	"commit-repository-comparison-is-case-insensitive",
+	"commit-repository-matches-when-transcript-remote-differs",
+	"commit-repository-not-matching-transcript-remote-excluded",
+	"commit-repository-unresolved-still-reported",
+	"fork-pull-request-matches-commit-repository-of-head-repo",
 	"fork-pull-request-matches-its-head-repository",
 	"historical-commit-on-another-ref-is-not-coverage",
 	"incomplete-commit-set-resolves-only-exact-full-sha",
+	"no-commit-transcript-with-unrelated-remote-is-excluded",
 	"no-recorded-commits-branch-match-unresolved",
 	"one-commit-recorded-twice-is-one-anchor",
 	"one-unresolved-commit-does-not-hold-back-an-accepted-anchor",
@@ -82,6 +88,7 @@ var requiredCommandCaseNames = []string{
 
 type commitFixture struct {
 	SHA          string    `yaml:"sha"`
+	Repository   string    `yaml:"repository"`
 	AuthoredAt   time.Time `yaml:"authored_at"`
 	Additions    *int      `yaml:"additions"`
 	Deletions    *int      `yaml:"deletions"`
@@ -301,6 +308,7 @@ func toTranscripts(fixtures []candidateFixture) []Transcript {
 		for _, c := range f.Commits {
 			candidate.Commits = append(candidate.Commits, RecordedCommit{
 				SHA:          c.SHA,
+				Repository:   c.Repository,
 				AuthoredAt:   c.AuthoredAt,
 				Additions:    c.Additions,
 				Deletions:    c.Deletions,

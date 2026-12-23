@@ -139,10 +139,11 @@ func schemaToTranscriptParams(req schema.PublishRequest, blobKey string, blobSiz
 // schemaToCommitRecords converts the publish payload's gitContext.commits[] into
 // the per-commit records consumed by the batched InsertTranscriptCommits upsert
 // (jsonb_to_recordset). The payload (schema.CommitInfo) carries a SHA, message,
-// author name/email, and author/commit timestamps — but no additions/deletions
-// counts, so those stay null. Empty strings and unset (negative) times map to
-// JSON null (a SQL NULL column). Commits with an empty SHA are skipped (SHA is
-// the dedup key); commit_order is the commit's index in the original payload.
+// author name/email, repository, and author/commit timestamps — but no
+// additions/deletions counts, so those stay null. Empty strings and unset
+// (negative) times map to JSON null (a SQL NULL column). Commits with an empty
+// SHA are skipped (SHA is the dedup key); commit_order is the commit's index in
+// the original payload.
 func schemaToCommitRecords(commits []schema.CommitInfo) []commitJSONRecord {
 	if len(commits) == 0 {
 		return nil
@@ -158,6 +159,7 @@ func schemaToCommitRecords(commits []schema.CommitInfo) []commitJSONRecord {
 			Message:     optionalString(c.Message),
 			AuthorName:  optionalString(c.AuthorName),
 			AuthorEmail: optionalString(c.AuthorEmail),
+			Repository:  optionalString(c.Repository),
 			Additions:   nil, // payload carries no line counts
 			Deletions:   nil,
 			AuthoredAt:  optionalMillis(c.AuthorTime),

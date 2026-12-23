@@ -448,6 +448,19 @@ boundary are documented in
   grant function, the trigger and the column; the binary that reads them must
   be rolled back first, and a later up migration starts every attempt at false
   again.
+- **059 records the repository each commit belongs to.**
+  `transcript_commits.repository` is a nullable `TEXT` column read from the
+  publish payload's `gitContext.commits[].repository`. NULL means the payload
+  named no repository, so the commit belongs to the transcript's own
+  `git_remote`; there is no backfill and no default. It adds no index: the
+  candidate and commit reads already constrain `transcript_id` through the
+  existing index, and the pull-request matcher normalizes the value in Go with
+  `reponame.NormalizeRemote` rather than restating the rule in SQL. Adding the
+  nullable column takes a brief `ACCESS EXCLUSIVE` lock on `transcript_commits`
+  without a rewrite. Generated commit queries list their columns explicitly, so
+  older binaries ignore the added nullable column; the down migration drops
+  the column that the new binary's generated queries read, so the new binary
+  must be rolled back before the down migration runs.
 
 ## 2. Licensing data model
 

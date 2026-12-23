@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/peasant-labs/schema"
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
+	"github.com/peasant-labs/village/backend/internal/matcher"
 )
 
 type blockingAttachmentQueries struct {
@@ -109,5 +110,67 @@ func TestPublishAnswersBeforeAttachmentWork(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("attachment work did not finish")
+	}
+}
+
+// TestPublishCompletionRepositories pins the repository set a publish sweeps:
+// the transcript remote first, then each persisted commit's repository,
+// normalized and deduplicated case-insensitively, skipping commits with no SHA
+// (which are never persisted) and commits that name no repository.
+func TestPublishCompletionRepositories(t *testing.T) {
+	got := publishCompletionRepositories("git@github.com:peasant-labs/polyrepo.git", []schema.CommitInfo{
+		{Hash: "a", Repository: "peasant-labs/peasant"},
+		{Hash: "b", Repository: "git@github.com:peasant-labs/polyrepo.git"},
+		{Hash: "c", Repository: "https://github.com/peasant-labs/schema.git"},
+		{Hash: "d", Repository: "git@github.com:someone-else/SCHEMA.git"},
+		{Hash: "", Repository: "git@github.com:peasant-labs/ghost.git"},
+		{Hash: "e", Repository: ""},
+	})
+	want := []string{"polyrepo", "peasant", "schema"}
+	if len(got) != len(want) {
+		t.Fatalf("publishCompletionRepositories = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("publishCompletionRepositories = %v, want %v", got, want)
+		}
+	}
+}
+
+// TestPublishCompletionRepositoriesAgreeWithMatcherAdmission pins that the
+// repositories a publish sweeps are the ones the matcher admits the transcript
+// for, and a repository outside that set admits nothing.
+func TestPublishCompletionRepositoriesAgreeWithMatcherAdmission(t *testing.T) {
+	remote := "git@github.com:peasant-labs/polyrepo.git"
+	commits := []schema.CommitInfo{{Hash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", Repository: "git@github.com:peasant-labs/peasant.git"}}
+	repos := publishCompletionRepositories(remote, commits)
+	transcript := matcher.Transcript{
+		ID:        "t-polyrepo",
+		GitRemote: remote,
+		Commits:   []matcher.RecordedCommit{{SHA: commits[0].Hash, Repository: commits[0].Repository}},
+	}
+	pullRequestFor := func(repo string) matcher.PullRequest {
+		return matcher.PullRequest{
+			BaseRepo:          repo,
+			CommitSetComplete: true,
+			Commits:           []matcher.PullCommit{{SHA: commits[0].Hash}},
+		}
+	}
+	for _, repo := range repos {
+		result := matcher.Match(pullRequestFor(repo), []matcher.Transcript{transcript})
+		if len(result.Accepted) != 1 || len(result.Unresolved) != 0 {
+			t.Fatalf("swept repository %q must admit the transcript in the matcher, got %+v", repo, result)
+		}
+	}
+	for _, repo := range []string{"schema", "unrelated"} {
+		for _, swept := range repos {
+			if swept == repo {
+				t.Fatalf("unexpected swept repository %q in %v", repo, repos)
+			}
+		}
+		result := matcher.Match(pullRequestFor(repo), []matcher.Transcript{transcript})
+		if len(result.Accepted) != 0 || len(result.Unresolved) != 0 {
+			t.Fatalf("repository %q outside the swept set must not admit the transcript, got %+v", repo, result)
+		}
 	}
 }
