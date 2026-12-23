@@ -324,7 +324,7 @@ export default function GroupReviewPage({
                     filters={filters}
                     onFiltersChange={setFilters}
                     harnessCounts={counts}
-                    countNoun="contribution"
+                    countNoun="transcript"
                     emptyLabel="no waiting transcripts match this filter."
                     sessionFacts={(session) => {
                       const row = rowByID.get(session.id)!;
