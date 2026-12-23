@@ -18,8 +18,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/peasant-labs/schema"
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 	gh "github.com/peasant-labs/village/backend/internal/github"
 )
@@ -137,7 +139,7 @@ func memberStub(role string) func(ctx context.Context, arg sqlc.GetGroupMemberPa
 // notAMember returns a stub that reports the caller is not in the group.
 func notAMember() func(ctx context.Context, arg sqlc.GetGroupMemberParams) (sqlc.GroupMember, error) {
 	return func(ctx context.Context, arg sqlc.GetGroupMemberParams) (sqlc.GroupMember, error) {
-		return sqlc.GroupMember{}, errors.New("no rows")
+		return sqlc.GroupMember{}, pgx.ErrNoRows
 	}
 }
 
@@ -446,6 +448,7 @@ func TestUnlinkRepository_NonOwnerRejected(t *testing.T) {
 func TestListRepositories_MemberSees(t *testing.T) {
 	mq := &mockQuerier{
 		getGroupMember: memberStub("member"),
+		getGroupByID:   groupWithReadSetting(schema.VillageCollectiveDataAccessMembersOnly),
 		listCollectiveRepositories: func(ctx context.Context, groupID pgtype.UUID) ([]sqlc.CollectiveRepository, error) {
 			return []sqlc.CollectiveRepository{
 				{Owner: "acme", Name: "repo", InstallationID: 42},
@@ -502,6 +505,7 @@ func TestListCommits_CacheFirstNoRefresh(t *testing.T) {
 
 	mq := &mockQuerier{
 		getGroupMember:           memberStub("member"),
+		getGroupByID:             groupWithReadSetting(schema.VillageCollectiveDataAccessMembersOnly),
 		getGitHubAppInstallation: acmeInstallation(),
 		getUserByID:              githubLogin("acme-member"),
 		listUserAllOrgs:          callerOrgs("acme"),
@@ -649,6 +653,7 @@ func TestListCommits_RefreshNonOwnerRejected(t *testing.T) {
 func TestListCommits_RepoNotLinked404(t *testing.T) {
 	mq := &mockQuerier{
 		getGroupMember: memberStub("member"),
+		getGroupByID:   groupWithReadSetting(schema.VillageCollectiveDataAccessMembersOnly),
 		getCollectiveRepository: func(ctx context.Context, arg sqlc.GetCollectiveRepositoryParams) (sqlc.CollectiveRepository, error) {
 			return sqlc.CollectiveRepository{}, errors.New("no rows")
 		},
@@ -680,6 +685,7 @@ func acmeInstallation() func(context.Context, int64) (sqlc.GithubAppInstallation
 func TestListRepositories_HidesAnotherAccountsRepositories(t *testing.T) {
 	mq := &mockQuerier{
 		getGroupMember: memberStub("member"),
+		getGroupByID:   groupWithReadSetting(schema.VillageCollectiveDataAccessMembersOnly),
 		listCollectiveRepositories: func(context.Context, pgtype.UUID) ([]sqlc.CollectiveRepository, error) {
 			return []sqlc.CollectiveRepository{
 				{Owner: "acme", Name: "repo", InstallationID: 42},
@@ -713,6 +719,7 @@ func TestListRepositories_HidesAnotherAccountsRepositories(t *testing.T) {
 func TestListRepositoryCommits_RefusesAnotherAccountsRepository(t *testing.T) {
 	mq := &mockQuerier{
 		getGroupMember: memberStub("member"),
+		getGroupByID:   groupWithReadSetting(schema.VillageCollectiveDataAccessMembersOnly),
 		getCollectiveRepository: func(context.Context, sqlc.GetCollectiveRepositoryParams) (sqlc.CollectiveRepository, error) {
 			return sqlc.CollectiveRepository{Owner: "acme", Name: "repo", InstallationID: 42}, nil
 		},
@@ -734,6 +741,7 @@ func TestListRepositoryCommits_RefusesAnotherAccountsRepository(t *testing.T) {
 func TestListRepositories_KeepsOnlyTheAccountsTheViewerControls(t *testing.T) {
 	mq := &mockQuerier{
 		getGroupMember: memberStub("member"),
+		getGroupByID:   groupWithReadSetting(schema.VillageCollectiveDataAccessMembersOnly),
 		listCollectiveRepositories: func(context.Context, pgtype.UUID) ([]sqlc.CollectiveRepository, error) {
 			return []sqlc.CollectiveRepository{
 				{Owner: "acme", Name: "repo", InstallationID: 42},
@@ -777,6 +785,7 @@ func TestListRepositories_KeepsOnlyTheAccountsTheViewerControls(t *testing.T) {
 func TestListRepositories_DoesNotTrustAReusedLogin(t *testing.T) {
 	mq := &mockQuerier{
 		getGroupMember: memberStub("member"),
+		getGroupByID:   groupWithReadSetting(schema.VillageCollectiveDataAccessMembersOnly),
 		listCollectiveRepositories: func(context.Context, pgtype.UUID) ([]sqlc.CollectiveRepository, error) {
 			return []sqlc.CollectiveRepository{{Owner: "acme", Name: "repo", InstallationID: 42}}, nil
 		},
@@ -808,6 +817,7 @@ func TestListRepositories_DoesNotTrustAReusedLogin(t *testing.T) {
 func TestListRepositories_DeniesALinkItCannotResolve(t *testing.T) {
 	mq := &mockQuerier{
 		getGroupMember: memberStub("member"),
+		getGroupByID:   groupWithReadSetting(schema.VillageCollectiveDataAccessMembersOnly),
 		listCollectiveRepositories: func(context.Context, pgtype.UUID) ([]sqlc.CollectiveRepository, error) {
 			return []sqlc.CollectiveRepository{
 				{Owner: "acme", Name: "repo", InstallationID: 42},
@@ -847,6 +857,7 @@ func TestListRepositories_DeniesALinkItCannotResolve(t *testing.T) {
 func TestListRepositories_AdmitsAMemberOfTheInstallationsOrganisation(t *testing.T) {
 	mq := &mockQuerier{
 		getGroupMember: memberStub("member"),
+		getGroupByID:   groupWithReadSetting(schema.VillageCollectiveDataAccessMembersOnly),
 		listCollectiveRepositories: func(context.Context, pgtype.UUID) ([]sqlc.CollectiveRepository, error) {
 			return []sqlc.CollectiveRepository{{Owner: "acme", Name: "repo", InstallationID: 42}}, nil
 		},
@@ -878,6 +889,7 @@ func TestListRepositories_AdmitsAMemberOfTheInstallationsOrganisation(t *testing
 func TestListRepositories_ReportsAnUnreadableIdentity(t *testing.T) {
 	mq := &mockQuerier{
 		getGroupMember: memberStub("member"),
+		getGroupByID:   groupWithReadSetting(schema.VillageCollectiveDataAccessMembersOnly),
 		listCollectiveRepositories: func(context.Context, pgtype.UUID) ([]sqlc.CollectiveRepository, error) {
 			return []sqlc.CollectiveRepository{{Owner: "acme", Name: "repo", InstallationID: 42}}, nil
 		},
@@ -900,6 +912,7 @@ func TestListRepositories_ReportsAnUnreadableIdentity(t *testing.T) {
 func TestListRepositories_RefusesANonGitHubCaller(t *testing.T) {
 	mq := &mockQuerier{
 		getGroupMember: memberStub("member"),
+		getGroupByID:   groupWithReadSetting(schema.VillageCollectiveDataAccessMembersOnly),
 		listCollectiveRepositories: func(context.Context, pgtype.UUID) ([]sqlc.CollectiveRepository, error) {
 			return []sqlc.CollectiveRepository{{Owner: "acme", Name: "repo", InstallationID: 42}}, nil
 		},

@@ -69,15 +69,16 @@ SELECT
   COALESCE(SUM(COALESCE(t.tokens_in, 0) + COALESCE(t.tokens_out, 0)), 0)::bigint AS total_tokens
 FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
+JOIN groups g ON g.id = ts.group_id
 WHERE ts.group_id = $1 AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
-  AND (NOT $2::boolean OR t.visibility = 'public'
-       OR share_opens_to_every_reader(t.id, ts.group_id))
+  AND (NOT $2::boolean
+       OR collective_allows_read_transcript(g.data_access, NULL, t.visibility, t.id, g.id))
 `
 
 type GetGroupTranscriptStatsParams struct {
-	GroupID         pgtype.UUID `db:"group_id" json:"group_id"`
-	PublicGrantOnly bool        `db:"public_grant_only" json:"public_grant_only"`
+	GroupID                       pgtype.UUID `db:"group_id" json:"group_id"`
+	OnlyThroughCollectiveIsPublic bool        `db:"only_through_collective_is_public" json:"only_through_collective_is_public"`
 }
 
 type GetGroupTranscriptStatsRow struct {
@@ -92,7 +93,7 @@ type GetGroupTranscriptStatsRow struct {
 // the stored turn_count), as GetOwnerTranscriptTotals sums them. The column is
 // never negative, so a negative stored turn_count counts as zero.
 func (q *Queries) GetGroupTranscriptStats(ctx context.Context, arg GetGroupTranscriptStatsParams) (GetGroupTranscriptStatsRow, error) {
-	row := q.db.QueryRow(ctx, getGroupTranscriptStats, arg.GroupID, arg.PublicGrantOnly)
+	row := q.db.QueryRow(ctx, getGroupTranscriptStats, arg.GroupID, arg.OnlyThroughCollectiveIsPublic)
 	var i GetGroupTranscriptStatsRow
 	err := row.Scan(
 		&i.TotalTranscripts,
@@ -142,11 +143,12 @@ const listGroupContributors = `-- name: ListGroupContributors :many
 SELECT u.id, u.github_username, u.avatar_url, COUNT(*)::int AS transcript_count
 FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
+JOIN groups g ON g.id = ts.group_id
 JOIN users u ON t.owner_id = u.id
 WHERE ts.group_id = $1 AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
-  AND (NOT $2::boolean OR t.visibility = 'public'
-       OR share_opens_to_every_reader(t.id, ts.group_id))
+  AND (NOT $2::boolean
+       OR collective_allows_read_transcript(g.data_access, NULL, t.visibility, t.id, g.id))
   -- Listed to the collective's owners and to the person themselves when not
   -- discoverable; a person always sees their own row.
   AND (u.is_discoverable = TRUE OR $3::boolean OR u.id = $4::uuid)
@@ -155,10 +157,10 @@ ORDER BY transcript_count DESC
 `
 
 type ListGroupContributorsParams struct {
-	GroupID         pgtype.UUID `db:"group_id" json:"group_id"`
-	PublicGrantOnly bool        `db:"public_grant_only" json:"public_grant_only"`
-	ViewerIsOwner   bool        `db:"viewer_is_owner" json:"viewer_is_owner"`
-	ViewerID        pgtype.UUID `db:"viewer_id" json:"viewer_id"`
+	GroupID                       pgtype.UUID `db:"group_id" json:"group_id"`
+	OnlyThroughCollectiveIsPublic bool        `db:"only_through_collective_is_public" json:"only_through_collective_is_public"`
+	ViewerIsOwner                 bool        `db:"viewer_is_owner" json:"viewer_is_owner"`
+	ViewerID                      pgtype.UUID `db:"viewer_id" json:"viewer_id"`
 }
 
 type ListGroupContributorsRow struct {
@@ -171,7 +173,7 @@ type ListGroupContributorsRow struct {
 func (q *Queries) ListGroupContributors(ctx context.Context, arg ListGroupContributorsParams) ([]ListGroupContributorsRow, error) {
 	rows, err := q.db.Query(ctx, listGroupContributors,
 		arg.GroupID,
-		arg.PublicGrantOnly,
+		arg.OnlyThroughCollectiveIsPublic,
 		arg.ViewerIsOwner,
 		arg.ViewerID,
 	)
@@ -202,17 +204,18 @@ const listGroupModelBreakdown = `-- name: ListGroupModelBreakdown :many
 SELECT t.model_provider, COUNT(*)::int AS transcript_count
 FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
+JOIN groups g ON g.id = ts.group_id
 WHERE ts.group_id = $1 AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
-  AND (NOT $2::boolean OR t.visibility = 'public'
-       OR share_opens_to_every_reader(t.id, ts.group_id))
+  AND (NOT $2::boolean
+       OR collective_allows_read_transcript(g.data_access, NULL, t.visibility, t.id, g.id))
 GROUP BY t.model_provider
 ORDER BY transcript_count DESC
 `
 
 type ListGroupModelBreakdownParams struct {
-	GroupID         pgtype.UUID `db:"group_id" json:"group_id"`
-	PublicGrantOnly bool        `db:"public_grant_only" json:"public_grant_only"`
+	GroupID                       pgtype.UUID `db:"group_id" json:"group_id"`
+	OnlyThroughCollectiveIsPublic bool        `db:"only_through_collective_is_public" json:"only_through_collective_is_public"`
 }
 
 type ListGroupModelBreakdownRow struct {
@@ -221,7 +224,7 @@ type ListGroupModelBreakdownRow struct {
 }
 
 func (q *Queries) ListGroupModelBreakdown(ctx context.Context, arg ListGroupModelBreakdownParams) ([]ListGroupModelBreakdownRow, error) {
-	rows, err := q.db.Query(ctx, listGroupModelBreakdown, arg.GroupID, arg.PublicGrantOnly)
+	rows, err := q.db.Query(ctx, listGroupModelBreakdown, arg.GroupID, arg.OnlyThroughCollectiveIsPublic)
 	if err != nil {
 		return nil, err
 	}
@@ -295,19 +298,20 @@ SELECT t.id, t.owner_id, t.local_id, t.title, t.description, t.visibility,
     t.content_revision, t.segmented_identity_hash, t.segmented_identity_size, t.content_state, t.annotation_identity_revision
 FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
-WHERE ts.group_id = $1 AND ts.status = 'approved'
+JOIN groups g ON g.id = ts.group_id
+LEFT JOIN group_members gm ON gm.group_id = g.id AND gm.user_id = $1::uuid
+WHERE ts.group_id = $2 AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
-  AND (NOT $4::boolean OR t.visibility = 'public'
-       OR share_opens_to_every_reader(t.id, ts.group_id))
+  AND collective_allows_read_transcript(g.data_access, gm.role, t.visibility, t.id, g.id)
 ORDER BY ts.shared_at DESC NULLS LAST, t.id DESC
-LIMIT $2 OFFSET $3
+LIMIT $4 OFFSET $3
 `
 
 type ListGroupTranscriptsParams struct {
-	GroupID         pgtype.UUID `db:"group_id" json:"group_id"`
-	Limit           int32       `db:"limit" json:"limit"`
-	Offset          int32       `db:"offset" json:"offset"`
-	PublicGrantOnly bool        `db:"public_grant_only" json:"public_grant_only"`
+	ViewerID pgtype.UUID `db:"viewer_id" json:"viewer_id"`
+	GroupID  pgtype.UUID `db:"group_id" json:"group_id"`
+	Offset   int32       `db:"offset" json:"offset"`
+	Limit    int32       `db:"limit" json:"limit"`
 }
 
 type ListGroupTranscriptsRow struct {
@@ -396,23 +400,29 @@ type ListGroupTranscriptsRow struct {
 	AnnotationIdentityRevision int64              `db:"annotation_identity_revision" json:"-"`
 }
 
-// The pull-share query ListApprovedTranscriptShareGroups lives in the sibling
-// source file queries/shares_pull.sql, mirroring the
-// annotations_push convention so sqlc round-trips it into shares_pull.sql.go
-// without colliding with this file's generated shares.sql.go.
+// The pull-share queries live in the sibling source file
+// queries/shares_pull.sql, mirroring the annotations_push convention so sqlc
+// round-trips them into shares_pull.sql.go without colliding with this file's
+// generated shares.sql.go.
 // A collective's list and its aggregates (GetGroupTranscriptStats,
 // ListGroupModelBreakdown, ListGroupContributors) count only public and shared
-// transcripts, for every viewer: a private row with an approved share cannot be
-// read through the collective, so it is neither listed nor counted.
-// public_grant_only is set for a viewer who reads a public collective without
-// an accepted role: they are listed and counted only the rows they can open,
-// the public ones and those share_opens_to_every_reader opens (migration 058).
+// transcripts, for every viewer: a private transcript with an approved share
+// cannot be read through the collective, so it is neither listed nor counted.
+// The list asks the read_transcript row for the viewer, with the viewer's own
+// membership record (none for a signed-out viewer): it lists exactly the
+// transcripts that the row allows that viewer to read. A call with no viewer
+// lists only the transcripts that the alternatives with collective_is_public
+// allow. The aggregates take only_through_collective_is_public instead, because
+// a viewer who cannot read the page still gets the collective's totals: it is
+// set for a viewer whom the page allows only through the fact
+// collective_is_public, and then they count only the transcripts that the row
+// allows a reader with no role to read.
 func (q *Queries) ListGroupTranscripts(ctx context.Context, arg ListGroupTranscriptsParams) ([]ListGroupTranscriptsRow, error) {
 	rows, err := q.db.Query(ctx, listGroupTranscripts,
+		arg.ViewerID,
 		arg.GroupID,
-		arg.Limit,
 		arg.Offset,
-		arg.PublicGrantOnly,
+		arg.Limit,
 	)
 	if err != nil {
 		return nil, err

@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/peasant-labs/schema"
+	"github.com/peasant-labs/village/backend/internal/collectiveaccess"
 	"github.com/peasant-labs/village/backend/internal/contentstate"
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 	"github.com/peasant-labs/village/backend/internal/storage"
@@ -134,9 +135,13 @@ type rowShapeFacts struct {
 	Shared       bool
 	MemberRoles  []string // roles of non-owner members of approved-share collectives
 	PreviewOwner bool     // a non-owner owns a collective the transcript is submitted to
-	// PublicCollective: an approved share opens the row to every reader
-	// (share_opens_to_every_reader: submitted while its collective was
-	// public, which it still is).
+	// PublicCollective: the read_transcript row allows every reader to read the
+	// transcript through an approved share. It
+	// is the read_transcript row (collective_allows_read_transcript,
+	// migration 059) for a reader with no role, asked for the visibility
+	// shared ($4), not the row's own visibility: with the row's own, a public
+	// row in a public collective would count here, and the census groups its
+	// rows by this fact.
 	PublicCollective bool
 }
 
@@ -152,7 +157,7 @@ func (f rowShapeFacts) audienceKinds() []transcriptAudienceKind {
 	}
 	if f.Shared {
 		for _, role := range f.MemberRoles {
-			if canReadData(role, "contributors") {
+			if acceptedMemberRole(role) {
 				kinds = append(kinds, audienceCollectiveMember)
 				break
 			}
@@ -164,8 +169,17 @@ func (f rowShapeFacts) audienceKinds() []transcriptAudienceKind {
 	return kinds
 }
 
+// acceptedMemberRole reports whether a stored role is an accepted member,
+// owners included. It is not a read decision: the row facts hold no read
+// setting, so a member of a collective whose setting is outside the set is
+// still counted here, and the sampler confirms each pick with the real read.
+func acceptedMemberRole(role string) bool {
+	standing, _ := collectiveaccess.FromRole(schema.VillageCollectiveRole(role))
+	return standing == collectiveaccess.StandingMember
+}
+
 // collectiveOwnerRole is the group_members role that owns a collective.
-const collectiveOwnerRole = "owner"
+const collectiveOwnerRole = schema.VillageCollectiveRoleOwner
 
 // shapeFactColumns selects the facts of rowShapeFacts for transcripts t, in
 // order. $1 is the hash syntax, $2 the present content state, $3 and $4 the
@@ -187,8 +201,9 @@ const shapeFactColumns = `
 		WHERE ts.transcript_id = t.id AND ts.status = $5 AND gm.user_id <> t.owner_id), '{}'::text[]),
 	EXISTS (SELECT 1 FROM transcript_shares ts JOIN group_members gm ON gm.group_id = ts.group_id
 		WHERE ts.transcript_id = t.id AND gm.role = $6 AND gm.user_id <> t.owner_id),
-	EXISTS (SELECT 1 FROM transcript_shares ts
-		WHERE ts.transcript_id = t.id AND ts.status = $5 AND share_opens_to_every_reader(ts.transcript_id, ts.group_id))`
+	EXISTS (SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
+		WHERE ts.transcript_id = t.id AND ts.status = $5
+		AND collective_allows_read_transcript(g.data_access, NULL, $4, ts.transcript_id, ts.group_id))`
 
 const shapeFactCount = 13
 
@@ -201,7 +216,7 @@ const pagedReadCensusQuery = `SELECT ` + shapeFactColumns + `, count(*) FROM tra
 const pagedReadSampleQuery = `SELECT t.id, t.owner_id, t.blob_size_bytes, ` + shapeFactColumns + ` FROM transcripts t ORDER BY t.id`
 
 func shapeFactArgs() []any {
-	return []any{storage.CanonicalContentHashPattern, string(contentstate.Present), dbVisibilityPublic, dbVisibilityShared, string(ShareStatusApproved), collectiveOwnerRole}
+	return []any{storage.CanonicalContentHashPattern, string(contentstate.Present), dbVisibilityPublic, dbVisibilityShared, string(ShareStatusApproved), string(collectiveOwnerRole)}
 }
 
 func scanShapeFacts(dest []any, f *rowShapeFacts) []any {
@@ -373,7 +388,7 @@ func (h *Handler) audienceViewer(ctx context.Context, subject pagedReadSubject) 
 				members.Close()
 				return nil, err
 			}
-			if canReadData(role, "contributors") {
+			if acceptedMemberRole(role) {
 				viewer = &AuthUser{ID: uuid.UUID(user.Bytes)}
 				break
 			}

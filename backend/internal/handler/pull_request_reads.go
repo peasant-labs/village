@@ -211,16 +211,17 @@ func (h *Handler) pullRequestSummaries(ctx context.Context, viewer *AuthUser, tr
 // viewer may read among the transcripts a collective's totals count. A viewer
 // the collective does not let read its transcripts is withheld those
 // transcripts, and so what they are attached to: they are counted zero without
-// asking. publicGrantOnly counts only the transcripts such a viewer can open
-// (readsOnlyThroughPublicGrant).
-func (h *Handler) collectivePullRequestCountFor(ctx context.Context, viewer *AuthUser, groupID pgtype.UUID, canRead, publicGrantOnly bool) (int32, error) {
+// asking. onlyThroughCollectiveIsPublic counts only the transcripts that the
+// read_transcript row allows such a viewer to read (the
+// OnlyThroughCollectiveIsPublic answer of the page decision).
+func (h *Handler) collectivePullRequestCountFor(ctx context.Context, viewer *AuthUser, groupID pgtype.UUID, canRead, onlyThroughCollectiveIsPublic bool) (int32, error) {
 	if !canRead {
 		return 0, nil
 	}
 	rows, err := h.queries.ListAttachedPullRequestCandidatesByGroup(ctx, sqlc.ListAttachedPullRequestCandidatesByGroupParams{
-		ViewerID:        viewerPgID(viewer),
-		GroupID:         groupID,
-		PublicGrantOnly: publicGrantOnly,
+		ViewerID:                      viewerPgID(viewer),
+		GroupID:                       groupID,
+		OnlyThroughCollectiveIsPublic: onlyThroughCollectiveIsPublic,
 	})
 	if err != nil {
 		return 0, err

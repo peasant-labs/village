@@ -1,0 +1,350 @@
+# Samples of the visibility filter check (TestStatementFiltersFollowTheirRows,
+# driven by TestVisibilityFilterCheckFailsOnSamples). Each sample is one short
+# statement, the action its manifest line names, whether that line declares
+# `filter: transcript_is_shared`, and whether the check must report it. A
+# failing sample names in `reason` a text that one of its problems must hold,
+# so it fails for the reason its name gives.
+samples:
+  # The old form of the pull statements: an undeclared join filter.
+  - name: old-pull-join-form
+    reason: "that the manifest does not declare"
+    action: pull_transcript
+    declared: false
+    fails: true
+    sql: |
+      SELECT DISTINCT t.id FROM transcripts t
+      LEFT JOIN transcript_shares ts
+          ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
+      LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
+      LEFT JOIN groups g ON g.id = gm.group_id
+      WHERE (t.owner_id = $1 OR collective_allows_pull_transcript(g.data_access, gm.role, t.visibility));
+  # A pull statement that mentions the visibility only in its SELECT list and
+  # as an argument of its row function: neither is a filter.
+  - name: pull-mentions-the-visibility-without-a-filter
+    action: pull_transcript
+    declared: false
+    fails: false
+    sql: |
+      SELECT DISTINCT t.id, t.visibility FROM transcripts t
+      LEFT JOIN transcript_shares ts ON ts.transcript_id = t.id AND ts.status = 'approved'
+      LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
+      LEFT JOIN groups g ON g.id = gm.group_id
+      WHERE (t.owner_id = $1 OR collective_allows_pull_transcript(g.data_access, gm.role, t.visibility));
+  # The filter was removed; its text stays in a line comment.
+  - name: trailing-comment-holds-the-text
+    reason: "no filter of the visibility on 'shared' alone"
+    action: list_transcript_globally
+    declared: true
+    fails: true
+    sql: |
+      SELECT t.id FROM transcripts t
+      WHERE t.visibility = 'public'
+         OR (EXISTS ( -- t.visibility = 'shared' AND EXISTS (
+             SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
+             JOIN group_members gm ON gm.group_id = ts.group_id
+             WHERE ts.transcript_id = t.id
+               AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)));
+  # The filter was removed; its text stays in a block comment.
+  - name: block-comment-holds-the-text
+    reason: "no filter of the visibility on 'shared' alone"
+    action: list_transcript_globally
+    declared: true
+    fails: true
+    sql: |
+      SELECT t.id FROM transcripts t
+      WHERE t.visibility = 'public'
+         OR (/* t.visibility = 'shared' AND */ EXISTS (
+             SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
+             JOIN group_members gm ON gm.group_id = ts.group_id
+             WHERE ts.transcript_id = t.id
+               AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)));
+  # A string literal holds comparison text; it is not read as a comparison.
+  - name: literal-holds-comparison-text
+    action: pull_transcript
+    declared: false
+    fails: false
+    sql: |
+      SELECT DISTINCT t.id FROM transcripts t
+      LEFT JOIN transcript_shares ts ON ts.transcript_id = t.id AND ts.status = 'approved'
+      LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
+      LEFT JOIN groups g ON g.id = gm.group_id
+      WHERE g.name <> 't.visibility = ''shared'' AND EXISTS ('
+        AND collective_allows_pull_transcript(g.data_access, gm.role, t.visibility);
+  # "--" inside a string literal is not a comment: the filter after it is read.
+  - name: double-dash-inside-a-string-literal
+    action: list_transcript_globally
+    declared: true
+    fails: false
+    sql: |
+      SELECT t.id FROM transcripts t
+      WHERE (t.title <> 'a -- b' AND t.visibility = 'shared' AND EXISTS (
+             SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
+             JOIN group_members gm ON gm.group_id = ts.group_id
+             WHERE ts.transcript_id = t.id
+               AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)));
+  # An undeclared filter written as a list.
+  - name: in-list-of-shared
+    reason: "that the manifest does not declare"
+    action: list_transcript_globally
+    declared: false
+    fails: true
+    sql: |
+      SELECT t.id FROM transcripts t
+      WHERE t.visibility = 'public'
+         OR (t.visibility IN ('shared') AND EXISTS (
+             SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
+             JOIN group_members gm ON gm.group_id = ts.group_id
+             WHERE ts.transcript_id = t.id
+               AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)));
+  # A declared filter written as = ANY of an array literal: read as 'shared'.
+  - name: any-of-an-array-literal
+    action: list_transcript_globally
+    declared: true
+    fails: false
+    sql: |
+      SELECT t.id FROM transcripts t
+      WHERE (t.visibility = ANY ('{shared}'::text[]) AND EXISTS (
+             SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
+             JOIN group_members gm ON gm.group_id = ts.group_id
+             WHERE ts.transcript_id = t.id
+               AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)));
+  # A declared filter through a second alias of the table transcripts.
+  - name: second-table-alias
+    action: list_transcript_globally
+    declared: true
+    fails: false
+    sql: |
+      SELECT x.id FROM transcripts AS x
+      WHERE (x.visibility = 'shared' AND EXISTS (
+             SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
+             JOIN group_members gm ON gm.group_id = ts.group_id
+             WHERE ts.transcript_id = x.id
+               AND collective_allows_list_transcript_globally(g.data_access, gm.role, x.visibility)));
+  # A declared filter on 'public', not on 'shared'.
+  - name: declared-filter-on-public
+    reason: "(found public)"
+    action: list_transcript_globally
+    declared: true
+    fails: true
+    sql: |
+      SELECT t.id FROM transcripts t
+      WHERE (t.visibility = 'public' AND EXISTS (
+             SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
+             JOIN group_members gm ON gm.group_id = ts.group_id
+             WHERE ts.transcript_id = t.id
+               AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)));
+  # A declared filter on a statement that calls no row function.
+  - name: declared-with-no-call
+    reason: "calls collective_allows_list_transcript_globally nowhere"
+    action: list_transcript_globally
+    declared: true
+    fails: true
+    sql: |
+      SELECT t.id FROM transcripts t WHERE t.visibility = 'shared';
+  # Two arms call the row; the filter is kept on one only.
+  - name: filter-on-one-of-two-arms
+    reason: "call 2 of collective_allows_list_transcript_globally has no filter"
+    action: list_transcript_globally
+    declared: true
+    fails: true
+    sql: |
+      SELECT t.id FROM transcripts t
+      WHERE (t.visibility = 'shared' AND EXISTS (
+             SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
+             JOIN group_members gm ON gm.group_id = ts.group_id
+             WHERE ts.transcript_id = t.id AND gm.user_id = $1
+               AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)))
+         OR (EXISTS (
+             SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
+             JOIN group_members gm ON gm.group_id = ts.group_id
+             WHERE ts.transcript_id = t.id AND gm.user_id = $2
+               AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)));
+  # Two arms call the row; each has the filter. The public arm and the
+  # owner-preview arm outside the calls' scopes are not read.
+  - name: declared-filter-on-each-arm
+    action: list_transcript_globally
+    declared: true
+    fails: false
+    sql: |
+      SELECT t.id FROM transcripts t
+      WHERE t.visibility = 'public'
+         OR (t.visibility = 'shared' AND EXISTS (
+             SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
+             JOIN group_members gm ON gm.group_id = ts.group_id
+             WHERE ts.transcript_id = t.id AND gm.user_id = $1
+               AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)))
+         OR (t.visibility = 'shared' AND EXISTS (
+             SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
+             JOIN group_members gm ON gm.group_id = ts.group_id
+             WHERE ts.transcript_id = t.id AND gm.user_id = $2
+               AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)))
+         OR (t.visibility = 'shared' AND EXISTS (
+             SELECT 1 FROM transcript_shares ts JOIN group_members gm ON gm.group_id = ts.group_id
+             WHERE ts.transcript_id = t.id AND gm.user_id = $1 AND gm.role = 'owner'));
+  # The row call is in an EXISTS nested in another sub-select, in its own arm.
+  - name: nested-exists-with-its-own-arm
+    action: list_transcript_globally
+    declared: true
+    fails: false
+    sql: |
+      SELECT t.id FROM transcripts t
+      WHERE EXISTS (
+          SELECT 1 FROM transcript_shares ts0
+          WHERE ts0.transcript_id = t.id
+            AND (t.visibility = 'shared' AND EXISTS (
+                SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
+                JOIN group_members gm ON gm.group_id = ts.group_id
+                WHERE ts.transcript_id = t.id
+                  AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility))));
+  # A read_transcript statement may compare the visibility undeclared: its
+  # public arm is outside the policy. It passes only because of its action.
+  - name: read-row-may-compare-undeclared
+    action: read_transcript
+    declared: false
+    fails: false
+    sql: |
+      SELECT t.id FROM transcripts t
+      WHERE t.visibility = 'public'
+         OR (t.visibility = 'shared' AND EXISTS (
+             SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
+             LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
+             WHERE ts.transcript_id = t.id
+               AND collective_allows_read_transcript(g.data_access, gm.role, t.visibility, t.id, g.id)));
+  # Forms the check does not read: each is reported, so the check fails.
+  - name: reversed-comparison
+    reason: "a reversed or computed visibility comparison"
+    action: list_transcript_globally
+    declared: true
+    fails: true
+    sql: |
+      SELECT t.id FROM transcripts t
+      WHERE ('shared' = t.visibility AND EXISTS (
+             SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
+             JOIN group_members gm ON gm.group_id = ts.group_id
+             WHERE ts.transcript_id = t.id
+               AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)));
+  - name: not-equal-comparison
+    reason: "a visibility comparison with <>"
+    action: pull_transcript
+    declared: false
+    fails: true
+    sql: |
+      SELECT DISTINCT t.id FROM transcripts t
+      LEFT JOIN transcript_shares ts ON ts.transcript_id = t.id AND t.visibility <> 'private' AND ts.status = 'approved'
+      LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
+      LEFT JOIN groups g ON g.id = gm.group_id
+      WHERE (t.owner_id = $1 OR collective_allows_pull_transcript(g.data_access, gm.role, t.visibility));
+  - name: cast-on-the-column
+    reason: "a visibility comparison with ::"
+    action: list_transcript_globally
+    declared: true
+    fails: true
+    sql: |
+      SELECT t.id FROM transcripts t
+      WHERE (t.visibility::text = 'shared' AND EXISTS (
+             SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
+             JOIN group_members gm ON gm.group_id = ts.group_id
+             WHERE ts.transcript_id = t.id
+               AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)));
+  - name: any-of-an-array-constructor
+    reason: "a visibility comparison with = in a form the check does not read"
+    action: list_transcript_globally
+    declared: true
+    fails: true
+    sql: |
+      SELECT t.id FROM transcripts t
+      WHERE (t.visibility = ANY (ARRAY['shared']) AND EXISTS (
+             SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
+             JOIN group_members gm ON gm.group_id = ts.group_id
+             WHERE ts.transcript_id = t.id
+               AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)));
+  - name: comparison-inside-case
+    reason: "a visibility comparison inside CASE"
+    action: pull_transcript
+    declared: false
+    fails: true
+    sql: |
+      SELECT DISTINCT t.id FROM transcripts t
+      LEFT JOIN transcript_shares ts ON ts.transcript_id = t.id AND ts.status = 'approved'
+      LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
+      LEFT JOIN groups g ON g.id = gm.group_id
+      WHERE CASE WHEN t.visibility = 'shared' THEN collective_allows_pull_transcript(g.data_access, gm.role, t.visibility) ELSE false END;
+  - name: comparison-in-a-union-statement
+    reason: "in a statement with UNION or WITH"
+    action: pull_transcript
+    declared: false
+    fails: true
+    sql: |
+      SELECT t.id FROM transcripts t WHERE t.owner_id = $1
+      UNION
+      SELECT t.id FROM transcripts t
+      JOIN transcript_shares ts ON ts.transcript_id = t.id
+      JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
+      JOIN groups g ON g.id = gm.group_id
+      WHERE t.visibility = 'shared' AND collective_allows_pull_transcript(g.data_access, gm.role, t.visibility);
+  - name: comparison-in-a-cte-statement
+    reason: "in a statement with UNION or WITH"
+    action: pull_transcript
+    declared: false
+    fails: true
+    sql: |
+      WITH shared AS (SELECT id, visibility FROM transcripts WHERE visibility = 'shared')
+      SELECT t.id FROM transcripts t
+      JOIN transcript_shares ts ON ts.transcript_id = t.id
+      JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
+      JOIN groups g ON g.id = gm.group_id
+      WHERE t.visibility = 'shared' AND collective_allows_pull_transcript(g.data_access, gm.role, t.visibility);
+  # An EXISTS in a WHERE condition with no parenthesis of its own around its
+  # arm: the scope is ambiguous.
+  - name: arm-without-parentheses-in-where
+    reason: "no parenthesis of its own around its arm"
+    action: list_transcript_globally
+    declared: true
+    fails: true
+    sql: |
+      SELECT t.id FROM transcripts t
+      WHERE t.visibility = 'public'
+         OR t.visibility = 'shared' AND EXISTS (
+             SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
+             JOIN group_members gm ON gm.group_id = ts.group_id
+             WHERE ts.transcript_id = t.id
+               AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility));
+  # The same, inside an outer parenthesis that also holds the other arms.
+  - name: arm-without-parentheses-inside-an-outer-parenthesis
+    reason: "an OR at the same level"
+    action: list_transcript_globally
+    declared: true
+    fails: true
+    sql: |
+      SELECT t.id FROM transcripts t
+      WHERE (
+          t.visibility = 'public'
+          OR t.visibility = 'shared' AND EXISTS (
+             SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
+             JOIN group_members gm ON gm.group_id = ts.group_id
+             WHERE ts.transcript_id = t.id
+               AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)));
+  # An EXISTS that is a column of a SELECT list: its scope is the EXISTS. It
+  # passes a parameter, not the visibility, and compares nothing.
+  - name: select-list-exists-without-a-comparison
+    action: read_transcript
+    declared: false
+    fails: false
+    sql: |
+      SELECT t.id,
+        EXISTS (SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
+                WHERE ts.transcript_id = t.id
+                  AND collective_allows_read_transcript(g.data_access, NULL, $4, ts.transcript_id, ts.group_id))
+      FROM transcripts t;
+  # The same, with a comparison inside the EXISTS that the check cannot read.
+  - name: select-list-exists-with-an-unreadable-comparison
+    reason: "a visibility comparison with <>"
+    action: read_transcript
+    declared: false
+    fails: true
+    sql: |
+      SELECT t.id,
+        EXISTS (SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
+                WHERE ts.transcript_id = t.id AND t.visibility <> 'private'
+                  AND collective_allows_read_transcript(g.data_access, NULL, $4, ts.transcript_id, ts.group_id))
+      FROM transcripts t;

@@ -5,10 +5,10 @@ package handler
 // Integration coverage for pull authorization and SQL equivalence.
 //
 // The approved-only predicate is enforced entirely in unmocked SQL:
-// ListApprovedTranscriptShareGroups filters to approved shares for the Go
-// predicate, while both pull-list membership queries filter their joins to
-// approved shares. CountPullableTranscripts must remain consistent with the
-// full-row list.
+// ListApprovedShareReadFactsForViewer filters to approved shares for the Go
+// predicate of the one-transcript pull, while the pull-list membership queries
+// filter their joins to approved shares. CountPullableTranscripts must remain
+// consistent with the full-row list.
 //
 // This drives the real queries (sqlc.New(pool)) and the real canPullTranscript
 // policy fn against a real Postgres. A regression dropping the status='approved'
@@ -20,10 +20,13 @@ package handler
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"sort"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -310,4 +313,177 @@ func TestPull_AuthorizationEquivalence_RealPostgres(t *testing.T) {
 	}
 	sort.Strings(ids)
 	t.Logf("final admitted ids: %v", ids)
+}
+
+// TestPullTranscriptPolicy_RealPostgres drives every case of
+// testdata/pull-transcript-policy.yaml on a migrated database: the pull list
+// and its count, the collective-filtered list and its count, the batch read by
+// id, the Go canPullTranscript predicate, and the repository list and commits.
+// Each case seeds its own collective, with the stored read setting written by
+// plain SQL so a value outside the set can be seeded, and one approved, shared
+// transcript that another user owns. The viewer also owns one private
+// transcript, which the unfiltered pull list keeps whatever the case. A case
+// with a fault is a mock-only case (a fault cannot be seeded) and is not driven
+// here. A signed-out case runs the Go predicate and the repository routes; the
+// pull statements need a user id, so they are not asked.
+func TestPullTranscriptPolicy_RealPostgres(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in -short mode")
+	}
+	cases := loadPullTranscriptPolicyCases(t)
+	ctx := context.Background()
+
+	pool, err := pgxpool.New(ctx, pullTestDatabaseURL(t))
+	if err != nil {
+		t.Skipf("cannot create pool (%v); set TEST_DATABASE_URL", err)
+	}
+	defer pool.Close()
+	if err := pool.Ping(ctx); err != nil {
+		t.Skipf("cannot reach test database (%v); set TEST_DATABASE_URL", err)
+	}
+	if err := database.RunMigrations(pool); err != nil {
+		t.Fatalf("RunMigrations: %v", err)
+	}
+	h := &Handler{pool: pool, queries: sqlc.New(pool)}
+
+	for i, c := range cases {
+		if c.Fault != faultNone {
+			continue
+		}
+		t.Run(c.Name, func(t *testing.T) {
+			// A block of GitHub ids no other pull test uses.
+			base := int64(7_500_000 + i*10)
+			creator := pullInsertUser(t, ctx, pool, base+1, "policy-creator-"+c.Name)
+			viewer := pullInsertUser(t, ctx, pool, base+2, "policy-viewer-"+c.Name)
+			users := []pgtype.UUID{creator, viewer}
+			defer func() {
+				_, _ = pool.Exec(ctx, "DELETE FROM groups WHERE created_by = ANY($1)", users)
+				cleanupOwners(t, ctx, pool, users...)
+			}()
+
+			var group pgtype.UUID
+			if err := pool.QueryRow(ctx, `
+				INSERT INTO groups (name, created_by, data_access) VALUES ($1, $2, $3) RETURNING id
+			`, "policy-"+c.Name, creator, c.ReadSetting).Scan(&group); err != nil {
+				t.Fatalf("insert group with read setting %q: %v", c.ReadSetting, err)
+			}
+			if c.Role != nil {
+				pullAddMember(t, ctx, pool, group, viewer, *c.Role)
+			}
+			shared := pullInsertTranscript(t, ctx, pool, creator, "policy-shared-"+c.Name, dbVisibilityShared)
+			pullShare(t, ctx, pool, shared, group, string(c.shareStatus()))
+			own := pullInsertTranscript(t, ctx, pool, viewer, "policy-own-"+c.Name, dbVisibilityPrivate)
+
+			want := map[uuid.UUID]bool{uuid.UUID(own.Bytes): true}
+			wantInCollective := map[uuid.UUID]bool{}
+			if c.Pull {
+				want[uuid.UUID(shared.Bytes)] = true
+				wantInCollective[uuid.UUID(shared.Bytes)] = true
+			}
+
+			if c.SignedOut {
+				for _, id := range []pgtype.UUID{shared, own} {
+					tr, err := h.queries.GetTranscriptByID(ctx, id)
+					if err != nil {
+						t.Fatalf("GetTranscriptByID: %v", err)
+					}
+					if h.canPullTranscript(ctx, nil, tr) {
+						t.Errorf("canPullTranscript(signed out, %s) = true, want false", tr.LocalID)
+					}
+				}
+				groupPath := uuid.UUID(group.Bytes).String()
+				list := servePolicyRepositoryRoute(h, nil, "/groups/"+groupPath+"/repositories")
+				commits := servePolicyRepositoryRoute(h, nil, "/groups/"+groupPath+"/repositories/acme/repo/commits")
+				assertRepositoryAnswer(t, c.Repositories, list, commits)
+				return
+			}
+
+			rows, err := h.queries.ListPullableTranscripts(ctx, sqlc.ListPullableTranscriptsParams{UserID: viewer, Limit: 100})
+			if err != nil {
+				t.Fatalf("ListPullableTranscripts: %v", err)
+			}
+			got := map[uuid.UUID]bool{}
+			for _, r := range rows {
+				got[uuid.UUID(r.ID.Bytes)] = true
+			}
+			assertSameIDs(t, "pull list", got, want)
+			if n, err := h.queries.CountPullableTranscripts(ctx, viewer); err != nil || int(n) != len(rows) {
+				t.Errorf("pull count = %d (err %v), want %d: the count must agree with the list", n, err, len(rows))
+			}
+
+			inRows, err := h.queries.ListPullableTranscriptsInCollective(ctx, sqlc.ListPullableTranscriptsInCollectiveParams{
+				UserID: viewer, Collectives: []pgtype.UUID{group}, PageLimit: 100,
+			})
+			if err != nil {
+				t.Fatalf("ListPullableTranscriptsInCollective: %v", err)
+			}
+			gotIn := map[uuid.UUID]bool{}
+			for _, r := range inRows {
+				gotIn[uuid.UUID(r.ID.Bytes)] = true
+			}
+			assertSameIDs(t, "collective pull list", gotIn, wantInCollective)
+			if n, err := h.queries.CountPullableTranscriptsInCollective(ctx, sqlc.CountPullableTranscriptsInCollectiveParams{
+				UserID: viewer, Collectives: []pgtype.UUID{group},
+			}); err != nil || int(n) != len(inRows) {
+				t.Errorf("collective pull count = %d (err %v), want %d: the count must agree with the list", n, err, len(inRows))
+			}
+
+			byIDs, err := h.queries.ListPullableTranscriptsByIDs(ctx, sqlc.ListPullableTranscriptsByIDsParams{
+				UserID: viewer, TranscriptIds: []pgtype.UUID{shared, own},
+			})
+			if err != nil {
+				t.Fatalf("ListPullableTranscriptsByIDs: %v", err)
+			}
+			gotBy := map[uuid.UUID]bool{}
+			for _, r := range byIDs {
+				gotBy[uuid.UUID(r.ID.Bytes)] = true
+			}
+			assertSameIDs(t, "batch read by id", gotBy, want)
+
+			viewerUser := &AuthUser{ID: uuid.UUID(viewer.Bytes), Username: "policy-viewer-" + c.Name}
+			for _, id := range []pgtype.UUID{shared, own} {
+				tr, err := h.queries.GetTranscriptByID(ctx, id)
+				if err != nil {
+					t.Fatalf("GetTranscriptByID: %v", err)
+				}
+				if got := h.canPullTranscript(ctx, viewerUser, tr); got != want[uuid.UUID(id.Bytes)] {
+					t.Errorf("canPullTranscript(%s) = %v, want %v: the Go predicate must agree with the SQL", tr.LocalID, got, want[uuid.UUID(id.Bytes)])
+				}
+			}
+
+			groupPath := uuid.UUID(group.Bytes).String()
+			list := servePolicyRepositoryRoute(h, &viewer, "/groups/"+groupPath+"/repositories")
+			commits := servePolicyRepositoryRoute(h, &viewer, "/groups/"+groupPath+"/repositories/acme/repo/commits")
+			assertRepositoryAnswer(t, c.Repositories, list, commits)
+		})
+	}
+}
+
+// servePolicyRepositoryRoute serves a repository route; viewer is nil for
+// a signed-out caller.
+func servePolicyRepositoryRoute(h *Handler, viewer *pgtype.UUID, target string) *httptest.ResponseRecorder {
+	r := chi.NewRouter()
+	r.Get("/groups/{id}/repositories", h.ListRepositories)
+	r.Get("/groups/{id}/repositories/{owner}/{name}/commits", h.ListRepositoryCommits)
+	req := httptest.NewRequest(http.MethodGet, target, nil)
+	if viewer != nil {
+		req = req.WithContext(withUserID(req.Context(), uuid.UUID(viewer.Bytes)))
+	}
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	return w
+}
+
+func assertSameIDs(t *testing.T, surface string, got, want map[uuid.UUID]bool) {
+	t.Helper()
+	for id := range want {
+		if !got[id] {
+			t.Errorf("%s: id %s is missing", surface, id)
+		}
+	}
+	for id := range got {
+		if !want[id] {
+			t.Errorf("%s: id %s must not be returned", surface, id)
+		}
+	}
 }

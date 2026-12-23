@@ -156,7 +156,7 @@ func TestCollectiveTranscriptOrder(t *testing.T) {
 
 			expected := testCase.ExpectedOrder
 
-			got := readCollectiveOrder(t, ctx, queries, group, testCase.PageSize, nameOf)
+			got := readCollectiveOrder(t, ctx, queries, group, moderator, testCase.PageSize, nameOf)
 			if !reflect.DeepEqual(got, expected) {
 				t.Fatalf("ListGroupTranscripts order = %v, want %v (%s)", got, expected, testCase.Why)
 			}
@@ -202,7 +202,7 @@ func collectiveOrderRankedID(prefix uuid.UUID, rank int) pgtype.UUID {
 
 // readCollectiveOrder reads the whole list, page by page when pageSize is set,
 // and fails if a row appears on two pages.
-func readCollectiveOrder(t *testing.T, ctx context.Context, queries *sqlc.Queries, group pgtype.UUID, pageSize int32, nameOf map[string]string) []string {
+func readCollectiveOrder(t *testing.T, ctx context.Context, queries *sqlc.Queries, group, viewer pgtype.UUID, pageSize int32, nameOf map[string]string) []string {
 	t.Helper()
 	limit := pageSize
 	if limit == 0 {
@@ -211,7 +211,7 @@ func readCollectiveOrder(t *testing.T, ctx context.Context, queries *sqlc.Querie
 	seen := map[string]bool{}
 	names := []string{}
 	for offset := int32(0); ; offset += limit {
-		rows, err := queries.ListGroupTranscripts(ctx, sqlc.ListGroupTranscriptsParams{GroupID: group, Limit: limit, Offset: offset})
+		rows, err := queries.ListGroupTranscripts(ctx, sqlc.ListGroupTranscriptsParams{GroupID: group, ViewerID: viewer, Limit: limit, Offset: offset})
 		if err != nil {
 			t.Fatalf("ListGroupTranscripts offset %d: %v", offset, err)
 		}

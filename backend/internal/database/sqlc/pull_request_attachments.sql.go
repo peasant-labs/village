@@ -268,6 +268,7 @@ SELECT pt.transcript_id,
        (gm.user_id IS NOT NULL)::boolean AS viewer_is_member
 FROM transcript_shares ts
 JOIN transcripts t ON t.id = ts.transcript_id
+JOIN groups g ON g.id = ts.group_id
 JOIN pull_request_attachment_transcripts pt ON pt.transcript_id = ts.transcript_id
 JOIN pull_request_attachments a ON a.id = pt.attachment_id
 JOIN collective_repositories cr
@@ -281,16 +282,16 @@ LEFT JOIN group_members gm
 WHERE ts.group_id = $2
   AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
-  AND (NOT $3::boolean OR t.visibility = 'public'
-       OR share_opens_to_every_reader(t.id, ts.group_id))
+  AND (NOT $3::boolean
+       OR collective_allows_read_transcript(g.data_access, NULL, t.visibility, t.id, g.id))
   AND a.state = 'attached'
 ORDER BY a.id, pt.transcript_id
 `
 
 type ListAttachedPullRequestCandidatesByGroupParams struct {
-	ViewerID        pgtype.UUID `db:"viewer_id" json:"viewer_id"`
-	GroupID         pgtype.UUID `db:"group_id" json:"group_id"`
-	PublicGrantOnly bool        `db:"public_grant_only" json:"public_grant_only"`
+	ViewerID                      pgtype.UUID `db:"viewer_id" json:"viewer_id"`
+	GroupID                       pgtype.UUID `db:"group_id" json:"group_id"`
+	OnlyThroughCollectiveIsPublic bool        `db:"only_through_collective_is_public" json:"only_through_collective_is_public"`
 }
 
 type ListAttachedPullRequestCandidatesByGroupRow struct {
@@ -308,9 +309,11 @@ type ListAttachedPullRequestCandidatesByGroupRow struct {
 // The attached pull requests bound to a transcript a collective counts: the
 // transcripts with an approved share to it, which is the set
 // GetGroupTranscriptStats totals: approved shares of public and shared
-// transcripts only, and for public_grant_only the rows that viewer can open.
+// transcripts only, and for only_through_collective_is_public only the
+// transcripts that the read_transcript row allows a reader with no role to
+// read.
 func (q *Queries) ListAttachedPullRequestCandidatesByGroup(ctx context.Context, arg ListAttachedPullRequestCandidatesByGroupParams) ([]ListAttachedPullRequestCandidatesByGroupRow, error) {
-	rows, err := q.db.Query(ctx, listAttachedPullRequestCandidatesByGroup, arg.ViewerID, arg.GroupID, arg.PublicGrantOnly)
+	rows, err := q.db.Query(ctx, listAttachedPullRequestCandidatesByGroup, arg.ViewerID, arg.GroupID, arg.OnlyThroughCollectiveIsPublic)
 	if err != nil {
 		return nil, err
 	}

@@ -16,6 +16,7 @@
 #
 # Case fields:
 #   family      read (default) | pull | list | pending-list
+#               | global-list
 #   collectives each is created by the collective owner and holds one share
 #               attempt of the subject with the given status
 #   submitted   when the subject was submitted, against the collective's
@@ -29,9 +30,15 @@
 #               the column's false default)
 #   visibility  the subject transcript's visibility
 #   viewer      anonymous | nonmember | pending-member | member | collective-owner
+#               | self-joiner (role contributor: joined by their own act)
+#   data_access members_only | contributors | public, or verified_only: a
+#               stored value outside the read setting set (the column has no
+#               CHECK), which admits only an owner of the collective
 #   steps       patch-data-access-members-only (the real PATCH as the
 #               collective owner) | attach-pull-request (a public repository
 #               pull request bound to the subject in the first collective)
+#               | fail-membership-read (every membership read of the collective
+#               page fails with a database fault)
 #   extra_rows  more transcripts with an approved share to the first collective
 #   expect      read and pull families: ok | not_found
 #   expect_list list families: rows (subject, extra-0, ...), count
@@ -56,6 +63,12 @@ pull_routes:
   - {method: GET, suffix: ""}
   - {method: GET, suffix: /content}
 list_routes: ["", "?view=grouped"]
+# global_routes are the global lists, read as the case viewer and narrowed to
+# the subject's owner, repository or project. They ask list_transcript_globally
+# (the owner and member alternatives only), for an approved share, and the
+# collective owner's view of a share in any state. They never carry the
+# alternatives with collective_is_public.
+global_routes: [flat-by-owner, grouped-by-owner, flat-by-repository, grouped-by-repository, project-page]
 cases:
   # transcript reads
   - {name: public-approved-anonymous-reads, routes: all, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: anonymous, expect: ok}
@@ -118,3 +131,55 @@ cases:
   - {name: public-list-member-lists-approval-before-switch, family: list, collectives: [{data_access: public, share: approved, submitted: before-public}], visibility: shared, viewer: member, expect_list: {rows: [subject], count: 1}}
   - {name: public-list-anonymous-excludes-old-approval-at-deploy, family: list, collectives: [{data_access: public, share: approved, submitted: before-consent-record}], visibility: shared, viewer: anonymous, expect_list: {rows: [], count: 0}}
   - {name: public-list-anonymous-lists-public-row-approved-before-switch, family: list, collectives: [{data_access: public, share: approved, submitted: before-public}], visibility: public, viewer: anonymous, expect_list: {rows: [subject], count: 1}}
+  # A member lists and counts a row from before the switch, and its attached
+  # pull request counts for them: the count flag is false for a member.
+  - {name: public-list-member-counts-the-pull-request-of-an-approval-before-switch, family: list, collectives: [{data_access: public, share: approved, submitted: before-public}], visibility: shared, viewer: member, steps: [attach-pull-request], expect_list: {rows: [subject], count: 1, pull_request_count: 1}}
+  # Every case below with a public collective submits under public (the
+  # default), so it holds under the consent of migration 058 as written.
+  # The member alternative: both accepted roles read whatever the collective sets.
+  - {name: own-join-member-sees-the-members-list, family: list, collectives: [{data_access: members_only, share: approved}], visibility: shared, viewer: self-joiner, expect_list: {rows: [subject], count: 1}}
+  - {name: members-only-approved-self-joiner-reads, collectives: [{data_access: members_only, share: approved}], visibility: shared, viewer: self-joiner, expect: ok}
+  - {name: contributors-list-self-joiner-lists-shared-row, family: list, collectives: [{data_access: contributors, share: approved}], visibility: shared, viewer: self-joiner, expect_list: {rows: [subject], count: 1}}
+  # A join request is allowed nothing more: it reads what a user with no row reads.
+  - {name: members-only-approved-pending-member-404, collectives: [{data_access: members_only, share: approved}], visibility: shared, viewer: pending-member, expect: not_found}
+  # The collective owner still previews a pending submission.
+  - {name: collective-owner-still-previews, collectives: [{data_access: members_only, share: pending}], visibility: shared, viewer: collective-owner, expect: ok}
+  # A stored read value outside the set admits only an owner of the collective.
+  - {name: stray-read-value-anonymous-404, collectives: [{data_access: verified_only, share: approved}], visibility: shared, viewer: anonymous, expect: not_found}
+  - {name: stray-read-value-nonmember-404, collectives: [{data_access: verified_only, share: approved}], visibility: shared, viewer: nonmember, expect: not_found}
+  - {name: stray-read-value-pending-member-404, collectives: [{data_access: verified_only, share: approved}], visibility: shared, viewer: pending-member, expect: not_found}
+  - {name: stray-read-value-member-404, collectives: [{data_access: verified_only, share: approved}], visibility: shared, viewer: member, expect: not_found}
+  - {name: stray-read-value-self-joiner-404, collectives: [{data_access: verified_only, share: approved}], visibility: shared, viewer: self-joiner, expect: not_found}
+  - {name: stray-read-value-collective-owner-reads, collectives: [{data_access: verified_only, share: approved}], visibility: shared, viewer: collective-owner, expect: ok}
+  - {name: stray-read-value-list-member-lists-nothing, family: list, collectives: [{data_access: verified_only, share: approved}], visibility: shared, viewer: member, expect_list: {rows: [], count: 1}}
+  - {name: stray-read-value-list-self-joiner-lists-nothing, family: list, collectives: [{data_access: verified_only, share: approved}], visibility: shared, viewer: self-joiner, expect_list: {rows: [], count: 1}}
+  - {name: stray-read-value-list-collective-owner-lists-shared-row, family: list, collectives: [{data_access: verified_only, share: approved}], visibility: shared, viewer: collective-owner, expect_list: {rows: [subject], count: 1}}
+  # global lists
+  - {name: global-lists-member-lists-an-approved-row, family: global-list, collectives: [{data_access: members_only, share: approved}], visibility: shared, viewer: member, expect_list: {rows: [subject]}}
+  - {name: global-lists-self-joiner-lists-an-approved-row, family: global-list, collectives: [{data_access: members_only, share: approved}], visibility: shared, viewer: self-joiner, expect_list: {rows: [subject]}}
+  - {name: join-request-lists-nothing, family: global-list, collectives: [{data_access: members_only, share: approved}], visibility: shared, viewer: pending-member, expect_list: {rows: []}}
+  - {name: join-request-in-a-public-collective-lists-nothing, family: global-list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: pending-member, expect_list: {rows: []}}
+  - {name: global-lists-hide-a-pending-submission, family: global-list, collectives: [{data_access: members_only, share: pending}], visibility: shared, viewer: member, expect_list: {rows: []}}
+  - {name: global-lists-hide-a-rejected-submission, family: global-list, collectives: [{data_access: members_only, share: rejected}], visibility: shared, viewer: member, expect_list: {rows: []}}
+  - {name: global-lists-keep-the-collective-owners-view, family: global-list, collectives: [{data_access: members_only, share: pending}], visibility: shared, viewer: collective-owner, expect_list: {rows: [subject]}}
+  - {name: global-lists-keep-the-collective-owners-view-of-a-rejected-submission, family: global-list, collectives: [{data_access: members_only, share: rejected}], visibility: shared, viewer: collective-owner, expect_list: {rows: [subject]}}
+  - {name: global-lists-do-not-carry-collective-is-public-anonymous, family: global-list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: anonymous, expect_list: {rows: []}}
+  - {name: global-lists-do-not-carry-collective-is-public-nonmember, family: global-list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: nonmember, expect_list: {rows: []}}
+  - {name: global-lists-public-collective-member-lists-an-approved-row, family: global-list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: member, expect_list: {rows: [subject]}}
+  - {name: stray-read-value-global-member-lists-nothing, family: global-list, collectives: [{data_access: verified_only, share: approved}], visibility: shared, viewer: member, expect_list: {rows: []}}
+  - {name: stray-read-value-global-collective-owner-lists-the-row, family: global-list, collectives: [{data_access: verified_only, share: approved}], visibility: shared, viewer: collective-owner, expect_list: {rows: [subject]}}
+  # A self-joined member of a stored contributors collective: unchanged.
+  - {name: contributors-approved-self-joiner-reads, collectives: [{data_access: contributors, share: approved}], visibility: shared, viewer: self-joiner, expect: ok}
+  - {name: global-lists-self-joiner-in-a-contributors-collective-lists-an-approved-row, family: global-list, collectives: [{data_access: contributors, share: approved}], visibility: shared, viewer: self-joiner, expect_list: {rows: [subject]}}
+  # Leak direction on the global lists: a viewer whom no alternative allows sees no row.
+  - {name: stray-read-value-global-anonymous-lists-nothing, family: global-list, collectives: [{data_access: verified_only, share: approved}], visibility: shared, viewer: anonymous, expect_list: {rows: []}}
+  - {name: stray-read-value-global-nonmember-lists-nothing, family: global-list, collectives: [{data_access: verified_only, share: approved}], visibility: shared, viewer: nonmember, expect_list: {rows: []}}
+  - {name: global-lists-anonymous-members-only-lists-nothing, family: global-list, collectives: [{data_access: members_only, share: approved}], visibility: shared, viewer: anonymous, expect_list: {rows: []}}
+  - {name: global-lists-anonymous-contributors-lists-nothing, family: global-list, collectives: [{data_access: contributors, share: approved}], visibility: shared, viewer: anonymous, expect_list: {rows: []}}
+  # Kept as before: when can_read is false the collective page still
+  # serves stats, models and contributors, and lists no row.
+  - {name: unreadable-page-serves-aggregates-and-no-rows, family: list, collectives: [{data_access: members_only, share: approved}], visibility: shared, viewer: nonmember, expect_list: {rows: [], count: 1, unreadable_aggregates: 1}}
+  # Kept as before: a database fault on the viewer's membership read
+  # answers like no row (200, can_read false, aggregates served, no rows) and
+  # is logged. A member who would read sees nothing.
+  - {name: membership-fault-serves-the-page-unreadable, family: list, collectives: [{data_access: members_only, share: approved}], visibility: shared, viewer: member, steps: [fail-membership-read], expect_list: {rows: [], count: 1, unreadable_aggregates: 1}}

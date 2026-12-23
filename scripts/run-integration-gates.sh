@@ -33,7 +33,10 @@ fi
 # is not checked here.
 required_test_groups() {
   case "$1" in
-    */internal/handler) echo "io parity" ;;
+    */internal/handler) echo "io parity access" ;;
+    */internal/database/sqlc) echo "policy-plan" ;;
+    */internal/database) echo "policy-db" ;;
+    */internal/collectiveaccess) echo "policy-matrix" ;;
   esac
 }
 

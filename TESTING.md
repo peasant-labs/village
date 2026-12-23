@@ -1041,6 +1041,69 @@ Titles and head branches come from GitHub through the pull request fake in
 `pull_request_reads_github_fake_test.go`; a pull request it does not describe is
 served with both null.
 
+### The collective policy: one matrix, one router proof, one plan check
+
+The policy of a collective is one table of actions and facts in
+[`backend/internal/collectiveaccess`](backend/internal/collectiveaccess/collectiveaccess.go);
+its doc comment and `docs/database-invariants.md` show the table, and
+`TestPolicyTableIsDocumented` holds both copies equal to it. The matrix
+`backend/internal/collectiveaccess/testdata/collective-read-matrix.yaml` gives
+each action's answer cell by cell; the Go policy and the SQL row functions of
+migration 059 must give it, and
+`backend/internal/collectiveaccess/testdata/collective-facts.yaml` tests each
+fact alone in Go and in SQL. Change a row in the matrix first.
+
+- **Router proof.** `TestReaderSurfacesThroughProductionRouter`
+  (`handler/reader_surfaces_integration_test.go`, fixture
+  `handler/testdata/reader-surfaces.yaml`) seeds each world on one migrated
+  database and reads every surface (each transcript route, the page of ids, the
+  collective page and its counts, the global lists, the pull, the repository
+  reads) as each of seven viewers through `router.New`. The fixture is the one
+  source of the expected answers; the driver fails on a missing world, viewer or
+  surface by name, and computes the derived checks from the server's answers.
+  Set `READER_SURFACES_FAILURES_TSV=<file>` to write each failing
+  world, viewer and surface as one line.
+- **Public collective cases.** `TestPublicCollectiveReads`
+  (`handler/testdata/public-collective-reads.yaml`) keeps one named case per
+  answer; its required-name list is `requiredPublicCollectiveReads`.
+- **Which statements ask the policy.** The key `action` (`read_transcript`,
+  `pull_transcript`, `list_transcript_globally`) and the key `facts_for` of
+  `database/queries/testdata/transcript-shares-statements.yaml`, and
+  `policy_statements` of `handler/testdata/typed-access-files.yaml` (for SQL built
+  in Go), list them. `TestPolicyStatementsAreDeclared` and
+  `TestPolicyStatementsBuiltInGo` fail when a statement names a function of
+  the policy without a line, names a fact function, or when any other place
+  names `share_opens_to_every_reader`.
+- **Each handler file asks its one action.** `TestEachHandlerFileAsksItsOneAction`
+  holds each production file of the handler package to the one constructor of
+  package `collectiveaccess` that `action_files` of
+  `handler/testdata/typed-access-files.yaml` names for it. Equal rows give equal
+  answers today, so only this guard sees a wrong constructor at a call site.
+- **The row is inlined.** `TestPolicyStatementsInlineTheirRows` (generated
+  package) and `TestGoBuiltPolicyStatementsInlineTheirRows` (handler) prepare
+  each listed statement on a migrated database and read its generic plan: no
+  call of a function of 059 (row or fact) may show, a `read_transcript` or
+  `facts_for` statement shows the call of `share_opens_to_every_reader`, and a
+  `pull_transcript` or `list_transcript_globally` statement does not. A
+  probe function with a `SET` clause is the control. Both need the integration
+  tag and a migrated database (`go run ./cmd/server -migrate-only` first for the
+  generated package); both plan in well under a second. When PostgreSQL cannot
+  infer a parameter type, give the types in `param_types` of the manifest line.
+  Both read plans through `backend/internal/database/queryplan`, the one plan
+  reader of these tests.
+- **Closed-set literals.** `TestNoPlainStringForAClosedSet` reads every
+  production file of the handler package; `excluded_files` of
+  `handler/testdata/typed-access-files.yaml` lists a file it skips, with the
+  reason. `samples` prove the closed-set check (`TestNoPlainStringForAClosedSet`)
+  can fail; `policy_samples` prove the row-function literal check
+  (`TestPolicyStatementsBuiltInGo`) can fail; and
+  `database/testdata/visibility-filter-samples.yaml` proves the visibility
+  filter check (`TestStatementFiltersFollowTheirRows`) can fail.
+- **The gate requires these tests by name.** The `access` group of
+  `scripts/gate-required-tests.yaml` (handler package) and the `policy-plan`
+  group (generated package) fail the integration gate when one of them did not
+  run and pass, so a renamed or deleted access test cannot drop out silently.
+
 ### Pull, skip-gate, publish-idempotency, and explicit-backfill families
 
 Newer real-Postgres families worth knowing when touching those paths:
@@ -1184,7 +1247,8 @@ cd backend && go test -tags=integration -race ./...
 
 `-migrate-only` applies every registered migration and exits without starting the
 HTTP listener (`cmd/server/main.go`). Migrate-only requires database authority,
-not JWT, S3, or KEK authority.
+not JWT, S3, or KEK authority. A local database that applied an earlier text
+of migration 059 must be created again: the runner skips a recorded version.
 
 ### Skip-when-unreachable
 

@@ -55,3 +55,28 @@
   action: none
   before: neutral
   after: neutral
+# A stored read setting outside the set (the column has no CHECK) admits only an
+# owner of the collective. The only owner here is the transcript's author, so an
+# accepted member is allowed nothing and the check stays neutral.
+- name: a_member_under_a_stray_read_value_cannot_satisfy_the_check
+  visibility: shared
+  share: approved
+  member: member
+  collective_access: verified_only
+  action: none
+  before: neutral
+  after: neutral
+# submitted_under is the collective's data_access when the share was submitted;
+# collective_access is set after the submission. A share submitted while the
+# collective was members_only is not readable by every reader after the
+# collective becomes public (migration 058's consent), so with no member other
+# than the author the check stays neutral.
+- name: a_share_from_before_the_switch_does_not_satisfy_the_check
+  visibility: shared
+  share: approved
+  member: absent
+  collective_access: public
+  submitted_under: members_only
+  action: none
+  before: neutral
+  after: neutral

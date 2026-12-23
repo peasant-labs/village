@@ -19,22 +19,27 @@ WHERE content_hash IS NULL
 ORDER BY published_at ASC, id;
 
 -- name: ListPullableTranscripts :many
--- A transcript whose stored content is unavailable is not listed: every pull
--- read of it answers 404, so listing it would offer a row that cannot be
--- fetched. The count and the collective queries below apply the same filter.
--- Returns the full rows the requester may pull, encoding the
--- canPullTranscript policy's two surviving clauses (owner OR group-shared with an
--- APPROVED share to a group the requester is a member of). Public visibility and
--- collective-owner preview are DELIBERATELY excluded (pull policy is narrower than
--- canViewTranscript). This projects every column pullTranscriptInfo needs —
--- including content_hash and a per-row annotation count (correlated subquery
--- keyed on transcript UUID, matching CountTranscriptAnnotations) — in ONE query
--- per page, so the list handler does not issue separate per-row transcript,
--- content-hash, or annotation-count lookups. The owner is owner_id only; the
--- handler resolves every owner on the page in one ListPublicOwnersForViewer
--- read. Together with the count query and that read, listing takes three
--- database round trips instead of scaling with page size. Offset pagination (MVP). Newest-first by
--- published_at for stable listing.
+-- The five pull statements test the transcript's visibility only through
+-- collective_allows_pull_transcript; they add no filter of their own. A
+-- transcript whose stored content is unavailable is not listed: every pull read
+-- of it answers 404, so listing it would offer a row that cannot be fetched.
+-- The count and the collective queries below apply the same filter. Returns the
+-- full rows the requester may pull, encoding the canPullTranscript policy's two
+-- surviving clauses (owner OR group-shared with an APPROVED share to a
+-- collective whose pull_transcript row allows the requester,
+-- collective_allows_pull_transcript: a join request and a read setting outside
+-- its set are refused, except for the collective's owner). Public visibility
+-- and collective-owner preview are DELIBERATELY excluded (pull policy is
+-- narrower than canViewTranscript). This projects every column
+-- pullTranscriptInfo needs — including content_hash and a per-row annotation
+-- count (correlated subquery keyed on transcript UUID, matching
+-- CountTranscriptAnnotations) — in ONE query per page, so the list handler does
+-- not issue separate per-row transcript, content-hash, or annotation-count
+-- lookups. The owner is owner_id only; the handler resolves every owner on the
+-- page in one ListPublicOwnersForViewer read. Together with the count query and
+-- that read, listing takes three database round trips instead of scaling with
+-- page size. Offset pagination (MVP). Newest-first by published_at for stable
+-- listing.
 SELECT DISTINCT t.id, t.local_id, t.owner_id,
        t.title, t.model_provider, t.project_name, t.visibility, t.schema_version,
        t.published_at, t.updated_at, t.content_hash, t.license_id,
@@ -53,9 +58,10 @@ SELECT DISTINCT t.id, t.local_id, t.owner_id,
               )) AS annotation_count
 FROM transcripts t
 LEFT JOIN transcript_shares ts
-    ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
+    ON ts.transcript_id = t.id AND ts.status = 'approved'
 LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
-WHERE (t.owner_id = $1 OR gm.user_id = $1)
+LEFT JOIN groups g ON g.id = gm.group_id
+WHERE (t.owner_id = $1 OR collective_allows_pull_transcript(g.data_access, gm.role, t.visibility))
   AND t.content_state <> 'unavailable'
 ORDER BY t.published_at DESC, t.id
 LIMIT $2 OFFSET $3;
@@ -66,20 +72,23 @@ LIMIT $2 OFFSET $3;
 SELECT COUNT(DISTINCT t.id)
 FROM transcripts t
 LEFT JOIN transcript_shares ts
-    ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
+    ON ts.transcript_id = t.id AND ts.status = 'approved'
 LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
-WHERE (t.owner_id = $1 OR gm.user_id = $1)
+LEFT JOIN groups g ON g.id = gm.group_id
+WHERE (t.owner_id = $1 OR collective_allows_pull_transcript(g.data_access, gm.role, t.visibility))
   AND t.content_state <> 'unavailable';
 
 -- name: ListPullableTranscriptsInCollective :many
 -- Returns the rows the requester may pull FROM ONE OR MORE COLLECTIVES: a
--- transcript with an approved share into any listed collective where the
--- requester is a member. Narrower than ListPullableTranscripts: the owner clause
+-- transcript with an approved share into any listed collective that gives the
+-- requester to pull (collective_allows_pull_transcript). Narrower than
+-- ListPullableTranscripts: the owner clause
 -- is deliberately absent, so a transcript the requester owns but never shared
 -- with a listed collective is NOT returned. Public visibility and
 -- collective-owner preview stay excluded, matching the pull policy. The
--- group_members inner join enforces membership, so a collective the requester is
--- not in contributes no rows and no error (no membership or existence oracle).
+-- group_members inner join and the pull_transcript row enforce membership, so a
+-- collective the requester does not read contributes no rows and no error (no
+-- membership or existence oracle).
 -- Projects the same columns as ListPullableTranscripts, including the per-row
 -- annotation count, newest-first, offset pagination.
 SELECT DISTINCT t.id, t.local_id, t.owner_id,
@@ -100,9 +109,11 @@ SELECT DISTINCT t.id, t.local_id, t.owner_id,
                )) AS annotation_count
 FROM transcripts t
 JOIN transcript_shares ts
-    ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
+    ON ts.transcript_id = t.id AND ts.status = 'approved'
 JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = @user_id
+JOIN groups g ON g.id = gm.group_id
 WHERE ts.group_id = ANY(@collectives::uuid[])
+  AND collective_allows_pull_transcript(g.data_access, gm.role, t.visibility)
   AND t.content_state <> 'unavailable'
 ORDER BY t.published_at DESC, t.id
 LIMIT @page_limit OFFSET @page_offset;
@@ -113,10 +124,25 @@ LIMIT @page_limit OFFSET @page_offset;
 SELECT COUNT(DISTINCT t.id)
 FROM transcripts t
 JOIN transcript_shares ts
-    ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
+    ON ts.transcript_id = t.id AND ts.status = 'approved'
 JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = @user_id
+JOIN groups g ON g.id = gm.group_id
 WHERE ts.group_id = ANY(@collectives::uuid[])
+  AND collective_allows_pull_transcript(g.data_access, gm.role, t.visibility)
   AND t.content_state <> 'unavailable';
+
+-- name: ListApprovedShareReadFactsForViewer :many
+-- The facts canPullTranscript asks the collective read policy about, in one
+-- round trip: for each approved share of one transcript into a collective
+-- where the viewer has a membership row, the collective's stored read setting
+-- and the viewer's stored role. A collective where the viewer has no row
+-- contributes no row; the handler then refuses as for a missing id.
+SELECT g.data_access, gm.role
+FROM transcript_shares ts
+JOIN groups g ON g.id = ts.group_id
+JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = @user_id
+WHERE ts.transcript_id = @transcript_id
+  AND ts.status = 'approved';
 
 -- name: CountTranscriptAnnotations :one
 -- Counts annotations for a single transcript's PullTranscriptInfo
@@ -144,7 +170,8 @@ WHERE a.target_transcript_id = t.id
 -- name: ListPullableTranscriptsByIDs :many
 -- Pull skip-gate: of the client's requested transcript ids, the ones the caller
 -- may PULL, reusing the ListPullableTranscripts pull predicate (owner OR an
--- approved group-share) narrowed to id = ANY($2). A requested id the caller may
+-- approved share to a collective whose pull_transcript row allows) narrowed to
+-- id = ANY($2). A requested id the caller may
 -- NOT pull is simply ABSENT from the result, so the handler withholds its
 -- currency by omission rather than emitting a per-id denial oracle. Projects the
 -- id, the served-blob content_hash (nullable), and the local_id used to link
@@ -152,9 +179,10 @@ WHERE a.target_transcript_id = t.id
 SELECT DISTINCT t.id, t.content_hash, t.local_id
 FROM transcripts t
 LEFT JOIN transcript_shares ts
-    ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
+    ON ts.transcript_id = t.id AND ts.status = 'approved'
 LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = @user_id
-WHERE (t.owner_id = @user_id OR gm.user_id = @user_id) AND t.id = ANY(@transcript_ids::uuid[]);
+LEFT JOIN groups g ON g.id = gm.group_id
+WHERE (t.owner_id = @user_id OR collective_allows_pull_transcript(g.data_access, gm.role, t.visibility)) AND t.id = ANY(@transcript_ids::uuid[]);
 
 -- name: CompareAndSwapContentIdentity :execrows
 UPDATE transcripts
