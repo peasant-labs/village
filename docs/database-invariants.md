@@ -1729,10 +1729,24 @@ authenticating. Both are custom Postgres parameters read via
   read: it cannot turn a restored public transcript into a shared-only one, and
   it cannot share a transcript made private while it waited without
   `visibility_confirmed`.
+- **A collective's `data_access` decides which of its members read.** An
+  approved share opens a `shared` transcript to the collective's owners and
+  members always, and to its contributors only while its `data_access` is
+  `contributors` or `public`. In a `members_only` collective, the default, a
+  contributor publishes and reads only their own transcripts. This is the rule
+  the collective's own page applies to its list (`canReadData`), and it is one
+  rule: `readsApprovedShares` (`handler/shared_read_rule.go`) states it, and
+  `approvedReaderSQL` is the same rule in SQL. The transcript page and its
+  content, annotations and attestations, the retracted notice, pull, the
+  transcript lists, the batched read (`ListReadableTranscriptIDs`), the
+  paged-read census and the prompt check's `readableBeyondItsAuthor` all use it.
+  It is read at the time of the request, so changing `data_access` or a role
+  takes effect on the next one. Someone in several collectives that hold the
+  transcript reads it when any one of them lets them.
 - **Collective membership grants transcript access only after acceptance.**
-  Direct shared-transcript reads use `ListApprovedTranscriptShareGroups`, then
-  require an accepted member role (`owner`, `member`, or `contributor`). Pending
-  join requests and pending or rejected submissions grant no member access.
+  Pending join requests and pending or rejected submissions grant no member
+  access. A pending join request also does not list a collective's repositories
+  or their commits, and cannot submit (`acceptedRole`).
   The transcript owner keeps access, and collective owners keep the separate
   review-preview grant for submissions they must decide. That grant lasts only
   while the submission is `pending` and the transcript is not `private`: the
@@ -1745,8 +1759,8 @@ authenticating. Both are custom Postgres parameters read via
   holds the first three equal.
 - **A list shows a row only to someone its transcript page opens for.** The flat
   and grouped transcript lists and the project page show a `shared` transcript
-  to its owner, to an accepted member of a collective that approved it, and,
-  while it waits, to the owners of the collective that must decide it. A request
+  to its owner, to whoever a collective that approved it lets read, and, while it
+  waits, to the owners of the collective that must decide it. A request
   to join that was not accepted, and a rejected submission, show nothing. Totals
   and filters read the same condition, so a count never includes a row that is
   not shown. `sharedReadSQL` (`handler/shared_read_rule.go`) is its one text;
@@ -1754,10 +1768,12 @@ authenticating. Both are custom Postgres parameters read via
   holds the sqlc statements to it. One case is narrower than the page: a
   transcript open to everyone through a public collective is listed to that
   collective's members here, and to everyone else on the collective's own page.
-  `TestTranscriptListsFollowTheReadRule` compares every list with the page.
-- **Pull asks for the same accepted roles.** `canPullTranscript` and the pull
-  lists require `owner`, `member` or `contributor` in a collective that approved
-  the transcript (`canReadTranscriptGroups`, `acceptedReaderRoleSQL`).
+  `TestTranscriptListsFollowTheReadRule` compares every list, pull and the
+  collective's own page with the transcript page, for every role, `data_access`,
+  share status and visibility.
+- **Pull asks for the same membership.** `canPullTranscript` and the pull lists
+  open a transcript to whoever a collective that approved it lets read
+  (`canReadTranscriptGroups`, `approvedReaderSQL`).
 - **A collective's transcript count leaves private transcripts out.** Every read
   that says how many transcripts a collective holds counts approved shares of
   transcripts that are not `private`, as its own page does. The project page's

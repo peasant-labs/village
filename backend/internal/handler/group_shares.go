@@ -223,10 +223,10 @@ func (h *Handler) BatchShareProject(w http.ResponseWriter, r *http.Request) {
 	// Membership first, and the collective's own record second: a caller who is
 	// not a member gets the same answer whether or not the collective exists, so
 	// this route cannot be used to find out which collectives are there.
-	if _, err := h.queries.GetGroupMember(ctx, sqlc.GetGroupMemberParams{
+	if member, err := h.queries.GetGroupMember(ctx, sqlc.GetGroupMemberParams{
 		GroupID: pgGroupID,
 		UserID:  user.PgID(),
-	}); err != nil {
+	}); err != nil || !acceptedRole(member.Role) {
 		writeError(w, http.StatusForbidden, fmt.Sprintf(
 			"you are not a member of collective %s, so you cannot contribute to it. Refused before anything was "+
 				"submitted, so nothing was written. Join the collective first, then contribute the project again.",

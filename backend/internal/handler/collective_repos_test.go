@@ -482,6 +482,18 @@ func TestListRepositories_NonMemberRejected(t *testing.T) {
 	}
 }
 
+// Asking to join is not membership: until an owner accepts, the member routes
+// answer as they do for anyone else, before the collective's links are read.
+func TestCollectiveMemberRoutes_JoinRequestRejected(t *testing.T) {
+	h := newRepoHandler(t, &mockQuerier{getGroupMember: memberStub("pending")}, nil)
+	for _, route := range []string{"/repositories", "/repositories/acme/repo/commits"} {
+		w := routeRequest(h, http.MethodGet, "/groups/"+testGroupID+route, "")
+		if w.Code != http.StatusForbidden {
+			t.Errorf("GET %s = %d, want 403 (body: %s)", route, w.Code, w.Body.String())
+		}
+	}
+}
+
 // ----------------------------------------------------------------------------
 // Commits: cache-first read, owner-gated refresh, fetch+cache, 304 no-refetch.
 // ----------------------------------------------------------------------------

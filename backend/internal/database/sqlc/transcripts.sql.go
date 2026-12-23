@@ -926,9 +926,10 @@ WHERE ($1::text = '' OR t.project_name ILIKE $1::text)
         OR t.owner_id = $4::uuid
         OR (t.visibility = 'shared' AND EXISTS (
             SELECT 1 FROM transcript_shares ts
+            JOIN groups g ON g.id = ts.group_id
             JOIN group_members gm ON gm.group_id = ts.group_id
             WHERE ts.transcript_id = t.id AND gm.user_id = $4::uuid
-              AND ((ts.status = 'approved' AND gm.role IN ('owner', 'member', 'contributor'))
+              AND ((ts.status = 'approved' AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND g.data_access IN ('contributors', 'public'))))
                 OR (ts.status = 'pending' AND gm.role = 'owner'))
         ))
       )
@@ -1001,9 +1002,10 @@ WHERE t.owner_id = $1
         OR t.owner_id = $3
         OR (t.visibility = 'shared' AND EXISTS (
             SELECT 1 FROM transcript_shares ts
+            JOIN groups g ON g.id = ts.group_id
             JOIN group_members gm ON gm.group_id = ts.group_id
             WHERE ts.transcript_id = t.id AND gm.user_id = $3
-              AND ((ts.status = 'approved' AND gm.role IN ('owner', 'member', 'contributor'))
+              AND ((ts.status = 'approved' AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND g.data_access IN ('contributors', 'public'))))
                 OR (ts.status = 'pending' AND gm.role = 'owner'))
         ))
       )
@@ -1145,9 +1147,10 @@ WHERE t.id = ANY($1::uuid[])
         ))
         OR (t.visibility = 'shared' AND EXISTS (
             SELECT 1 FROM transcript_shares ts
+            JOIN groups g ON g.id = ts.group_id
             JOIN group_members gm ON gm.group_id = ts.group_id
             WHERE ts.transcript_id = t.id AND gm.user_id = $2::uuid
-              AND ((ts.status = 'approved' AND gm.role IN ('owner', 'member', 'contributor'))
+              AND ((ts.status = 'approved' AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND g.data_access IN ('contributors', 'public'))))
                 OR (ts.status = 'pending' AND gm.role = 'owner'))
         ))
       )

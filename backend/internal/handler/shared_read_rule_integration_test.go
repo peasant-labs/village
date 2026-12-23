@@ -27,14 +27,15 @@ import (
 var transcriptListReadRuleYAML []byte
 
 type listReadRuleCase struct {
-	Name             string   `yaml:"name"`
-	Visibility       string   `yaml:"visibility"`
-	Share            string   `yaml:"share"`
-	PublicCollective bool     `yaml:"public_collective"`
-	Listed           []string `yaml:"listed"`
-	PageOnly         []string `yaml:"page_only"`
-	Pulls            []string `yaml:"pulls"`
-	Counted          bool     `yaml:"counted"`
+	Name           string   `yaml:"name"`
+	Visibility     string   `yaml:"visibility"`
+	Share          string   `yaml:"share"`
+	DataAccess     []string `yaml:"data_access"`
+	Listed         []string `yaml:"listed"`
+	PageOnly       []string `yaml:"page_only"`
+	CollectivePage []string `yaml:"collective_page"`
+	Pulls          []string `yaml:"pulls"`
+	Counted        bool     `yaml:"counted"`
 }
 
 const listReadRuleSignedOut = "signed_out"
@@ -43,35 +44,40 @@ var listReadRuleViewers = []string{
 	"author", "collective_owner", "member", "contributor", "join_request", "stranger", listReadRuleSignedOut,
 }
 
+var listReadRuleAccess = []string{
+	string(schema.VillageCollectiveDataAccessMembersOnly), string(schema.VillageCollectiveDataAccessContributors), string(schema.VillageCollectiveDataAccessPublic),
+}
+
 func loadListReadRuleCases(t *testing.T) []listReadRuleCase {
 	t.Helper()
 	cases, err := decodeFixtureRows[listReadRuleCase](transcriptListReadRuleYAML)
 	if err != nil {
 		t.Fatalf("load the list read rule fixture: %v", err)
 	}
-	present := map[string]bool{}
+	covered := map[string]int{}
 	for _, c := range cases {
-		for _, who := range slices.Concat(c.Listed, c.PageOnly, c.Pulls) {
+		for _, who := range slices.Concat(c.Listed, c.PageOnly, c.CollectivePage, c.Pulls) {
 			if !slices.Contains(listReadRuleViewers, who) {
 				t.Fatalf("%s names the unknown viewer %q", c.Name, who)
 			}
 		}
-		if !c.PublicCollective {
-			present[c.Visibility+"/"+c.Share] = true
-		} else {
-			present["public_collective/"+c.Visibility+"/"+c.Share] = true
+		for _, access := range c.DataAccess {
+			covered[c.Visibility+"/"+c.Share+"/"+access]++
 		}
 	}
-	required := []string{"public_collective/shared/pending", "public_collective/shared/approved", "public_collective/private/approved"}
+	states := 0
 	for _, visibility := range shareAttemptVisibilities {
 		for _, share := range []string{"not_submitted", "pending", "approved", "rejected"} {
-			required = append(required, visibility+"/"+share)
+			for _, access := range listReadRuleAccess {
+				states++
+				if state := visibility + "/" + share + "/" + access; covered[state] != 1 {
+					t.Fatalf("the list read rule fixture covers %s %d times, want once", state, covered[state])
+				}
+			}
 		}
 	}
-	for _, state := range required {
-		if !present[state] {
-			t.Fatalf("the list read rule fixture no longer covers %s; restore it", state)
-		}
+	if len(covered) != states {
+		t.Fatalf("the list read rule fixture covers a state this test does not know: %v", covered)
 	}
 	return cases
 }
@@ -83,12 +89,25 @@ func TestTranscriptListsFollowTheReadRule(t *testing.T) {
 	ctx := context.Background()
 	pool := govTestPool(t)
 	defer pool.Close()
-	h := New(&config.Config{}, pool, nil)
+	h := New(&config.Config{}, pool, newRecordingTranscriptBlobStore())
 	h.RegisterTranscriptBrowseRoutes(chi.NewRouter()) // registers the grouped lists
+	if err := h.registerCollectiveGroupedScopes(); err != nil {
+		t.Fatal(err)
+	}
 	path := contractPath(t)
 
+	type state struct {
+		listReadRuleCase
+		access string
+	}
+	states := []state{}
 	for _, c := range loadListReadRuleCases(t) {
-		t.Run(c.Name, func(t *testing.T) {
+		for _, access := range c.DataAccess {
+			states = append(states, state{c, access})
+		}
+	}
+	for _, c := range states {
+		t.Run(c.Name+"/"+c.access, func(t *testing.T) {
 			w := newShareWorld(t, ctx, pool, "list-rule", "curated")
 			defer w.cleanup(t, ctx)
 			people := map[string]pgtype.UUID{"author": w.owner, "collective_owner": w.moderator}
@@ -100,10 +119,7 @@ func TestTranscriptListsFollowTheReadRule(t *testing.T) {
 				}
 				people[who] = id
 			}
-			access, org := "members_only", "org-"+w.localID
-			if c.PublicCollective {
-				access = "public"
-			}
+			access, org := c.access, "org-"+w.localID
 			if _, err := pool.Exec(ctx, `UPDATE groups SET data_access = $2, linked_github_org = $3 WHERE id = $1`, w.group, access, org); err != nil {
 				t.Fatal(err)
 			}
@@ -181,9 +197,42 @@ func TestTranscriptListsFollowTheReadRule(t *testing.T) {
 						rows = 1
 					}
 
-					opens := h.canViewTranscript(ctx, viewer, row)
-					if want := listed || slices.Contains(c.PageOnly, who); opens != want {
-						t.Fatalf("the transcript page opens = %t, want %t", opens, want)
+					opens := listed || slices.Contains(c.PageOnly, who)
+					if got := h.canViewTranscript(ctx, viewer, row); got != opens {
+						t.Fatalf("the transcript page opens = %t, want %t", got, opens)
+					}
+					// The production routes answer a transcript the viewer may not
+					// read as a missing one. The rows hold no stored content, so a
+					// content read that is let through ends in another answer.
+					for route, handle := range map[string]http.HandlerFunc{"page": h.GetTranscript, "content": h.GetTranscriptContent} {
+						if status := statusFor(ctx, handle, viewer, map[string]string{"id": sessionID}); (status != http.StatusNotFound) != opens {
+							t.Errorf("the transcript %s route answered %d, want let through = %t", route, status, opens)
+						}
+					}
+
+					// The collective's own page, flat and grouped.
+					onPage := slices.Contains(c.CollectivePage, who)
+					if c.Visibility == dbVisibilityShared && c.Share == string(ShareStatusApproved) && onPage != opens {
+						t.Fatalf("the fixture says the collective's page lists it = %t and the transcript page opens = %t; they are one rule", onPage, opens)
+					}
+					group := uuidFromPg(w.group).String()
+					var collective struct {
+						Transcripts []struct {
+							ID string `json:"id"`
+						} `json:"transcripts"`
+					}
+					get(h.GetGroup, path(schemaRoute.VillageGetGroupPath(group)), map[string]string{"id": group}, &collective)
+					onCollective := []string{}
+					for _, item := range collective.Transcripts {
+						onCollective = append(onCollective, item.ID)
+					}
+					if slices.Contains(onCollective, sessionID) != onPage || slices.Contains(onCollective, helperID) != onPage {
+						t.Errorf("the collective's page lists %v, want both rows = %t", onCollective, onPage)
+					}
+					var groupedCollective schema.VillageGroupedCollectiveDetailResponse
+					get(h.GetGroup, path(schemaRoute.VillageGetGroupPath(group))+"?view=grouped", map[string]string{"id": group}, &groupedCollective)
+					if want := map[bool]int{true: 1}[onPage]; len(groupedCollective.TranscriptList.Items) != want {
+						t.Errorf("the collective's grouped page lists %d sessions, want %d", len(groupedCollective.TranscriptList.Items), want)
 					}
 
 					list := schemaRoute.VillageListTranscripts.Pattern()
@@ -286,6 +335,110 @@ func TestTranscriptListsFollowTheReadRule(t *testing.T) {
 
 			w.assertCollectiveCounts(t, ctx, h, org, map[bool]int32{true: 2}[c.Counted])
 			assertTagUsage(t, h, tag, map[bool]int64{true: 2}[c.Visibility == dbVisibilityPublic])
+		})
+	}
+}
+
+// statusFor is what one route answers a viewer, nil for a signed-out one.
+func statusFor(ctx context.Context, handle http.HandlerFunc, viewer *AuthUser, params map[string]string) int {
+	route := chi.NewRouteContext()
+	for key, value := range params {
+		route.URLParams.Add(key, value)
+	}
+	ctx = context.WithValue(ctx, chi.RouteCtxKey, route)
+	if viewer != nil {
+		ctx = context.WithValue(ctx, UserContextKey, viewer)
+	}
+	rec := httptest.NewRecorder()
+	handle(rec, httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx))
+	return rec.Code
+}
+
+//go:embed testdata/two-collective-readers.yaml
+var twoCollectiveReadersYAML []byte
+
+type twoCollectiveMembership struct {
+	Role       string `yaml:"role"`
+	DataAccess string `yaml:"data_access"`
+}
+
+type twoCollectiveReaderCase struct {
+	Name   string                  `yaml:"name"`
+	First  twoCollectiveMembership `yaml:"first"`
+	Second twoCollectiveMembership `yaml:"second"`
+	Reads  bool                    `yaml:"reads"`
+}
+
+var requiredTwoCollectiveReaders = []string{
+	"neither_lets_a_contributor_read", "the_second_lets_contributors_read", "a_member_of_the_second",
+	"contributors_read_only_where_they_are_not", "a_waiting_join_request_where_contributors_read",
+}
+
+// TestReaderInTwoCollectives holds that each collective's data_access applies to
+// its own members: every read agrees when two collectives hold one transcript.
+func TestReaderInTwoCollectives(t *testing.T) {
+	cases, err := decodeFixtureRows[twoCollectiveReaderCase](twoCollectiveReadersYAML)
+	if err != nil {
+		t.Fatalf("load the two-collective fixture: %v", err)
+	}
+	names := []string{}
+	for _, c := range cases {
+		names = append(names, c.Name)
+	}
+	if !slices.Equal(names, requiredTwoCollectiveReaders) {
+		t.Fatalf("the two-collective fixture holds %v, want %v", names, requiredTwoCollectiveReaders)
+	}
+	ctx := context.Background()
+	pool := govTestPool(t)
+	defer pool.Close()
+	h := New(&config.Config{}, pool, nil)
+	for _, c := range cases {
+		t.Run(c.Name, func(t *testing.T) {
+			w := newShareWorld(t, ctx, pool, "two-readers", "open")
+			defer w.cleanup(t, ctx)
+			w.addSecondCollective(t, ctx, "two-readers", "open")
+			reader := shareInsertUser(t, ctx, pool, "two-readers-"+strings.ReplaceAll(uuid.NewString(), "-", "")[:12])
+			defer cleanupOwners(t, ctx, pool, reader)
+			for group, membership := range map[pgtype.UUID]twoCollectiveMembership{w.group: c.First, w.second: c.Second} {
+				if status := w.submitTo(t, h, group); status != http.StatusOK {
+					t.Fatalf("submit answered %d", status)
+				}
+				if membership.Role != "" {
+					shareAddMember(t, ctx, pool, group, reader, membership.Role)
+				}
+				if _, err := pool.Exec(ctx, `UPDATE groups SET data_access = $2 WHERE id = $1`, group, membership.DataAccess); err != nil {
+					t.Fatal(err)
+				}
+			}
+			row, err := h.queries.GetTranscriptByID(ctx, w.transcript)
+			if err != nil {
+				t.Fatal(err)
+			}
+			viewer := &AuthUser{ID: uuidFromPg(reader)}
+			readable, err := h.queries.ListReadableTranscriptIDs(ctx, sqlc.ListReadableTranscriptIDsParams{TranscriptIds: []pgtype.UUID{w.transcript}, ViewerID: reader})
+			if err != nil {
+				t.Fatal(err)
+			}
+			flat := httptest.NewRecorder()
+			h.ListTranscripts(flat, w.request(reader, "reader", http.MethodGet, "/?q="+w.localID, nil, nil))
+			var list struct {
+				Total int `json:"total"`
+			}
+			if err := json.Unmarshal(flat.Body.Bytes(), &list); err != nil {
+				t.Fatal(err)
+			}
+			total, err := h.queries.CountPullableTranscripts(ctx, reader)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for read, got := range map[string]bool{
+				"page": h.canViewTranscript(ctx, viewer, row), "pull": h.canPullTranscript(ctx, viewer, row),
+				"batched read": len(readable) == 1, "list": list.Total == 1, "pull list": total == 1,
+			} {
+				if got != c.Reads {
+					t.Errorf("%s reads = %t, want %t", read, got, c.Reads)
+				}
+			}
 		})
 	}
 }

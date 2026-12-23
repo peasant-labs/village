@@ -253,7 +253,7 @@ func (h *Handler) SearchCollectives(w http.ResponseWriter, r *http.Request) {
 // role, so its lists and counts give them only the rows they can open, the
 // public ones and those share_opens_to_every_reader opens (migration 058).
 func readsOnlyThroughPublicGrant(role string, dataAccess string) bool {
-	return dataAccess == string(schema.VillageCollectiveDataAccessPublic) && !canReadData(role, "contributors")
+	return dataAccess == string(schema.VillageCollectiveDataAccessPublic) && !acceptedRole(role)
 }
 
 func canReadData(role string, dataAccess string) bool {

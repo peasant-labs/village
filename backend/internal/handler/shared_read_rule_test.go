@@ -2,6 +2,7 @@ package handler
 
 import (
 	_ "embed"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -23,8 +24,8 @@ var requiredSharedReadRuleFragments = []string{
 }
 
 const (
-	fragmentKindSharedRead   = "shared_read"
-	fragmentKindAcceptedRole = "accepted_role"
+	fragmentKindSharedRead     = "shared_read"
+	fragmentKindApprovedReader = "approved_reader"
 )
 
 // sqlc statements cannot include the canonical text, so each carries a copy.
@@ -49,8 +50,8 @@ func TestSharedReadRuleMatchesTheStatements(t *testing.T) {
 			switch c.Kind {
 			case fragmentKindSharedRead:
 				want = sharedReadSQL("t", c.Viewer)
-			case fragmentKindAcceptedRole:
-				want = acceptedReaderRoleSQL("gm")
+			case fragmentKindApprovedReader:
+				want = approvedReaderSQL("gm", "g")
 			default:
 				t.Fatalf("unknown fragment kind %q", c.Kind)
 			}
@@ -61,12 +62,34 @@ func TestSharedReadRuleMatchesTheStatements(t *testing.T) {
 	}
 }
 
-// The roles in the SQL are the ones canReadData accepts.
-func TestAcceptedReaderRolesMatchCanReadData(t *testing.T) {
-	sql := acceptedReaderRoleSQL("gm")
-	for _, role := range []string{"owner", "member", "contributor", "pending"} {
-		if got, want := strings.Contains(sql, "'"+role+"'"), canReadData(role, "contributors"); got != want {
-			t.Errorf("role %s: the SQL accepts it = %t, canReadData = %t", role, got, want)
+//go:embed testdata/approved-share-readers.yaml
+var approvedShareReadersYAML []byte
+
+type approvedShareReaderCase struct {
+	Name       string   `yaml:"name"`
+	DataAccess string   `yaml:"data_access"`
+	Reads      []string `yaml:"reads"`
+}
+
+var requiredApprovedShareReaders = []string{"members_only", "contributors", "public", "an_access_value_nobody_named"}
+
+// TestApprovedShareReaders pins the one rule for each role and data_access. The
+// integration tests hold its SQL form to the same answers.
+func TestApprovedShareReaders(t *testing.T) {
+	cases, err := decodeFixtureRows[approvedShareReaderCase](approvedShareReadersYAML)
+	if err != nil {
+		t.Fatalf("load the approved share readers: %v", err)
+	}
+	names := []string{}
+	for _, c := range cases {
+		names = append(names, c.Name)
+		for _, role := range []string{"owner", "member", "contributor", "pending", ""} {
+			if got, want := readsApprovedShares(role, c.DataAccess), slices.Contains(c.Reads, role); got != want {
+				t.Errorf("%s: role %q reads = %t, want %t", c.Name, role, got, want)
+			}
 		}
+	}
+	if !slices.Equal(names, requiredApprovedShareReaders) {
+		t.Fatalf("the approved share readers cover %v, want %v", names, requiredApprovedShareReaders)
 	}
 }

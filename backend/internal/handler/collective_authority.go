@@ -115,10 +115,11 @@ type shareOperationRefusal struct {
 
 func (e *shareOperationRefusal) Error() string { return e.message }
 
-// contributingRole reports whether a collective role may offer transcripts to
-// the collective. A pending member has asked to join and has not been accepted,
-// so it may not.
-func contributingRole(role string) bool {
+// acceptedRole reports whether a role is an accepted membership of a
+// collective, which is what offering it transcripts and reading its member-only
+// routes ask for. A pending member has asked to join and has not been accepted.
+// What an accepted member reads is readsApprovedShares's to decide.
+func acceptedRole(role string) bool {
 	switch schema.VillageGroupRole(role) {
 	case schema.VillageGroupRoleOwner, schema.VillageGroupRoleMember, schema.VillageGroupRoleContributor:
 		return true
@@ -140,7 +141,7 @@ type shareAuthorityRefusal struct {
 // acceptance rule as the preflight (shareStatusForGroup).
 func readShareAuthority(ctx context.Context, q Querier, user *AuthUser, groupID pgtype.UUID) (ShareStatus, *shareAuthorityRefusal, error) {
 	member, err := q.GetGroupMemberForShare(ctx, sqlc.GetGroupMemberForShareParams{GroupID: groupID, UserID: user.PgID()})
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !contributingRole(member.Role)) {
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !acceptedRole(member.Role)) {
 		return "", &shareAuthorityRefusal{schema.VillageContributionErrorMembership, "Current accepted membership is required for every requested collective. Nothing was submitted; join the collective or correct the selection and explicitly retry."}, nil
 	}
 	if err != nil {
