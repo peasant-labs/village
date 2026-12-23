@@ -30,6 +30,7 @@ pull requests still run the queue and must report every required context.
 | Unit - handlers, auth, scanner, storage, fixtures | none | no | `go test -race ./...` | [Unit tests](#unit-tests-mockquerier--httptest) below |
 | Integration - migrations, sqlc, real-Postgres handler flows | `//go:build integration` | yes (`TEST_DATABASE_URL`) | `go test -tags=integration -race ./...` (after a migrate step) | [Integration tests](#integration-tests-real-postgres) below |
 | Pull skip-gate (batch currency probe) | `//go:build integration` | yes | `-tags=integration -race` | [New families](#pull-skip-gate-publish-idempotency-and-startup-backfill-families) below |
+| Publish in parts (refusals, limits, half-sent invisibility, part removal) | unit; lifecycle `//go:build integration` | the lifecycle tests do (PostgreSQL + S3-compatible storage) | both | `backend/internal/handler/transcript_uploads_integration_test.go` (fixture `testdata/transcript-uploads.yaml`), `backend/internal/router/transcript_upload_journey_integration_test.go` |
 | Source-keyed publish idempotency | `//go:build integration` | yes | `-tags=integration -race` | [New families](#pull-skip-gate-publish-idempotency-and-startup-backfill-families) below |
 | Explicit content-identity backfill | `//go:build integration` | yes | `-tags=integration -race` | Run with `server -backfill-content-identity`; startup does not backfill |
 | Migration + sqlc conventions | mixed | the `_integration_test.go` variants do | both of the above | [Migration & sqlc](#migration--sqlc-test-conventions) below |

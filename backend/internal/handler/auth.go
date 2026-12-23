@@ -595,6 +595,9 @@ func (h *Handler) DeleteAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.purgeOwnerContent(user.PgID(), purgeDelete)
+	// The account's unfinished uploads have no owner now, so their encrypted
+	// parts go with the next sweep.
+	h.nudgeUploadSweep()
 	auth.ClearCookie(w)
 	writeJSON(w, http.StatusOK, schema.VillageStatusResponse{Status: "deleted"})
 }

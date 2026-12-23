@@ -349,6 +349,7 @@ export function installGroupRouteREST(fixture: GroupRouteFixture): RecordedGroup
           stats: {
             total_transcripts: groupTranscripts.length,
             total_root_transcripts: fixture.totalRootTranscripts ?? groupTranscripts.filter((t) => t.parent_transcript_id == null).length,
+            weekly_transcripts: [],
             contributor_count: new Set(groupTranscripts.map((t, index) => publicProfile(t.owner)?.id ?? `anonymous-${index}`)).size,
             total_turns: 0,
             total_duration_ms: 0,
@@ -369,6 +370,7 @@ export function installGroupRouteREST(fixture: GroupRouteFixture): RecordedGroup
       const stats = {
         total_transcripts: fixture.totalTranscripts ?? groupTranscripts.length,
         total_root_transcripts: fixture.totalRootTranscripts ?? groupTranscripts.filter((t) => t.parent_transcript_id == null).length,
+        weekly_transcripts: [],
         contributor_count: new Set(groupTranscripts.map((t, index) => publicProfile(t.owner)?.id ?? `anonymous-${index}`)).size,
         total_turns: 0,
         total_duration_ms: 0,

@@ -1,0 +1,180 @@
+# Publishing in parts. The upload under test has parts of 100 bytes; each case
+# starts a fresh one for the owner.
+#
+# refusals: one request each. The upload and its parts must be as they were.
+#   upload: open | expired | cancelled | published | unknown | malformed, the state of
+#     the upload the request names
+#   as: owner | stranger | anonymous
+#   operation: start | part | complete | cancel
+#   number, bytes: the part number, and how many bytes more or fewer than the
+#     part holds
+#   body: the body of a start
+#   answer: a substring of the error
+refusals:
+  - name: start is refused without a session
+    as: anonymous
+    operation: start
+    body: '{"metadataBytes":1,"transcriptBytes":1}'
+    status: 401
+    answer: Authentication required
+  - name: start is refused without a transcript size
+    as: owner
+    operation: start
+    body: '{"metadataBytes":1}'
+    status: 400
+    answer: transcriptBytes
+  - name: start is refused for an empty document
+    as: owner
+    operation: start
+    body: '{"metadataBytes":1,"transcriptBytes":0}'
+    status: 400
+    answer: transcriptBytes
+  - name: start says a transcript over the cap is too large
+    as: owner
+    operation: start
+    body: '{"metadataBytes":1,"transcriptBytes":134217729}'
+    status: 413
+    answer: 134217728 bytes
+  - name: start says a metadata document over the cap is too large
+    as: owner
+    operation: start
+    body: '{"metadataBytes":134217729,"transcriptBytes":1}'
+    status: 413
+    answer: 134217728 bytes
+  - name: start is refused over the byte limit
+    as: owner
+    operation: start
+    body: '{"metadataBytes":1,"transcriptBytes":100000}'
+    status: 429
+    answer: too many unfinished uploads
+  - name: part zero does not exist
+    as: owner
+    operation: part
+    upload: open
+    number: 0
+    status: 400
+    answer: This upload has parts 1 to
+  - name: a part past the end does not exist
+    as: owner
+    operation: part
+    upload: open
+    number: 1000
+    status: 400
+    answer: This upload has parts 1 to
+  - name: a short part is refused
+    as: owner
+    operation: part
+    upload: open
+    number: 1
+    bytes: -1
+    status: 400
+    answer: Part 1 has exactly 100 bytes
+  - name: a long part is refused
+    as: owner
+    operation: part
+    upload: open
+    number: 1
+    bytes: 1
+    status: 400
+    answer: Part 1 has exactly 100 bytes
+  - name: an empty part is refused
+    as: owner
+    operation: part
+    upload: open
+    number: 1
+    bytes: -100
+    status: 400
+    answer: Part 1 has exactly 100 bytes
+  - name: a stranger cannot send a part
+    as: stranger
+    operation: part
+    upload: open
+    number: 1
+    status: 404
+    answer: No open upload has this id
+  - name: a stranger cannot complete
+    as: stranger
+    operation: complete
+    upload: open
+    status: 404
+    answer: No open upload has this id
+  - name: a stranger cannot cancel
+    as: stranger
+    operation: cancel
+    upload: open
+    status: 404
+    answer: No open upload has this id
+  - name: a part needs a session
+    as: anonymous
+    operation: part
+    upload: open
+    number: 1
+    status: 401
+    answer: Authentication required
+  - name: complete is refused while parts are missing
+    as: owner
+    operation: complete
+    upload: open
+    status: 412
+    answer: parts are missing
+  - name: an expired upload takes no part
+    as: owner
+    operation: part
+    upload: expired
+    number: 1
+    status: 404
+    answer: No open upload has this id
+  - name: an expired upload is not published
+    as: owner
+    operation: complete
+    upload: expired
+    status: 404
+    answer: No open upload has this id
+  - name: a cancelled upload takes no part
+    as: owner
+    operation: part
+    upload: cancelled
+    number: 1
+    status: 404
+    answer: No open upload has this id
+  - name: a published upload is not published again
+    as: owner
+    operation: complete
+    upload: published
+    status: 404
+    answer: No open upload has this id
+  - name: an unknown upload reads like a stranger's
+    as: owner
+    operation: complete
+    upload: unknown
+    status: 404
+    answer: No open upload has this id
+  - name: a malformed upload id is refused
+    as: owner
+    operation: complete
+    upload: malformed
+    status: 400
+    answer: Invalid upload ID
+
+# removals: how an upload can end, and that its parts leave the database and
+# object storage. storage_fails makes the first deletion fail, so the sweep has
+# to finish the work. status is the answer to the request that ended it.
+removals:
+  - name: published
+    end: publish
+    status: 201
+  - name: cancelled
+    end: cancel
+    status: 204
+  - name: cancelled while storage refuses deletions
+    end: cancel
+    storage_fails: true
+    status: 503
+  - name: expired
+    end: expire
+  - name: expired while storage refuses deletions
+    end: expire
+    storage_fails: true
+  - name: the account was deleted
+    end: delete account
+    status: 200

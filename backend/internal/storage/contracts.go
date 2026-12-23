@@ -203,6 +203,17 @@ func (e *objectLookupError) Unwrap() []error {
 	return []error{ErrObjectLookupUncertain, e.cause}
 }
 
+// objectMutationError reports a failed object write or delete. The provider's own
+// error names the endpoint, the bucket and the object key, so it stays out of the
+// text and is reachable only through Unwrap.
+type objectMutationError struct {
+	message string
+	cause   error
+}
+
+func (e *objectMutationError) Error() string { return e.message }
+func (e *objectMutationError) Unwrap() error { return e.cause }
+
 // UncommittedObjectCleanupError reports an uploaded generation that no
 // descriptor references and that could not be deleted after a later step of the
 // same write failed. The caller must emit reconciliation evidence for ObjectKey;
@@ -238,6 +249,10 @@ type TranscriptBlobStore interface {
 	// publish metadata as a second object under the same fresh data key. A nil
 	// metadata writes one object and returns a nil MetadataObject.
 	WriteGeneration(ctx context.Context, id uuid.UUID, body []byte, metadata []byte) (BlobDescriptor, ContentIdentity, *MetadataObject, error)
+	// WriteRecorded calls record with the descriptor before it uploads the
+	// object, and uploads nothing when record fails. When the upload fails, an
+	// object may exist under the recorded key.
+	WriteRecorded(ctx context.Context, id uuid.UUID, body []byte, record func(BlobDescriptor, ContentIdentity) error) error
 	Read(context.Context, uuid.UUID, BlobDescriptor, LoadedContentIdentity) ([]byte, ContentIdentity, error)
 	// ReadBounded authenticates a generation through a bounded ciphertext
 	// read; maxBytes is a ciphertext limit, including the nonce and tag.

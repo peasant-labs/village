@@ -209,6 +209,30 @@ identity, typed completion/observation, timestamp, and safe correlation only.
 They never contain plaintext, ciphertext, DEKs, KEKs, credentials, titles, paths,
 or raw provider errors.
 
+### Publishes sent in parts
+
+A publish can arrive as an upload: parts of 8 MiB, each sealed as its own object
+with the same envelope as a transcript body, bound to the upload's UUID. The
+parts are transport only. Completing the upload opens them, puts the two
+documents back together in memory, and runs the publish above, which writes a
+fresh generation under the transcript's UUID. No read serves a part.
+
+```text
+ part arrives -> row (descriptor, not stored) -> object -> row marked stored
+                                                              |
+ complete -> all parts stored? -> open, join, publish -> upload has no owner
+ cancel | account deleted --------------------------------> upload has no owner
+ 24 hours pass -------------------------------------------> upload expired
+                                                              |
+                    sweep: object deleted -> part row deleted -> upload row deleted
+```
+
+The row comes before the object and goes after it, so a crash never leaves an
+object that no row names, and no reconciliation evidence is needed: a failed
+deletion keeps its row and the next sweep repeats it. The sweep runs at startup,
+hourly, and after an upload ends. An account can hold 16 open uploads and 1 GiB
+of announced bytes.
+
 ## Migration 031 and the writer fence
 
 The migration runner places each migration's exact-version check, SQL body, and
@@ -258,7 +282,8 @@ the wrapped DEK, and both object descriptors (content and publish metadata),
 then a known commit permits deleting both ciphertext objects. Rollback or
 ambiguity retains ciphertext. A cleanup failure emits reconciliation evidence.
 Account cascades remove key-bearing rows but do not yet guarantee physical object
-cleanup.
+cleanup. The parts of an account's unfinished uploads are the exception: their
+rows stay, without the owner, until the objects are deleted.
 
 Operators wait the documented settle window, query the authoritative writable
 primary for the exact object key, and prove no relevant transaction can still
@@ -307,11 +332,16 @@ the rewrapped descriptor.
  continue      fresh page     retain both KEKs, investigate
           |
   authoritative primary proves zero live references to key 1
+  (transcripts and transcript_upload_parts)
           |
   retain key 1 for every unexpired backup that may reference it
 
  R2 ciphertext bytes remain byte-identical throughout rewrap.
 ```
+
+Rewrap covers transcripts only. The parts of an unfinished upload keep the key
+version they were written with, and the sweep removes them within about 25 hours,
+so wait that long before counting references to a retired key.
 
 The live primary cannot prove what backup copies reference, and no backup-rewrap
 tool exists. Retain every old KEK until all backups that may reference it expire.

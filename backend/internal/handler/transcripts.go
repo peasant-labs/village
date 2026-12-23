@@ -193,8 +193,6 @@ func (h *Handler) RegisterPublishRoutes(r chi.Router) {
 }
 
 func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
-	user := GetUser(r.Context())
-
 	r.Body = http.MaxBytesReader(w, r.Body, maxPublishRequestBytes)
 	if err := r.ParseMultipartForm(maxPublishMultipartMemoryBytes); err != nil {
 		refreshPublishResponseWriteDeadline(w, PublishResponseWriteTimeout)
@@ -205,17 +203,42 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 	refreshPublishResponseWriteDeadline(w, PublishResponseWriteTimeout)
 	defer r.MultipartForm.RemoveAll()
 
-	metadataStr := ""
+	var metadata []byte
 	if values := r.MultipartForm.Value["metadata"]; len(values) == 1 {
-		metadataStr = values[0]
+		metadata = []byte(values[0])
 	}
-	if metadataStr == "" {
+	h.publishDocuments(w, r, metadata, func() ([]byte, error) {
+		file, _, err := r.FormFile("transcript_file")
+		if err != nil {
+			return nil, errPublishTranscriptMissing
+		}
+		defer file.Close()
+		// Read one byte past the general transcript content boundary so an oversized
+		// file is refused by the boundary with its exact byte limit rather than
+		// silently truncated. The same contentWireLimitBytes bounds stored reads.
+		return io.ReadAll(io.LimitReader(file, (contentWireLimitBytes)+1))
+	}, nil)
+}
+
+// errPublishTranscriptMissing is a publish that carries no transcript document.
+var errPublishTranscriptMissing = errors.New("publish has no transcript document")
+
+// publishDocuments runs one publish over its two documents and answers the
+// request. Every way to send a publish ends here, so the way the bytes arrived
+// changes no check, no receipt and no refusal. readTranscript is called once,
+// after the metadata is accepted. closeUpload, when it is not nil, ends the upload
+// the documents came from. It runs in the transaction that stores the
+// transcript, so an upload that ended meanwhile stops the publish: it answers
+// errUploadEnded, and the client gets a 404.
+func (h *Handler) publishDocuments(w http.ResponseWriter, r *http.Request, metadata []byte, readTranscript func() ([]byte, error), closeUpload func(context.Context, Querier) error) {
+	user := GetUser(r.Context())
+	if len(metadata) == 0 {
 		writeError(w, http.StatusBadRequest, "Missing metadata field")
 		return
 	}
 	// Scan the bounded extracted part, never the multipart wrapper, before the
 	// legacy key normalizer or map decoder can collapse duplicate keys.
-	if err := schema.ScanRawJSONDocument([]byte(metadataStr), schema.RawJSONPathPolicy{MaxDocumentBytes: maxPublishMetadataBytes, MaxDocumentDepth: maxPublishMetadataDepth}); err != nil {
+	if err := schema.ScanRawJSONDocument(metadata, schema.RawJSONPathPolicy{MaxDocumentBytes: maxPublishMetadataBytes, MaxDocumentDepth: maxPublishMetadataDepth}); err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid metadata JSON in PublishTranscript before normalization; nothing was written; repair the metadata part and retry: "+err.Error())
 		return
 	}
@@ -224,7 +247,7 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 	// emit the legacy model.modelHarness / model.provider key — normalize it to
 	// model.harness (key + value) before decode + enforcement so both surfaces
 	// (this metadata field and the TranscriptContent envelope) speak harness.
-	metaBytes := normalizeMetadataHarnessKey([]byte(metadataStr))
+	metaBytes := normalizeMetadataHarnessKey(metadata)
 	var metadataObject map[string]json.RawMessage
 	if err := json.Unmarshal(metaBytes, &metadataObject); err != nil || metadataObject == nil {
 		writeError(w, http.StatusBadRequest, "Invalid metadata JSON")
@@ -242,7 +265,7 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	authoritativeReq, authoritativeErr := schema.DecodeAuthoritativePublishMetadataRaw([]byte(metadataStr))
+	authoritativeReq, authoritativeErr := schema.DecodeAuthoritativePublishMetadataRaw(metadata)
 	legacyErr := schema.ValidatePublishRequest(metaBytes)
 	authoritative := authoritativeErr == nil
 	if _, successor := metadataObject["contentHash"]; successor && authoritativeErr != nil {
@@ -314,17 +337,11 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 		schemaVersion = "2"
 	}
 
-	file, _, err := r.FormFile("transcript_file")
-	if err != nil {
+	content, err := readTranscript()
+	if errors.Is(err, errPublishTranscriptMissing) {
 		writeError(w, http.StatusBadRequest, "Missing transcript_file")
 		return
 	}
-	defer file.Close()
-
-	// Read one byte past the general transcript content boundary so an oversized
-	// file is refused by the boundary with its exact byte limit rather than
-	// silently truncated. The same contentWireLimitBytes bounds stored reads.
-	content, err := io.ReadAll(io.LimitReader(file, (contentWireLimitBytes)+1))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Failed to read file")
 		return
@@ -519,6 +536,17 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 				if currentErr != nil {
 					return currentErr
 				}
+				if closeUpload != nil {
+					currentErr = h.inTxAsOnConn(r.Context(), conn, ownerPgID, func(q Querier) error { return closeUpload(r.Context(), q) })
+					if errors.Is(currentErr, errUploadEnded) {
+						writeError(w, http.StatusNotFound, uploadNotFoundMessage)
+						responseWritten = true
+						return nil
+					}
+					if currentErr != nil {
+						return currentErr
+					}
+				}
 				transcript = current
 				replayed = true
 				return nil
@@ -691,6 +719,11 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 				if lockErr != nil {
 					return lockErr
 				}
+				if closeUpload != nil {
+					if err := closeUpload(replaceCtx, q); err != nil {
+						return err
+					}
+				}
 				oldIdentity, lockErr := h.lockedPredecessor(r.Context(), predecessor, locked, identity)
 				if lockErr != nil {
 					return lockErr
@@ -839,6 +872,11 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 			// One txn, actor = the publisher; the migration-026 AFTER INSERT trigger
 			// appends the 'published' snapshot — there is no application audit writer.
 			persistence = h.inEncryptedTxAsOnConn(r.Context(), conn, ownerPgID, func(q Querier) error {
+				if closeUpload != nil {
+					if err := closeUpload(r.Context(), q); err != nil {
+						return err
+					}
+				}
 				newAssociations, associationErr := validatePublishedAssociationBindings(r.Context(), q, ownerPgID, pgtype.UUID{}, req.Git.Associations)
 				if associationErr != nil {
 					return associationErr
@@ -898,6 +936,11 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			if errors.Is(err, ErrAssociationBinding) {
 				writeError(w, http.StatusUnprocessableEntity, err.Error()+republishAudienceNote(narrowedFrom, audienceLeftPrivate))
+				responseWritten = true
+				return nil
+			}
+			if errors.Is(err, errUploadEnded) {
+				writeError(w, http.StatusNotFound, uploadNotFoundMessage+republishAudienceNote(narrowedFrom, audienceLeftPrivate))
 				responseWritten = true
 				return nil
 			}

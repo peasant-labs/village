@@ -257,7 +257,7 @@ const flatGroupDetail = {
   // Each row was contributed as it was published.
   transcripts: EMPTY_FLAT ? [] : owned.map((row) => ({ ...session(row), contributed_at: session(row).published_at, owner: VISITOR_PROFILE })),
   // No row names a parent this list resolves, so every transcript is a root.
-  stats: { total_transcripts: owned.length, total_root_transcripts: owned.length, contributor_count: 1, total_turns: 0, total_duration_ms: 0, total_tokens: 0 },
+  stats: { total_transcripts: owned.length, total_root_transcripts: owned.length, weekly_transcripts: [], contributor_count: 1, total_turns: 0, total_duration_ms: 0, total_tokens: 0 },
   models: [],
   contributors: [],
   can_read: true,

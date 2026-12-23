@@ -234,6 +234,7 @@ export function installCollectiveREST(world: CollectiveWorld): RecordedRequest[]
           total_duration_ms: 3_600_000,
           total_tokens: 1_200_000,
           pull_request_count: 7,
+          weekly_transcripts: [],
         },
         models: [],
         contributors: [],

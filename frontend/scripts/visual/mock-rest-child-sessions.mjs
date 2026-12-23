@@ -411,6 +411,7 @@ const groupDetail = {
   stats: {
     total_transcripts: groupTranscripts.length,
     total_root_transcripts: rootCount(withResolvedParents(groupTranscripts)),
+    weekly_transcripts: [{ week_start: '2026-06-08', transcripts: groupTranscripts.length }],
     contributor_count: 2,
     total_turns: groupTranscripts.reduce((sum, t) => sum + Math.max(t.displayed_turn_count ?? 0, 0), 0),
     total_duration_ms: 2400000,

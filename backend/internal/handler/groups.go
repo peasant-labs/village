@@ -321,11 +321,7 @@ func (h *Handler) GetGroup(w http.ResponseWriter, r *http.Request) {
 	}
 	models, _ := h.queries.ListGroupModelBreakdown(r.Context(), sqlc.ListGroupModelBreakdownParams{GroupID: pgID, PublicGrantOnly: publicGrantOnly})
 
-	groupStats := schema.VillageCollectiveTranscriptStats{
-		TotalTranscripts: stats.TotalTranscripts, TotalRootTranscripts: stats.TotalRootTranscripts, ContributorCount: stats.ContributorCount,
-		TotalTurns: stats.TotalTurns, TotalDurationMs: stats.TotalDurationMs, TotalTokens: stats.TotalTokens,
-		PullRequestCount: pullRequestCount,
-	}
+	groupStats := collectiveTranscriptStats(stats, pullRequestCount)
 
 	groupRecord, err := collectiveWithItsCreator(r.Context(), h, user, group, groupCreatedBy)
 	if err != nil {
