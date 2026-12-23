@@ -1,0 +1,51 @@
+# A GitHub login that did not finish, as the callback answers it. A terminal
+# login goes back to the terminal's own local address, with the standard OAuth
+# error and the state the terminal gave. Everything else keeps the page.
+#
+# login: cli (a live stored login), cli-expired (one older than the terminal
+#   waits), or web (none stored).
+# fails: exchange (GitHub gave no account) or hand-back (the account is known,
+#   and the one-time code could not be stored).
+# query: what GitHub's redirect carries besides `state`.
+- name: refused-on-github-goes-back-to-the-terminal
+  login: cli
+  fails: exchange
+  query: error=access_denied
+  status: 307
+  location: http://127.0.0.1:51234/callback?error=access_denied&state=cli+state%26x
+- name: another-github-error-is-a-server-error
+  login: cli
+  fails: exchange
+  query: error=application_suspended&error_description=secret+words
+  status: 307
+  location: http://127.0.0.1:51234/callback?error=server_error&state=cli+state%26x
+- name: a-code-github-will-not-exchange-is-a-server-error
+  login: cli
+  fails: exchange
+  query: code=stale
+  status: 307
+  location: http://127.0.0.1:51234/callback?error=server_error&state=cli+state%26x
+- name: a-code-that-cannot-be-stored-is-a-server-error
+  login: cli
+  fails: hand-back
+  query: code=good
+  status: 307
+  location: http://127.0.0.1:51234/callback?error=server_error&state=cli+state%26x
+- name: the-address-never-comes-from-the-request
+  login: cli
+  fails: exchange
+  query: error=access_denied&port=9&redirect_uri=https%3A%2F%2Fevil.example&cli_state=other
+  status: 307
+  location: http://127.0.0.1:51234/callback?error=access_denied&state=cli+state%26x
+- name: an-expired-login-keeps-the-page
+  login: cli-expired
+  fails: exchange
+  query: error=access_denied
+  status: 500
+  html: [the login did not finish, the sign-in was cancelled on github.]
+- name: a-web-login-keeps-the-page
+  login: web
+  fails: exchange
+  query: error=access_denied
+  status: 500
+  html: [the sign-in did not finish, the sign-in was cancelled on github.]

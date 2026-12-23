@@ -87,6 +87,15 @@ func (h *Handler) GitHubCallback(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		page := h.signInFailed(providerDidNotFinish(r, "github"))
 		if cliErr == nil {
+			if cliLoginIsLive(cliSession) {
+				log.Printf("GitHubCallback: a CLI login did not finish: %v", err)
+				reason := oauthErrorServerError
+				if providerRefused(r) {
+					reason = oauthErrorAccessDenied
+				}
+				redirectToCLI(w, r, cliSession, url.Values{"error": {reason}})
+				return
+			}
 			page = cliLoginFailed(providerDidNotFinish(r, "github"))
 		}
 		h.failBrowser(w, r, http.StatusInternalServerError, err.Error(), page)
@@ -719,7 +728,8 @@ func (h *Handler) CLILogin(w http.ResponseWriter, r *http.Request) {
 // handleCLICallback finishes the GitHub OAuth callback when a CLI DB session
 // exists, for the user GitHub has just signed in. It generates a one-time
 // exchange_code, updates the session, and redirects to the CLI's local callback
-// server with code+state only (no api_key in URL).
+// server with code+state only (no api_key in URL). When it cannot, the CLI is
+// told so at the same address.
 //
 // The session records the account's village handle, not its GitHub login: the
 // two differ whenever the login was taken, and the CLI names the account by the
@@ -728,7 +738,8 @@ func (h *Handler) handleCLICallback(w http.ResponseWriter, r *http.Request, user
 	// Generate 32-byte random hex exchange_code (same pattern as GenerateAPIKey).
 	exchangeCodeBytes := make([]byte, 32)
 	if _, err := rand.Read(exchangeCodeBytes); err != nil {
-		h.failBrowser(w, r, http.StatusInternalServerError, "Failed to generate exchange code", cliLoginFailed(detailCLIHandBackFail))
+		log.Printf("handleCLICallback: could not generate an exchange code: %v", err)
+		redirectToCLI(w, r, cliSession, url.Values{"error": {oauthErrorServerError}})
 		return
 	}
 	exchangeCode := hex.EncodeToString(exchangeCodeBytes)
@@ -741,16 +752,42 @@ func (h *Handler) handleCLICallback(w http.ResponseWriter, r *http.Request, user
 		UserID:       toPgUUID(userID),
 		Username:     toPgText(user.GithubUsername),
 	}); err != nil {
-		h.failBrowser(w, r, http.StatusInternalServerError, "Failed to update CLI session", cliLoginFailed(detailCLIHandBackFail))
+		log.Printf("handleCLICallback: could not store the exchange code: %v", err)
+		redirectToCLI(w, r, cliSession, url.Values{"error": {oauthErrorServerError}})
 		return
 	}
 
-	redirectURL := fmt.Sprintf("http://127.0.0.1:%d/callback?code=%s&state=%s",
-		cliSession.CliPort,
-		url.QueryEscape(exchangeCode),
-		url.QueryEscape(cliSession.CliState),
-	)
-	http.Redirect(w, r, redirectURL, http.StatusTemporaryRedirect)
+	redirectToCLI(w, r, cliSession, url.Values{"code": {exchangeCode}})
+}
+
+// The two OAuth error codes (RFC 6749, section 4.1.2.1) a waiting CLI is told.
+const (
+	oauthErrorAccessDenied = "access_denied"
+	oauthErrorServerError  = "server_error"
+)
+
+// cliLoginLifetime is how long a CLI login can still be finished. The exchange
+// query refuses a session older than this, and the CLI stops waiting then.
+const cliLoginLifetime = 5 * time.Minute
+
+// cliLoginIsLive reports whether the CLI that started this login may still be
+// waiting for its answer.
+func cliLoginIsLive(session sqlc.CliAuthSession) bool {
+	return session.CreatedAt.Valid && time.Since(session.CreatedAt.Time) < cliLoginLifetime
+}
+
+// redirectToCLI sends the browser to the waiting CLI's local callback with the
+// login's answer. The address and the state come only from the stored login,
+// never from the request, so it can reach nothing but that CLI.
+func redirectToCLI(w http.ResponseWriter, r *http.Request, session sqlc.CliAuthSession, answer url.Values) {
+	answer.Set("state", session.CliState)
+	target := url.URL{
+		Scheme:   "http",
+		Host:     fmt.Sprintf("127.0.0.1:%d", session.CliPort),
+		Path:     "/callback",
+		RawQuery: answer.Encode(),
+	}
+	http.Redirect(w, r, target.String(), http.StatusTemporaryRedirect)
 }
 
 // CLIExchange handles POST /api/v1/auth/cli/exchange.
