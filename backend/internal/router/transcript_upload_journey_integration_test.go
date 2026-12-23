@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -134,12 +135,11 @@ func TestHalfSentTranscriptIsNowhere(t *testing.T) {
 	uploadID = string(receipt.TranscriptID)
 	for name, answer := range read() {
 		caller, what, _ := strings.Cut(name, "/")
-		switch {
-		case what != "metadata" && what != "content" && what != "pull content":
-		case caller == "owner" && !strings.HasPrefix(answer, "200 "):
-			t.Errorf("the owner reads the %s = %.200s, want 200", what, answer)
-		case caller != "owner" && strings.HasPrefix(answer, "200 "):
-			t.Errorf("%s reads the %s of a private transcript", caller, what)
+		if !slices.Contains([]string{"metadata", "content", "pull content"}, what) {
+			continue
+		}
+		if reads, owns := strings.HasPrefix(answer, "200 "), strings.HasPrefix(name, "owner/"); reads != owns {
+			t.Errorf("%s reads the %s of a private transcript = %.200s, want that only of its owner", caller, what, answer)
 		}
 	}
 }

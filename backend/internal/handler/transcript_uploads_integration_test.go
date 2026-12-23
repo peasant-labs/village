@@ -42,23 +42,57 @@ const (
 	uploadCallerAnonymous uploadCaller = "anonymous"
 )
 
+// uploadOperation is the route a refusal case calls.
+type uploadOperation string
+
+const (
+	uploadOperationStart    uploadOperation = "start"
+	uploadOperationPart     uploadOperation = "part"
+	uploadOperationComplete uploadOperation = "complete"
+	uploadOperationCancel   uploadOperation = "cancel"
+)
+
+// uploadState is what happened to the upload a refusal case names. Empty names
+// none.
+type uploadState string
+
+const (
+	uploadStateNone      uploadState = ""
+	uploadStateUnknown   uploadState = "unknown"
+	uploadStateMalformed uploadState = "malformed"
+	uploadStateOpen      uploadState = "open"
+	uploadStateExpired   uploadState = "expired"
+	uploadStateCancelled uploadState = "cancelled"
+	uploadStatePublished uploadState = "published"
+)
+
+// uploadEnd is how an upload ends in a removal case.
+type uploadEnd string
+
+const (
+	uploadEndPublish       uploadEnd = "publish"
+	uploadEndCancel        uploadEnd = "cancel"
+	uploadEndExpire        uploadEnd = "expire"
+	uploadEndDeleteAccount uploadEnd = "delete account"
+)
+
 type uploadRefusalCase struct {
-	Name      string       `yaml:"name"`
-	As        uploadCaller `yaml:"as"`
-	Operation string       `yaml:"operation"`
-	Upload    string       `yaml:"upload"`
-	Number    int          `yaml:"number"`
-	Bytes     int          `yaml:"bytes"`
-	Body      string       `yaml:"body"`
-	Status    int          `yaml:"status"`
-	Answer    string       `yaml:"answer"`
+	Name      string          `yaml:"name"`
+	As        uploadCaller    `yaml:"as"`
+	Operation uploadOperation `yaml:"operation"`
+	Upload    uploadState     `yaml:"upload"`
+	Number    int             `yaml:"number"`
+	Bytes     int             `yaml:"bytes"`
+	Body      string          `yaml:"body"`
+	Status    int             `yaml:"status"`
+	Answer    string          `yaml:"answer"`
 }
 
 type uploadRemovalCase struct {
-	Name         string `yaml:"name"`
-	End          string `yaml:"end"`
-	StorageFails bool   `yaml:"storage_fails"`
-	Status       int    `yaml:"status"`
+	Name         string    `yaml:"name"`
+	End          uploadEnd `yaml:"end"`
+	StorageFails bool      `yaml:"storage_fails"`
+	Status       int       `yaml:"status"`
 }
 
 type transcriptUploadsFixture struct {
@@ -451,11 +485,10 @@ func TestTranscriptUploadRefusals(t *testing.T) {
 			w.t = t
 			u := testUpload{id: uuid.NewString()}
 			switch c.Upload {
-			case "":
-			case "unknown":
-			case "malformed":
+			case uploadStateNone, uploadStateUnknown:
+			case uploadStateMalformed:
 				u.id = "not-an-id"
-			case "open", "expired", "cancelled", "published":
+			case uploadStateOpen, uploadStateExpired, uploadStateCancelled, uploadStatePublished:
 				u = w.start(uuid.NewString(), "refusal "+strings.Repeat("x", 200))
 				w.mustPut(u, 2)
 				defer w.cancel(u)
@@ -463,13 +496,13 @@ func TestTranscriptUploadRefusals(t *testing.T) {
 				t.Fatalf("unknown upload state %q", c.Upload)
 			}
 			switch c.Upload {
-			case "expired":
+			case uploadStateExpired:
 				w.expire(u)
-			case "cancelled":
+			case uploadStateCancelled:
 				if status, answer := w.cancel(u); status != http.StatusNoContent {
 					t.Fatalf("cancel = %d %s, want 204", status, answer)
 				}
-			case "published":
+			case uploadStatePublished:
 				w.publish(u, http.StatusCreated)
 			}
 			before, transcripts := w.partKeys(u2(u)), w.transcripts()
@@ -477,15 +510,15 @@ func TestTranscriptUploadRefusals(t *testing.T) {
 			var status int
 			var answer []byte
 			switch c.Operation {
-			case "start":
+			case uploadOperationStart:
 				status, answer = w.request(c.As, schemaRoute.VillageStartTranscriptUpload.Method(), schemaRoute.VillageStartTranscriptUpload.Pattern(), strings.NewReader(c.Body))
-			case "part":
+			case uploadOperationPart:
 				path := strings.NewReplacer("{id}", u.id, "{number}", strconv.Itoa(c.Number)).Replace(schemaRoute.VillagePutTranscriptUploadPart.Pattern())
 				status, answer = w.request(c.As, schemaRoute.VillagePutTranscriptUploadPart.Method(), path, bytes.NewReader(make([]byte, uploadTestPartBytes+c.Bytes)))
-			case "complete":
+			case uploadOperationComplete:
 				path := strings.Replace(schemaRoute.VillageCompleteTranscriptUpload.Pattern(), "{id}", u.id, 1)
 				status, answer = w.request(c.As, schemaRoute.VillageCompleteTranscriptUpload.Method(), path, nil)
-			case "cancel":
+			case uploadOperationCancel:
 				path := strings.Replace(schemaRoute.VillageCancelTranscriptUpload.Pattern(), "{id}", u.id, 1)
 				status, answer = w.request(c.As, schemaRoute.VillageCancelTranscriptUpload.Method(), path, nil)
 			default:
@@ -626,13 +659,13 @@ func TestTranscriptUploadRemovals(t *testing.T) {
 			var status int
 			var answer []byte
 			switch c.End {
-			case "publish":
+			case uploadEndPublish:
 				status, answer = w.complete(u)
-			case "cancel":
+			case uploadEndCancel:
 				status, answer = w.cancel(u)
-			case "expire":
+			case uploadEndExpire:
 				w.expire(u)
-			case "delete account":
+			case uploadEndDeleteAccount:
 				status, answer = w.request(uploadCallerOwner, schemaRoute.VillageDeleteMyAccount.Method(), schemaRoute.VillageDeleteMyAccount.Pattern(), nil)
 			default:
 				t.Fatalf("unknown end %q", c.End)
