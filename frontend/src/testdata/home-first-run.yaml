@@ -7,6 +7,10 @@ steps:
   - open a session in peasant
   - check what leaves your computer
   - press publish
+# What is hidden and what is not, as the redaction engine does it.
+redaction:
+  - hides keys and passwords, emails and phone numbers, and your username in file paths.
+  - people's names, project names and git links stay
 # In order; each is copied exactly as written.
 commands:
   - where: in claude code
@@ -36,5 +40,3 @@ never:
   - not in a collective yet
   - agent
   - your machine
-  # the redaction engine finds email addresses, not people's names
-  - and names

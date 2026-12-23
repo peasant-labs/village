@@ -36,7 +36,12 @@ export default function HomeFirstRun({ waiting }: { waiting?: ReactNode }) {
           </p>
         </Step>
         <Step n={2} title="check what leaves your computer">
-          <p>peasant hides keys and passwords, email addresses, your home folder, and project names. read it over before you publish.</p>
+          {/* What the redaction engine does at its offered level; peasant's own
+              setup says the same and tests it against the engine. */}
+          <p>
+            peasant hides keys and passwords, emails and phone numbers, and your username in file paths. people&apos;s
+            names, project names and git links stay, so read it over before you publish.
+          </p>
         </Step>
         <Step n={3} title="press publish">
           <p>the session shows up here.</p>

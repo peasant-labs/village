@@ -13,6 +13,7 @@ type FirstRunFixture = {
   title: string;
   lede: string;
   steps: string[];
+  redaction: string[];
   commands: { where: string; command: string }[];
   links: { name: string; href: string; newTab: boolean }[];
   cases: { name: string; collectives: HomeCollectiveCase[] }[];
@@ -20,7 +21,7 @@ type FirstRunFixture = {
 };
 
 const fixture = parse(readFileSync(testdataPath("home-first-run.yaml"), "utf8")) as FirstRunFixture;
-assertExactKeys(fixture, ["title", "lede", "steps", "commands", "links", "cases", "never"], "home-first-run");
+assertExactKeys(fixture, ["title", "lede", "steps", "redaction", "commands", "links", "cases", "never"], "home-first-run");
 assertNamesMatch(
   fixture.cases.map((c) => c.name),
   ["somebody-in-no-collective", "somebody-already-in-a-collective"],
@@ -62,6 +63,7 @@ describe("home before the first publish", () => {
         if (link.newTab) expect(a).toHaveAttribute("target", "_blank");
         else expect(a).not.toHaveAttribute("target");
       }
+      for (const words of fixture.redaction) expect(page).toHaveTextContent(words);
       for (const words of fixture.never) expect(page.textContent).not.toContain(words);
     });
   }
