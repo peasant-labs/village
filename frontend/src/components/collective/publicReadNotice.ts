@@ -17,9 +17,33 @@ export const PublicReadNotice = {
   Axis: closed("readable by anyone, signed in or not", "the confirmation's data-access value for a public collective"),
 } as const;
 
+/**
+ * The clause every public-read text shares: who reads under the public grant.
+ * The help text of the public read choice, the notice before a submission and
+ * the empty state below each carry it; a test pins that they do.
+ */
+export const PUBLIC_READ_AUDIENCE = "signed in or not";
+
+/**
+ * What a reader who is not a member is told on a public collective's page
+ * when the server sent no row. The server opens a row to every reader only
+ * when its contributor submitted it while the collective was public. The copy
+ * states that rule as conditions and claims no history: it is true for a
+ * collective public from its creation and for one that switched. It decides
+ * nothing: the page shows it only when the server's answer holds no row.
+ */
+export const PublicReadEmpty = {
+  Title: closed("nothing open to read yet", "the empty state's heading on a public collective a non-member reads"),
+  Body: closed(
+    `a transcript contributed while this collective is public can be read by anyone, ${PUBLIC_READ_AUDIENCE}. a transcript contributed while it was not public stays with its members.`,
+    "the empty state's body on a public collective a non-member reads",
+  ),
+} as const;
+
 /** The test ids of the notice where a surface has no test-id set of its own. */
 export const PublicReadTestId = {
   ContributePicker: closed("contribute-picker-public-read", "the transcript page's contribute picker notice for a public collective"),
+  CollectiveEmpty: closed("collective-public-nothing-open", "the collective page's empty state for a non-member of a public collective"),
 } as const;
 
 /** Whether a collective's read policy opens what is submitted to it to every reader. */

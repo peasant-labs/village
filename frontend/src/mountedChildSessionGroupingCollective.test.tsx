@@ -79,7 +79,7 @@ afterEach(() => {
 
 // ── the wire rows a case's transcripts arrive as ─────────────────────────────
 
-const GROUP_ID = "collective-1";
+const GROUP_ID = "0c0c0000-0000-4000-8000-000000000103";
 /** The signed-in person for every case here. The collective surfaces are
  *  membership-gated, so a viewer is always named. */
 const VIEWER = "ada";

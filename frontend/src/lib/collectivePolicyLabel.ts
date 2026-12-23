@@ -14,6 +14,17 @@ export const CollectivePolicyLabel = {
   Chips: closed("how this collective works", "the list of the collective's policy chips"),
 } as const;
 
+/**
+ * The words of the role chip for a viewer who holds no role in the
+ * collective. A visitor with no session is told that, not that they lack a
+ * membership; a signed-in person who has not joined is told they are not a
+ * member.
+ */
+export const RoleChipLabel = {
+  NotSignedIn: closed("you are not signed in", "the role chip for a visitor with no session"),
+  NotMember: closed("you are not a member", "the role chip for a signed-in person who has not joined"),
+} as const;
+
 /** The read choices' names, one per `data_access` value, least permissive first. */
 export const ReadChoiceLabel = {
   MembersOnly: closed("members", "only members read"),

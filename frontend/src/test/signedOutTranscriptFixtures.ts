@@ -43,6 +43,9 @@ const requiredFrameCases = [
   "a-stale-cookie-on-a-transcript-reloads-without-it",
   "a-cookie-that-will-not-clear-leaves-for-sign-in",
   "a-stale-cookie-elsewhere-leaves-for-sign-in",
+  "a-public-collective-stays-open-signed-out",
+  "a-collective-not-readable-is-left-for-sign-in",
+  "a-collective-page-that-has-not-said-is-waited-for",
   "a-stale-cookie-on-a-public-transcript-stays",
 ];
 

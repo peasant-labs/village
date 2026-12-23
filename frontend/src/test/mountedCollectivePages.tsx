@@ -6,6 +6,7 @@ import type { VillageCollectiveInvitation, VillageCollectiveInvitationSent, Vill
 import type { PendingShare } from "@/lib/review/types";
 import { AuthProvider } from "@/providers/AuthProvider";
 import { SignedOutDeclarationContext, type SignedOutDeclaration } from "@/components/shell/signedOutDeclaration";
+import AppFrame from "@/components/shell/AppFrame";
 import GroupsPage from "@/app/collectives/page";
 import GroupDetailPage from "@/app/collectives/[id]/page";
 import GroupSettingsPage from "@/app/collectives/[id]/settings/page";
@@ -54,6 +55,8 @@ export interface WorldFailure {
   write?: number;
   status: number;
   error: string;
+  /** A body sent as it is, in place of the JSON error: a malformed answer. */
+  rawBody?: string;
 }
 
 export interface CollectiveWorld {
@@ -190,7 +193,10 @@ export function installCollectiveREST(world: CollectiveWorld): RecordedRequest[]
         (f.method === undefined || f.method === method) &&
         (f.path === undefined || f.path === path),
     );
-    if (failure) return json({ error: failure.error }, failure.status);
+    if (failure) {
+      if (failure.rawBody !== undefined) return new Response(failure.rawBody, { status: failure.status, headers: { "content-type": "application/json" } });
+      return json({ error: failure.error }, failure.status);
+    }
 
     if (path === "/auth/me") {
       if (!world.viewer) return json({ error: "not signed in" }, 401);
@@ -416,6 +422,34 @@ export async function mountCollectivePageRecordingDeclarations(world: Collective
     );
   });
   return declarations;
+}
+
+/**
+ * Renders the real `/collectives/{id}` route inside the REAL app frame and
+ * waits for nothing. From before the first render it records whether a
+ * transcript row was ever in the document, so a test can prove that no row
+ * was drawn for a visitor the frame sends to sign in. Call the returned stop
+ * function to end the recording.
+ */
+export async function mountCollectivePageInFrame(world: CollectiveWorld): Promise<{ sawRow: () => boolean; stop: () => void }> {
+  let seen = false;
+  const look = () => {
+    if (document.querySelector("tbody tr a.is-title")) seen = true;
+  };
+  const observer = new MutationObserver(look);
+  observer.observe(document.body, { childList: true, subtree: true });
+  arriveAt(`/collectives/${world.group.id}`);
+  await act(async () => {
+    render(
+      <Providers>
+        <AppFrame>
+          <GroupDetailPage params={Promise.resolve({ id: world.group.id })} />
+        </AppFrame>
+      </Providers>,
+    );
+  });
+  look();
+  return { sawRow: () => seen, stop: () => observer.disconnect() };
 }
 
 /** Renders the real `/collectives/{id}/settings` route and waits for nothing: for the states that draw no sections. */

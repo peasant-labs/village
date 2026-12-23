@@ -2,8 +2,8 @@
  *
  * Opens the collectives list (the collectives the viewer belongs to), a
  * collective as its owner, as a member, as the owner of a curated collective
- * with sessions waiting, as a signed-out reader of a public one (sent to log
- * in) and a signed-in non-member of it (and one of its transcripts), and the
+ * with sessions waiting, as a signed-out reader and a signed-in non-member of
+ * a public one (and one of its transcripts), and the
  * inline repo picker in the repositories tab, all through the real routes
  * against the composed mock's collective fixtures (lib/collective-fixtures.mjs).
  * It asserts roles, names and computed tokens rather than class strings,
@@ -16,8 +16,11 @@ import { setScenario } from './lib/scenario.mjs'
 import { scanAxe, seriousViolations, expectTheme, expectComputedTokens } from './lib/assertions.mjs'
 import { expectFairtradeDisabledButton } from './lib/disabled-button.mjs'
 import { HttpMethod } from '../visual/httpMethod.mjs'
-import { CollectivePolicyLabel } from '../../src/lib/collectivePolicyLabel.ts'
-import { CollectivePageTestId } from '../../src/components/collective/page/collectiveHeadLabel.ts'
+import { CollectivePolicyLabel, RoleChipLabel } from '../../src/lib/collectivePolicyLabel.ts'
+import { CollectiveRepositoriesLabel, CollectiveRepositoriesTestId } from '../../src/components/collective/page/collectiveRepositoriesLabel.ts'
+import { CollectiveHeadLabel, CollectivePageTestId } from '../../src/components/collective/page/collectiveHeadLabel.ts'
+import { AppFrameTestId, PublicTopBarLabel } from '../../src/components/shell/shellNames.ts'
+import { PublicReadEmpty, PublicReadTestId } from '../../src/components/collective/publicReadNotice.ts'
 import { JOURNEY_COLLECTIVES, JOURNEY_PENDING, RETAINED_CONTRIBUTIONS, RETAINED_GROUPED } from './lib/collective-fixtures.mjs'
 
 const OWNER = JOURNEY_COLLECTIVES.owner
@@ -296,25 +299,136 @@ test.describe('collectives', () => {
     await expect(dialog).toHaveCount(0)
   })
 
-  test('sends a signed-out reader of a public collective to the marketing log-in, coming back to it', async ({ page, request }) => {
+  test('opens a public collective and its transcripts to a signed-out reader', async ({ page, request, theme }, testInfo) => {
+    // The mock models the API's read policy for this collective; the server's
+    // own authorization and revocation are proven by the backend suites. This
+    // proves the mounted pages a signed-out reader is served.
     await setScenario(request, 'signed-out-public-collective')
     try {
-      // The app keeps no signed-out collective view: a page load is sent to the
-      // marketing site's log-in popup, carrying this collective as where to
-      // come back to. Its transcripts open signed out only by their own link.
       await page.route('https://peasantlabs.org/**', (route) =>
         route.fulfill({ status: 200, contentType: 'text/html', body: '<title>marketing</title>' }),
       )
       await page.goto(`/collectives/${VISITOR.id}`)
+      await expectTheme(page, theme)
+      await expect(page.getByTestId(CollectivePageTestId.Page.wire)).toBeVisible()
+      await expect(page.getByRole('heading', { level: 1, name: VISITOR.name })).toBeVisible()
+      const chips = page.getByRole('list', { name: CollectivePolicyLabel.Chips.wire })
+      await expect(chips).toContainText('public can read')
+      // A visitor with no session is told so, not that they lack a membership.
+      await expect(chips).toContainText(RoleChipLabel.NotSignedIn.wire)
+      await expect(chips).not.toContainText(RoleChipLabel.NotMember.wire)
+      await chips.screenshot({ path: testInfo.outputPath('chips-signed-out.png') })
+      // The public bar, with its way to sign in; joining asks for an account.
+      const signIn = page.getByRole('link', { name: PublicTopBarLabel.SignIn.wire, exact: true })
+      await expect(signIn).toBeVisible()
+      await expect(page.getByRole('link', { name: CollectiveHeadLabel.SignInToJoin.wire })).toBeVisible()
+      const rows = page.locator('tbody tr a.is-title')
+      await expect(rows).toHaveCount(3)
+      // The count is the server's answer: exactly the rows it sent.
+      await expect(page.getByRole('tab', { selected: true }).locator('.on-k')).toHaveText('3')
+      await expect(page.getByTestId(PublicReadTestId.CollectiveEmpty.wire)).toHaveCount(0)
+      await expect(page).toHaveURL(new RegExp(`/collectives/${VISITOR.id}$`))
+      await expectLastRowReachable(page, rows)
+      await still(page, testInfo, 'public-collective-signed-out')
+      await record(page, testInfo, page.getByRole('main'), 'public-collective-signed-out')
+
+      // The repositories tab: the page read no links for a visitor, so it says
+      // who sees them, never that none are linked.
+      const repositories = await openTab(page, 'repositories')
+      await expect(repositories.getByTestId(CollectiveRepositoriesTestId.MembersOnly.wire)).toBeVisible()
+      await expect(repositories.getByRole('heading', { name: CollectiveRepositoriesLabel.MembersOnly.wire })).toBeVisible()
+      await expect(repositories).not.toContainText('no repositories linked yet')
+      await expect(repositories).not.toContainText('nothing linked')
+      await still(page, testInfo, 'public-collective-signed-out-repositories')
+      await openTab(page, 'transcripts')
+
+      const title = (await rows.first().textContent()).trim()
+      const leaving = page.getByTestId(AppFrameTestId.LeavingForSignIn.wire)
+      await rows.first().click()
+      await expect(page).toHaveURL(/\/transcripts\/[^/?]+(\?.*)?$/)
+      await expect(page.getByRole('heading', { level: 1 })).toContainText(title)
+      await expect(page.getByRole('main')).toContainText(DEMO_FIRST_PROMPT)
+      await expect(leaving).toHaveCount(0)
+      await expect(signIn).toBeVisible()
+      await still(page, testInfo, 'public-collective-transcript-signed-out')
+
+      // Loaded fresh, the transcript page is served and stays open too.
+      await page.reload()
+      await expect(page.getByRole('heading', { level: 1 })).toContainText(title)
+      await expect(leaving).toHaveCount(0)
+
+      // The collective's settings stay behind sign-in.
+      await page.goto(`/collectives/${VISITOR.id}/settings`)
+      await expect(page).toHaveURL(
+        `https://peasantlabs.org/?login&next=${encodeURIComponent(`/collectives/${VISITOR.id}/settings`)}`,
+      )
+    } finally {
+      await setScenario(request, 'default')
+    }
+  })
+
+  test('keeps a public collective with no open row open and empty to a signed-out reader', async ({ page, request, theme }, testInfo) => {
+    // Every row of this collective was contributed before it was public, so
+    // the server's answer to a reader with no account holds no row and counts
+    // of 0. The page stays open and restates the server's rule.
+    await setScenario(request, 'signed-out-public-collective-empty')
+    try {
+      await page.route('https://peasantlabs.org/**', (route) =>
+        route.fulfill({ status: 200, contentType: 'text/html', body: '<title>marketing</title>' }),
+      )
+      await page.goto(`/collectives/${VISITOR.id}`)
+      await expectTheme(page, theme)
+      await expect(page.getByRole('heading', { level: 1, name: VISITOR.name })).toBeVisible()
+      await expect(page.getByRole('link', { name: CollectiveHeadLabel.SignInToJoin.wire })).toBeVisible()
+      const empty = page.getByTestId(PublicReadTestId.CollectiveEmpty.wire)
+      await expect(empty.getByRole('heading', { name: PublicReadEmpty.Title.wire })).toBeVisible()
+      await expect(empty).toContainText(PublicReadEmpty.Body.wire)
+      await expect(page.locator('tbody tr a.is-title')).toHaveCount(0)
+      await expect(page.getByRole('tab', { selected: true }).locator('.on-k')).toHaveText('0')
+      await expect(page).toHaveURL(new RegExp(`/collectives/${VISITOR.id}$`))
+      expect(seriousViolations(await scanAxe(page))).toEqual([])
+      await still(page, testInfo, 'public-collective-signed-out-empty')
+
+      // Joining needs an account: the way in returns to this collective.
+      await page.getByRole('link', { name: CollectiveHeadLabel.SignInToJoin.wire }).click()
+      await expect(page).toHaveURL(new RegExp(`[?&]next=${encodeURIComponent(`/collectives/${VISITOR.id}`)}`))
+    } finally {
+      await setScenario(request, 'default')
+    }
+  })
+
+  test('sends a signed-out reader of a members-only collective to sign in, coming back to it', async ({ page, request }, testInfo) => {
+    // The default world's collective is members-only: the server answers
+    // can_read false to a reader with no account, so no row is drawn.
+    await setScenario(request, 'signed-out')
+    try {
+      // The stand-in for the marketing site names the address it was sent to,
+      // so the capture shows where the visitor landed.
+      await page.route('https://peasantlabs.org/**', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'text/html',
+          body: `<title>marketing</title><p>marketing log-in stand-in: ${route.request().url().replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`,
+        }),
+      )
+      await page.goto(`/collectives/${VISITOR.id}`)
       await expect(page).toHaveURL(`https://peasantlabs.org/?login&next=${encodeURIComponent(`/collectives/${VISITOR.id}`)}`)
-      const destination = new URL(page.url())
-      expect(destination.protocol).toBe('https:')
-      expect(destination.host).toBe('peasantlabs.org')
-      expect(destination.pathname).toBe('/')
-      expect(destination.searchParams.has('login')).toBe(true)
-      expect(destination.searchParams.get('next')).toBe(`/collectives/${VISITOR.id}`)
-      // The collective page never mounts for a reader without a session.
       await expect(page.getByTestId(CollectivePageTestId.Page.wire)).toHaveCount(0)
+      await still(page, testInfo, 'members-collective-signed-out')
+    } finally {
+      await setScenario(request, 'default')
+    }
+  })
+
+  test('shows the total the server sent beside transcripts, not a count of the rows it drew', async ({ page, request, theme }) => {
+    // The server's total can differ from the rows of one page. The page shows
+    // what the server sent; it never counts the rows itself.
+    await setScenario(request, 'signed-out-public-collective-paged')
+    try {
+      await page.goto(`/collectives/${VISITOR.id}`)
+      await expectTheme(page, theme)
+      await expect(page.locator('tbody tr a.is-title')).toHaveCount(3)
+      await expect(page.getByRole('tab', { selected: true }).locator('.on-k')).toHaveText('54')
     } finally {
       await setScenario(request, 'default')
     }
@@ -327,7 +441,7 @@ test.describe('collectives', () => {
       await expectTheme(page, theme)
       const chips = page.getByRole('list', { name: CollectivePolicyLabel.Chips.wire })
       await expect(chips).toContainText('public can read')
-      await expect(chips).toContainText('you are not a member')
+      await expect(chips).toContainText(RoleChipLabel.NotMember.wire)
       const rows = page.locator('tbody tr a.is-title')
       await expect(rows).toHaveCount(3)
       await expectLastRowReachable(page, rows)
