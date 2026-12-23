@@ -1,0 +1,12 @@
+# Who can read what is about to be published, as the publish confirm says it,
+# for each read policy and way of accepting. A curated collective holds every
+# submission until an owner approves it, whoever sends it.
+cases:
+  - { name: members-read-one, data_access: members_only, acceptance_mode: open, transcripts: 1, says: its members can read it. }
+  - { name: members-read-many, data_access: members_only, acceptance_mode: open, transcripts: 3, says: its members can read all 3. }
+  - { name: a-verified-collective-accepts-at-once, data_access: members_only, acceptance_mode: verified_only, transcripts: 3, says: its members can read all 3. }
+  - { name: contributors-read-too, data_access: contributors, acceptance_mode: open, transcripts: 3, says: "its members, and everyone who publishes to it, can read all 3." }
+  - { name: anyone-reads-a-public-collective, data_access: public, acceptance_mode: open, transcripts: 3, says: "anyone can read what you share here, signed in or not." }
+  - { name: members-read-after-approval, data_access: members_only, acceptance_mode: curated, transcripts: 3, says: "once an owner approves, its members can read all 3." }
+  - { name: contributors-read-after-approval, data_access: contributors, acceptance_mode: curated, transcripts: 1, says: "once an owner approves, its members, and everyone who publishes to it, can read it." }
+  - { name: anyone-reads-after-approval, data_access: public, acceptance_mode: curated, transcripts: 3, says: "once an owner approves, anyone can read what you share here, signed in or not." }

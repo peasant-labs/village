@@ -521,7 +521,7 @@ export default function GroupContributePage({
             privateNow: false,
           })),
         ]}
-        collective={{ name: group.group.name, dataAccess: group.group.data_access }}
+        collective={{ name: group.group.name, dataAccess: group.group.data_access, acceptanceMode: group.group.acceptance_mode }}
       />
     </>
   );

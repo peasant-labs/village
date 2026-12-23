@@ -106,7 +106,7 @@ export default function CollectiveWaiting({
                 contributor
               </th>
               <th scope="col" className="is-wide">
-                agent
+                harness
               </th>
               <th scope="col" className="is-wide">
                 review
@@ -129,7 +129,7 @@ export default function CollectiveWaiting({
                     {(row.project_name || row.branch) && (
                       <span className="is-sub">{[row.project_name, row.branch].filter(Boolean).join(", ")}</span>
                     )}
-                    {/* On a phone the contributor, agent and status columns
+                    {/* On a phone the contributor, harness and status columns
                         give way, and the row states them under its title. */}
                     <span className="is-sub on-ctable-facts" data-testid="collective-row-facts">
                       <span>{who.anonymous ? "anon" : `@${who.label}`}</span>

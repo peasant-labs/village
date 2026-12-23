@@ -1,6 +1,6 @@
 "use client";
 
-import { VillageCollectiveViewerRole, VillageShareStatus, type VillageCollectiveDataAccess } from "@peasant-labs/schema";
+import { VillageCollectiveViewerRole, VillageShareStatus, type VillageCollectiveAcceptanceMode, type VillageCollectiveDataAccess } from "@peasant-labs/schema";
 
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
@@ -25,8 +25,8 @@ const ACCEPTANCE_NOTE: Record<string, string | undefined> = {
 };
 
 type Change = { kind: "add" | "remove"; id: string; name: string };
-/** An `add` waiting for consent, with the read policy the consent is about. */
-type Consent = Change & { dataAccess: VillageCollectiveDataAccess };
+/** An `add` waiting for consent, with the policies the consent is about. */
+type Consent = Change & { dataAccess: VillageCollectiveDataAccess; acceptanceMode: VillageCollectiveAcceptanceMode };
 
 interface ManageAccessDialogProps {
   open: boolean;
@@ -160,7 +160,7 @@ export default function ManageAccessDialog({ open, onClose, transcriptId }: Mana
     const group = groups.data?.find((g) => g.id === id);
     if (!group) return;
     const next: Change = { kind: "add", id, name: group.name };
-    if (transcript.data?.transcript.visibility === "private") setConsent({ ...next, dataAccess: group.data_access });
+    if (transcript.data?.transcript.visibility === "private") setConsent({ ...next, dataAccess: group.data_access, acceptanceMode: group.acceptance_mode });
     else submit(next);
   }
 
@@ -270,7 +270,7 @@ export default function ManageAccessDialog({ open, onClose, transcriptId }: Mana
       onClose={() => setConsent(null)}
       onConfirm={() => { if (consent) submit(consent); }}
       transcripts={[{ id: transcriptId, title: transcript.data?.transcript.title ?? null, privateNow: true }]}
-      collective={consent ? { name: consent.name, dataAccess: consent.dataAccess } : null}
+      collective={consent}
       isSubmitting={busy}
     />
     </>

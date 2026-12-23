@@ -1,7 +1,7 @@
 "use client";
 
 import { FileText, Lock, Upload } from "lucide-react";
-import { VillageCollectiveDataAccess } from "@peasant-labs/schema";
+import { VillageCollectiveAcceptanceMode, VillageCollectiveDataAccess } from "@peasant-labs/schema";
 import { ConsentDialog } from "@/lib/ft-ui";
 import { PublicReadNotice, readsPublicly } from "@/components/collective/publicReadNotice";
 import { countOf } from "@/components/contribute/contributeLabel";
@@ -14,6 +14,8 @@ interface CollectiveTarget {
   name: string;
   /** Who the collective lets read what is published to it. */
   dataAccess: VillageCollectiveDataAccess;
+  /** Whether a submission is accepted at once or waits for an owner. */
+  acceptanceMode: VillageCollectiveAcceptanceMode;
 }
 
 interface TranscriptTarget {
@@ -35,9 +37,15 @@ interface ConfirmContributeDialogProps {
 
 const MAX_LISTED = 5;
 
-/** Who can read the transcripts once they are published. It restates the
- *  collective's read policy and decides nothing. */
-function readersLine(dataAccess: VillageCollectiveDataAccess, count: number): string {
+/** Who can read the transcripts, and when. A curated collective holds every
+ *  submission until an owner approves it, so its readers wait for that. It
+ *  restates the collective's two policies and decides nothing. */
+function readersLine({ dataAccess, acceptanceMode }: CollectiveTarget, count: number): string {
+  const readers = whoReads(dataAccess, count);
+  return acceptanceMode === VillageCollectiveAcceptanceMode.Curated ? `once an owner approves, ${readers}` : readers;
+}
+
+function whoReads(dataAccess: VillageCollectiveDataAccess, count: number): string {
   if (readsPublicly(dataAccess)) return PublicReadNotice.Line.wire;
   const them = count === 1 ? "it" : `all ${count}`;
   return dataAccess === VillageCollectiveDataAccess.Contributors
@@ -73,7 +81,7 @@ export default function ConfirmContributeDialog({
           publish {countOf(count, "transcript")} to <span className="cns-name">{collective.name}</span>?
         </>
       }
-      intro={<p data-testid={ConfirmContributeTestId.Readers.wire}>{readersLine(collective.dataAccess, count)}</p>}
+      intro={<p data-testid={ConfirmContributeTestId.Readers.wire}>{readersLine(collective, count)}</p>}
       consentLabel={consentLabel(count)}
       confirmLabel={confirmLabel(count)}
       cancelLabel={ConfirmContributeLabel.Cancel.wire}

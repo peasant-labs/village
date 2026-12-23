@@ -32,7 +32,7 @@ async function mountSurface(c: DisclosureCase): Promise<HTMLElement> {
         onClose={() => {}}
         onConfirm={() => {}}
         transcripts={transcripts}
-        collective={{ name: "lab", dataAccess: VillageCollectiveDataAccess.MembersOnly }}
+        collective={{ name: "lab", dataAccess: VillageCollectiveDataAccess.MembersOnly, acceptanceMode: VillageCollectiveAcceptanceMode.Open }}
       />,
     );
     return screen.findByRole("dialog");

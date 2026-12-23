@@ -1,0 +1,52 @@
+import { readFileSync } from "node:fs";
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import type { VillageCollectiveAcceptanceMode, VillageCollectiveDataAccess } from "@peasant-labs/schema";
+import ConfirmContributeDialog from "@/components/transcript/ConfirmContributeDialog";
+import { ConfirmContributeTestId } from "@/components/transcript/confirmContributeTestId";
+import { assertNamesMatch } from "@/test/fixtureAssertions";
+import { testdataPath } from "@/test/testdataPath";
+
+type ReadersCase = {
+  name: string;
+  data_access: VillageCollectiveDataAccess;
+  acceptance_mode: VillageCollectiveAcceptanceMode;
+  transcripts: number;
+  says: string;
+};
+
+const { cases } = parse(readFileSync(testdataPath("publish-readers-line.yaml"), "utf8")) as { cases: ReadersCase[] };
+assertNamesMatch(
+  cases.map((c) => c.name),
+  [
+    "members-read-one",
+    "members-read-many",
+    "a-verified-collective-accepts-at-once",
+    "contributors-read-too",
+    "anyone-reads-a-public-collective",
+    "members-read-after-approval",
+    "contributors-read-after-approval",
+    "anyone-reads-after-approval",
+  ],
+  "publish-readers-line cases",
+);
+
+afterEach(cleanup);
+
+describe("who the publish confirm says can read", () => {
+  for (const c of cases) {
+    it(c.name, () => {
+      render(
+        <ConfirmContributeDialog
+          open
+          onClose={() => {}}
+          onConfirm={() => {}}
+          transcripts={Array.from({ length: c.transcripts }, (_, i) => ({ id: `t${i}`, title: `session ${i}`, privateNow: true }))}
+          collective={{ name: "lab", dataAccess: c.data_access, acceptanceMode: c.acceptance_mode }}
+        />,
+      );
+      expect(screen.getByTestId(ConfirmContributeTestId.Readers.wire)).toHaveTextContent(new RegExp(`^${c.says.replaceAll(".", "\\.")}$`));
+    });
+  }
+});

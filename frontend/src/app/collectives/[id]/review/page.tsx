@@ -212,9 +212,9 @@ export default function GroupReviewPage({
           icon={<Lock aria-hidden="true" />}
           title={
             signedOut
-              ? "log in to review contributions to this collective"
+              ? "log in to review transcripts for this collective"
               : group
-                ? "only an owner of this collective can review contributions"
+                ? "only an owner of this collective can review its transcripts"
                 : "collective not found"
           }
           testId={ReviewPageTestId.NonOwnerNotice.wire}
@@ -290,7 +290,7 @@ export default function GroupReviewPage({
       {listingFailed && (
         <RequestFailureState
           title="the review queue could not load"
-          message="the pending contributions could not be read. retry to load the queue before making a decision."
+          message="the waiting transcripts could not be read. retry to load the queue before making a decision."
           retryLabel="retry review queue"
           retryDisabled={listing.isFetching || retryingListing}
           onRetry={() => {
@@ -325,7 +325,7 @@ export default function GroupReviewPage({
                     onFiltersChange={setFilters}
                     harnessCounts={counts}
                     countNoun="contribution"
-                    emptyLabel="no pending contributions match this filter."
+                    emptyLabel="no waiting transcripts match this filter."
                     sessionFacts={(session) => {
                       const row = rowByID.get(session.id)!;
                       return <span className="on-review-facts">
