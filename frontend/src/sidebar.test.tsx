@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   installHomeRouteREST,
   installHomeRouteTeardown,
@@ -137,60 +137,22 @@ describe("mounted sidebar: the other apps", () => {
 });
 
 describe("mounted sidebar: the search", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  // The app's search is /explore's transcript search: the sidebar item and
-  // the keyboard both go there, and its box takes the cursor on arrival.
-  it("opens discover from the sidebar's search item", async () => {
+  // What the search lists and opens is in searchPalette.test.tsx.
+  it("opens the search over the page, leaving the address alone", async () => {
     resetNextNavigation();
     installHomeRouteREST({ viewerUsername: "alice-dev", transcripts: [] });
     await renderHeaderAt("/");
     await chromeSettled("sections");
     fireEvent.click(screen.getByRole("button", { name: /^search/ }));
-    expect(pushedRoutes).toEqual(["/discover?view=transcripts"]);
-  });
-
-  it("opens discover with command or control and k", async () => {
-    resetNextNavigation();
-    installHomeRouteREST({ viewerUsername: "alice-dev", transcripts: [] });
-    await renderHeaderAt("/collectives");
-    await chromeSettled("sections");
-    fireEvent.keyDown(window, { key: "k", metaKey: true });
-    fireEvent.keyDown(window, { key: "K", ctrlKey: true });
-    expect(pushedRoutes).toEqual(["/discover?view=transcripts", "/discover?view=transcripts"]);
-  });
-
-  it("puts the cursor in explore's search box when it arrives there", async () => {
-    resetNextNavigation();
-    installHomeRouteREST({ viewerUsername: "alice-dev", transcripts: [] });
-    await renderHeaderAt("/");
-    await chromeSettled("sections");
-    fireEvent.click(screen.getByRole("button", { name: /^search/ }));
-    cleanup();
-    await renderAppRoute("/explore", { header: true });
-    // The page redraws its box as it settles; the box drawn last holds the cursor.
-    await waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole("textbox", { name: /^search transcripts/ })),
-    );
-  });
-
-  it("puts the cursor in the box at once when explore is already open", async () => {
-    // Long after any earlier request to focus the box on arrival.
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(Date.now() + 60_000);
-    resetNextNavigation();
-    installHomeRouteREST({ viewerUsername: "alice-dev", transcripts: [] });
-    await renderAppRoute("/explore", { header: true });
-    await chromeSettled("sections");
-    const box = await screen.findByRole("textbox", { name: /^search transcripts/ });
-    // Explore is the whole page, so its title is the page's one h1.
-    expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual(["explore transcripts"]);
-    expect(document.activeElement).not.toBe(box);
-    fireEvent.keyDown(window, { key: "k", metaKey: true });
-    expect(document.activeElement).toBe(box);
+    expect(await screen.findByRole("dialog", { name: "search" })).toBeInTheDocument();
     expect(pushedRoutes).toEqual([]);
+  });
+
+  it("heads explore, opened on its own, with one title", async () => {
+    installHomeRouteREST({ viewerUsername: "alice-dev", transcripts: [] });
+    await renderAppRoute("/explore", { header: true });
+    await screen.findByRole("textbox", { name: /^search transcripts/ });
+    expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual(["explore transcripts"]);
   });
 });
 

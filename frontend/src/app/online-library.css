@@ -189,3 +189,25 @@
   .on-command { grid-template-columns: minmax(0, 1fr) 6rem; }
   .on-command-where { grid-column: 1 / -1; }
 }
+
+/* The search palette: fairtrade's command palette, wider for titles, with the
+   place and age of a result on the right. */
+.on-palette .cp-panel { width: min(45rem, 100%); }
+.on-palette .cp-search { height: auto; min-height: var(--sp-8); padding-inline: var(--sp-4); }
+.on-palette .cp-search > .kbd { background: none; cursor: pointer; }
+.on-palette .cp-results { max-height: min(34rem, 62vh); }
+.on-palette .cp-group:not(:first-child) { border-top: 0; }
+.on-palette [role="group"] + [role="group"] { margin-block-start: var(--sp-3); }
+.on-palette .cp-row { grid-template-columns: var(--ic-md) minmax(0, 1fr) minmax(0, auto); min-height: var(--control-h); }
+.on-palette .cp-label { color: var(--ink); text-transform: none; }
+.on-palette .cp-label.is-content { font-family: var(--font-body); font-size: var(--fs-body); }
+.on-palette .cp-meta { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; color: var(--ink-3); text-transform: none; }
+.on-palette mark { background: none; color: var(--amber); }
+.on-palette-note { margin: 0; padding: var(--sp-2) var(--sp-4); color: var(--ink-3); }
+@media (max-width: 767px) {
+  .on-palette { padding: 0; }
+  .on-palette .cp-panel { display: flex; flex-direction: column; height: 100dvh; border: 0; }
+  .on-palette .cp-results { flex: 1; max-height: none; }
+  .on-palette .cp-foot { display: none; }
+  .on-palette .cp-meta { max-width: 8rem; }
+}

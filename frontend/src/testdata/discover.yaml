@@ -111,5 +111,6 @@ navigation:
   path: /discover
   transcriptQuery: retry budget
   collectiveQuery: acme
+  handedQuery: ingest
   transcriptPath: /discover?view=transcripts
   collectivePath: /discover?view=collectives

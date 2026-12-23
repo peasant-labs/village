@@ -10,15 +10,19 @@ import { DOCS_INSTALL_URL } from "@/lib/appLinks";
  * Home before the first publish: the three steps that put a session here.
  *
  * Publishing comes first and needs no collective, so collectives are one quiet
- * link after the steps. The page looks the same to somebody already in one.
+ * link after the steps. Somebody who has published nothing can still have
+ * submissions to review, so what waits for them (`waiting`, which draws nothing
+ * when nothing does) comes before the steps.
  */
-export default function HomeFirstRun() {
+export default function HomeFirstRun({ waiting }: { waiting?: ReactNode }) {
   return (
     <div className="on-first" data-testid="home-empty-state">
       <header className="on-first-head">
         <h1 className="on-title">publish your first session</h1>
         <p className="on-lede">only you can read it until you add a collective.</p>
       </header>
+
+      {waiting}
 
       <ol className="on-first-steps">
         <Step n={1} title="open a session in peasant">

@@ -101,10 +101,13 @@ function assertTranscriptListResponseMatchesRequest(
  *   real. A filter value that is not yet known is dropped by the list handler
  *   rather than narrowing anything, so an unconditional request would answer a
  *   narrow question with the whole commons.
+ * @param options.staleTime how long an answer may be reused without asking
+ *   again; the app's default when left out. A reader that must never show a row
+ *   the person can no longer read passes 0 and waits for `isFetchedAfterMount`.
  */
 export function useTranscripts(
   params?: Record<string, string>,
-  options?: { enabled?: boolean },
+  options?: { enabled?: boolean; staleTime?: number },
 ) {
   const searchParams = new URLSearchParams(params);
   return useQuery({
@@ -123,6 +126,7 @@ export function useTranscripts(
     },
     placeholderData: (previousData) => previousData,
     enabled: options?.enabled ?? true,
+    ...(options?.staleTime === undefined ? {} : { staleTime: options.staleTime }),
   });
 }
 

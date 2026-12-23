@@ -679,13 +679,24 @@ function HomeBody({ username }: { username: string }) {
     );
   }
 
+  const waiting = (
+    <HomeWaiting
+      contributions={{
+        data: contributions.data,
+        isError: contributions.isError,
+        isFetching: contributions.isFetching,
+        refetch: contributions.refetch,
+      }}
+    />
+  );
+
   if (libraryEmpty) {
     return (
       <OnPage testId="home-page">
         <p role="status" aria-live="polite" className="sr-only" data-testid="home-status">
           {statusText}
         </p>
-        <HomeFirstRun />
+        <HomeFirstRun waiting={waiting} />
       </OnPage>
     );
   }
@@ -714,14 +725,7 @@ function HomeBody({ username }: { username: string }) {
         </p>
       ) : null}
 
-      <HomeWaiting
-        contributions={{
-          data: contributions.data,
-          isError: contributions.isError,
-          isFetching: contributions.isFetching,
-          refetch: contributions.refetch,
-        }}
-      />
+      {waiting}
 
       <section className="on-home-library" aria-labelledby="home-library-title">
       <h2 id="home-library-title" className="on-h2">library</h2>

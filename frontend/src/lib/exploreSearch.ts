@@ -1,74 +1,64 @@
 import { useEffect, type RefObject } from "react";
 
 /**
- * The app's search lives in Discover: the sidebar's search item
- * and ⌘K / Ctrl+K open it with the cursor in its search box. Opened from
- * another page, the request waits until Discover has drawn its box; opened on
- * Discover itself, the box takes the cursor at once.
+ * Discover's transcript search, opened from somewhere else in the app: the
+ * search palette hands it the words to look for. Discover may not have drawn
+ * its box yet, so the request waits for the box, for a short while.
  */
 export const EXPLORE_HREF = "/discover?view=transcripts";
-const FOCUS_EVENT = "peasant-online:focus-explore-search";
-/** How long a request to focus the box waits for Discover to draw it. */
+const SEARCH_EVENT = "peasant-online:search-transcripts";
+/** How long a request waits for Discover to draw its search box. */
 const ARRIVAL_MS = 3000;
-let pendingUntil = 0;
-/** What had the cursor when the search was asked for: the sidebar's search
- *  item stays on screen across the move, so its keeping focus is not the
- *  person putting the cursor somewhere else. */
-let askedFrom: Element | null = null;
+let pending: { query: string; until: number } | null = null;
 
-/** Opens Discover with the cursor in its search box. */
-export function openExploreSearch(push: (href: string) => void, pathname: string): void {
-  if (pathname === "/discover" || pathname === "/explore") {
-    window.dispatchEvent(new Event(FOCUS_EVENT));
-    return;
-  }
-  pendingUntil = Date.now() + ARRIVAL_MS;
-  askedFrom = document.activeElement;
+/** Opens Discover's transcripts, searching for `query`. */
+export function searchAllTranscripts(push: (href: string) => void, query: string): void {
+  pending = { query, until: Date.now() + ARRIVAL_MS };
   push(EXPLORE_HREF);
+  // Already on Discover's transcripts, that navigation draws nothing new.
+  window.dispatchEvent(new Event(SEARCH_EVENT));
 }
 
-/** Puts the cursor in the first text box inside `root` when the search asks for it. */
-export function useExploreSearchFocus(root: RefObject<HTMLElement | null>): void {
+/** Answers a waiting request with the text box inside `root`, once it is drawn. */
+export function useSearchRequest(root: RefObject<HTMLElement | null>): void {
   // Runs after every render: the box is drawn only once the first results
   // arrive, and a waiting request is answered on the render that draws it.
-  // While the request is fresh, a box redrawn as the page settles takes the
-  // cursor back, unless the person has already put it somewhere else.
+  useEffect(() => answer(root.current));
   useEffect(() => {
-    if (Date.now() > pendingUntil) return;
-    const active = document.activeElement;
-    const unmoved = !active || active === document.body || active === askedFrom;
-    if (!unmoved && root.current?.contains(active)) return;
-    if (!unmoved) {
-      pendingUntil = 0;
-      return;
-    }
-    focusSearch(root.current);
-  });
-  useEffect(() => {
-    const onFocus = () => focusSearch(root.current);
-    window.addEventListener(FOCUS_EVENT, onFocus);
-    return () => window.removeEventListener(FOCUS_EVENT, onFocus);
+    const onAsk = () => answer(root.current);
+    window.addEventListener(SEARCH_EVENT, onAsk);
+    return () => window.removeEventListener(SEARCH_EVENT, onAsk);
   }, [root]);
 }
 
-function focusSearch(root: HTMLElement | null): boolean {
-  const input = [...(root?.querySelectorAll<HTMLInputElement>('input[type="text"], input[type="search"]') ?? [])].find((box) => !box.closest("[hidden]"));
-  if (!input) return false;
-  input.focus();
-  input.select();
-  return true;
+function answer(root: HTMLElement | null): void {
+  if (!pending) return;
+  if (Date.now() > pending.until) {
+    pending = null;
+    return;
+  }
+  const box = root?.querySelector<HTMLInputElement>('input[type="text"], input[type="search"]');
+  if (!box || box.closest("[hidden]")) return;
+  const { query } = pending;
+  pending = null;
+  // fairtrade's explore surface owns its box and takes no starting query, so
+  // the words are typed into it: the native setter and an input event are what
+  // a keystroke amounts to, and the surface filters as it does for one.
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(box, query);
+  box.dispatchEvent(new Event("input", { bubbles: true }));
+  box.focus();
 }
 
-/** Opens the search with ⌘K or Ctrl+K anywhere in the app. */
-export function useSearchShortcut(onOpen: () => void): void {
+/** Calls `onPress` for ⌘K or Ctrl+K anywhere in the app. */
+export function useSearchShortcut(onPress: () => void): void {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        onOpen();
+        onPress();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onOpen]);
+  }, [onPress]);
 }

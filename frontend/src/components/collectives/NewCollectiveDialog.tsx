@@ -17,6 +17,7 @@ import { whoCanPublishChoices, whoCanReadChoices } from "@/lib/adapters/collecti
 import { CollectivePolicyLabel } from "@/lib/collectivePolicyLabel";
 import { ChoiceCards, type Choice } from "./ChoiceCards";
 import { NewCollectiveLabel } from "./newCollectiveLabel";
+import "@/app/online-collectives.css";
 
 const STEPS = ["name and purpose", "access", "invite"] as const;
 
