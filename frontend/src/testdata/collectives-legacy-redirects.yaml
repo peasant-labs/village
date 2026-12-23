@@ -45,7 +45,7 @@ cases:
   - name: contribute
     suffix: /c011ec71-0000-4000-8000-000000000001/contribute
     query: "q=private+session&tag=one&tag=two"
-    body: contribute
+    body: publish
     role: heading
     navCurrent: Acme Platform
     assertions:
