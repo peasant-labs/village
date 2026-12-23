@@ -188,12 +188,15 @@
   .on-first { gap: var(--sp-7); }
   .on-command { grid-template-columns: minmax(0, 1fr) 6rem; }
   .on-command-where { grid-column: 1 / -1; }
+  .on-command > code { padding-inline: var(--sp-3); }
 }
 
 /* The search palette: fairtrade's command palette, wider for titles, with the
    place and age of a result on the right. */
 .on-palette .cp-panel { width: min(45rem, 100%); }
 .on-palette .cp-search { height: auto; min-height: var(--sp-8); padding-inline: var(--sp-4); }
+/* the search row marks its own focus, so the field draws no second box */
+.on-palette .cp-search .cp-input { background: none; border: 0; outline: 0; box-shadow: none; }
 .on-palette .cp-search > .kbd { background: none; cursor: pointer; }
 .on-palette .cp-results { max-height: min(34rem, 62vh); }
 .on-palette .cp-group:not(:first-child) { border-top: 0; }
@@ -232,5 +235,15 @@
    mark, and the ones only their owner can read now say so at the end. */
 .on-confirm-title { display: inline-flex; align-items: center; gap: var(--sp-3); min-width: 0; }
 .on-confirm-title > svg { flex: none; width: var(--ic-md); height: var(--ic-md); color: var(--ink-3); }
+/* the note under the list is a sentence, not chrome */
+.cns-body .pub-hint { font-family: var(--font-body); font-size: var(--fs-body); }
 .on-confirm-private { display: inline-flex; align-items: center; gap: var(--sp-2); }
 .on-confirm-private > svg { width: var(--ic-sm); height: var(--ic-sm); }
+
+/* On a phone each row of chips is one line that scrolls sideways, as the meta
+   row above it does, so the header keeps its height. */
+@media (width < 768px) {
+  .on-chiprows { flex-wrap: nowrap; flex-direction: column; align-items: stretch; }
+  .on-chiprow { flex-wrap: nowrap; overflow-x: auto; }
+  .on-chiprow > *, .on-chips > li { flex: none; }
+}
