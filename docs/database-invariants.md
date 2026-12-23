@@ -1702,13 +1702,24 @@ authenticating. Both are custom Postgres parameters read via
   join requests and pending or rejected submissions grant no member access.
   The transcript owner keeps access, and collective owners keep the separate
   review-preview grant for submissions they must decide. That grant lasts only
-  while the submission is `pending`: the decision ends it, and after an approval
-  a collective's owner reads through the approved share, like every other
-  member, so only while the transcript is `shared`. The grant is stated in
+  while the submission is `pending` and the transcript is not `private`: the
+  decision ends it, and so does the author making the transcript private. After
+  an approval a collective's owner reads through the approved share, like every
+  other member, so only while the transcript is `shared`. The grant is stated in
   `ListGroupOwnersForTranscript`, `ListReadableTranscriptIDs`,
   `ListOwnersMatchingRepositoryFilter` and the paged-read census;
   `TestCollectiveOwnerReadWindow` walks a submission through its states and
   holds the first three equal.
+- **A private transcript waits for nobody's decision.** Its submission stays
+  `pending`, because the author withdrew nothing, but the waiting list
+  (`ListPendingGroupShares` and its grouped view), the author's count of waiting
+  transcripts (`ListOwnerCollectiveContributions`) and both decisions
+  (`UpdateShareStatus`, `BatchUpdateShareStatus`) leave it out: a collective's
+  owner must not decide what they may not read. A single decision answers 403
+  with the reason, and a batch reports the id in `already_decided`. The
+  submission returns to the list when the author shares the transcript again.
+  Stored publish metadata follows the same rule
+  (`ListSubmittedCollectiveOwnersForTranscript`).
 - **A public collective opens a transcript only with its contributor's consent
   (migration 058).** An approved share of a `shared` transcript grants every
   reader, signed in or not, only when its contributor submitted it while the

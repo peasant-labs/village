@@ -82,6 +82,8 @@ export interface WaitingDecisionCase {
   targetIndex: number;
   fail: { status: number; error: string } | null;
   hold: boolean;
+  /** The submission stopped waiting between the page read and the click. */
+  leftQueue: boolean;
   expectControls: boolean;
 }
 
@@ -252,10 +254,11 @@ export function loadCollectivePageFixtures(): CollectivePageFixtures {
   assertNamesMatch(waitingDecisionCases.map((c) => c.name), [
     "owner-approves-one-waiting-session", "owner-rejects-one-waiting-session",
     "waiting-decision-failure-keeps-the-row-for-retry", "pending-decision-disables-other-row-actions",
+    "skipped-waiting-decision-says-why",
     "member-is-not-offered-waiting-decisions", "open-owner-is-not-offered-waiting-decisions",
   ], "waiting decisions");
   for (const c of waitingDecisionCases) {
-    assertExactKeys(c, ["name", "why", "role", "acceptance_mode", "decision", "targetIndex", "fail", "hold", "expectControls"], `waiting decision ${c.name}`);
+    assertExactKeys(c, ["name", "why", "role", "acceptance_mode", "decision", "targetIndex", "fail", "hold", "leftQueue", "expectControls"], `waiting decision ${c.name}`);
     if (!c.why.trim() || !["approved", "rejected"].includes(c.decision) || c.expectControls !== (c.role === "owner" && c.acceptance_mode === "curated")) fail(`waiting decision ${c.name}`, "does not describe an owner-only queue decision");
   }
   const pending = (root.pending as { transcript_id: string; title: string; owner: string; provider: string; project: string; branch: string }[]).map(

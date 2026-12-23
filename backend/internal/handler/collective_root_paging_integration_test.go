@@ -158,8 +158,8 @@ func seedRootPagingCase(t *testing.T, ctx context.Context, pool *pgxpool.Pool, c
 		if !ok {
 			t.Fatalf("case %q row %q names owner %q; the owners are a and b", c.Name, row.Name, row.Owner)
 		}
-		if row.Visibility != dbVisibilityShared && row.Visibility != dbVisibilityPublic {
-			t.Fatalf("case %q row %q names visibility %q; the listed visibilities are public and shared", c.Name, row.Name, row.Visibility)
+		if row.Visibility != dbVisibilityShared && row.Visibility != dbVisibilityPublic && row.Visibility != dbVisibilityPrivate {
+			t.Fatalf("case %q row %q names visibility %q; the visibilities are public, shared and private", c.Name, row.Name, row.Visibility)
 		}
 		// Session ids carry the run's suffix, so runs never share a storage key.
 		id := shareInsertTranscriptWithID(t, ctx, pool, collectiveOrderRankedID(prefix, i+1), owner, row.LocalID+"-"+suffix, row.Visibility)

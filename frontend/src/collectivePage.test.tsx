@@ -482,6 +482,7 @@ describe("direct decisions on the collective waiting tab", () => {
       const action = within(row).getByRole("button", { name: `${c.decision === "approved" ? "approve" : "reject"} ${target.title}` });
       expect(within(row).getByRole("link", { name: target.title! })).toHaveAttribute("href", `/transcripts/${target.transcript_id}?in=collective:${world.group.id}`);
       expect(screen.getByRole("link", { name: "review transcripts" })).toHaveAttribute("href", `/collectives/${world.group.id}/review`);
+      if (c.leftQueue) world.pending = world.pending!.filter((item) => item.transcript_id !== target.transcript_id);
       await act(async () => { fireEvent.click(action); });
       if (c.hold) {
         await waitFor(() => expect(action).toHaveAttribute("aria-busy", "true"));
@@ -495,6 +496,9 @@ describe("direct decisions on the collective waiting tab", () => {
         await act(async () => { fireEvent.click(action); });
       }
       await waitFor(() => expect(screen.queryByTestId(`waiting-row-${target.transcript_id}`)).toBeNull());
+      const skipped = screen.queryByTestId(CollectivePageTestId.WaitingSkipped.wire);
+      if (c.leftQueue) expect(skipped).toHaveTextContent("that transcript was not decided");
+      else expect(skipped).toBeNull();
       for (const other of fixtures.pending.filter((item) => item.transcript_id !== target.transcript_id)) {
         expect(screen.getByTestId(`waiting-row-${other.transcript_id}`)).toBeInTheDocument();
       }

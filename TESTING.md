@@ -1396,7 +1396,7 @@ nobody else reads any more:
 - a shared transcript is readable by a member of a collective holding an approved
   share row;
 - the owners of a collective where a submission waits for a decision can read
-  it, to review it (`ListGroupOwnersForTranscript`);
+  it, to review it, unless it is private (`ListGroupOwnersForTranscript`);
 - a withdrawn or revoked share has no row (the derivation deletes it), and then a
   private transcript is the owner's alone.
 

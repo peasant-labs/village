@@ -22,6 +22,11 @@ export const ContributePageTestId = {
   RunOutcome: closed("contribute-run-outcome", "the line that says how the last run ended"),
 } as const;
 
+/** The test id of the preview column both the contribute and review pages mount. */
+export const TranscriptPreviewTestId = {
+  Ended: closed("transcript-preview-ended", "the line saying the open transcript is no longer available"),
+} as const;
+
 /** The test ids of the receipt a contribution run leaves. */
 export const ContributionReceiptTestId = {
   Root: closed("contribute-run-receipt", "the receipt of what the run did with every session"),

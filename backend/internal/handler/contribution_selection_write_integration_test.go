@@ -884,9 +884,10 @@ func (w *selectionWriteWorld) perform(t *testing.T, ctx context.Context, race se
 		}
 	case selectionRaceReject:
 		if err := w.h.inTxAs(ctx, w.moderator, func(q Querier) error {
-			return q.UpdateShareStatus(ctx, sqlc.UpdateShareStatusParams{
+			_, err := q.UpdateShareStatus(ctx, sqlc.UpdateShareStatusParams{
 				TranscriptID: id, GroupID: w.group, Status: string(schema.VillageShareStatusRejected), DecidedBy: w.moderator,
 			})
+			return err
 		}); err != nil {
 			t.Fatalf("reject %s: %v", race.Hold, err)
 		}

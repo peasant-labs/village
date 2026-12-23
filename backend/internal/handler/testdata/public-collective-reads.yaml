@@ -93,8 +93,9 @@ cases:
   # One shared and one private row in the same collective: only the shared row
   # is listed and every aggregate counts exactly that row.
   - {name: public-list-anonymous-lists-shared-row-beside-private-row, family: list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: anonymous, extra_rows: [{visibility: private}], expect_list: {rows: [subject], count: 1}}
-  # The owner's pending review still lists a private submission.
-  - {name: pending-review-collective-owner-keeps-private-row, family: pending-list, collectives: [{data_access: public, share: pending}], visibility: private, viewer: collective-owner, expect_list: {rows: [subject]}}
+  # The owner's pending review lists what waits, but not a private submission.
+  - {name: pending-review-collective-owner-lists-shared-row, family: pending-list, collectives: [{data_access: public, share: pending}], visibility: shared, viewer: collective-owner, expect_list: {rows: [subject]}}
+  - {name: pending-review-collective-owner-excludes-private-row, family: pending-list, collectives: [{data_access: public, share: pending}], visibility: private, viewer: collective-owner, expect_list: {rows: []}}
   # Narrowing the collective also closes its list: stats stay served, rows go.
   - {name: public-list-flipped-back-revokes-anonymous, family: list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: anonymous, steps: [patch-data-access-members-only], expect_list: {rows: [], count: 1}}
   - {name: public-list-flipped-back-revokes-nonmember, family: list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: nonmember, steps: [patch-data-access-members-only], expect_list: {rows: [], count: 1}}

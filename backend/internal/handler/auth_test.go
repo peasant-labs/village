@@ -913,8 +913,8 @@ func (m *mockQuerier) ListSharesByTranscriptIDs(ctx context.Context, transcriptI
 func (m *mockQuerier) ListPendingGroupShares(ctx context.Context, groupID pgtype.UUID) ([]sqlc.ListPendingGroupSharesRow, error) {
 	return nil, nil
 }
-func (m *mockQuerier) UpdateShareStatus(ctx context.Context, arg sqlc.UpdateShareStatusParams) error {
-	return nil
+func (m *mockQuerier) UpdateShareStatus(ctx context.Context, arg sqlc.UpdateShareStatusParams) (int64, error) {
+	return 1, nil
 }
 func (m *mockQuerier) BatchUpdateShareStatus(ctx context.Context, arg sqlc.BatchUpdateShareStatusParams) ([]pgtype.UUID, error) {
 	return nil, nil

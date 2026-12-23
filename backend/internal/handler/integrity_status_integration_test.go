@@ -53,6 +53,7 @@ var requiredIntegrityServedCases = []string{
 	"private_shared_flagged_present_for_owner",
 	"shared_flagged_present_for_member",
 	"pending_reviewer_sees_flag",
+	"private_pending_reviewer_404",
 	"rejected_reviewer_404",
 	"owner_sees_flag_after_withdrawal",
 	"stranger_404_reveals_nothing",

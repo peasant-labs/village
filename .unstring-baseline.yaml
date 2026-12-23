@@ -524,7 +524,7 @@ rules:
     backend/internal/handler/publish_ordering_integration_test.go: 1
     backend/internal/handler/pull_content_withholding_test.go: 1
     backend/internal/handler/pull_contract_test.go: 16
-    backend/internal/handler/pull_publish_metadata_integration_test.go: 7
+    backend/internal/handler/pull_publish_metadata_integration_test.go: 6
     backend/internal/handler/pull_request_read_failures_integration_test.go: 1
     backend/internal/handler/pull_request_reads_github_fake_test.go: 1
     backend/internal/handler/pull_request_reads_test.go: 3
@@ -784,7 +784,7 @@ rules:
     frontend/src/app/HomePage.tsx: 10
     frontend/src/app/auth/start/SignInStart.tsx: 1
     frontend/src/app/collectives/[id]/page.tsx: 3
-    frontend/src/app/collectives/[id]/review/page.tsx: 5
+    frontend/src/app/collectives/[id]/review/page.tsx: 4
     frontend/src/app/collectives/[id]/settings/page.tsx: 1
     frontend/src/app/explore/ExplorePage.tsx: 3
     frontend/src/app/global-error.tsx: 1
@@ -836,7 +836,7 @@ rules:
     frontend/src/accountProfileRecovery.test.tsx: 7
     frontend/src/accountSettings.test.tsx: 5
     frontend/src/app/collectives/[id]/groupContributeNav.test.tsx: 4
-    frontend/src/app/collectives/[id]/review/page.test.tsx: 24
+    frontend/src/app/collectives/[id]/review/page.test.tsx: 22
     frontend/src/app/collectives/collectivesList.test.tsx: 2
     frontend/src/app/discover/discover.test.tsx: 3
     frontend/src/app/sessionPageOrchestration.test.tsx: 8
@@ -853,7 +853,7 @@ rules:
     frontend/src/lowercaseChrome.test.tsx: 6
     frontend/src/mountedAgentSessionGrouping.test.tsx: 10
     frontend/src/mountedChildSessionGrouping.test.tsx: 5
-    frontend/src/mountedCollectiveGroupedFallback.test.tsx: 3
+    frontend/src/mountedCollectiveGroupedFallback.test.tsx: 2
     frontend/src/mountedCollectiveGroupedMyShares.test.tsx: 4
     frontend/src/mountedGroupedHelperBrowse.test.tsx: 1
     frontend/src/mountedGroupedHelperSurfaces.test.tsx: 3

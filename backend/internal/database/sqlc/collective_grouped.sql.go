@@ -36,7 +36,7 @@ WHERE (
         OR (g.data_access = 'contributors' AND gm.role IN ('contributor', 'member', 'owner'))
         OR (g.data_access = 'members_only' AND gm.role IN ('member', 'owner'))
     ))
-    OR ($3::text = 'pending' AND ts.status = 'pending' AND gm.role = 'owner')
+    OR ($3::text = 'pending' AND ts.status = 'pending' AND t.visibility <> 'private' AND gm.role = 'owner')
     OR ($3::text = 'my-shares' AND ts.transcript_id IS NOT NULL AND t.owner_id = $2)
     OR ($3::text = 'contributable' AND gm.user_id IS NOT NULL AND t.owner_id = $2
         AND NOT EXISTS (

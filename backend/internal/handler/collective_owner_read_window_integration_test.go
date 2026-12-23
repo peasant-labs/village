@@ -5,6 +5,7 @@ package handler
 import (
 	"context"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/peasant-labs/schema"
 	schemaRoute "github.com/peasant-labs/schema/route"
 	"github.com/peasant-labs/village/backend/internal/config"
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
@@ -32,10 +34,14 @@ type ownerReadWindowCase struct {
 	Visibility  string   `yaml:"visibility"`
 	OwnerReads  bool     `yaml:"owner_reads"`
 	MemberReads bool     `yaml:"member_reads"`
+	// WaitingListed: on the owner's waiting list and in the author's count.
+	WaitingListed bool `yaml:"waiting_listed"`
 }
 
 var requiredOwnerReadWindowCases = []string{
 	"never_submitted", "waiting", "waiting_then_made_private",
+	"waiting_private_then_shared_again", "private_cannot_be_approved", "private_cannot_be_rejected",
+	"refused_then_shared_again_and_approved",
 	"rejected", "rejected_then_made_private", "rejected_then_withdrawn", "rejected_then_author_leaves",
 	"rejected_then_submitted_again", "rejected_submitted_again_then_withdrawn", "withdrawn_while_waiting",
 	"approved", "approved_then_made_private", "approved_then_withdrawn", "approved_then_removed",
@@ -50,6 +56,9 @@ func TestCollectiveOwnerReadWindow(t *testing.T) {
 	pool := govTestPool(t)
 	defer pool.Close()
 	h := New(&config.Config{}, pool, nil)
+	if err := h.registerCollectiveGroupedScopes(); err != nil {
+		t.Fatal(err)
+	}
 
 	cases, err := decodeFixtureRows[ownerReadWindowCase](collectiveOwnerReadWindowYAML)
 	if err != nil {
@@ -95,6 +104,12 @@ func TestCollectiveOwnerReadWindow(t *testing.T) {
 					h.UpdateTranscript(rec, w.request(w.owner, w.ownerName, http.MethodPatch, path(schemaRoute.VillageUpdateTranscriptPath(id)),
 						[]byte(`{"visibility":"private"}`), map[string]string{"id": id}))
 					status = rec.Code
+				case "approve_refused":
+					w.assertPrivateDecisionRefused(t, h, schema.VillageReviewDecisionApproved)
+					continue
+				case "reject_refused":
+					w.assertPrivateDecisionRefused(t, h, schema.VillageReviewDecisionRejected)
+					continue
 				default:
 					t.Fatalf("step %d asks for %q, which this fixture interpreter does not perform", i, step)
 				}
@@ -156,6 +171,87 @@ func TestCollectiveOwnerReadWindow(t *testing.T) {
 			if want := c.OwnerReads || c.MemberReads; beyond != want {
 				t.Errorf("the prompt check says someone besides the author reads it: %v, want %v", beyond, want)
 			}
+			w.assertWaiting(t, h, c.WaitingListed)
 		})
+	}
+}
+
+// assertPrivateDecisionRefused decides the transcript through both routes
+// while it is private, and expects neither to decide it.
+func (w *shareWorld) assertPrivateDecisionRefused(t *testing.T, h *Handler, decision schema.VillageReviewDecision) {
+	t.Helper()
+	id, group := uuid.UUID(w.transcript.Bytes).String(), uuid.UUID(w.group.Bytes).String()
+	path := contractPath(t)
+	body, err := json.Marshal(schema.VillageReviewShareRequest{Status: decision})
+	if err != nil {
+		t.Fatal(err)
+	}
+	one := httptest.NewRecorder()
+	h.ReviewShare(one, w.request(w.moderator, "moderator", http.MethodPatch, path(schemaRoute.VillageReviewSharePath(group, id)), body,
+		map[string]string{"id": group, "transcriptID": id}))
+	var refusal struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(one.Body.Bytes(), &refusal); err != nil {
+		t.Fatalf("decode the refusal: %v (%s)", err, one.Body)
+	}
+	if one.Code != http.StatusForbidden || refusal.Error != privateSubmissionRefusal {
+		t.Errorf("deciding a private transcript answered %d %q, want 403 %q", one.Code, refusal.Error, privateSubmissionRefusal)
+	}
+
+	body, err = json.Marshal(schema.VillageBatchReviewRequest{Status: decision, TranscriptIDs: []schema.TranscriptID{schema.TranscriptID(id)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch := httptest.NewRecorder()
+	h.BatchReviewShares(batch, w.request(w.moderator, "moderator", http.MethodPatch, path(schemaRoute.VillageBatchReviewSharesPath(group)), body,
+		map[string]string{"id": group}))
+	var outcome batchReviewResponse
+	if err := json.Unmarshal(batch.Body.Bytes(), &outcome); err != nil {
+		t.Fatalf("decode the batch answer: %v (%s)", err, batch.Body)
+	}
+	if batch.Code != http.StatusOK || len(outcome.Decided) != 0 || !slices.Equal(outcome.AlreadyDecided, []string{id}) {
+		t.Errorf("a batch with a private transcript answered %d %+v, want 200 with it not decided", batch.Code, outcome)
+	}
+}
+
+// assertWaiting checks that the waiting list, its grouped view and the author's
+// count agree on whether the transcript waits for a decision.
+func (w *shareWorld) assertWaiting(t *testing.T, h *Handler, want bool) {
+	t.Helper()
+	group := uuid.UUID(w.group.Bytes).String()
+	path := contractPath(t)
+	flat := httptest.NewRecorder()
+	h.ListPendingShares(flat, w.request(w.moderator, "moderator", http.MethodGet, path(schemaRoute.VillageListPendingSharesPath(group)), nil, map[string]string{"id": group}))
+	var rows []json.RawMessage
+	if err := json.Unmarshal(flat.Body.Bytes(), &rows); err != nil {
+		t.Fatalf("decode the waiting list: %v (%s)", err, flat.Body)
+	}
+	grouped := httptest.NewRecorder()
+	h.ListPendingShares(grouped, w.request(w.moderator, "moderator", http.MethodGet, path(schemaRoute.VillageListPendingSharesPath(group))+"?view=grouped", nil, map[string]string{"id": group}))
+	var page struct {
+		Items []json.RawMessage `json:"items"`
+	}
+	if err := json.Unmarshal(grouped.Body.Bytes(), &page); err != nil || grouped.Code != http.StatusOK {
+		t.Fatalf("read the grouped waiting list: %d %v (%s)", grouped.Code, err, grouped.Body)
+	}
+	mine := httptest.NewRecorder()
+	h.ListMyCollectiveContributions(mine, w.request(w.owner, w.ownerName, http.MethodGet, schemaRoute.VillageListMyCollectiveContributions.Pattern(), nil, nil))
+	var contributions struct {
+		Collectives []contributedCollective `json:"collectives"`
+	}
+	if err := json.Unmarshal(mine.Body.Bytes(), &contributions); err != nil {
+		t.Fatalf("decode the author's contributions: %v (%s)", err, mine.Body)
+	}
+	counted := 0
+	for _, c := range contributions.Collectives {
+		counted += int(c.PendingCount)
+	}
+	expected := 0
+	if want {
+		expected = 1
+	}
+	if len(rows) != expected || len(page.Items) != expected || counted != expected {
+		t.Errorf("waiting: %d on the list, %d on the grouped list, %d in the author's count; want %d in each", len(rows), len(page.Items), counted, expected)
 	}
 }

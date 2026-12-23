@@ -2812,7 +2812,8 @@ func (h *Handler) transcriptViewAccess(ctx context.Context, user *AuthUser, t sq
 		return false, nil
 	}
 	// A collective's owners can preview a submission while it waits for their
-	// decision. Once decided, they read it as any other member does, above.
+	// decision and its author keeps it shared. Once decided, they read it as any
+	// other member does, above.
 	owners, err := h.queries.ListGroupOwnersForTranscript(ctx, t.ID)
 	if err != nil {
 		return false, err

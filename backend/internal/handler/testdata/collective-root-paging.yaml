@@ -20,7 +20,8 @@
 #   owner                  a | b (two contributors)
 #   localId                the session id, unique per owner
 #   parent                 the localId this session names as its parent, or null
-#   visibility             public | shared
+#   visibility             public | shared | private; a private row is neither
+#                          listed nor counted, for either viewer
 #   contributedMinutesAgo  when it was contributed; smaller is newer
 #   opensToPublic          a shared row submitted while the collective was
 #                          public, so a reader without a role may open it
@@ -56,6 +57,8 @@ requiredNames:
   - children-order-by-contributed-at-within-family
   - offset-past-last-root-is-empty
   - empty-collective
+  - private-child-is-not-listed-or-counted
+  - child-of-private-parent-is-a-root
 # The cost case, read only by the Go test: `families` roots, each the top of a
 # chain `depth` rows deep, all in one collective. The list and stats reads must
 # finish under `statementTimeoutSeconds`, so a runaway recursion fails instead
@@ -66,6 +69,25 @@ cost:
   pageSize: 20
   statementTimeoutSeconds: 10
 cases:
+  - name: private-child-is-not-listed-or-counted
+    why: Private means only the author, so an accepted child its author made private leaves the page and every count.
+    rows:
+      - {name: r, owner: a, localId: r, parent: null, visibility: public, contributedMinutesAgo: 1}
+      - {name: c1, owner: a, localId: c1, parent: r, visibility: private, contributedMinutesAgo: 2}
+      - {name: c2, owner: a, localId: c2, parent: r, visibility: public, contributedMinutesAgo: 3}
+      - {name: p, owner: a, localId: p, parent: null, visibility: private, contributedMinutesAgo: 4}
+    expectedOrder: {member: [r, c2], public: [r, c2]}
+    expectedRoots: {member: [r], public: [r]}
+
+  - name: child-of-private-parent-is-a-root
+    why: A listed child whose parent is private is a root of its own, and names no parent.
+    rows:
+      - {name: p, owner: a, localId: p, parent: null, visibility: private, contributedMinutesAgo: 1}
+      - {name: c, owner: a, localId: c, parent: p, visibility: public, contributedMinutesAgo: 2}
+      - {name: g, owner: a, localId: g, parent: c, visibility: public, contributedMinutesAgo: 3}
+    expectedOrder: {member: [c, g], public: [c, g]}
+    expectedRoots: {member: [c], public: [c]}
+
   - name: family-stays-on-one-page
     why: A root is served with its children even when a child is newer than the next root, so a page never splits a family.
     rows:

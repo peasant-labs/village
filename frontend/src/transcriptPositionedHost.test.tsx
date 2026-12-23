@@ -14,6 +14,7 @@ import {
 } from "@/test/mountedProductionRoute";
 import { readTranscriptForDownload } from "@/lib/transcriptExport";
 import TranscriptPreview from "@/components/contribute/TranscriptPreview";
+import { TranscriptPreviewTestId } from "@/components/contribute/contributeTestId";
 import { TranscriptHeaderActionsLabel, TranscriptHeaderActionsTestId } from "@/components/transcript/TranscriptHeaderActions";
 import { RESTORE_OFFSET_MAX_FRAMES, SessionDetailV2TestId } from "@/components/session-detail/v2/SessionDetailV2";
 import { TranscriptViewMode } from "@/components/session-detail/v2/transcriptViewMode";
@@ -864,6 +865,34 @@ it("preview-read-only-no-downloads", async () => {
   // It opens at the start and saves no reading position over the full page's.
   cleanup();
   expect(readTranscriptReadState(id)).toEqual(emptyTranscriptReadState());
+});
+
+it("preview-read-that-ends-says-no-longer-available", async () => {
+  // The author makes the transcript private while the preview holds its
+  // metadata: a positioned read answers 404, and the preview asks again.
+  const bodies = buildPositionedBodies(spec);
+  const base = installRESTFixture(id, metadata(), bodies.content, "ended preview", undefined, positionedRoutes(bodies));
+  let details = 0;
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const { pathname } = new URL(String(input));
+    if (pathname.endsWith("/window")) return json({ error: "Transcript not found" }, { status: 404 });
+    if (pathname.endsWith(`/transcripts/${id}`) && ++details > 1) return json({ error: "Transcript not found" }, { status: 404 });
+    return (base as unknown as typeof fetch)(input, init);
+  }));
+  const onUnavailable = vi.fn();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await act(async () => {
+    render(
+      <QueryClientProvider client={client}>
+        <Suspense fallback={null}>
+          <TranscriptPreview transcriptId={id} onUnavailable={onUnavailable} />
+        </Suspense>
+      </QueryClientProvider>,
+    );
+  });
+  expect(await screen.findByTestId(TranscriptPreviewTestId.Ended.wire)).toBeInTheDocument();
+  expect(onUnavailable).toHaveBeenCalledWith(id);
+  expect(details).toBe(2);
 });
 
 describe("mock-invalid-body-refuses", () => {

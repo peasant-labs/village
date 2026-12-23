@@ -699,6 +699,10 @@ type myShareResponse struct {
 	SharedAt           pgtype.Timestamptz   `json:"shared_at"`
 }
 
+// privateSubmissionRefusal is what a collective's owner is told when the author
+// made a transcript private while its submission waited.
+const privateSubmissionRefusal = "This transcript is no longer available to review, because its author made it private. Nothing was decided. It returns to the waiting list if the author shares it again."
+
 // ReviewShare approves or rejects a pending transcript share.
 // PATCH /groups/{id}/shares/{transcriptID} (AuthRequired, owner only)
 func (h *Handler) ReviewShare(w http.ResponseWriter, r *http.Request) {
@@ -742,7 +746,7 @@ func (h *Handler) reviewShareLocked(w http.ResponseWriter, r *http.Request) {
 	// decided_by records the moderator on the attempt itself. Sharing is not a
 	// licence or visibility change, so it does not cross the governance-audit
 	// axis and needs no actor GUC; the decision is attributed on the row.
-	err = h.queries.UpdateShareStatus(r.Context(), sqlc.UpdateShareStatusParams{
+	decided, err := h.queries.UpdateShareStatus(r.Context(), sqlc.UpdateShareStatusParams{
 		TranscriptID: toPgUUID(transcriptID),
 		GroupID:      pgID,
 		Status:       req.Status,
@@ -751,6 +755,22 @@ func (h *Handler) reviewShareLocked(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Failed to update share status")
 		return
+	}
+	if decided == 0 {
+		// A submission still waiting was left undecided only because its
+		// transcript is private. Anything else was decided before, or never
+		// submitted here, and answers as it always has.
+		latest, err := h.queries.GetLatestShareAttempt(r.Context(), sqlc.GetLatestShareAttemptParams{
+			TranscriptID: toPgUUID(transcriptID), GroupID: pgID,
+		})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusInternalServerError, "Failed to read the submission after deciding it")
+			return
+		}
+		if err == nil && latest.Status == string(ShareStatusPending) {
+			writeError(w, http.StatusForbidden, privateSubmissionRefusal)
+			return
+		}
 	}
 
 	writeJSON(w, http.StatusOK, map[string]string{"status": req.Status})
@@ -769,12 +789,12 @@ type batchReviewRequest struct {
 // batchReviewResponse tells the reviewer what their action actually did.
 // Decided names the submissions this request moved out of the queue.
 // AlreadyDecided names every requested id that did not move: another reviewer
-// decided it between the page loading and this click, it was never submitted
-// to this collective, or it belongs to a different collective entirely. The
-// three read the same way to the caller - the row is stale, refetch - and
-// keeping them one list is deliberate: telling them apart would answer
-// questions about other collectives' contents to someone who only proved they
-// own THIS one.
+// decided it between the page loading and this click, its author made it
+// private, it was never submitted to this collective, or it belongs to a
+// different collective entirely. They all read the same way to the caller -
+// the row is stale, refetch - and keeping them one list is deliberate: telling
+// them apart would answer questions about other collectives' contents to
+// someone who only proved they own THIS one.
 type batchReviewResponse struct {
 	Decided        []string `json:"decided"`
 	AlreadyDecided []string `json:"already_decided"`

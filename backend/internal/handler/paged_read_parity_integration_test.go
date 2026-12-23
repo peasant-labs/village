@@ -86,7 +86,7 @@ func parityShapeWorld(t *testing.T, pool *pgxpool.Pool, objects storage.ObjectSt
 		if _, err := pool.Exec(ctx, `INSERT INTO transcript_share_attempts (transcript_id, group_id, event_num, status) VALUES ($1, $2, 1, $3)`, w.id, group, string(ShareStatusPending)); err != nil {
 			t.Fatalf("submit the transcript: %v", err)
 		}
-		setVisibility(dbVisibilityPrivate)
+		setVisibility(dbVisibilityShared)
 		viewer = &AuthUser{ID: uuid.UUID(curator.Bytes), Username: "parity-curator"}
 	case audienceCollectivePublic:
 		group := newCollective(pgtype.UUID{Bytes: w.owner.ID, Valid: true})

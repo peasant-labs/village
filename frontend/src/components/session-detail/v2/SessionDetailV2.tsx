@@ -78,6 +78,10 @@ interface SessionDetailV2Props {
   transcriptId: string;
   /** The transcript's real, stored visibility. */
   transcriptVisibility?: TranscriptVisibility;
+  /** Called when a positioned read answers 404, for a host that must notice a
+   *  transcript its viewer may no longer read. It must keep one identity: the
+   *  reader restarts when it changes. */
+  onReadNotFound?: () => void;
   /** The transcript's stored title — drives the edit form's initial value. */
   transcriptTitle?: string | null;
   /** The transcript's stored description — drives the edit form's initial value. */
@@ -184,8 +188,11 @@ export function SessionDetailV2(props: SessionDetailV2Props) {
  * when the transcript no longer serves it.
  */
 function PositionedSessionDetailV2(props: SessionDetailV2Props) {
-  const { transcriptId, transcriptTitle, transcriptContentHash, variant } = props;
-  const transport = useMemo(() => villagePositionedTransport(transcriptId), [transcriptId]);
+  const { transcriptId, transcriptTitle, transcriptContentHash, variant, onReadNotFound } = props;
+  const transport = useMemo(
+    () => villagePositionedTransport(transcriptId, Date.now, onReadNotFound),
+    [transcriptId, onReadNotFound],
+  );
   // A preview column sits on another page, whose query is not a deep link,
   // and it opens at the start rather than where the full page was read.
   const [{ target, opening }] = useState(() => {
