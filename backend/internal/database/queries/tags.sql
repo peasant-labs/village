@@ -4,9 +4,12 @@ ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
 RETURNING *;
 
 -- name: ListTags :many
+-- The tag lists have no viewer, so they name and count tags of public
+-- transcripts only, here and in ListPopularTags.
 SELECT t.id, t.name, count(tt.transcript_id) as usage_count
 FROM tags t
-LEFT JOIN transcript_tags tt ON t.id = tt.tag_id
+JOIN transcript_tags tt ON t.id = tt.tag_id
+JOIN transcripts tr ON tr.id = tt.transcript_id AND tr.visibility = 'public'
 GROUP BY t.id, t.name
 ORDER BY t.name;
 
@@ -14,6 +17,7 @@ ORDER BY t.name;
 SELECT t.id, t.name, count(tt.transcript_id) as usage_count
 FROM tags t
 JOIN transcript_tags tt ON t.id = tt.tag_id
+JOIN transcripts tr ON tr.id = tt.transcript_id AND tr.visibility = 'public'
 GROUP BY t.id, t.name
 ORDER BY usage_count DESC
 LIMIT $1;

@@ -281,6 +281,7 @@ FROM transcripts t
 LEFT JOIN transcript_shares ts
     ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
 LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
+    AND gm.role IN ('owner', 'member', 'contributor')
 WHERE (t.owner_id = $1 OR gm.user_id = $1)
   AND t.content_state <> 'unavailable'
 `
@@ -300,6 +301,7 @@ FROM transcripts t
 JOIN transcript_shares ts
     ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
 JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
+    AND gm.role IN ('owner', 'member', 'contributor')
 WHERE ts.group_id = ANY($2::uuid[])
   AND t.content_state <> 'unavailable'
 `
@@ -407,6 +409,7 @@ FROM transcripts t
 LEFT JOIN transcript_shares ts
     ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
 LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
+    AND gm.role IN ('owner', 'member', 'contributor')
 WHERE (t.owner_id = $1 OR gm.user_id = $1)
   AND t.content_state <> 'unavailable'
 ORDER BY t.published_at DESC, t.id
@@ -441,7 +444,8 @@ type ListPullableTranscriptsRow struct {
 // fetched. The count and the collective queries below apply the same filter.
 // Returns the full rows the requester may pull, encoding the
 // canPullTranscript policy's two surviving clauses (owner OR group-shared with an
-// APPROVED share to a group the requester is a member of). Public visibility and
+// APPROVED share to a group where the requester holds an accepted role:
+// handler.acceptedReaderRoleSQL). Public visibility and
 // collective-owner preview are DELIBERATELY excluded (pull policy is narrower than
 // canViewTranscript). This projects every column pullTranscriptInfo needs —
 // including content_hash and a per-row annotation count (correlated subquery
@@ -493,6 +497,7 @@ FROM transcripts t
 LEFT JOIN transcript_shares ts
     ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
 LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
+    AND gm.role IN ('owner', 'member', 'contributor')
 WHERE (t.owner_id = $1 OR gm.user_id = $1) AND t.id = ANY($2::uuid[])
 `
 
@@ -555,6 +560,7 @@ FROM transcripts t
 JOIN transcript_shares ts
     ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
 JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
+    AND gm.role IN ('owner', 'member', 'contributor')
 WHERE ts.group_id = ANY($2::uuid[])
   AND t.content_state <> 'unavailable'
 ORDER BY t.published_at DESC, t.id

@@ -302,11 +302,11 @@ WHERE owner_id = @owner_id AND project_hash = @project_hash;
 
 -- name: ListProjectTranscriptsForViewer :many
 -- The transcripts of one owner's project that one viewer may see. The predicate is
--- the SHIPPED web read policy, character-for-character the same disjunction the
--- discovery listing applies (public, or the viewer's own, or shared into a
--- collective the viewer belongs to); this route deliberately introduces no new
--- visibility rule of its own. An anonymous viewer passes a NULL id, which makes the
--- owner and membership arms unsatisfiable and leaves only the public arm.
+-- the one the transcript lists apply (public, or the viewer's own, or read
+-- through a collective they belong to: handler.sharedReadSQL); this route
+-- deliberately introduces no new visibility rule of its own. An anonymous viewer
+-- passes a NULL id, which makes the owner and membership arms unsatisfiable and
+-- leaves only the public arm.
 --
 -- The membership arm is an EXISTS rather than a join so a transcript shared into
 -- several of the viewer's collectives is still returned exactly once, with no
@@ -337,10 +337,12 @@ WHERE t.owner_id = @owner_id
         t.visibility = 'public'
         OR t.owner_id = @viewer_id
         OR (t.visibility = 'shared' AND EXISTS (
-                SELECT 1
-                FROM transcript_shares ts
-                JOIN group_members gm ON gm.group_id = ts.group_id
-                WHERE ts.transcript_id = t.id AND gm.user_id = @viewer_id))
+            SELECT 1 FROM transcript_shares ts
+            JOIN group_members gm ON gm.group_id = ts.group_id
+            WHERE ts.transcript_id = t.id AND gm.user_id = @viewer_id
+              AND ((ts.status = 'approved' AND gm.role IN ('owner', 'member', 'contributor'))
+                OR (ts.status = 'pending' AND gm.role = 'owner'))
+        ))
       )
 ORDER BY t.published_at DESC, t.id DESC;
 
@@ -458,16 +460,9 @@ WHERE (@project_pattern::text = '' OR t.project_name ILIKE @project_pattern::tex
         OR (t.visibility = 'shared' AND EXISTS (
             SELECT 1 FROM transcript_shares ts
             JOIN group_members gm ON gm.group_id = ts.group_id
-            WHERE ts.transcript_id = t.id AND ts.status = 'approved'
-              AND gm.user_id = sqlc.narg(viewer_id)::uuid
-              AND gm.role IN ('owner', 'member', 'contributor')
-        ))
-        OR (t.visibility = 'shared' AND EXISTS (
-            SELECT 1 FROM transcript_shares ts
-            JOIN group_members gm ON gm.group_id = ts.group_id
-            WHERE ts.transcript_id = t.id AND ts.status = 'pending'
-              AND gm.user_id = sqlc.narg(viewer_id)::uuid
-              AND gm.role = 'owner'
+            WHERE ts.transcript_id = t.id AND gm.user_id = sqlc.narg(viewer_id)::uuid
+              AND ((ts.status = 'approved' AND gm.role IN ('owner', 'member', 'contributor'))
+                OR (ts.status = 'pending' AND gm.role = 'owner'))
         ))
       );
 
@@ -496,15 +491,8 @@ WHERE t.id = ANY(@transcript_ids::uuid[])
         OR (t.visibility = 'shared' AND EXISTS (
             SELECT 1 FROM transcript_shares ts
             JOIN group_members gm ON gm.group_id = ts.group_id
-            WHERE ts.transcript_id = t.id AND ts.status = 'approved'
-              AND gm.user_id = sqlc.narg(viewer_id)::uuid
-              AND gm.role IN ('owner', 'member', 'contributor')
-        ))
-        OR (t.visibility = 'shared' AND EXISTS (
-            SELECT 1 FROM transcript_shares ts
-            JOIN group_members gm ON gm.group_id = ts.group_id
-            WHERE ts.transcript_id = t.id AND ts.status = 'pending'
-              AND gm.user_id = sqlc.narg(viewer_id)::uuid
-              AND gm.role = 'owner'
+            WHERE ts.transcript_id = t.id AND gm.user_id = sqlc.narg(viewer_id)::uuid
+              AND ((ts.status = 'approved' AND gm.role IN ('owner', 'member', 'contributor'))
+                OR (ts.status = 'pending' AND gm.role = 'owner'))
         ))
       );

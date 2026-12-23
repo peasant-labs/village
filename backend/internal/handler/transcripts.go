@@ -2324,19 +2324,16 @@ func (h *Handler) ListTranscripts(w http.ResponseWriter, r *http.Request) {
 
 	baseFrom := `FROM transcripts t
 		LEFT JOIN transcript_tags tt ON t.id = tt.transcript_id
-		LEFT JOIN tags tg ON tt.tag_id = tg.id
-		LEFT JOIN transcript_shares ts ON t.id = ts.transcript_id
-		LEFT JOIN group_members gm ON ts.group_id = gm.group_id`
+		LEFT JOIN tags tg ON tt.tag_id = tg.id`
 
 	conditions := []string{}
 	args := []any{}
 	argIdx := 1
 
 	if user != nil {
-		conditions = append(conditions, fmt.Sprintf(
-			`(t.visibility = 'public' OR t.owner_id = $%d OR (t.visibility = 'shared' AND gm.user_id = $%d))`,
-			argIdx, argIdx,
-		))
+		viewer := fmt.Sprintf("$%d", argIdx)
+		conditions = append(conditions,
+			`(t.visibility = 'public' OR t.owner_id = `+viewer+` OR `+sharedReadSQL("t", viewer)+`)`)
 		args = append(args, user.PgID())
 		argIdx++
 	} else {

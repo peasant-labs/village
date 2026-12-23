@@ -70,6 +70,8 @@ WHERE (
         SELECT 1 FROM transcript_shares ts
         JOIN group_members gm ON gm.group_id = ts.group_id
         WHERE ts.transcript_id = t.id AND gm.user_id = $1::uuid
+          AND ((ts.status = 'approved' AND gm.role IN ('owner', 'member', 'contributor'))
+            OR (ts.status = 'pending' AND gm.role = 'owner'))
     ))
 )
 AND ($2::text = '' OR t.title ILIKE $3::text OR t.description ILIKE $3::text)
@@ -107,6 +109,7 @@ type ListGroupedTranscriptCandidatesParams struct {
 
 // No pagination here: group counts and top-level pages share this exact selected
 // set. EXISTS avoids duplicating identities when tags or share memberships join.
+// The shared arm is handler.sharedReadSQL; a test holds the two equal.
 // The owner, org and repository filters (project name, project hash,
 // repository) also arrive as the account ids the viewer may see as a profile
 // (resolved by the handler), so none can name an anonymous owner or match a
