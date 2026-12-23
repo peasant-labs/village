@@ -12,7 +12,7 @@ import { isApiErrorStatus } from "@/lib/api";
 import { CollectiveReadError } from "@/components/collective/page/CollectiveStates";
 import { isMemberRole } from "@/lib/adapters/collective";
 import { ContributionRunPhase, useContributionRun } from "@/lib/queries/contributionSubmit";
-import { isRetryableFailure, PrivateApproval, privateRecords, unchangedVisibility } from "@/lib/contribute/chunkedSubmit";
+import { isRetryableFailure, PrivateApproval, privateRecords, visibleRecords } from "@/lib/contribute/chunkedSubmit";
 import {
   contributableKey,
   ContributionReadFailureKind,
@@ -36,12 +36,11 @@ import ConfirmContributeDialog from "@/components/transcript/ConfirmContributeDi
 import { Button, Input, Select } from "@/lib/ft-ui";
 import MetaItems from "@/components/MetaItems";
 import RequestFailureState from "@/components/RequestFailureState";
-import { listedTranscriptTitle } from "@/lib/untitledTranscript";
 import { PublicReadNotice, readsPublicly } from "@/components/collective/publicReadNotice";
 
 /**
- * The consent step. Before a run it lists every private session of the
- * selection; during a run it lists the sessions that turned private after
+ * The consent step. Before a run it lists the whole selection and marks what is
+ * private now; during a run it lists the sessions that turned private after
  * they were selected, and its answer settles the run's question.
  */
 type ConsentStep =
@@ -158,7 +157,7 @@ export default function GroupContributePage({
   if (collective.isError && !isApiErrorStatus(collective.error, 404)) {
     return (
       <CollectiveReadError
-        crumb={[{ label: "collectives", href: "/collectives" }, { label: "contribute" }]}
+        crumb={[{ label: "collectives", href: "/collectives" }, { label: "publish" }]}
         title={null}
         message={collective.error.message}
         retrying={collective.isFetching}
@@ -178,7 +177,7 @@ export default function GroupContributePage({
             items={[
               { label: "collectives", href: "/collectives" },
               { label: <span className="normal-case">{group.group.name}</span>, href: `/collectives/${id}` },
-              { label: "contribute" },
+              { label: "publish" },
             ]}
           />
         )}
@@ -187,9 +186,9 @@ export default function GroupContributePage({
           icon={<Lock aria-hidden="true" />}
           title={
             signedOut
-              ? "sign in to contribute to this collective"
+              ? "log in to publish to this collective"
               : group
-                ? "you must be a member of this collective to contribute"
+                ? "only members can publish to this collective"
                 : "collective not found"
           }
           testId={ContributePageTestId.NonMemberNotice.wire}
@@ -197,7 +196,7 @@ export default function GroupContributePage({
             <>
               {signedOut && (
                 <Link href={loginHref(`/collectives/${id}/contribute`)} className="btn btn-primary">
-                  sign in
+                  log in
                 </Link>
               )}
               <Link href={group ? `/collectives/${id}` : "/collectives"} className="btn btn-secondary">
@@ -275,7 +274,7 @@ export default function GroupContributePage({
         items={[
           { label: "collectives", href: "/collectives" },
           { label: <span className="normal-case">{group.group.name}</span>, href: `/collectives/${id}` },
-          { label: "contribute" },
+          { label: "publish" },
         ]}
       />
       {/* The collective's name is USER CONTENT, so it keeps its case inside
@@ -283,7 +282,7 @@ export default function GroupContributePage({
       <OnHead
         title={
           <>
-            contribute to <span className="normal-case">{group.group.name}</span>
+            publish to <span className="normal-case">{group.group.name}</span>
           </>
         }
         lede={readsPublicly(group.group.data_access) ? (
@@ -326,7 +325,7 @@ export default function GroupContributePage({
                         `${selectedCount} selected`,
                         countOf(picker.selectableTotal, "selectable transcript"),
                         picker.matchingTotal > picker.selectableTotal &&
-                          `${picker.matchingTotal - picker.selectableTotal} already contributed`,
+                          `${picker.matchingTotal - picker.selectableTotal} ${ContributeLabel.AlreadyContributed.wire}`,
                       ]}
                     />
                   </p>
@@ -371,7 +370,7 @@ export default function GroupContributePage({
                       <div className="flex flex-wrap items-center justify-between gap-2" data-testid={ContributePageTestId.MeanwhileNotice.wire}>
                         <p>
                           {countOf(contributedMeanwhile, "selected transcript")} {contributedMeanwhile === 1 ? "was" : "were"}{" "}
-                          contributed meanwhile and left the selection.
+                          published meanwhile and left the selection.
                         </p>
                         <Button size="sm" variant="ghost" onClick={() => setSelection((previous) => deselectIds(previous, becameLive))}>
                           dismiss
@@ -387,7 +386,7 @@ export default function GroupContributePage({
                       message={
                         pickerFailure.kind === ContributionReadFailureKind.Deployment
                           ? pickerFailure.message
-                          : "your available transcripts could not be read. retry to find out which transcripts you can contribute."
+                          : "your available transcripts could not be read. retry to find out which transcripts you can publish."
                       }
                       retryLabel={ContributeLabel.RetryTranscripts.wire}
                       retryDisabled={picker.isFetching}
@@ -442,7 +441,7 @@ export default function GroupContributePage({
       <div className="on-contribute-footer">
         <div className="on-contribute-footer-inner">
         {/* The status side takes the free width, so an open receipt grows
-            downward and the contribute button holds its place. */}
+            downward and the publish button holds its place. */}
         <div className="on-contribute-status flex min-w-0 flex-[1_1_20rem] flex-col gap-1">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[length:var(--fs-label)] tabular-nums">
             {/* Always mounted, so the end of a run is announced when its
@@ -461,7 +460,7 @@ export default function GroupContributePage({
               <div
                 className="w-64 max-w-full h-1 bg-rule overflow-hidden"
                 role="progressbar"
-                aria-label="contribution progress"
+                aria-label="publishing progress"
                 aria-valuemin={0}
                 aria-valuemax={run.state.progress?.total ?? selectedCount}
                 aria-valuenow={run.state.progress?.settled ?? 0}
@@ -492,7 +491,7 @@ export default function GroupContributePage({
             />
           )}
         </div>
-        {/* Amber only once there is something to contribute; an empty
+        {/* Amber only once there is something to publish; an empty
             selection leaves the submit as a quiet outline. */}
         <Button
           variant={selectedCount === 0 ? "secondary" : "primary"}
@@ -500,7 +499,7 @@ export default function GroupContributePage({
           disabled={selectedCount === 0 || running}
           onClick={() => contribute(selection)}
         >
-          {running ? "contributing…" : contributeLabel(selectedCount)}
+          {running ? "publishing…" : contributeLabel(selectedCount)}
         </Button>
         </div>
       </div>
@@ -514,16 +513,15 @@ export default function GroupContributePage({
           if (consent?.kind === "during_run") answerApproval(PrivateApproval.Approve);
           else if (consent) void startRun(consent.selection, new Set(consent.records.map((record) => record.id)));
         }}
-        transcripts={(consent?.records ?? []).map((record) => ({ id: record.id, title: listedTranscriptTitle(record.title) }))}
-        unchanged={consent?.kind === "before_run" ? unchangedVisibility(consent.selection) : undefined}
-        collectives={[
-          {
-            id: group.group.id,
-            name: group.group.name,
-            memberCount: group.members.length,
-            readsPublicly: readsPublicly(group.group.data_access),
-          },
+        transcripts={[
+          ...(consent?.records ?? []).map((record) => ({ id: record.id, title: record.title, privateNow: true })),
+          ...(consent?.kind === "before_run" ? visibleRecords(consent.selection) : []).map((record) => ({
+            id: record.id,
+            title: record.title,
+            privateNow: false,
+          })),
         ]}
+        collective={{ name: group.group.name, dataAccess: group.group.data_access }}
       />
     </>
   );

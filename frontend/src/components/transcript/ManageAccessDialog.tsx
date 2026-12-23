@@ -12,7 +12,6 @@ import { useTranscriptCollectives } from "@/lib/queries/collectives";
 import { useCollectiveReadBinding } from "@/lib/queries/groups";
 import type { ContributedCollective, Group } from "@/lib/types";
 import { useShareTranscript, useTranscript, useUnshareTranscript } from "@/lib/queries/transcripts";
-import { listedTranscriptTitle } from "@/lib/untitledTranscript";
 import { PublicReadNotice, readsPublicly } from "@/components/collective/publicReadNotice";
 
 type AccessItem = ComponentProps<typeof AccessList>["items"][number];
@@ -267,13 +266,8 @@ export default function ManageAccessDialog({ open, onClose, transcriptId }: Mana
       open={open && consent !== null}
       onClose={() => setConsent(null)}
       onConfirm={() => { if (consent) submit(consent); }}
-      transcripts={[{ id: transcriptId, title: listedTranscriptTitle(transcript.data?.transcript.title) }]}
-      collectives={consent ? [{
-        id: consent.id,
-        name: consent.name,
-        memberCount: memberCounts.get(consent.id),
-        readsPublicly: groups.data?.some((g) => g.id === consent.id && readsPublicly(g.data_access)) ?? false,
-      }] : []}
+      transcripts={[{ id: transcriptId, title: transcript.data?.transcript.title ?? null, privateNow: true }]}
+      collective={consent ? { name: consent.name, dataAccess: groups.data?.find((g) => g.id === consent.id)?.data_access } : null}
       isSubmitting={busy}
     />
     </>

@@ -8,13 +8,13 @@
 # and leaves for the provider. Anywhere but the sign-in steps, the privacy
 # notice and a public transcript (`signed-out-transcript.yaml`), a signed-out
 # visitor is sent to the popup (`expectLeaving`). The privacy notice keeps the
-# public bar's one "sign in" link, which returns to it.
+# public bar's one "log in" link, which returns to it.
 #
 #   expectStart       the provider `/auth/start` leaves for, or null when it
 #                     leaves for none.
 #   expectRemembered  the return address remembered for `/auth/callback`, or
 #                     null when none is.
-#   expectSignInLink  where the chrome's "sign in" link leads, or null.
+#   expectSignInLink  where the chrome's "log in" link leads, or null.
 #   expectLeaving     the visitor is sent to the marketing site's log-in popup.
 #
 # Deletion protection is the required-NAME manifest in
@@ -73,7 +73,7 @@ cases:
 
   - name: the-sign-in-page-hands-over-to-the-marketing-site
     why: >
-      `/login` stays the address every "sign in" link leads to, but signing in
+      `/login` stays the address every "log in" link leads to, but signing in
       happens in the marketing site's popup now, so the page offers no button
       of its own and hands the visitor over.
     path: "/login"

@@ -227,3 +227,10 @@
 @media (hover: hover) { .on-chips :is(a, button).chip:hover { background: var(--surface-hover); } }
 .on-chip-note { color: var(--ink-3); }
 @media (pointer: coarse) { .on-chips :is(a, button).chip { height: var(--target-comfortable); } }
+
+/* The confirm before publishing to a collective: each row leads with its file
+   mark, and the ones only their owner can read now say so at the end. */
+.on-confirm-title { display: inline-flex; align-items: center; gap: var(--sp-3); min-width: 0; }
+.on-confirm-title > svg { flex: none; width: var(--ic-md); height: var(--ic-md); color: var(--ink-3); }
+.on-confirm-private { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.on-confirm-private > svg { width: var(--ic-sm); height: var(--ic-sm); }

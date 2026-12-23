@@ -70,16 +70,12 @@ export function privateRecords(selection: FrozenSelection): SelectedRecord[] {
 }
 
 /**
- * How many records of the selection are already shared or public. The consent
- * step names them beside the private records it lists: they are contributed
- * in the same run, and their visibility does not change.
+ * The rest of the selection: the records somebody besides their owner can
+ * already read. The consent step lists them after the private ones, in the same
+ * order, because the same run publishes them.
  */
-export function unchangedVisibility(selection: FrozenSelection): { shared: number; public: number } {
-  const records = planChunks(selection).flatMap((chunk) => chunk.records);
-  return {
-    shared: records.filter((record) => record.visibility === VillageTranscriptVisibility.Shared).length,
-    public: records.filter((record) => record.visibility === VillageTranscriptVisibility.Public).length,
-  };
+export function visibleRecords(selection: FrozenSelection): SelectedRecord[] {
+  return planChunks(selection).flatMap((chunk) => chunk.records.filter((record) => record.visibility !== VillageTranscriptVisibility.Private));
 }
 
 /**

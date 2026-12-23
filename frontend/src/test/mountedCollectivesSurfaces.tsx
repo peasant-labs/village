@@ -404,8 +404,7 @@ export function cardNamed(name: string): HTMLElement {
 }
 
 function cardRead(card: HTMLElement): CardRead {
-  const foot = card.querySelector(".on-card-foot");
-  const action = foot?.querySelector("a, button") ?? null;
+  const action = card.querySelector(".on-discover-head > .btn");
   return {
     name: textOf(card.querySelector("h2")),
     href: card.querySelector("h2 a")?.getAttribute("href") ?? null,

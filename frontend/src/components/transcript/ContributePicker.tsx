@@ -166,12 +166,8 @@ export default function ContributePicker({
         open={confirmOpen}
         onClose={() => setConfirmOpen(false)}
         onConfirm={runShare}
-        transcripts={[{ id: transcriptId, title: transcriptTitle ?? "untitled" }]}
-        collectives={
-          selectedGroup
-            ? [{ id: selectedGroup.id, name: selectedGroup.name, readsPublicly: selectedReadsPublicly }]
-            : []
-        }
+        transcripts={[{ id: transcriptId, title: transcriptTitle, privateNow: true }]}
+        collective={selectedGroup ? { name: selectedGroup.name, dataAccess: selectedGroup.data_access } : null}
         isSubmitting={share.isPending}
       />
     </>

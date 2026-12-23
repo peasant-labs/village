@@ -208,7 +208,7 @@ export default function GroupDetailPage({
 
   const moreItems = [
     ...(isMember
-      ? [{ label: "contribute transcripts", icon: FileStack, onSelect: () => router.push(`/collectives/${id}/contribute`) }]
+      ? [{ label: "publish transcripts", icon: FileStack, onSelect: () => router.push(`/collectives/${id}/contribute`) }]
       : []),
     ...(reviews
       ? [{ label: "review transcripts", icon: ClipboardCheck, onSelect: () => router.push(`/collectives/${id}/review`) }]
@@ -283,7 +283,7 @@ export default function GroupDetailPage({
         // Where the head already offers a sign-in to join, one way in is enough.
         offerSignIn && !joinable ? (
           <Link href={signInHere} className="btn btn-secondary">
-            <LogIn size={16} aria-hidden="true" /> sign in
+            <LogIn size={16} aria-hidden="true" /> log in
           </Link>
         ) : undefined
       }

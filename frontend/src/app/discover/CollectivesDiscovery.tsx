@@ -11,7 +11,7 @@ import { collectiveStanding, contributedCollectiveIds } from "@/lib/collectiveBa
 import { counted, whoCanJoin } from "@/lib/collectivePolicyCopy";
 import { loginHref } from "@/lib/signIn";
 import type { VisibleGroup } from "@/lib/types";
-import { OnEmpty, OnPage } from "@/components/online/Page";
+import { CollectiveSwatch, OnEmpty, OnPage } from "@/components/online/Page";
 import NewCollectiveDialog from "@/components/collectives/NewCollectiveDialog";
 import JoinConsentDialog from "@/components/group/JoinConsentDialog";
 import "../online-collectives.css";
@@ -127,6 +127,10 @@ export default function CollectivesDiscovery({ embedded = false }: { embedded?: 
       .map((g) => fromVisible(g, contributed));
   }, [searching, search.data, visible.data, visibleById, contributed, joined]);
 
+  // One amber action on the page: the collective just joined, or else the first
+  // one anybody can join.
+  const leadId = [...joined].at(-1) ?? cards.find((card) => card.mode === "open" && !card.role)?.id;
+
   const join = (card: CardData) => {
     setJoinErrors((errors) => {
       const rest = { ...errors };
@@ -169,11 +173,11 @@ export default function CollectivesDiscovery({ embedded = false }: { embedded?: 
         <OnEmpty
           testId="discover-signed-out"
           icon={<Compass />}
-          title="sign in to discover collectives"
+          title="log in to discover collectives"
           body="find the teams, labs and classes you can join."
           actions={
             <Link className="btn btn-primary" href={loginHref("/discover")}>
-              sign in
+              log in
             </Link>
           }
         />
@@ -245,11 +249,12 @@ export default function CollectivesDiscovery({ embedded = false }: { embedded?: 
           const justJoined = joined.has(card.id);
           const error = joinErrors[card.id];
           const busy = joiningId === card.id;
+          const button = card.id === leadId ? "btn btn-primary" : "btn btn-secondary";
           let action;
           if (card.role || justJoined) {
             action = (
               <Link
-                className={justJoined ? "btn btn-primary" : "btn btn-secondary"}
+                className={button}
                 href={`/collectives/${card.id}`}
                 aria-label={`open ${card.name}`}
               >
@@ -260,7 +265,7 @@ export default function CollectivesDiscovery({ embedded = false }: { embedded?: 
             action = (
               <button
                 type="button"
-                className={card.mode === "open" ? "btn btn-primary" : "btn btn-secondary"}
+                className={button}
                 aria-label={`join ${card.name}`}
                 disabled={joiningId !== null}
                 aria-busy={busy || undefined}
@@ -271,7 +276,7 @@ export default function CollectivesDiscovery({ embedded = false }: { embedded?: 
             );
           } else {
             action = (
-              <Link className="btn btn-secondary" href={`/collectives/${card.id}`} aria-label={`view ${card.name}`}>
+              <Link className={button} href={`/collectives/${card.id}`} aria-label={`view ${card.name}`}>
                 view
               </Link>
             );
@@ -281,12 +286,14 @@ export default function CollectivesDiscovery({ embedded = false }: { embedded?: 
           return (
             <li key={card.id}>
               <article className="on-card on-discover-collective" aria-labelledby={titleId} data-collective-id={card.id}>
-                <div className="on-discover-identity">
+                <div className="on-discover-head">
+                  <CollectiveSwatch id={card.id} />
                   <h2 id={titleId}>
                     <Link href={`/collectives/${card.id}`}>{card.name}</Link>
                   </h2>
-                  {card.description ? <p className="on-card-desc">{card.description}</p> : null}
+                  {action}
                 </div>
+                {card.description ? <p className="on-card-desc">{card.description}</p> : null}
                 <div className="on-discover-facts">
                   <span className="on-chrome is-n on-card-members">{counted(card.memberCount, "member")}</span>
                   <span className="on-chrome is-n on-card-transcripts">{counted(card.transcriptCount, "transcript")}</span>
@@ -297,15 +304,14 @@ export default function CollectivesDiscovery({ embedded = false }: { embedded?: 
                     </div>
                   ) : null}
                 </div>
-                <div className="on-card-foot">
-                  {who && card.mode ? (
+                {who && card.mode ? (
+                  <div className="on-card-foot">
                     <div className="on-card-who">
                       <JoinIcon mode={card.mode} />
                       <span>{who}</span>
                     </div>
-                  ) : null}
-                  {action}
-                </div>
+                  </div>
+                ) : null}
                 {error ? (
                   <p className="on-card-msg" role="alert">
                     <CircleAlert aria-hidden="true" />

@@ -212,7 +212,7 @@ export default function GroupReviewPage({
           icon={<Lock aria-hidden="true" />}
           title={
             signedOut
-              ? "sign in to review contributions to this collective"
+              ? "log in to review contributions to this collective"
               : group
                 ? "only an owner of this collective can review contributions"
                 : "collective not found"
@@ -222,7 +222,7 @@ export default function GroupReviewPage({
             <>
               {signedOut && (
                 <Link href={loginHref(`/collectives/${id}/review`)} className="btn btn-primary">
-                  sign in
+                  log in
                 </Link>
               )}
               <Link href={group ? `/collectives/${id}` : "/collectives"} className="btn btn-secondary">

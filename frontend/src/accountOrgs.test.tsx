@@ -74,14 +74,14 @@ describe("the mounted organization links on settings", () => {
         // The retry reached a real answer: this account has none, which is the
         // guidance case rather than a blank group.
         expect(text(await screen.findByTestId("settings-orgs-empty"))).toContain(
-          "sign out and sign in again",
+          "log out and log in again",
         );
         return;
       }
 
       if (row.expected_list_state === "empty-guidance") {
         const empty = await screen.findByTestId("settings-orgs-empty");
-        expect(text(empty)).toContain("sign out and sign in again");
+        expect(text(empty)).toContain("log out and log in again");
         // No switch to press, and nothing sent: an empty list is not an action.
         expect(orgSwitches()).toHaveLength(0);
         expect(backend.writes).toEqual([]);

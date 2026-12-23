@@ -11,7 +11,7 @@ type MenuItems = NonNullable<ComponentProps<typeof Menu>["items"]>;
 /**
  * The signed-in person's corner of the sidebar: fairtrade's account row (their
  * avatar and handle) is itself the menu holding their profile, their settings
- * and sign out. The row, its trigger, the popout and the keyboard behaviour
+ * and log out. The row, its trigger, the popout and the keyboard behaviour
  * are fairtrade's; online supplies the rows and what choosing each one does.
  *
  * Signing out opens a modal that says the request is in flight, and says so
@@ -49,14 +49,14 @@ export function useAccountMenu(user: { github_username: string } | null): { item
     },
     { label: "settings", icon: Settings, onSelect: () => router.push("/settings") },
     { label: "", separator: true },
-    { label: "sign out", icon: LogOut, disabled: logoutQueued || logout.isPending, onSelect: beginLogout },
+    { label: "log out", icon: LogOut, disabled: logoutQueued || logout.isPending, onSelect: beginLogout },
   ];
 
   const dialog = (
     <Dialog
       open={logoutOpen}
       onClose={() => setLogoutOpen(false)}
-      title={logout.isError ? "could not sign out" : "signing out"}
+      title={logout.isError ? "could not log out" : "logging out"}
       dismissible={logout.isError}
       footer={logout.isError ? (
         <button type="button" className="btn btn-secondary btn-sm" onClick={() => logout.mutate()}>try again</button>

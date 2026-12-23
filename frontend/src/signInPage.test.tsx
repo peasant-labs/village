@@ -47,7 +47,7 @@ describe("mounted sign-in steps: where each screen sends the visitor", () => {
         expect(document.querySelector('[data-testid="root-route-pending"]')).toBeNull();
         if (c.expectStart !== null) expect(vi.mocked(startSignIn)).toHaveBeenCalled();
         if (c.expectLeaving) expect(vi.mocked(leaveForSignIn)).toHaveBeenCalled();
-        if (c.expectSignInLink !== null) expect(screen.getByRole("link", { name: "sign in" })).toBeInTheDocument();
+        if (c.expectSignInLink !== null) expect(screen.getByRole("link", { name: "log in" })).toBeInTheDocument();
         if (c.signedIn && c.path === "/") expect(document.querySelector(".asb-foot .asb-account")).not.toBeNull();
       });
 
@@ -61,7 +61,7 @@ describe("mounted sign-in steps: where each screen sends the visitor", () => {
       // No screen offers a provider button of its own any more: signing in
       // starts on the marketing site's popup.
       expect(document.querySelector(".si-split")).toBeNull();
-      const links = screen.queryAllByRole("link", { name: "sign in" });
+      const links = screen.queryAllByRole("link", { name: "log in" });
       expect(links.map((link) => link.getAttribute("href"))).toEqual(
         c.expectSignInLink === null ? [] : [c.expectSignInLink],
       );

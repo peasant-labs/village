@@ -88,7 +88,7 @@ describe("the collective page read by a visitor the API answers for", () => {
     expect(links.map((a) => (a.getAttribute("href") ?? "").split("?")[0]), c.why).toEqual(
       world.transcripts.slice(0, c.expectRowLinks).map((t) => `/transcripts/${t.id}`),
     );
-    if (c.expectDeclared === true) await waitFor(() => expect(headerActions()).toEqual(["sign in to join"]));
+    if (c.expectDeclared === true) await waitFor(() => expect(headerActions()).toEqual(["log in to join"]));
   });
 });
 
@@ -135,8 +135,8 @@ describe("the collective page", () => {
     }
     if (!pageCase.canRead) expect(screen.getByRole("heading", { name: "data access restricted" })).toBeInTheDocument();
 
-    if (expected.actions.includes("sign in to join")) {
-      const signIn = screen.getByRole("link", { name: "sign in to join" });
+    if (expected.actions.includes("log in to join")) {
+      const signIn = screen.getByRole("link", { name: "log in to join" });
       expect(signIn).toHaveAttribute("href", `/login?next=${encodeURIComponent(`/collectives/${world.group.id}`)}`);
       // Nothing the page reads with no account needs one.
       expect(requests.filter((r) => r.path.includes("/repositories") || r.path.includes("/my-shares") || r.path.includes("/pending"))).toEqual([]);

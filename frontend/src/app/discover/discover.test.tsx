@@ -169,7 +169,7 @@ describe("the discover page's other states", () => {
     installSurfacesREST(worldFrom({ ...base, signedIn: false, visible: freshVisible() }));
     await renderDiscoverPage();
     const signedOut = await screen.findByTestId("discover-signed-out");
-    expect(within(signedOut).getByRole("link", { name: "sign in" })).toHaveAttribute("href", "/login?next=%2Fdiscover");
+    expect(within(signedOut).getByRole("link", { name: "log in" })).toHaveAttribute("href", "/login?next=%2Fdiscover");
     expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
   });
 

@@ -269,7 +269,7 @@ describe("the pull request page", () => {
     await renderSignedOutPullRequestRoute(OWNER, NAME, NUMBER);
 
     const signIn = await screen.findByTestId("pull-request-sign-in");
-    expect(spoken(signIn)).toBe("sign in");
+    expect(spoken(signIn)).toBe("log in");
     expect(signIn.getAttribute("href")).toBe(
       `/login?next=${encodeURIComponent(`/pulls/${OWNER}/${NAME}/${NUMBER}`)}`,
     );

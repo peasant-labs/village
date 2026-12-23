@@ -138,12 +138,12 @@ export default function TranscriptDetailPage({
           icon={<SearchX aria-hidden="true" />}
           title="transcript not found"
           headingLevel={1}
-          body={signedOut ? "if it was shared with you, sign in to read it." : undefined}
+          body={signedOut ? "if it was shared with you, log in to read it." : undefined}
           testId="transcript-not-found"
           actions={
             signedOut ? (
               <Link href={loginHref(`/transcripts/${id}`)} className="btn btn-primary">
-                sign in
+                log in
               </Link>
             ) : undefined
           }

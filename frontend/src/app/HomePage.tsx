@@ -173,7 +173,7 @@ export default function HomePage() {
           <p>
             <strong>your account has no handle.</strong> your transcripts are stored under your
             handle, and this account is recorded as having chosen one while carrying none, so they
-            cannot be looked up. nothing has been lost. sign out and back in; if the page still says
+            cannot be looked up. nothing has been lost. log out and back in; if the page still says
             this, the account needs a maintainer.
           </p>
         </div>

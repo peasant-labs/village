@@ -241,14 +241,25 @@
 .on-discover-collective {
   height: 100%;
   gap: var(--sp-3);
-  padding: var(--sp-4);
+  padding: var(--sp-5);
   border: var(--bd);
 }
-.on-discover-identity {
-  display: grid;
-  grid-template-rows: auto minmax(calc(var(--fs-body) * var(--lh-body) * 2), auto);
-  gap: var(--sp-2);
+.on-discover-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
   min-width: 0;
+}
+/* the swatch sits on the name's first line, and so does the button */
+.on-discover-head .on-swatch {
+  margin-block-start: calc((var(--fs-lg) * var(--lh-body) - var(--sp-3)) / 2);
+}
+.on-discover-head h2 {
+  flex: 1;
+  min-width: 0;
+}
+.on-discover-head > .btn {
+  flex: none;
 }
 .on-discover-collective h2 {
   font-size: var(--fs-lg);
@@ -264,14 +275,8 @@
   gap: var(--sp-2) var(--sp-4);
 }
 .on-discover-collective .on-card-foot {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--sp-3);
   padding: var(--sp-3) 0 0;
-}
-.on-discover-collective .on-card-foot > .btn {
-  grid-column: 2;
+  border-top: var(--bd);
 }
 .on-discover-collective .on-card-who {
   align-items: flex-start;
@@ -306,6 +311,5 @@
 .on-discover-collective .on-card-foot { margin-block-start: auto; }
 .on-discover-facts { min-block-size: var(--target-min); }
 @media (width < 768px) {
-  .on-discover-identity { grid-template-rows: auto; }
   .on-discover-collective .on-card-desc { -webkit-line-clamp: unset; }
 }

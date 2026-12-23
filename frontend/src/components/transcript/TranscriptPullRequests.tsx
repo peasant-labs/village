@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { GitPullRequest } from "lucide-react";
 import { pullPath } from "@/lib/queries/pulls";
-import type { VillageTranscriptPullRequest } from "@peasant-labs/schema";
+import { VillagePullRequestAttachmentState, type VillageTranscriptPullRequest } from "@peasant-labs/schema";
 
 /** How many pull requests show before `+N`. */
 export const PULL_REQUESTS_SHOWN = 3;
@@ -66,7 +66,7 @@ export default function TranscriptPullRequests({
             const chip = (
               <>
                 {name}
-                {pr.state === "detached" && <span className="on-chip-note">detached</span>}
+                {pr.state === VillagePullRequestAttachmentState.Detached && <span className="on-chip-note">detached</span>}
               </>
             );
             return (

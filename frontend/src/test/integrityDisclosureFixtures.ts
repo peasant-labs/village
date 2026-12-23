@@ -41,7 +41,6 @@ type RawDisclosureFixtures = {
   line: string;
   lineMany: string;
   linkLabel: string;
-  lineEnd: string;
   href: string;
   forbidden: string[];
   cases: RawDisclosureCase[];
@@ -72,7 +71,7 @@ const REQUIRED_DISCLOSURE = [
 export function loadDisclosureFixtures(): DisclosureFixtures {
   const path = resolve(__dirname, "../testdata/manage-access-disclosure.yaml");
   const raw = parse(readFileSync(path, "utf8")) as RawDisclosureFixtures;
-  assertExactKeys(raw, ["line", "lineMany", "linkLabel", "lineEnd", "href", "forbidden", "cases"], "manage-access-disclosure.yaml");
+  assertExactKeys(raw, ["line", "lineMany", "linkLabel", "href", "forbidden", "cases"], "manage-access-disclosure.yaml");
   raw.cases.forEach((c, i) => assertExactKeys(c, ["name", "surface", "visibility", "check"], `cases[${i}]`));
   assertNamesMatch(raw.cases.map((c) => c.name), REQUIRED_DISCLOSURE, "manage-access-disclosure cases");
   return {

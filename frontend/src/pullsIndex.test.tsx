@@ -46,7 +46,7 @@ describe("the pull requests route", () => {
         case "signed-out": {
           await screen.findByTestId("pulls-signed-out");
           const signIn = screen.getByTestId("pulls-sign-in");
-          expect(spoken(signIn)).toBe("sign in");
+          expect(spoken(signIn)).toBe("log in");
           // Signing in comes back to this list, never to the root.
           expect(signIn.getAttribute("href")).toBe(`/login?next=${encodeURIComponent("/pulls")}`);
           // Nobody's list is asked for without a session.

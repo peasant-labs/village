@@ -1,9 +1,9 @@
 import Link from "next/link";
 
 /**
- * The product's name with its stalk mark: one product, "peasant", whether a
- * person is on their own computer or online. The mark is decoration; the word
- * is the name.
+ * The product's name with its stalk mark. This app is "peasant online", beside
+ * the "peasant" on a person's own computer. The mark is decoration; the words
+ * are the name.
  */
 export function PeasantStalk() {
   return (
@@ -40,7 +40,7 @@ export default function PeasantWordmark({
   const body = (
     <>
       <PeasantStalk />
-      peasant
+      peasant online
     </>
   );
   if (!href) {

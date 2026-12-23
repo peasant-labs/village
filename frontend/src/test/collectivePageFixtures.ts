@@ -198,7 +198,7 @@ export function loadCollectivePageFixtures(): CollectivePageFixtures {
     const curated = c.group.acceptance_mode === "curated";
     if (!c.signedIn && c.role !== "") fail(`case "${c.name}"`, "gives a role to somebody who is not signed in");
     if (c.expect.actions.includes("settings") !== owner) fail(`case "${c.name}"`, "expects settings for a viewer who is not the owner, or none for the owner");
-    if (c.expect.actions.includes("sign in to join") !== (!c.signedIn && !curated)) {
+    if (c.expect.actions.includes("log in to join") !== (!c.signedIn && !curated)) {
       fail(`case "${c.name}"`, "offers a sign-in to join where joining needs no account, or withholds it where it does");
     }
     if (c.expect.manage && !(owner && c.group.linked_github_org)) {

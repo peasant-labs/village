@@ -22,12 +22,12 @@ const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ?
 /** Why the run stopped, in the person's terms. Restates the server's answer;
  *  decides nothing. */
 const STOP_COPY: Record<ContributionStopReason["wire"], string> = {
-  stale_selection: "a selected transcript was contributed elsewhere meanwhile. refresh, then contribute the rest.",
-  policy: "this collective does not accept this contribution from you.",
-  membership: "you are not a contributing member of this collective.",
-  signed_out: "your session expired. sign in again, then contribute the rest.",
+  stale_selection: "a selected transcript was published elsewhere meanwhile. refresh, then publish the rest.",
+  policy: "this collective does not accept this from you.",
+  membership: "you are not a member who can publish to this collective.",
+  signed_out: "your session expired. log in again, then publish the rest.",
   collective_gone: "this collective no longer exists.",
-  deployment: "this server does not take contributions of this kind yet. nothing more was sent.",
+  deployment: "this server does not take these transcripts yet. nothing more was sent.",
   cancelled: "you stopped the run.",
 };
 
@@ -125,7 +125,7 @@ export default function ContributionReceipt({ receipt, projectLabel, onRetry, re
         tabIndex={0}
         aria-label={ContributeLabel.Receipt.wire}
       >
-        <Bucket testId={ContributionReceiptTestId.Contributed.wire} label="contributed" count={receipt.contributed.length}>
+        <Bucket testId={ContributionReceiptTestId.Contributed.wire} label="published" count={receipt.contributed.length}>
           {receipt.contributed.map(({ record, status }) => (
             <li key={record.id}>
               <MetaItems
@@ -146,7 +146,7 @@ export default function ContributionReceipt({ receipt, projectLabel, onRetry, re
             </li>
           ))}
         </Bucket>
-        <Bucket testId={ContributionReceiptTestId.Failed.wire} label="not contributed" count={receipt.failed.length}>
+        <Bucket testId={ContributionReceiptTestId.Failed.wire} label="not published" count={receipt.failed.length}>
           {receipt.failed.map((failure) => (
             <li key={failure.record.id}>
               <span className="normal-case">{titleOf(failure.record)}</span>

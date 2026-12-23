@@ -78,7 +78,7 @@ describe("the collectives list", () => {
 
     if (c.expect.signIn) {
       const signedOut = await screen.findByTestId("collectives-signed-out");
-      expect(within(signedOut).getByRole("link", { name: "sign in" })).toHaveAttribute("href", c.expect.signIn);
+      expect(within(signedOut).getByRole("link", { name: "log in" })).toHaveAttribute("href", c.expect.signIn);
       expect(screen.queryByRole("button", { name: "new collective" })).not.toBeInTheDocument();
     }
   });

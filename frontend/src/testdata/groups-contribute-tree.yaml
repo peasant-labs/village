@@ -141,7 +141,7 @@ cases:
     why: >-
       a row already shared into this collective must be excluded from
       leafIds (so it can never be selected or re-sent) even though it still
-      renders in the tree, disabled, with an "already contributed" tag.
+      renders in the tree, disabled, with an "already here" tag.
     rows:
       - id: s-fresh
         local_id: local-fresh

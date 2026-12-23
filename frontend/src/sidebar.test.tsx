@@ -45,7 +45,7 @@ async function chromeSettled(expectNav: "sections" | "public" | "none"): Promise
   // else signed out, the frame's word that it is taking the visitor to sign in.
   await waitFor(() => {
     if (expectNav === "sections") expect(document.querySelector(".asb-foot .asb-account")).not.toBeNull();
-    else if (expectNav === "public") expect(screen.getByRole("link", { name: "sign in" })).toBeInTheDocument();
+    else if (expectNav === "public") expect(screen.getByRole("link", { name: "log in" })).toBeInTheDocument();
     else expect(screen.getByTestId("leaving-for-sign-in")).toBeInTheDocument();
   });
 }
