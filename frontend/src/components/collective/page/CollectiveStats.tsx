@@ -1,6 +1,7 @@
 "use client";
 
 import { MetricsBucket, MetricTotals, PeriodBars, RankedBars } from "@peasant-labs/fairtrade/analytics";
+import { CollectiveStatsLabel, collectiveTotalsLabel } from "@/components/collective/page/collectiveStatsLabel";
 import { collectiveTotals, contributionWeeks, contributorRows, harnessRows, WEEKS_SHOWN } from "@/lib/adapters/collectiveStats";
 import { formatInteger, ProviderIcon } from "@/lib/ft-ui";
 import { isHarness } from "@/lib/harness";
@@ -29,12 +30,12 @@ export default function CollectiveStats({
   const weeks = weekly && contributionWeeks(weekly, now);
   return (
     <div className="on-section gan-m">
-      <MetricTotals label={`${name} in numbers`} items={collectiveTotals(stats)} />
+      <MetricTotals label={collectiveTotalsLabel(name)} items={collectiveTotals(stats)} />
       {stats.total_transcripts > 0 && (
         <>
           {weeks && (
             <PeriodBars
-              title="contributed per week"
+              title={CollectiveStatsLabel.Weekly.wire}
               aside={`${formatInteger(weeks.reduce((sum, week) => sum + week.value, 0))} in ${WEEKS_SHOWN} weeks`}
               bucket={MetricsBucket.Week}
               periods={weeks}
@@ -43,10 +44,10 @@ export default function CollectiveStats({
           )}
           <div className="gan-m-pair">
             <RankedBars
-              title="by harness"
+              title={CollectiveStatsLabel.Harness.wire}
               rows={harnessRows(models).map((row) => ({ ...row, icon: isHarness(row.key) ? <ProviderIcon harness={row.key} accent /> : undefined }))}
             />
-            <RankedBars title="by contributor" rows={contributorRows(contributors, stats.total_transcripts)} />
+            <RankedBars title={CollectiveStatsLabel.Contributor.wire} rows={contributorRows(contributors, stats.total_transcripts)} />
           </div>
         </>
       )}

@@ -2,6 +2,7 @@
  * What the collective's stats tab draws, from the counts the server states. Every
  * number here is the collective's own total, never a count of the rows a page holds.
  */
+import { CollectiveStatsLabel } from "@/components/collective/page/collectiveStatsLabel";
 import { formatRecordedDuration, ownerHandle } from "@/lib/format";
 import { formatInteger, providerDisplayName } from "@/lib/ft-ui";
 import { isHarness } from "@/lib/harness";
@@ -77,5 +78,5 @@ export function contributorRows(contributors: readonly GroupContributor[], total
     return { key: profile?.id ?? `anonymous-${index}`, label: ownerHandle(contributor.contributor), value: contributor.transcript_count, muted: false };
   });
   const unnamed = total - rows.reduce((sum, row) => sum + row.value, 0);
-  return unnamed > 0 ? [...rows, { key: "unnamed", label: "not listed", value: unnamed, muted: true }] : rows;
+  return unnamed > 0 ? [...rows, { key: "unnamed", label: CollectiveStatsLabel.NotListed.wire, value: unnamed, muted: true }] : rows;
 }

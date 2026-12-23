@@ -138,6 +138,8 @@ const txnTab = async (label) => {
   if (!ok) throw new Error(`tab "${label}" not found`)
   await pause(450)
 }
+// The tab of the graphs that holds village's own trajectory graph.
+const FLOW_TAB = 'flow'
 const viewMode = async (mode) => {
   const ok = await page.evaluate((mode) => {
     const b = [...document.querySelectorAll('.txn-viewtoggle .bs-seg-opt')].find((x) => x.textContent.toLowerCase().includes(mode))
@@ -268,11 +270,7 @@ await surface('txn-label-popover', async () => {
 await surface('txn-graph', async () => {
   await txnTab('full trace'); await resetView()
   await viewMode('graphs')
-  const flow = await page.evaluate(() => {
-    const tab = [...document.querySelectorAll('.txn-app [role="tab"]')].find((x) => x.textContent.trim().toLowerCase() === 'flow')
-    tab?.click(); return Boolean(tab)
-  })
-  if (!flow) throw new Error('graphs tab "flow" not found')
+  await page.locator(`.txn-app ::-p-aria([name="${FLOW_TAB}"][role="tab"])`).click()
   await pause(600)
   await shotFull('txn-graph', '.txn-graphslot')
   await viewMode('list')

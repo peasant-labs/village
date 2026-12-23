@@ -18,6 +18,7 @@ import { expectFairtradeDisabledButton } from './lib/disabled-button.mjs'
 import { HttpMethod } from '../visual/httpMethod.mjs'
 import { CollectivePolicyLabel } from '../../src/lib/collectivePolicyLabel.ts'
 import { CollectivePageTestId } from '../../src/components/collective/page/collectiveHeadLabel.ts'
+import { CollectiveStatsLabel, collectiveTotalsLabel } from '../../src/components/collective/page/collectiveStatsLabel.ts'
 import { JOURNEY_COLLECTIVES, JOURNEY_PENDING, RETAINED_CONTRIBUTIONS, RETAINED_GROUPED } from './lib/collective-fixtures.mjs'
 
 const OWNER = JOURNEY_COLLECTIVES.owner
@@ -155,14 +156,14 @@ test.describe('collectives', () => {
 
     const stats = await openTab(page, 'stats')
     await expect(stats.getByTestId('collective-org-line')).toHaveCount(0)
-    await expect(stats.getByRole('list', { name: `${OWNER.name} in numbers` }).getByRole('listitem').first()).toHaveText('248 transcripts')
+    await expect(stats.getByRole('list', { name: collectiveTotalsLabel(OWNER.name) }).getByRole('listitem').first()).toHaveText('248 transcripts')
     // Twelve weeks, the empty one too, and the arrow keys read them one by one.
-    const weeks = stats.getByRole('region', { name: 'contributed per week' }).getByRole('img')
+    const weeks = stats.getByRole('region', { name: CollectiveStatsLabel.Weekly.wire }).getByRole('img')
     await expect(weeks).toHaveCount(12)
     await weeks.last().focus()
     await page.keyboard.press('ArrowLeft')
     await expect(weeks.nth(10)).toBeFocused()
-    await expect(stats.getByRole('region', { name: 'by contributor' })).toContainText('not listed')
+    await expect(stats.getByRole('region', { name: CollectiveStatsLabel.Contributor.wire })).toContainText(CollectiveStatsLabel.NotListed.wire)
     await still(page, testInfo, 'collective-owner-stats')
     const repositories = await openTab(page, 'repositories')
     await expect(repositories.getByTestId('collective-org-line')).toContainText('acme: 2 of 14 repos linked')

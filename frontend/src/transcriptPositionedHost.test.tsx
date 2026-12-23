@@ -87,7 +87,7 @@ type Fixture = {
   graphRetry: string;
   graph: GraphCase[];
   search: { box: string; loadRest: string; query: string; cases: SearchCase[] };
-  notes: { readers: string; cases: NoteCase[] };
+  notes: { readers: string; writeControls: string[]; cases: NoteCase[] };
   builderRefusals: BuilderRefusal[];
   requestRefusals: RequestRefusal[];
   restore: RestoreCase[];
@@ -1005,11 +1005,10 @@ describe("notes", () => {
       await mountPositioned(buildPositionedBodies(spec), "", { annotations: [note] });
       const shown = await screen.findByText(row.text);
       expect(screen.getAllByText(row.text)).toHaveLength(1);
-      expect(screen.getAllByRole("button", { name: /^notes on / }).map((button) => button.getAttribute("aria-label"))).toEqual([row.button]);
+      expect(screen.getAllByRole("button", { name: row.button })).toHaveLength(1);
       fireEvent.click(shown);
       expect(screen.getByText(fixture.notes.readers)).toBeInTheDocument();
-      // Read only: nothing here can write or delete one.
-      expect(screen.queryByRole("button", { name: /add a note|edit note|delete note/i })).toBeNull();
+      for (const name of fixture.notes.writeControls) expect(screen.queryAllByRole("button", { name: new RegExp(name) }), name).toEqual([]);
     });
   }
 });

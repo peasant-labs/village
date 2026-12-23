@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import { screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
+import { CollectiveStatsLabel, collectiveTotalsLabel } from "@/components/collective/page/collectiveStatsLabel";
 import { contributionWeeks } from "@/lib/adapters/collectiveStats";
+import type { CollectiveTabId } from "@/lib/collectiveSections";
 import type { GroupTranscriptStats } from "@/lib/types";
 import { loadCollectivePageFixtures } from "@/test/collectivePageFixtures";
 import { installCollectivePagesTeardown, installCollectiveREST, renderCollectivePage, textOf } from "@/test/mountedCollectivePages";
@@ -45,9 +47,11 @@ it("retains every named case", () => {
   expect(fixture.cases.map((c) => c.name).sort()).toEqual([...fixture.requiredNames].sort());
 });
 
-async function openStats(c: StatsCase): Promise<HTMLElement> {
+const TAB: CollectiveTabId = "stats";
+
+async function openStats(c: StatsCase): Promise<{ panel: HTMLElement; collective: string }> {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(fixture.now) });
-  window.history.replaceState(null, "", "?tab=stats");
+  window.history.replaceState(null, "", `?tab=${TAB}`);
   const pages = loadCollectivePageFixtures();
   const world = pages.worldFor(pages.cases[0]);
   world.counts = {
@@ -66,8 +70,8 @@ async function openStats(c: StatsCase): Promise<HTMLElement> {
   };
   installCollectiveREST(world);
   await renderCollectivePage(world);
-  screen.getByRole("tab", { name: "stats" }).click();
-  return screen.findByRole("tabpanel", { name: "stats" });
+  screen.getByRole("tab", { name: TAB }).click();
+  return { panel: await screen.findByRole("tabpanel", { name: TAB }), collective: world.group.name };
 }
 
 const rowsOf = (list: HTMLElement): Row[] =>
@@ -77,15 +81,15 @@ const rowsOf = (list: HTMLElement): Row[] =>
 
 describe("the collective's stats", () => {
   it.each(fixture.cases.map((c) => [c.name, c] as const))("%s", async (_name, c) => {
-    const panel = await openStats(c);
-    expect(within(within(panel).getByRole("list", { name: / in numbers$/ })).getAllByRole("listitem").map(textOf), c.why).toEqual(c.expect.totals);
+    const { panel, collective } = await openStats(c);
+    expect(within(within(panel).getByRole("list", { name: collectiveTotalsLabel(collective) })).getAllByRole("listitem").map(textOf), c.why).toEqual(c.expect.totals);
     if (c.expect.harnesses === undefined) {
       expect(within(panel).queryAllByRole("region")).toEqual([]);
       return;
     }
-    expect(rowsOf(within(panel).getByRole("region", { name: "by harness" }))).toEqual(c.expect.harnesses);
-    expect(rowsOf(within(panel).getByRole("region", { name: "by contributor" }))).toEqual(c.expect.people);
-    const chart = within(panel).queryByRole("region", { name: "contributed per week" });
+    expect(rowsOf(within(panel).getByRole("region", { name: CollectiveStatsLabel.Harness.wire }))).toEqual(c.expect.harnesses);
+    expect(rowsOf(within(panel).getByRole("region", { name: CollectiveStatsLabel.Contributor.wire }))).toEqual(c.expect.people);
+    const chart = within(panel).queryByRole("region", { name: CollectiveStatsLabel.Weekly.wire });
     expect(chart === null, c.why).toBe(c.expect.bars === undefined);
     if (!chart) return;
     expect(chart).toHaveTextContent(c.expect.aside!);
