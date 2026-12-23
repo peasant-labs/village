@@ -25,9 +25,10 @@ assertNamesMatch(
     "a-verified-collective-accepts-at-once",
     "contributors-read-too",
     "anyone-reads-a-public-collective",
-    "members-read-after-approval",
-    "contributors-read-after-approval",
-    "anyone-reads-after-approval",
+    "owners-review-one-before-members-read",
+    "owners-review-many-before-members-read",
+    "owners-review-before-contributors-read",
+    "owners-review-before-anyone-reads",
   ],
   "publish-readers-line cases",
 );
