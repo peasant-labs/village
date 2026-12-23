@@ -676,6 +676,11 @@ func (m *mockQuerier) ListApprovedTranscriptShareGroups(ctx context.Context, tra
 	return nil, nil
 }
 
+// ShareOpensToEveryReader answers that no share opens to every reader.
+func (m *mockQuerier) ShareOpensToEveryReader(context.Context, sqlc.ShareOpensToEveryReaderParams) (bool, error) {
+	return false, nil
+}
+
 // TranscriptOpenToEveryReader answers that no public collective opens the
 // transcript; the grant is SQL, so its cases run against real PostgreSQL
 // (TestPublicCollectiveReads).

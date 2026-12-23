@@ -1,12 +1,15 @@
 # Who each list shows a transcript to, for every visibility, share status and
 # data_access of the collective it was submitted to. A row that answers the same
 # for several data_access values names them together; the test requires every
-# combination exactly once.
+# combination exactly once, and the named rows where data_access changed.
 #
 # Seven people ask in every row: author, collective_owner, member, contributor,
 # join_request (asked to join, not accepted yet), stranger, and signed_out. The
 # author is also a member of the collective.
 #
+#   submitted_under  the data_access the collective had when the transcript was
+#                    submitted and decided, before it changed to data_access.
+#                    Empty when it never changed.
 #   listed           who the transcript lists and the project page show a row to,
 #                    and whose totals count it
 #   page_only        who may open the transcript page without the lists showing a
@@ -28,6 +31,9 @@
 - {name: shared_approved_where_members_read, visibility: shared, share: approved, data_access: [members_only], listed: [author, collective_owner, member], collective_page: [author, collective_owner, member], pulls: [author, collective_owner, member], counted: true}
 - {name: shared_approved_where_contributors_read, visibility: shared, share: approved, data_access: [contributors], listed: [author, collective_owner, member, contributor], collective_page: [author, collective_owner, member, contributor], pulls: [author, collective_owner, member, contributor], counted: true}
 - {name: shared_approved_where_the_public_reads, visibility: shared, share: approved, data_access: [public], listed: [author, collective_owner, member, contributor], page_only: [join_request, stranger, signed_out], collective_page: [author, collective_owner, member, contributor, join_request, stranger, signed_out], pulls: [author, collective_owner, member, contributor], counted: true}
+- {name: shared_approved_before_the_public_read, visibility: shared, share: approved, submitted_under: members_only, data_access: [public], listed: [author, collective_owner, member], collective_page: [author, collective_owner, member], pulls: [author, collective_owner, member], counted: true}
+- {name: shared_approved_before_contributors_read, visibility: shared, share: approved, submitted_under: members_only, data_access: [contributors], listed: [author, collective_owner, member, contributor], collective_page: [author, collective_owner, member, contributor], pulls: [author, collective_owner, member, contributor], counted: true}
+- {name: shared_approved_while_the_public_read, visibility: shared, share: approved, submitted_under: public, data_access: [members_only], listed: [author, collective_owner, member], collective_page: [author, collective_owner, member], pulls: [author, collective_owner, member], counted: true}
 - {name: shared_rejected, visibility: shared, share: rejected, data_access: [members_only, contributors, public], listed: [author], collective_page: [], pulls: [author], counted: false}
 
 - {name: public_not_submitted, visibility: public, share: not_submitted, data_access: [members_only, contributors, public], listed: [author, collective_owner, member, contributor, join_request, stranger, signed_out], collective_page: [], pulls: [author], counted: false}
@@ -35,4 +41,5 @@
 - {name: public_approved_where_members_read, visibility: public, share: approved, data_access: [members_only], listed: [author, collective_owner, member, contributor, join_request, stranger, signed_out], collective_page: [author, collective_owner, member], pulls: [author], counted: true}
 - {name: public_approved_where_contributors_read, visibility: public, share: approved, data_access: [contributors], listed: [author, collective_owner, member, contributor, join_request, stranger, signed_out], collective_page: [author, collective_owner, member, contributor], pulls: [author], counted: true}
 - {name: public_approved_where_the_public_reads, visibility: public, share: approved, data_access: [public], listed: [author, collective_owner, member, contributor, join_request, stranger, signed_out], collective_page: [author, collective_owner, member, contributor, join_request, stranger, signed_out], pulls: [author], counted: true}
+- {name: public_approved_before_the_public_read, visibility: public, share: approved, submitted_under: members_only, data_access: [public], listed: [author, collective_owner, member, contributor, join_request, stranger, signed_out], collective_page: [author, collective_owner, member, contributor, join_request, stranger, signed_out], pulls: [author], counted: true}
 - {name: public_rejected, visibility: public, share: rejected, data_access: [members_only, contributors, public], listed: [author, collective_owner, member, contributor, join_request, stranger, signed_out], collective_page: [], pulls: [author], counted: false}

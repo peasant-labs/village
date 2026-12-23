@@ -112,7 +112,7 @@ cases:
   - {name: already-public-at-deploy-old-approval-anonymous-404, routes: all, collectives: [{data_access: public, share: approved, submitted: before-consent-record}], visibility: shared, viewer: anonymous, expect: not_found}
   - {name: already-public-at-deploy-old-approval-nonmember-404, collectives: [{data_access: public, share: approved, submitted: before-consent-record}], visibility: shared, viewer: nonmember, expect: not_found}
   - {name: approved-before-switch-to-public-pull-404, family: pull, collectives: [{data_access: public, share: approved, submitted: before-public}], visibility: shared, viewer: nonmember, expect: not_found}
-  # A public collective lists and counts, to a viewer without an accepted role,
+  # A public collective lists and counts, to a viewer who is not an owner or member,
   # only the rows that viewer can open; a member still lists every row.
   - {name: public-list-anonymous-excludes-approval-before-switch, family: list, collectives: [{data_access: public, share: approved, submitted: before-public}], visibility: shared, viewer: anonymous, steps: [attach-pull-request], expect_list: {rows: [], count: 0, pull_request_count: 0}}
   - {name: public-list-pending-member-excludes-approval-before-switch, family: list, collectives: [{data_access: public, share: approved, submitted: before-public}], visibility: shared, viewer: pending-member, expect_list: {rows: [], count: 0}}

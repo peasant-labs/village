@@ -2842,7 +2842,7 @@ func (h *Handler) transcriptViewAccess(ctx context.Context, user *AuthUser, t sq
 			if err != nil {
 				return false, err
 			}
-			allowed, err := h.canReadTranscriptGroups(ctx, user, shares)
+			allowed, err := h.canReadTranscriptGroups(ctx, user, t.ID, shares)
 			if err != nil || allowed {
 				return allowed, err
 			}

@@ -80,7 +80,7 @@ func (h *Handler) collectiveGroupedDetail(r *http.Request, group sqlc.Group, rol
 	response.Members = people.Members
 	response.Contributors = people.Contributors
 	response.PendingMembers = people.PendingMembers
-	stats, err := h.queries.GetGroupTranscriptStats(ctx, sqlc.GetGroupTranscriptStatsParams{GroupID: group.ID, PublicGrantOnly: publicGrantOnly})
+	stats, err := h.queries.GetGroupTranscriptStats(ctx, sqlc.GetGroupTranscriptStatsParams{GroupID: group.ID, PublicGrantOnly: publicGrantOnly, ViewerID: viewerID(GetUser(ctx))})
 	if err != nil {
 		return failure()
 	}
@@ -89,7 +89,7 @@ func (h *Handler) collectiveGroupedDetail(r *http.Request, group sqlc.Group, rol
 		return failure()
 	}
 	response.Stats = collectiveTranscriptStats(stats, pullRequestCount)
-	models, err := h.queries.ListGroupModelBreakdown(ctx, sqlc.ListGroupModelBreakdownParams{GroupID: group.ID, PublicGrantOnly: publicGrantOnly})
+	models, err := h.queries.ListGroupModelBreakdown(ctx, sqlc.ListGroupModelBreakdownParams{GroupID: group.ID, PublicGrantOnly: publicGrantOnly, ViewerID: viewerID(GetUser(ctx))})
 	if err != nil {
 		return failure()
 	}

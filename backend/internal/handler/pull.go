@@ -57,7 +57,7 @@ func (h *Handler) canPullTranscript(ctx context.Context, user *AuthUser, t sqlc.
 		if err != nil {
 			return false
 		}
-		allowed, err := h.canReadTranscriptGroups(ctx, user, groupIDs)
+		allowed, err := h.canReadTranscriptGroups(ctx, user, t.ID, groupIDs)
 		return err == nil && allowed
 	}
 	// PUBLIC and collective-owner preview are DELIBERATELY excluded (divergence).

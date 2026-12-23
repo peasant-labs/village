@@ -341,7 +341,7 @@ WHERE t.owner_id = @owner_id
             JOIN groups g ON g.id = ts.group_id
             JOIN group_members gm ON gm.group_id = ts.group_id
             WHERE ts.transcript_id = t.id AND gm.user_id = @viewer_id
-              AND ((ts.status = 'approved' AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND g.data_access IN ('contributors', 'public'))))
+              AND ((ts.status = 'approved' AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND (g.data_access = 'contributors' OR (g.data_access = 'public' AND share_opens_to_every_reader(ts.transcript_id, ts.group_id))))))
                 OR (ts.status = 'pending' AND gm.role = 'owner'))
         ))
       )
@@ -463,7 +463,7 @@ WHERE (@project_pattern::text = '' OR t.project_name ILIKE @project_pattern::tex
             JOIN groups g ON g.id = ts.group_id
             JOIN group_members gm ON gm.group_id = ts.group_id
             WHERE ts.transcript_id = t.id AND gm.user_id = sqlc.narg(viewer_id)::uuid
-              AND ((ts.status = 'approved' AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND g.data_access IN ('contributors', 'public'))))
+              AND ((ts.status = 'approved' AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND (g.data_access = 'contributors' OR (g.data_access = 'public' AND share_opens_to_every_reader(ts.transcript_id, ts.group_id))))))
                 OR (ts.status = 'pending' AND gm.role = 'owner'))
         ))
       );
@@ -472,8 +472,8 @@ WHERE (@project_pattern::text = '' OR t.project_name ILIKE @project_pattern::tex
 -- Which of the named transcripts a viewer may read, for a whole page at once.
 -- It is the transcript read policy (handler.transcriptViewAccess) in one
 -- statement: public; or the viewer owns it; or it is collective-shared with an
--- approved share to a collective where the viewer holds an accepted role
--- (owner, member, contributor); or it is shared and the viewer owns a
+-- approved share to a collective that lets the viewer read
+-- (by role and data_access); or it is shared and the viewer owns a
 -- collective where a submission of it waits for a decision (the review
 -- preview); or, for any viewer including a NULL one,
 -- it is collective-shared with an approved share that share_opens_to_every_reader
@@ -495,7 +495,7 @@ WHERE t.id = ANY(@transcript_ids::uuid[])
             JOIN groups g ON g.id = ts.group_id
             JOIN group_members gm ON gm.group_id = ts.group_id
             WHERE ts.transcript_id = t.id AND gm.user_id = sqlc.narg(viewer_id)::uuid
-              AND ((ts.status = 'approved' AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND g.data_access IN ('contributors', 'public'))))
+              AND ((ts.status = 'approved' AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND (g.data_access = 'contributors' OR (g.data_access = 'public' AND share_opens_to_every_reader(ts.transcript_id, ts.group_id))))))
                 OR (ts.status = 'pending' AND gm.role = 'owner'))
         ))
       );

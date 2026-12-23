@@ -281,7 +281,7 @@ LEFT JOIN group_members gm
 WHERE ts.group_id = $2
   AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
-  AND (NOT $3::boolean OR t.visibility = 'public'
+  AND (NOT $3::boolean OR t.visibility = 'public' OR t.owner_id = $1::uuid
        OR share_opens_to_every_reader(t.id, ts.group_id))
   AND a.state = 'attached'
 ORDER BY a.id, pt.transcript_id

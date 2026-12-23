@@ -178,7 +178,7 @@ var shapeFactColumns = `
 	t.visibility = $3,
 	t.visibility = $4,
 	EXISTS (SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id JOIN group_members gm ON gm.group_id = ts.group_id
-		WHERE ts.transcript_id = t.id AND ts.status = $5 AND gm.user_id <> t.owner_id AND ` + approvedReaderSQL("gm", "g") + `),
+		WHERE ts.transcript_id = t.id AND ts.status = $5 AND gm.user_id <> t.owner_id AND ` + approvedReaderSQL("gm", "g", "ts") + `),
 	t.visibility = $4 AND EXISTS (SELECT 1 FROM transcript_shares ts JOIN group_members gm ON gm.group_id = ts.group_id
 		WHERE ts.transcript_id = t.id AND ts.status = $7 AND gm.role = $6 AND gm.user_id <> t.owner_id),
 	EXISTS (SELECT 1 FROM transcript_shares ts
@@ -357,7 +357,7 @@ func (h *Handler) audienceViewer(ctx context.Context, subject pagedReadSubject) 
 	case audienceCollectiveMember:
 		var reader pgtype.UUID
 		err := h.pool.QueryRow(ctx, `SELECT gm.user_id FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id JOIN group_members gm ON gm.group_id = ts.group_id
-			WHERE ts.transcript_id = $1 AND ts.status = $2 AND gm.user_id <> $3 AND `+approvedReaderSQL("gm", "g")+` ORDER BY gm.user_id LIMIT 1`,
+			WHERE ts.transcript_id = $1 AND ts.status = $2 AND gm.user_id <> $3 AND `+approvedReaderSQL("gm", "g", "ts")+` ORDER BY gm.user_id LIMIT 1`,
 			row.ID, string(ShareStatusApproved), row.OwnerID).Scan(&reader)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return nil, err

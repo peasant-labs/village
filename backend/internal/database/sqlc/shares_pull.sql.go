@@ -48,6 +48,24 @@ func (q *Queries) ListApprovedTranscriptShareGroups(ctx context.Context, transcr
 	return items, nil
 }
 
+const shareOpensToEveryReader = `-- name: ShareOpensToEveryReader :one
+SELECT share_opens_to_every_reader($1::uuid, $2::uuid)::boolean AS open
+`
+
+type ShareOpensToEveryReaderParams struct {
+	TranscriptID pgtype.UUID `db:"transcript_id" json:"transcript_id"`
+	GroupID      pgtype.UUID `db:"group_id" json:"group_id"`
+}
+
+// Whether one approved share opens its transcript to every reader. In a public
+// collective a contributor reads and pulls exactly these through it.
+func (q *Queries) ShareOpensToEveryReader(ctx context.Context, arg ShareOpensToEveryReaderParams) (bool, error) {
+	row := q.db.QueryRow(ctx, shareOpensToEveryReader, arg.TranscriptID, arg.GroupID)
+	var open bool
+	err := row.Scan(&open)
+	return open, err
+}
+
 const transcriptOpenToEveryReader = `-- name: TranscriptOpenToEveryReader :one
 SELECT EXISTS (
     SELECT 1 FROM transcript_shares ts

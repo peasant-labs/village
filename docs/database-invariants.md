@@ -1545,10 +1545,10 @@ The audit triggers (migration 026), the share-derivation triggers
   browsing requires its current data-access role. Collective browsing, the flat
   collective list and its stats (including the attached pull-request count)
   count only public and shared transcripts, for every viewer; pending review,
-  my-shares and contributable keep private rows. A viewer who reads a public
-  collective without an accepted role (`readsOnlyThroughPublicGrant`) is listed
-  and counted only the rows they can open: public transcripts and the shares
-  `share_opens_to_every_reader` opens. The stats, models, contributors and
+  my-shares and contributable keep private rows. A viewer of a public collective
+  who is not one of its owners or members (`readsOnlyThroughPublicGrant`) is
+  listed and counted only the rows they can open: public transcripts, their own,
+  and the shares `share_opens_to_every_reader` opens. The stats, models, contributors and
   attached pull-request count follow the same `public_grant_only` filter, so
   every number equals the rows that viewer is shown. Pending review requires the
   current owner role. My-shares stays owner-scoped even after membership ends.
@@ -1731,13 +1731,19 @@ authenticating. Both are custom Postgres parameters read via
   `visibility_confirmed`.
 - **A collective's `data_access` decides which of its members read.** An
   approved share opens a `shared` transcript to the collective's owners and
-  members always, and to its contributors only while its `data_access` is
-  `contributors` or `public`. In a `members_only` collective, the default, a
-  contributor publishes and reads only their own transcripts. This is the rule
+  members always, and to its contributors while its `data_access` is
+  `contributors`. In a `members_only` collective, the default, a contributor
+  publishes and reads only their own transcripts. In a `public` collective a
+  contributor reads what every reader may, plus their own; what was approved
+  before the collective went public stays with its owners and members. Switching
+  to `contributors` does open earlier approvals to the contributors: that is the
+  collective owner's choice, for people in the collective only. This is the rule
   the collective's own page applies to its list (`canReadData`), and it is one
   rule: `readsApprovedShares` (`handler/shared_read_rule.go`) states it, and
-  `approvedReaderSQL` is the same rule in SQL. The transcript page and its
-  content, annotations and attestations, the retracted notice, pull, the
+  `approvedReaderSQL` is the same rule in SQL, with
+  `share_opens_to_every_reader` for a contributor of a public collective. The
+  collective's lists and counts apply it through `readsOnlyThroughPublicGrant`.
+  The transcript page and its content, annotations and attestations, the retracted notice, pull, the
   transcript lists, the batched read (`ListReadableTranscriptIDs`), the
   paged-read census and the prompt check's `readableBeyondItsAuthor` all use it.
   It is read at the time of the request, so changing `data_access` or a role
@@ -1810,7 +1816,7 @@ authenticating. Both are custom Postgres parameters read via
   the prompt check's `readableBeyondItsAuthor`. A retracted transcript's
   submissions leave with it, so its retracted notice stays for members only and
   a signed-out visitor gets the 404 of a missing id. The pull policy excludes
-  this grant.
+  this grant for everyone but the collective's own contributors.
 - **Transcript association disclosure is separate from content access.** A
   non-owner's detail response filters both `shares` and `enriched_shares` through
   `ListTranscriptCollectivesForViewer`, exactly the accepted association set the
