@@ -79,8 +79,9 @@ cases:
     target_bytes: 268435457
     expect: refused_by_request_cap
     want_error_contains:
-      - Invalid multipart form
-    why: one byte past 256 MiB must be refused by the outer request reader before parsing.
+      - Request body too large
+      - 268435456-byte limit
+    why: one byte past 256 MiB must be refused as 413 by the outer request reader before parsing, never blamed on a malformed multipart form.
   - name: transcript_file_one_byte_below_cap
     kind: transcript_file
     target_bytes: 134217727
