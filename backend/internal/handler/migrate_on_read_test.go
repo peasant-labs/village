@@ -85,6 +85,10 @@ func (*fakeBlobStore) Rewrap(context.Context, uuid.UUID, storage.BlobDescriptor)
 }
 func (*fakeBlobStore) Delete(context.Context, storage.BlobDescriptor) error { return nil }
 
+func (*fakeBlobStore) WriteRecorded(context.Context, uuid.UUID, []byte, func(storage.BlobDescriptor, storage.ContentIdentity) error) error {
+	panic("WriteRecorded: not used by this double")
+}
+
 func (s *fakeBlobStore) WriteGeneration(ctx context.Context, id uuid.UUID, body []byte, metadata []byte) (storage.BlobDescriptor, storage.ContentIdentity, *storage.MetadataObject, error) {
 	return s.metadata.writeGeneration(ctx, id, body, metadata, s.Write)
 }

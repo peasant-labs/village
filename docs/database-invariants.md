@@ -448,6 +448,30 @@ boundary are documented in
   grant function, the trigger and the column; the binary that reads them must
   be rolled back first, and a later up migration starts every attempt at false
   again.
+- **061 holds the parts of a publish that has not happened yet.**
+  `transcript_uploads` is one unfinished publish and `transcript_upload_parts`
+  has one row per encrypted object. Neither is a transcript: no query that serves
+  transcripts reads them, and the `transcripts` row is written by the publish
+  itself after every part arrived.
+  - An upload is open while it has an owner and is younger than 24 hours. A null
+    `owner_id` means it is over (published, cancelled, or its account was
+    deleted), and its parts are waiting for removal. The `users` foreign key is
+    `ON DELETE SET NULL` for that reason: a cascade would drop the only record of
+    the object keys.
+  - A part's row is written before its object, and is deleted after it. An object
+    therefore always has a row, also after a crash. `ON DELETE RESTRICT` keeps
+    the upload until its last part row is gone.
+  - `stored` is false while the object is on its way and after a newer copy
+    replaced it. `idx_transcript_upload_parts_stored` allows one stored copy of a
+    part. The sweep leaves a part that is not stored alone for one hour, because
+    the request that sends it may still be running.
+  - The number of parts, a part's size and the expiry are not stored. The two
+    document sizes, `part_bytes` and `created_at` give them.
+
+  The down migration refuses while a part exists, because it would forget the
+  part's object. The binary that serves uploads must be rolled back first. The
+  version leaves a gap after 058 for migrations that were in review when it was
+  written.
 
 ## 2. Licensing data model
 
@@ -1600,6 +1624,8 @@ authenticating. Both are custom Postgres parameters read via
 - **`users → transcripts` is `ON DELETE CASCADE`** (migration 010); groups
   cascade from their creator. Account deletion is a DB-level cascade - any
   future per-transcript bookkeeping must therefore live in triggers, not Go.
+  Unfinished uploads are the exception: they lose their owner and stay until the
+  sweep has deleted their encrypted parts (migration 061).
 - **A session lives only as long as its `users` row.** A session cookie or
   bearer JWT is accepted only after `authenticate`
   (`internal/handler/auth_middleware.go`) reads the account it names by primary

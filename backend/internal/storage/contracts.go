@@ -238,6 +238,10 @@ type TranscriptBlobStore interface {
 	// publish metadata as a second object under the same fresh data key. A nil
 	// metadata writes one object and returns a nil MetadataObject.
 	WriteGeneration(ctx context.Context, id uuid.UUID, body []byte, metadata []byte) (BlobDescriptor, ContentIdentity, *MetadataObject, error)
+	// WriteRecorded calls record with the descriptor before it uploads the
+	// object, and uploads nothing when record fails. When the upload fails, an
+	// object may exist under the recorded key.
+	WriteRecorded(ctx context.Context, id uuid.UUID, body []byte, record func(BlobDescriptor, ContentIdentity) error) error
 	Read(context.Context, uuid.UUID, BlobDescriptor, LoadedContentIdentity) ([]byte, ContentIdentity, error)
 	// ReadBounded authenticates a generation through a bounded ciphertext
 	// read; maxBytes is a ciphertext limit, including the nonce and tag.

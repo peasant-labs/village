@@ -33,6 +33,22 @@ type Querier interface {
 	SetUsername(ctx context.Context, arg sqlc.SetUsernameParams) (sqlc.User, error)
 	ConfirmOwnHandle(ctx context.Context, arg sqlc.ConfirmOwnHandleParams) (sqlc.User, error)
 	DeleteUser(ctx context.Context, id pgtype.UUID) error
+
+	// Transcript upload methods (a publish sent in parts)
+	LockUploadOwner(ctx context.Context, ownerID pgtype.UUID) (pgtype.UUID, error)
+	SumOpenTranscriptUploads(ctx context.Context, arg sqlc.SumOpenTranscriptUploadsParams) (sqlc.SumOpenTranscriptUploadsRow, error)
+	CreateTranscriptUpload(ctx context.Context, arg sqlc.CreateTranscriptUploadParams) (pgtype.UUID, error)
+	GetOpenTranscriptUpload(ctx context.Context, arg sqlc.GetOpenTranscriptUploadParams) (sqlc.TranscriptUpload, error)
+	LockOpenTranscriptUpload(ctx context.Context, arg sqlc.LockOpenTranscriptUploadParams) (pgtype.UUID, error)
+	EndTranscriptUpload(ctx context.Context, arg sqlc.EndTranscriptUploadParams) (int64, error)
+	CreateTranscriptUploadPart(ctx context.Context, arg sqlc.CreateTranscriptUploadPartParams) (int64, error)
+	ReplaceStoredTranscriptUploadPart(ctx context.Context, arg sqlc.ReplaceStoredTranscriptUploadPartParams) ([]sqlc.TranscriptUploadPart, error)
+	MarkTranscriptUploadPartStored(ctx context.Context, objectKey string) (int64, error)
+	ListStoredTranscriptUploadParts(ctx context.Context, uploadID pgtype.UUID) ([]sqlc.TranscriptUploadPart, error)
+	DeleteTranscriptUploadPart(ctx context.Context, objectKey string) error
+	ListEndedTranscriptUploads(ctx context.Context, arg sqlc.ListEndedTranscriptUploadsParams) ([]pgtype.UUID, error)
+	ListRemovableTranscriptUploadParts(ctx context.Context, arg sqlc.ListRemovableTranscriptUploadPartsParams) ([]sqlc.TranscriptUploadPart, error)
+	DeleteEmptyTranscriptUpload(ctx context.Context, id pgtype.UUID) error
 	UpdateUserDiscoverable(ctx context.Context, arg sqlc.UpdateUserDiscoverableParams) (sqlc.User, error)
 
 	// API key methods

@@ -1304,6 +1304,10 @@ func (m *mockTranscriptBlobStore) Delete(_ context.Context, descriptor storage.B
 // missing.
 var errFakeStoresNoMetadata = errors.New("test blob store stores no publish metadata")
 
+func (*mockTranscriptBlobStore) WriteRecorded(context.Context, uuid.UUID, []byte, func(storage.BlobDescriptor, storage.ContentIdentity) error) error {
+	panic("WriteRecorded: not used by this double")
+}
+
 func (s *mockTranscriptBlobStore) WriteGeneration(ctx context.Context, id uuid.UUID, body []byte, metadata []byte) (storage.BlobDescriptor, storage.ContentIdentity, *storage.MetadataObject, error) {
 	return s.metadata.writeGeneration(ctx, id, body, metadata, s.Write)
 }

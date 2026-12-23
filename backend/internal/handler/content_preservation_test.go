@@ -165,6 +165,10 @@ func (s *descriptorCheckingStore) Delete(ctx context.Context, d storage.BlobDesc
 	return nil
 }
 
+func (*descriptorCheckingStore) WriteRecorded(context.Context, uuid.UUID, []byte, func(storage.BlobDescriptor, storage.ContentIdentity) error) error {
+	panic("WriteRecorded: not used by this double")
+}
+
 func (s *descriptorCheckingStore) WriteGeneration(ctx context.Context, id uuid.UUID, body []byte, metadata []byte) (storage.BlobDescriptor, storage.ContentIdentity, *storage.MetadataObject, error) {
 	return s.delegate.metadata.writeGeneration(ctx, id, body, metadata, s.Write)
 }

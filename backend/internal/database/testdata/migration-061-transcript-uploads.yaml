@@ -1,0 +1,17 @@
+# Migration 061 holds the parts of a publish that has not happened yet.
+# Each refused row starts from a valid one and changes one column; violates is
+# the constraint or index PostgreSQL names.
+tables:
+  - transcript_uploads
+  - transcript_upload_parts
+refused_uploads:
+  - {name: empty metadata, column: metadata_bytes, value: "0", violates: transcript_uploads_sizes_positive}
+  - {name: empty transcript, column: transcript_bytes, value: "0", violates: transcript_uploads_sizes_positive}
+  - {name: no part size, column: part_bytes, value: "0", violates: transcript_uploads_sizes_positive}
+refused_parts:
+  - {name: part zero, column: number, value: "0", violates: transcript_upload_parts_number_positive}
+  - {name: no data key, column: wrapped_data_key, value: "''::bytea", violates: transcript_upload_parts_wrapped_data_key_nonempty}
+  - {name: unknown algorithm, column: encryption_algorithm, value: "'plain'", violates: transcript_upload_parts_encryption_algorithm_valid}
+  - {name: no key version, column: key_version, value: "0", violates: transcript_upload_parts_key_version_positive}
+  - {name: malformed hash, column: content_hash, value: "'abc'", violates: transcript_upload_parts_hash_shape}
+  - {name: a second stored copy, column: object_key, value: "'transcripts/second.bin'", violates: idx_transcript_upload_parts_stored}

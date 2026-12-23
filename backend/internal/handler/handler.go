@@ -75,6 +75,16 @@ type Handler struct {
 	// integrity is the background integrity check, nil when it is off.
 	integrity *integrityService
 
+	// uploadLimits bounds a publish sent in parts; nil means the production
+	// limits. Tests set small ones.
+	uploadLimits *transcriptUploadLimits
+	// uploadSweeper removes the parts of uploads that are over, nil in a handler
+	// built without the constructors.
+	uploadSweeper *uploadSweeper
+	// uploadPublishes bounds the uploads being put back together at once; nil
+	// means no bound.
+	uploadPublishes chan struct{}
+
 	// contentCache is the process-local transcript content cache the positioned
 	// reads open generations through. Nil means no caching and no purging, so a
 	// handler built without one behaves as it did before the cache existed.
@@ -222,6 +232,9 @@ func NewWithTitlePipeline(cfg *config.Config, pool *pgxpool.Pool, blobs storage.
 
 	// So is the integrity check. Without it no transcript is checked.
 	h.integrity = newIntegrityService(cfg)
+
+	h.uploadSweeper = newUploadSweeper()
+	h.uploadPublishes = make(chan struct{}, uploadPublishSlots)
 
 	return h
 }

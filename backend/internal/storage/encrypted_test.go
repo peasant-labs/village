@@ -505,3 +505,40 @@ func TestPublishMetadataObject(t *testing.T) {
 		})
 	}
 }
+
+// TestWriteRecordedRecordsBeforeItUploads proves the order a caller relies on to
+// delete an object after a crash: the descriptor is recorded before the object
+// can exist, and a failed record uploads nothing.
+func TestWriteRecordedRecordsBeforeItUploads(t *testing.T) {
+	ctx := context.Background()
+	s, objects := testEncryptedStore(t)
+	id, body := uuid.New(), []byte("one part")
+
+	refused := errors.New("record refused")
+	if err := s.WriteRecorded(ctx, id, body, func(BlobDescriptor, ContentIdentity) error { return refused }); !errors.Is(err, refused) {
+		t.Fatalf("err = %v, want the record's own error", err)
+	}
+	if len(objects.objects) != 0 {
+		t.Fatal("an object was uploaded although its descriptor was not recorded")
+	}
+
+	var recorded BlobDescriptor
+	var identity ContentIdentity
+	err := s.WriteRecorded(ctx, id, body, func(d BlobDescriptor, i ContentIdentity) error {
+		if len(objects.objects) != 0 {
+			t.Fatal("the object was uploaded before its descriptor was recorded")
+		}
+		recorded, identity = d, i
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, _, err := s.Read(ctx, id, recorded, NewKnownContentIdentity(identity))
+	if err != nil || !bytes.Equal(plain, body) {
+		t.Fatalf("read back = %q, %v, want the body", plain, err)
+	}
+	if _, _, err := s.Read(ctx, uuid.New(), recorded, NewKnownContentIdentity(identity)); err == nil {
+		t.Fatal("the object opened under another id")
+	}
+}

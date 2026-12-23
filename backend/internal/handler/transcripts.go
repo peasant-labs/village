@@ -193,8 +193,6 @@ func (h *Handler) RegisterPublishRoutes(r chi.Router) {
 }
 
 func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
-	user := GetUser(r.Context())
-
 	r.Body = http.MaxBytesReader(w, r.Body, maxPublishRequestBytes)
 	if err := r.ParseMultipartForm(maxPublishMultipartMemoryBytes); err != nil {
 		refreshPublishResponseWriteDeadline(w, PublishResponseWriteTimeout)
@@ -205,17 +203,41 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 	refreshPublishResponseWriteDeadline(w, PublishResponseWriteTimeout)
 	defer r.MultipartForm.RemoveAll()
 
-	metadataStr := ""
+	var metadata []byte
 	if values := r.MultipartForm.Value["metadata"]; len(values) == 1 {
-		metadataStr = values[0]
+		metadata = []byte(values[0])
 	}
-	if metadataStr == "" {
+	h.publishDocuments(w, r, metadata, func() ([]byte, error) {
+		file, _, err := r.FormFile("transcript_file")
+		if err != nil {
+			return nil, errPublishTranscriptMissing
+		}
+		defer file.Close()
+		// Read one byte past the general transcript content boundary so an oversized
+		// file is refused by the boundary with its exact byte limit rather than
+		// silently truncated. The same contentWireLimitBytes bounds stored reads.
+		return io.ReadAll(io.LimitReader(file, (contentWireLimitBytes)+1))
+	}, nil)
+}
+
+// errPublishTranscriptMissing is a publish that carries no transcript document.
+var errPublishTranscriptMissing = errors.New("publish has no transcript document")
+
+// publishDocuments runs one publish over its two documents and answers the
+// request. Every way to send a publish ends here, so the way the bytes arrived
+// changes no check, no receipt and no refusal. readTranscript is called once,
+// after the metadata is accepted. published, when it is not nil, is called once
+// the transcript is stored and before the answer is written; a refused or
+// failed publish never calls it.
+func (h *Handler) publishDocuments(w http.ResponseWriter, r *http.Request, metadata []byte, readTranscript func() ([]byte, error), published func()) {
+	user := GetUser(r.Context())
+	if len(metadata) == 0 {
 		writeError(w, http.StatusBadRequest, "Missing metadata field")
 		return
 	}
 	// Scan the bounded extracted part, never the multipart wrapper, before the
 	// legacy key normalizer or map decoder can collapse duplicate keys.
-	if err := schema.ScanRawJSONDocument([]byte(metadataStr), schema.RawJSONPathPolicy{MaxDocumentBytes: maxPublishMetadataBytes, MaxDocumentDepth: maxPublishMetadataDepth}); err != nil {
+	if err := schema.ScanRawJSONDocument(metadata, schema.RawJSONPathPolicy{MaxDocumentBytes: maxPublishMetadataBytes, MaxDocumentDepth: maxPublishMetadataDepth}); err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid metadata JSON in PublishTranscript before normalization; nothing was written; repair the metadata part and retry: "+err.Error())
 		return
 	}
@@ -224,7 +246,7 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 	// emit the legacy model.modelHarness / model.provider key — normalize it to
 	// model.harness (key + value) before decode + enforcement so both surfaces
 	// (this metadata field and the TranscriptContent envelope) speak harness.
-	metaBytes := normalizeMetadataHarnessKey([]byte(metadataStr))
+	metaBytes := normalizeMetadataHarnessKey(metadata)
 	var metadataObject map[string]json.RawMessage
 	if err := json.Unmarshal(metaBytes, &metadataObject); err != nil || metadataObject == nil {
 		writeError(w, http.StatusBadRequest, "Invalid metadata JSON")
@@ -242,7 +264,7 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	authoritativeReq, authoritativeErr := schema.DecodeAuthoritativePublishMetadataRaw([]byte(metadataStr))
+	authoritativeReq, authoritativeErr := schema.DecodeAuthoritativePublishMetadataRaw(metadata)
 	legacyErr := schema.ValidatePublishRequest(metaBytes)
 	authoritative := authoritativeErr == nil
 	if _, successor := metadataObject["contentHash"]; successor && authoritativeErr != nil {
@@ -314,17 +336,11 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 		schemaVersion = "2"
 	}
 
-	file, _, err := r.FormFile("transcript_file")
-	if err != nil {
+	content, err := readTranscript()
+	if errors.Is(err, errPublishTranscriptMissing) {
 		writeError(w, http.StatusBadRequest, "Missing transcript_file")
 		return
 	}
-	defer file.Close()
-
-	// Read one byte past the general transcript content boundary so an oversized
-	// file is refused by the boundary with its exact byte limit rather than
-	// silently truncated. The same contentWireLimitBytes bounds stored reads.
-	content, err := io.ReadAll(io.LimitReader(file, (contentWireLimitBytes)+1))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Failed to read file")
 		return
@@ -946,6 +962,9 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 	}
 	if responseWritten {
 		return
+	}
+	if published != nil {
+		published()
 	}
 	if !replayed {
 		h.nudgeIntegrity()

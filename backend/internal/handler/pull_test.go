@@ -60,6 +60,10 @@ func (*fixedTranscriptBlobStore) Delete(context.Context, storage.BlobDescriptor)
 
 // This fake stores no publish metadata object: a nil metadata delegates to
 // Write, and any metadata is refused rather than silently dropped.
+func (*fixedTranscriptBlobStore) WriteRecorded(context.Context, uuid.UUID, []byte, func(storage.BlobDescriptor, storage.ContentIdentity) error) error {
+	panic("WriteRecorded: not used by this double")
+}
+
 func (s *fixedTranscriptBlobStore) WriteGeneration(ctx context.Context, id uuid.UUID, body []byte, metadata []byte) (storage.BlobDescriptor, storage.ContentIdentity, *storage.MetadataObject, error) {
 	if metadata != nil {
 		return storage.BlobDescriptor{}, storage.ContentIdentity{}, nil, errors.New("test blob store does not store publish metadata")

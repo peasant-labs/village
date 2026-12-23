@@ -37,19 +37,21 @@ func New(cfg *config.Config, pool *pgxpool.Pool, blobs storage.TranscriptBlobSto
 }
 
 // NewWithDrain is New plus the background integrity check, started when it
-// is configured, the content cache's idle-lifetime ticker, and the work a
-// shutdown waits for after the server stops: the invitation emails still being
-// sent after their responses, publish attachment work, an integrity check still
-// in flight, and a cache sweep still running.
+// is configured, the content cache's idle-lifetime ticker, the sweep of
+// unfinished uploads, and the work a shutdown waits for after the server stops:
+// the invitation emails still being sent after their responses, publish
+// attachment work, and an integrity check, cache sweep or upload sweep still in
+// flight.
 func NewWithDrain(cfg *config.Config, pool *pgxpool.Pool, blobs storage.TranscriptBlobStore, titles *redact.TitlePipeline) (http.Handler, func(context.Context) error) {
 	routes, h := build(cfg, pool, blobs, titles)
 	h.StartIntegrityWorker()
 	h.StartContentCacheSweeper()
+	h.StartUploadSweeper()
 	return routes, func(ctx context.Context) error {
 		// The drains share the shutdown's one deadline.
-		var integrityErr, cacheErr, attachmentErr error
+		var integrityErr, cacheErr, attachmentErr, uploadErr error
 		var drains sync.WaitGroup
-		drains.Add(3)
+		drains.Add(4)
 		go func() {
 			defer drains.Done()
 			integrityErr = h.DrainIntegrity(ctx)
@@ -62,9 +64,13 @@ func NewWithDrain(cfg *config.Config, pool *pgxpool.Pool, blobs storage.Transcri
 			defer drains.Done()
 			attachmentErr = h.DrainPublishAttachments(ctx)
 		}()
+		go func() {
+			defer drains.Done()
+			uploadErr = h.DrainUploadSweeper(ctx)
+		}()
 		noticesErr := h.DrainNotices(ctx)
 		drains.Wait()
-		return errors.Join(noticesErr, integrityErr, cacheErr, attachmentErr)
+		return errors.Join(noticesErr, integrityErr, cacheErr, attachmentErr, uploadErr)
 	}
 }
 
@@ -145,6 +151,7 @@ func build(cfg *config.Config, pool *pgxpool.Pool, blobs storage.TranscriptBlobS
 
 		// Transcripts
 		h.RegisterPublishRoutes(r)
+		h.RegisterTranscriptUploadRoutes(r)
 		h.RegisterTranscriptBrowseRoutes(r)
 		r.With(h.AuthOptional).Get(handler.MountPattern(schemaRoute.VillageGetTranscriptMetadata), h.GetTranscript)
 		r.With(h.AuthOptional).Get(handler.MountPattern(schemaRoute.VillageGetTranscriptContent), h.GetTranscriptContent)
