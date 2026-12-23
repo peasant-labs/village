@@ -1,38 +1,55 @@
 "use client";
 
-import type { CollectiveGithub } from "./useCollectiveGithub";
-import { formatInteger } from "@/lib/ft-ui";
-
-/** The org line's words: the org, and how many of its repositories are linked when that is known. */
-export function orgLineText(org: CollectiveGithub["org"]): string {
-  if (!org) return "nothing linked";
-  return typeof org.total === "number" ? `${org.login}: ${org.linked ?? 0} of ${org.total} repos linked` : org.login;
-}
+import { MetricsBucket, MetricTotals, PeriodBars, RankedBars } from "@peasant-labs/fairtrade/analytics";
+import { collectiveTotals, contributionWeeks, contributorRows, harnessRows, WEEKS_SHOWN } from "@/lib/adapters/collectiveStats";
+import { formatInteger, ProviderIcon } from "@/lib/ft-ui";
+import { isHarness } from "@/lib/harness";
+import type { GroupContributor, GroupModelBreakdown, GroupTranscriptStats } from "@/lib/types";
 
 /**
- * The collective in numbers (transcripts, members, tokens, pull requests
- * linked). Repository controls live on the repositories tab.
+ * The collective in numbers: its totals, what was contributed each week, and
+ * who and what it came from. The same drawings as the local app's metrics page.
  */
 export default function CollectiveStats({
   name,
   stats,
+  models,
+  contributors,
+  now,
 }: {
   name: string;
-  stats: { value: number | string; label: string }[];
-  github: CollectiveGithub;
-  /** Opens the repo picker; left out, no manage button is drawn. */
-  onManage?: () => void;
+  stats: GroupTranscriptStats;
+  models: readonly GroupModelBreakdown[];
+  contributors: readonly GroupContributor[];
+  now: Date;
 }) {
+  // A server older than this page states no weeks. The chart is left out then: a chart of zeros
+  // would be wrong, and a page that failed over it would hide the transcripts too.
+  const weekly: GroupTranscriptStats["weekly_transcripts"] | undefined = stats.weekly_transcripts;
+  const weeks = weekly && contributionWeeks(weekly, now);
   return (
-    <div className="on-section on-cstats">
-      <dl className="on-stats" aria-label={`${name} in numbers`}>
-        {stats.map((stat) => (
-          <div key={stat.label} className="on-stat">
-            <dt>{stat.label}</dt>
-            <dd>{typeof stat.value === "number" ? formatInteger(stat.value) : stat.value}</dd>
+    <div className="on-section gan-m">
+      <MetricTotals label={`${name} in numbers`} items={collectiveTotals(stats)} />
+      {stats.total_transcripts > 0 && (
+        <>
+          {weeks && (
+            <PeriodBars
+              title="contributed per week"
+              aside={`${formatInteger(weeks.reduce((sum, week) => sum + week.value, 0))} in ${WEEKS_SHOWN} weeks`}
+              bucket={MetricsBucket.Week}
+              periods={weeks}
+              unit={["transcript", "transcripts"]}
+            />
+          )}
+          <div className="gan-m-pair">
+            <RankedBars
+              title="by harness"
+              rows={harnessRows(models).map((row) => ({ ...row, icon: isHarness(row.key) ? <ProviderIcon harness={row.key} accent /> : undefined }))}
+            />
+            <RankedBars title="by contributor" rows={contributorRows(contributors, stats.total_transcripts)} />
           </div>
-        ))}
-      </dl>
+        </>
+      )}
     </div>
   );
 }

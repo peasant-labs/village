@@ -18,7 +18,6 @@ import { loginHref } from "@/lib/signIn";
 import { useAuth } from "@/providers/AuthProvider";
 import {
   collectiveMembers,
-  collectiveStats,
   collectiveTranscriptRow,
   isMemberRole,
   pullRequestCells,
@@ -380,12 +379,13 @@ export default function GroupDetailPage({
         return {
           id: def.id,
           label: def.label,
-          panel: (
+          panel: stats && (
             <CollectiveStats
               name={group.name}
-              stats={collectiveStats(stats, members.length)}
-              github={github}
-              onManage={github.canManage ? () => setPickerOpen(true) : undefined}
+              stats={stats}
+              models={data.models}
+              contributors={data.contributors}
+              now={now}
             />
           ),
         };

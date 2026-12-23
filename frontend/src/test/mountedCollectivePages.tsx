@@ -11,7 +11,7 @@ import GroupDetailPage from "@/app/collectives/[id]/page";
 import GroupSettingsPage from "@/app/collectives/[id]/settings/page";
 import { resetNextNavigation } from "@/test/nextNavigationMock";
 import { makeTranscriptFixture } from "@/test/transcriptRowFixture";
-import type { Group, GroupMember, GroupTranscript, User, VisibleGroup } from "@/lib/types";
+import type { Group, GroupContributor, GroupMember, GroupModelBreakdown, GroupTranscript, GroupTranscriptStats, User, VisibleGroup } from "@/lib/types";
 import { profileOwner } from "@/test/publicOwnerFixture";
 
 /**
@@ -65,6 +65,8 @@ export interface CollectiveWorld {
   members: WorldMember[];
   transcripts: WorldTranscript[];
   totalTranscripts?: number;
+  /** What the collective read counts, for a case about the counts; the rest get fixed ones. */
+  counts?: { stats: GroupTranscriptStats; models: GroupModelBreakdown[]; contributors: GroupContributor[] };
   linked: string[];
   available: WorldRepo[];
   failures?: WorldFailure[];
@@ -225,7 +227,7 @@ export function installCollectiveREST(world: CollectiveWorld): RecordedRequest[]
         group: world.group,
         members: world.members.map(groupMember),
         transcripts,
-        stats: {
+        stats: world.counts?.stats ?? {
           total_transcripts: world.totalTranscripts ?? world.transcripts.length,
           // Every world transcript is a root session: none names a parent.
           total_root_transcripts: world.totalTranscripts ?? world.transcripts.length,
@@ -236,8 +238,8 @@ export function installCollectiveREST(world: CollectiveWorld): RecordedRequest[]
           pull_request_count: 7,
           weekly_transcripts: [],
         },
-        models: [],
-        contributors: [],
+        models: world.counts?.models ?? [],
+        contributors: world.counts?.contributors ?? [],
         can_read: world.canRead,
         your_role: world.role,
       });

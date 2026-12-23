@@ -226,9 +226,6 @@ section.on-choices {
 
 /* ---------- stats and the github org ---------- */
 
-.on-cstats {
-  gap: var(--sp-7);
-}
 /* the org line is one row: the mark, the org and its count (wrapping beside
    the mark when long), and the manage action at the right */
 .on-orgline {

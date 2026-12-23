@@ -163,13 +163,14 @@ describe("the collective page", () => {
     // Stats contain only numbers; repository controls live with repositories.
     const stats = openTab("stats");
     const numbers = within(stats).getByLabelText(`${world.group.name} in numbers`);
-    const stat = Object.fromEntries([...numbers.querySelectorAll(".on-stat")].map((row) => [textOf(row.querySelector("dt")), textOf(row.querySelector("dd"))]));
-    expect(stat).toEqual({
-      transcripts: String(world.totalTranscripts ?? world.transcripts.length),
-      members: String(expected.memberCount),
-      tokens: "1.2M",
-      "pull requests linked": "7",
-    });
+    const transcripts = world.totalTranscripts ?? world.transcripts.length;
+    expect(within(numbers).getAllByRole("listitem").map(textOf)).toEqual([
+      `${transcripts} ${transcripts === 1 ? "transcript" : "transcripts"}`,
+      "3 contributors",
+      "1h in sessions",
+      "400 turns",
+      "7 pull requests",
+    ]);
     const repositories = openTab("repositories");
     await waitFor(() => expect(textOf(within(repositories).getByTestId("collective-org-line").querySelector(".on-orgline-text"))).toBe(expected.orgLine));
     expect(within(repositories).queryByRole("searchbox", { name: "search repos" }) !== null, "manage").toBe(expected.manage);

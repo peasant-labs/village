@@ -280,7 +280,39 @@ function visibleRow(entry) {
 const statsWithRoots = (entry) => {
   const held = new Set(entry.transcripts.map((row) => row.id))
   const children = entry.transcripts.filter((row) => row.parent_transcript_id && held.has(row.parent_transcript_id)).length
-  return { ...entry.stats, total_root_transcripts: Math.max(entry.stats.total_transcripts - children, 0), weekly_transcripts: [] }
+  return { ...entry.stats, total_root_transcripts: Math.max(entry.stats.total_transcripts - children, 0), weekly_transcripts: weeklyOf(entry.stats.total_transcripts) }
+}
+
+// A total split by `shares`, in whole transcripts that add up to it.
+const split = (total, shares) => {
+  const whole = shares.reduce((sum, share) => sum + share, 0)
+  const parts = shares.map((share) => Math.floor((total * share) / whole))
+  parts[0] += total - parts.reduce((sum, part) => sum + part, 0)
+  return parts
+}
+
+// The total by the Monday, UTC, of the week it was contributed in: the running
+// week and the ones before it, one of them empty and so left out.
+const WEEK_SHARES = [30, 4, 6, 9, 7, 0, 12, 10, 8, 11, 15, 12, 5]
+const weeklyOf = (total) => {
+  const now = new Date()
+  const monday = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - ((now.getUTCDay() + 6) % 7))
+  return split(total, WEEK_SHARES)
+    .map((transcripts, index) => ({ week_start: new Date(monday - (WEEK_SHARES.length - 1 - index) * 7 * 86_400_000).toISOString().slice(0, 10), transcripts }))
+    .filter((week) => week.transcripts > 0)
+}
+
+// Which harness recorded them, and who gave them: the listed people get all but
+// a tenth, which belongs to people the server does not name.
+const modelsOf = (total) => {
+  const harnesses = ['claude-code', 'codex', 'cursor']
+  return split(total, [70, 20, 10]).map((transcript_count, index) => ({ model_provider: harnesses[index], transcript_count })).filter((row) => row.transcript_count > 0)
+}
+const contributorsOf = (entry) => {
+  const shares = entry.members.map((_, index) => entry.members.length - index)
+  return split(Math.floor(entry.stats.total_transcripts * 0.9), shares)
+    .map((transcript_count, index) => ({ contributor: entry.members[index].member, transcript_count }))
+    .filter((row) => row.transcript_count > 0)
 }
 
 function detail(entry, url) {
@@ -292,8 +324,8 @@ function detail(entry, url) {
     members: entry.members,
     transcripts: readable ? entry.transcripts.slice(offset, offset + limit) : [],
     stats: statsWithRoots(entry),
-    models: [],
-    contributors: [],
+    models: modelsOf(entry.stats.total_transcripts),
+    contributors: contributorsOf(entry),
     can_read: readable,
     your_role: entry.role,
     ...(entry.role === 'owner' ? { pending_members: [] } : {}),

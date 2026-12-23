@@ -1,0 +1,96 @@
+# The collective's stats tab (components/collective/page/CollectiveStats.tsx),
+# mounted on the real collective page with the REST API mocked. Loaded by
+# src/collectiveStats.test.tsx.
+#
+# `now` is the page's clock; 2026-12-10 is a Thursday, so the running week starts
+# on Monday 2026-12-07 and the first of the twelve shown on 2026-09-21.
+# `weekly` is the server's own list: oldest first, empty weeks left out.
+# `bars` are the twelve bars' values in order, `barNames` the spoken name of some
+# of them by place, and each list of rows is [name, count].
+now: 2026-12-10T12:00:00Z
+# Browsers on both sides of UTC name the same Monday, also in the hours when it
+# is already Monday in one of them and still Sunday in UTC.
+weekOfMoment:
+  timeZones: [America/Los_Angeles, UTC, Pacific/Auckland]
+  moments:
+    - {now: 2026-12-10T12:00:00Z, runningWeek: 2026-12-07}
+    - {now: 2026-12-06T23:30:00Z, runningWeek: 2026-11-30}
+    - {now: 2026-12-07T00:00:00Z, runningWeek: 2026-12-07}
+requiredNames:
+  - totals-weeks-and-rows
+  - contributions-older-than-the-chart
+  - people-the-viewer-may-not-see
+  - a-server-that-states-no-weeks
+  - one-of-each
+  - nothing-contributed-yet
+cases:
+  - name: totals-weeks-and-rows
+    why: The totals are the collective's, a week with nothing is a zero bar, and a harness goes by its name.
+    stats: {transcripts: 40, contributors: 2, durationMs: 763200000, turns: 9840, pullRequests: 31}
+    weekly: [[2026-08-31, 4], [2026-09-21, 9], [2026-11-30, 21], [2026-12-07, 6]]
+    models: [[claude-code, 30], [codex, 9], [home-grown, 1]]
+    contributors: [[alice-dev, 25], [bo-k, 15]]
+    expect:
+      totals: [40 transcripts, 2 contributors, 212h in sessions, "9,840 turns", 31 pull requests]
+      aside: 36 in 12 weeks
+      bars: [9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 21, 6]
+      barNames: {0: "9 transcripts, Sep 21 to Sep 27", 1: "0 transcripts, Sep 28 to Oct 4", 11: "6 transcripts, Dec 7 to Dec 13"}
+      harnesses: [[Claude Code, 30], [Codex, 9], [home-grown, 1]]
+      people: [["@alice-dev", 25], ["@bo-k", 15]]
+  - name: contributions-older-than-the-chart
+    why: A collective that went quiet says so, and its totals still count everything.
+    stats: {transcripts: 5, contributors: 1, durationMs: 2700000, turns: 60, pullRequests: 0}
+    weekly: [[2026-03-02, 5]]
+    models: [[codex, 5]]
+    contributors: [[alice-dev, 5]]
+    expect:
+      totals: [5 transcripts, 1 contributor, 45m in sessions, 60 turns, 0 pull requests]
+      aside: 0 in 12 weeks
+      bars: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      barNames: {}
+      harnesses: [[Codex, 5]]
+      people: [["@alice-dev", 5]]
+  - name: people-the-viewer-may-not-see
+    why: The server leaves out a person who is not discoverable. Their transcripts are one row that names nobody, so the rows still add up to the total.
+    stats: {transcripts: 12, contributors: 3, durationMs: 3600000, turns: 100, pullRequests: 2}
+    weekly: [[2026-12-07, 12]]
+    models: [[claude-code, 12]]
+    contributors: [[alice-dev, 7]]
+    expect:
+      totals: [12 transcripts, 3 contributors, 1h in sessions, 100 turns, 2 pull requests]
+      aside: 12 in 12 weeks
+      bars: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 12]
+      barNames: {11: "12 transcripts, Dec 7 to Dec 13"}
+      harnesses: [[Claude Code, 12]]
+      people: [["@alice-dev", 7], [not listed, 5]]
+  - name: a-server-that-states-no-weeks
+    why: The page can be newer than the server. It then draws everything but the chart it has no counts for.
+    stats: {transcripts: 3, contributors: 1, durationMs: 3600000, turns: 30, pullRequests: 0}
+    weekly: null
+    models: [[codex, 3]]
+    contributors: [[alice-dev, 3]]
+    expect:
+      totals: [3 transcripts, 1 contributor, 1h in sessions, 30 turns, 0 pull requests]
+      harnesses: [[Codex, 3]]
+      people: [["@alice-dev", 3]]
+  - name: one-of-each
+    why: One of something is not a plural.
+    stats: {transcripts: 1, contributors: 1, durationMs: 0, turns: 1, pullRequests: 1}
+    weekly: [[2026-12-07, 1]]
+    models: [[cursor, 1]]
+    contributors: [[alice-dev, 1]]
+    expect:
+      totals: [1 transcript, 1 contributor, 0m in sessions, 1 turn, 1 pull request]
+      aside: 1 in 12 weeks
+      bars: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+      barNames: {11: "1 transcript, Dec 7 to Dec 13"}
+      harnesses: [[Cursor, 1]]
+      people: [["@alice-dev", 1]]
+  - name: nothing-contributed-yet
+    why: A new collective shows its zeros and no empty charts.
+    stats: {transcripts: 0, contributors: 0, durationMs: 0, turns: 0, pullRequests: 0}
+    weekly: []
+    models: []
+    contributors: []
+    expect:
+      totals: [0 transcripts, 0 contributors, 0m in sessions, 0 turns, 0 pull requests]
