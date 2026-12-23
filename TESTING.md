@@ -1387,15 +1387,16 @@ Conventions the fixtures share:
 
 A transcript is checked when it is public or has any `transcript_shares` row
 (`ListIntegrityCandidates`; `IsInIntegrityCheckedSet` holds the same predicate
-text, and `TestCheckedSetPredicateIsShared` keeps the two equal). The reason is
-that this is exactly when someone other than the owner can read it, which is the
-non-owner part of `transcriptViewAccess`:
+text, and `TestCheckedSetPredicateIsShared` keeps the two equal). That covers
+every transcript someone other than the owner can read, which is the non-owner
+part of `transcriptViewAccess`, and also the rejected and the made-private ones
+nobody else reads any more:
 
 - a public transcript is readable by anyone;
 - a shared transcript is readable by a member of a collective holding an approved
   share row;
-- the owners of any collective with a share row (pending, approved or rejected)
-  can read it, to review it (`ListGroupOwnersForTranscript`);
+- the owners of a collective where a submission waits for a decision can read
+  it, to review it (`ListGroupOwnersForTranscript`);
 - a withdrawn or revoked share has no row (the derivation deletes it), and then a
   private transcript is the owner's alone.
 
@@ -1417,7 +1418,7 @@ sqlc after changing a query).
 | open-flag view compares `scry_version` as text instead of numeric arrays (needs a fresh migrated database) | `version_order_is_numeric`, `earlier_version_checked_empty_does_not_void` |
 | `RecordIntegrityTombstone` conflict clause takes `EXCLUDED.flagged_at` instead of the earlier date | `record_over_an_earlier_record_keeps_its_date` |
 | `servedIntegrity` returns nothing unless the transcript is public | `TestServedIntegrityStatus`: `private_shared_flagged_present_for_owner`, `shared_flagged_present_for_member`, `pending_reviewer_sees_flag` and others |
-| `canReadPublishMetadata` reads `ListGroupOwnersForTranscript` (any share status) instead of the pending-or-approved list | `TestPullPublishMetadata`: `collective_owner_rejected_404`, `not_found_bodies_identical` |
+| `canReadPublishMetadata` reads `ListGroupOwnersForTranscript` (waiting submissions only) instead of the pending-or-approved list | `TestPullPublishMetadata`: `collective_owner_approved_reads_it` |
 | no checked-set test before the read | `TestIntegrityTriggers`: `left_set_between_list_and_read_sends_nothing` |
 | no legacy-lineage skip | `legacy_rewrite_is_skipped_without_a_call` |
 | no six-attempt cap | `six_failures_is_failed`, `store_failure_backs_off_and_caps` |

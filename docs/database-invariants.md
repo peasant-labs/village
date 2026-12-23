@@ -1701,7 +1701,14 @@ authenticating. Both are custom Postgres parameters read via
   require an accepted member role (`owner`, `member`, or `contributor`). Pending
   join requests and pending or rejected submissions grant no member access.
   The transcript owner keeps access, and collective owners keep the separate
-  review-preview grant for submissions they must decide.
+  review-preview grant for submissions they must decide. That grant lasts only
+  while the submission is `pending`: the decision ends it, and after an approval
+  a collective's owner reads through the approved share, like every other
+  member, so only while the transcript is `shared`. The grant is stated in
+  `ListGroupOwnersForTranscript`, `ListReadableTranscriptIDs`,
+  `ListOwnersMatchingRepositoryFilter` and the paged-read census;
+  `TestCollectiveOwnerReadWindow` walks a submission through its states and
+  holds the first three equal.
 - **A public collective opens a transcript only with its contributor's consent
   (migration 058).** An approved share of a `shared` transcript grants every
   reader, signed in or not, only when its contributor submitted it while the

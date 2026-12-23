@@ -1,0 +1,29 @@
+# When an owner of a collective may read a transcript submitted to it. The
+# review preview lasts while the submission waits for a decision. After an
+# approval the owner reads through the approved share, like every other member,
+# so only while the transcript is shared. A rejection, a withdrawal and a
+# removal end the read.
+#
+# steps run in order through the production handlers:
+#   submit    the author submits the transcript to the collective
+#   approve, reject   the collective's owner decides the submission
+#   withdraw  the author withdraws it
+#   remove    the collective's owner removes it
+#   leave     the author leaves the collective and retracts
+#   private   the author makes the transcript private
+# share is the current share row's status, or none.
+- {name: never_submitted, acceptance: curated, steps: [], share: none, visibility: shared, owner_reads: false, member_reads: false}
+- {name: waiting, acceptance: curated, steps: [submit], share: pending, visibility: shared, owner_reads: true, member_reads: false}
+- {name: waiting_then_made_private, acceptance: curated, steps: [submit, private], share: pending, visibility: private, owner_reads: true, member_reads: false}
+- {name: rejected, acceptance: curated, steps: [submit, reject], share: rejected, visibility: shared, owner_reads: false, member_reads: false}
+- {name: rejected_then_made_private, acceptance: curated, steps: [submit, reject, private], share: rejected, visibility: private, owner_reads: false, member_reads: false}
+- {name: rejected_then_withdrawn, acceptance: curated, steps: [submit, reject, withdraw], share: rejected, visibility: private, owner_reads: false, member_reads: false}
+- {name: rejected_then_author_leaves, acceptance: curated, steps: [submit, reject, leave], share: rejected, visibility: shared, owner_reads: false, member_reads: false}
+- {name: rejected_then_submitted_again, acceptance: curated, steps: [submit, reject, submit], share: pending, visibility: shared, owner_reads: true, member_reads: false}
+- {name: rejected_submitted_again_then_withdrawn, acceptance: curated, steps: [submit, reject, submit, withdraw], share: none, visibility: private, owner_reads: false, member_reads: false}
+- {name: withdrawn_while_waiting, acceptance: curated, steps: [submit, withdraw], share: none, visibility: private, owner_reads: false, member_reads: false}
+- {name: approved, acceptance: curated, steps: [submit, approve], share: approved, visibility: shared, owner_reads: true, member_reads: true}
+- {name: approved_then_made_private, acceptance: curated, steps: [submit, approve, private], share: approved, visibility: private, owner_reads: false, member_reads: false}
+- {name: approved_then_withdrawn, acceptance: curated, steps: [submit, approve, withdraw], share: none, visibility: private, owner_reads: false, member_reads: false}
+- {name: approved_then_removed, acceptance: curated, steps: [submit, approve, remove], share: none, visibility: shared, owner_reads: false, member_reads: false}
+- {name: open_accepted_then_made_private, acceptance: open, steps: [submit, private], share: approved, visibility: private, owner_reads: false, member_reads: false}

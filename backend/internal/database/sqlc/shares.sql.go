@@ -273,12 +273,13 @@ const listGroupOwnersForTranscript = `-- name: ListGroupOwnersForTranscript :man
 SELECT DISTINCT gm.user_id
 FROM transcript_shares ts
 JOIN group_members gm ON gm.group_id = ts.group_id
-WHERE ts.transcript_id = $1 AND gm.role = 'owner'
+WHERE ts.transcript_id = $1 AND ts.status = 'pending' AND gm.role = 'owner'
 `
 
-// Returns the owner user_ids of every collective that has a share row
-// (any status) for the given transcript. Used to grant collective owners
-// read access on pending submissions before they approve.
+// The review preview: the owner user_ids of every collective where a
+// submission of the transcript waits for a decision. The decision ends it. An
+// approved share is read through ListApprovedTranscriptShareGroups, by the
+// collective's owner as by every other member.
 func (q *Queries) ListGroupOwnersForTranscript(ctx context.Context, transcriptID pgtype.UUID) ([]pgtype.UUID, error) {
 	rows, err := q.db.Query(ctx, listGroupOwnersForTranscript, transcriptID)
 	if err != nil {
@@ -880,7 +881,7 @@ WHERE ts.transcript_id = $1
 
 // Returns the owner user_ids of every collective the transcript is submitted
 // to and not decided against: a share row whose status is pending or approved.
-// Unlike ListGroupOwnersForTranscript, a rejected share does not count. It
+// Unlike ListGroupOwnersForTranscript, an approved share counts too. It
 // decides who may read the transcript's stored publish metadata.
 func (q *Queries) ListSubmittedCollectiveOwnersForTranscript(ctx context.Context, transcriptID pgtype.UUID) ([]pgtype.UUID, error) {
 	rows, err := q.db.Query(ctx, listSubmittedCollectiveOwnersForTranscript, transcriptID)

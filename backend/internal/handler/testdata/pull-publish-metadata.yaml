@@ -63,10 +63,9 @@ cases:
     want_metadata: true
 
   - name: collective_owner_rejected_404
-    why: a rejected submission no longer admits the collective's owner, although they can still read the transcript
+    why: a rejected submission no longer admits the collective's owner
     caller: collective_owner
     share: rejected
-    reads_transcript: true
     want_status: 404
 
   - name: other_member_of_that_collective_404

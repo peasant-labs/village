@@ -465,7 +465,7 @@ WHERE (@project_pattern::text = '' OR t.project_name ILIKE @project_pattern::tex
         OR EXISTS (
             SELECT 1 FROM transcript_shares ts
             JOIN group_members gm ON gm.group_id = ts.group_id
-            WHERE ts.transcript_id = t.id
+            WHERE ts.transcript_id = t.id AND ts.status = 'pending'
               AND gm.user_id = sqlc.narg(viewer_id)::uuid
               AND gm.role = 'owner'
         )
@@ -476,8 +476,8 @@ WHERE (@project_pattern::text = '' OR t.project_name ILIKE @project_pattern::tex
 -- It is the transcript read policy (handler.transcriptViewAccess) in one
 -- statement: public; or the viewer owns it; or it is collective-shared with an
 -- approved share to a collective where the viewer holds an accepted role
--- (owner, member, contributor); or the viewer owns a collective holding any
--- share of it (the review preview); or, for any viewer including a NULL one,
+-- (owner, member, contributor); or the viewer owns a collective where a
+-- submission of it waits for a decision (the review preview); or, for any viewer including a NULL one,
 -- it is collective-shared with an approved share that share_opens_to_every_reader
 -- opens: submitted while its collective was public, which it still is
 -- (migration 058). A test holds the two equal per viewer and transcript.
@@ -502,7 +502,7 @@ WHERE t.id = ANY(@transcript_ids::uuid[])
         OR EXISTS (
             SELECT 1 FROM transcript_shares ts
             JOIN group_members gm ON gm.group_id = ts.group_id
-            WHERE ts.transcript_id = t.id
+            WHERE ts.transcript_id = t.id AND ts.status = 'pending'
               AND gm.user_id = sqlc.narg(viewer_id)::uuid
               AND gm.role = 'owner'
         )
