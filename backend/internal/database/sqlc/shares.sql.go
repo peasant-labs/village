@@ -85,7 +85,7 @@ WITH RECURSIVE listed AS (
 ), roots AS (
     SELECT id FROM seeds
     UNION
-    SELECT l.id FROM listed l WHERE l.id NOT IN (SELECT f.id FROM family f)
+    SELECT l.id FROM listed l WHERE NOT EXISTS (SELECT 1 FROM family f WHERE f.id = l.id)
 ), weeks AS (
     SELECT date_trunc('week', l.shared_at AT TIME ZONE 'UTC')::date AS week_start,
            COUNT(*)::int AS transcripts
@@ -345,7 +345,7 @@ WITH RECURSIVE listed AS (
 ), roots AS (
     SELECT id, shared_at FROM seeds
     UNION
-    SELECT l.id, l.shared_at FROM listed l WHERE l.id NOT IN (SELECT f.id FROM family f)
+    SELECT l.id, l.shared_at FROM listed l WHERE NOT EXISTS (SELECT 1 FROM family f WHERE f.id = l.id)
 ), page_roots AS (
     SELECT ranked.id, ranked.ord
     FROM (SELECT r.id, row_number() OVER (ORDER BY r.shared_at DESC NULLS LAST, r.id DESC) AS ord
