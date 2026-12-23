@@ -205,7 +205,7 @@ rules:
   copy-query-literal:
     frontend/scripts/journey/account-settings.journey.mjs: 10
     frontend/scripts/journey/collective-settings.journey.mjs: 27
-    frontend/scripts/journey/collective.journey.mjs: 35
+    frontend/scripts/journey/collective.journey.mjs: 33
     frontend/scripts/journey/collectives-built.journey.mjs: 16
     frontend/scripts/journey/discover.journey.mjs: 25
     frontend/scripts/journey/explore.journey.mjs: 12

@@ -1,0 +1,213 @@
+# Root-session paging of a collective's transcripts (GET /collectives/{id}).
+#
+# TWO READERS use this file. Change a case only with both in view:
+#   backend/internal/handler/collective_root_paging_integration_test.go seeds
+#     the rows in real PostgreSQL and checks the SQL pages, the stats, and the
+#     served HTTP pages for each viewer and page size;
+#   frontend/src/lib/childSessions.rootPaging.test.ts builds the wire rows of
+#     each served page and checks that the client fold keeps exactly the roots.
+#
+# Rule under test: a row's direct parent is the listed row of the same owner
+# whose localId is the row's parent. A root is a listed row with no listed
+# direct parent, or a row in a parent cycle or below one. The page size counts
+# roots; each root is served with every listed row below it.
+# The walk down from a seed cannot reach a cycle (a row has one parent), so
+# the family CTE's UNION is a spare guard; no case here can tell it from
+# UNION ALL. How to re-run the named mutants: testdata/collective-root-paging-mutants.md.
+#
+# Row fields:
+#   name                   the row's name in expectations
+#   owner                  a | b (two contributors)
+#   localId                the session id, unique per owner
+#   parent                 the localId this session names as its parent, or null
+#   visibility             public | shared
+#   contributedMinutesAgo  when it was contributed; smaller is newer
+#   opensToPublic          a shared row submitted while the collective was
+#                          public, so a reader without a role may open it
+# Ids are fixed per run: a later row in `rows` has a higher id.
+#
+# Per viewer (member: a collective member; public: a signed-out reader of the
+# public collective, who reads only what the public grant opens):
+#   expectedOrder  every served row, in order, with every root on one page
+#   expectedRoots  the roots among them, in order
+# The pages for page size n are expectedOrder cut before every n-th root after
+# the first; each reader checks page sizes 1, 2 and the number of roots.
+#   expectedPageFold  (client reader only) where folding ONE page keeps other
+#                  roots than the server paged by, the roots the fold keeps,
+#                  per page size and page. Only a row in or below a parent
+#                  cycle can do this: the rest of its cycle may sit on another
+#                  page. Peasant does not publish cycles, so this is recorded,
+#                  not corrected. Absent means the
+#                  fold of every page keeps exactly that page's roots.
+requiredNames:
+  - family-stays-on-one-page
+  - page-size-counts-roots-not-children
+  - grandchild-folds-under-root
+  - family-parent-ids-resolve-on-page
+  - unreadable-child-is-hidden-public-grant-only
+  - member-sees-shared-child-public-grant-only-does-not
+  - child-of-unlisted-parent-is-a-root
+  - child-of-other-owner-same-local-id-is-a-root
+  - self-parent-row-is-a-root
+  - cycle-members-are-roots
+  - row-below-cycle-is-a-root
+  - roots-order-by-contributed-at-then-id
+  - equal-contributed-at-orders-by-id-desc
+  - children-order-by-contributed-at-within-family
+  - offset-past-last-root-is-empty
+  - empty-collective
+# The cost case, read only by the Go test: `families` roots, each the top of a
+# chain `depth` rows deep, all in one collective. The list and stats reads must
+# finish under `statementTimeoutSeconds`, so a runaway recursion fails instead
+# of hanging; it is a correctness case, not a timing assertion.
+cost:
+  families: 40
+  depth: 50
+  pageSize: 20
+  statementTimeoutSeconds: 10
+cases:
+  - name: family-stays-on-one-page
+    why: A root is served with its children even when a child is newer than the next root, so a page never splits a family.
+    rows:
+      - {name: r1, owner: a, localId: r1, parent: null, visibility: shared, contributedMinutesAgo: 10}
+      - {name: r2, owner: a, localId: r2, parent: null, visibility: shared, contributedMinutesAgo: 20}
+      - {name: c1, owner: a, localId: c1, parent: r1, visibility: shared, contributedMinutesAgo: 30}
+      - {name: c2, owner: a, localId: c2, parent: r1, visibility: shared, contributedMinutesAgo: 5}
+    expectedOrder: {member: [r1, c2, c1, r2], public: []}
+    expectedRoots: {member: [r1, r2], public: []}
+
+  - name: page-size-counts-roots-not-children
+    why: A page of two roots holds the first root's three children too; counting rows would cut the family and drop the second root.
+    rows:
+      - {name: r1, owner: a, localId: r1, parent: null, visibility: shared, contributedMinutesAgo: 1}
+      - {name: c1, owner: a, localId: c1, parent: r1, visibility: shared, contributedMinutesAgo: 2}
+      - {name: c2, owner: a, localId: c2, parent: r1, visibility: shared, contributedMinutesAgo: 3}
+      - {name: c3, owner: a, localId: c3, parent: r1, visibility: shared, contributedMinutesAgo: 4}
+      - {name: r2, owner: a, localId: r2, parent: null, visibility: shared, contributedMinutesAgo: 5}
+      - {name: r3, owner: a, localId: r3, parent: null, visibility: shared, contributedMinutesAgo: 6}
+    expectedOrder: {member: [r1, c1, c2, c3, r2, r3], public: []}
+    expectedRoots: {member: [r1, r2, r3], public: []}
+
+  - name: grandchild-folds-under-root
+    why: A session started two levels down belongs to the top listed session's family.
+    rows:
+      - {name: r, owner: a, localId: r, parent: null, visibility: public, contributedMinutesAgo: 1}
+      - {name: c, owner: a, localId: c, parent: r, visibility: public, contributedMinutesAgo: 2}
+      - {name: g, owner: a, localId: g, parent: c, visibility: public, contributedMinutesAgo: 3}
+    expectedOrder: {member: [r, c, g], public: [r, c, g]}
+    expectedRoots: {member: [r], public: [r]}
+
+  - name: family-parent-ids-resolve-on-page
+    why: Every child the server folds names, through parent_transcript_id, a row on the same page, for both viewers, so the client folds what the server paged.
+    rows:
+      - {name: r, owner: a, localId: r, parent: null, visibility: public, contributedMinutesAgo: 1}
+      - {name: c, owner: a, localId: c, parent: r, visibility: shared, opensToPublic: true, contributedMinutesAgo: 2}
+      - {name: s, owner: b, localId: s, parent: null, visibility: public, contributedMinutesAgo: 3}
+    expectedOrder: {member: [r, c, s], public: [r, c, s]}
+    expectedRoots: {member: [r, s], public: [r, s]}
+
+  - name: unreadable-child-is-hidden-public-grant-only
+    why: A shared child submitted before the collective was public is not listed or counted for a reader without a role.
+    rows:
+      - {name: r, owner: a, localId: r, parent: null, visibility: public, contributedMinutesAgo: 1}
+      - {name: c, owner: a, localId: c, parent: r, visibility: shared, contributedMinutesAgo: 2}
+    expectedOrder: {member: [r, c], public: [r]}
+    expectedRoots: {member: [r], public: [r]}
+
+  - name: member-sees-shared-child-public-grant-only-does-not
+    why: When the public reader cannot read the parent, its public child is a root for that reader and a child for a member.
+    rows:
+      - {name: p, owner: a, localId: p, parent: null, visibility: shared, contributedMinutesAgo: 1}
+      - {name: c, owner: a, localId: c, parent: p, visibility: public, contributedMinutesAgo: 2}
+    expectedOrder: {member: [p, c], public: [c]}
+    expectedRoots: {member: [p], public: [c]}
+
+  - name: child-of-unlisted-parent-is-a-root
+    why: A session whose parent was never contributed here is a root.
+    rows:
+      - {name: c, owner: a, localId: c, parent: missing, visibility: shared, contributedMinutesAgo: 1}
+      - {name: r, owner: a, localId: r, parent: null, visibility: shared, contributedMinutesAgo: 2}
+    expectedOrder: {member: [c, r], public: []}
+    expectedRoots: {member: [c, r], public: []}
+
+  - name: child-of-other-owner-same-local-id-is-a-root
+    why: A session id is unique only per owner, so another person's session with the same id is not a parent.
+    rows:
+      - {name: ra, owner: a, localId: x, parent: null, visibility: shared, contributedMinutesAgo: 1}
+      - {name: cb, owner: b, localId: y, parent: x, visibility: shared, contributedMinutesAgo: 2}
+    expectedOrder: {member: [ra, cb], public: []}
+    expectedRoots: {member: [ra, cb], public: []}
+
+  - name: self-parent-row-is-a-root
+    why: A session that names itself as its parent is a cycle; it keeps its own row.
+    rows:
+      - {name: s, owner: a, localId: s, parent: s, visibility: shared, contributedMinutesAgo: 1}
+      - {name: r, owner: a, localId: r, parent: null, visibility: shared, contributedMinutesAgo: 2}
+    expectedOrder: {member: [s, r], public: []}
+    expectedRoots: {member: [s, r], public: []}
+
+  - name: cycle-members-are-roots
+    why: Every member of a two-row and of a three-row parent cycle is a root; no family reaches them. A page that holds only part of the three-row cycle folds y under x.
+    rows:
+      - {name: a1, owner: a, localId: a1, parent: a2, visibility: shared, contributedMinutesAgo: 1}
+      - {name: a2, owner: a, localId: a2, parent: a1, visibility: shared, contributedMinutesAgo: 2}
+      - {name: x, owner: b, localId: x, parent: z, visibility: shared, contributedMinutesAgo: 3}
+      - {name: y, owner: b, localId: y, parent: x, visibility: shared, contributedMinutesAgo: 4}
+      - {name: z, owner: b, localId: z, parent: y, visibility: shared, contributedMinutesAgo: 5}
+      - {name: r, owner: a, localId: r, parent: null, visibility: shared, contributedMinutesAgo: 6}
+    expectedOrder: {member: [a1, a2, x, y, z, r], public: []}
+    expectedRoots: {member: [a1, a2, x, y, z, r], public: []}
+    expectedPageFold: {member: {"2": [[a1, a2], [x], [z, r]]}}
+
+  - name: row-below-cycle-is-a-root
+    why: A session below a cycle is a root, as the client fold keeps it over the whole list. When the cycle sits on another page, the page's own fold folds e under d (d's parent is not on the page).
+    rows:
+      - {name: a1, owner: a, localId: a1, parent: a2, visibility: shared, contributedMinutesAgo: 1}
+      - {name: a2, owner: a, localId: a2, parent: a1, visibility: shared, contributedMinutesAgo: 2}
+      - {name: d, owner: a, localId: d, parent: a1, visibility: shared, contributedMinutesAgo: 3}
+      - {name: e, owner: a, localId: e, parent: d, visibility: shared, contributedMinutesAgo: 4}
+    expectedOrder: {member: [a1, a2, d, e], public: []}
+    expectedRoots: {member: [a1, a2, d, e], public: []}
+    expectedPageFold: {member: {"2": [[a1, a2], [d]]}}
+
+  - name: roots-order-by-contributed-at-then-id
+    why: Roots are newest contribution first, not insertion or id order.
+    rows:
+      - {name: old, owner: a, localId: old, parent: null, visibility: shared, contributedMinutesAgo: 30}
+      - {name: new, owner: a, localId: new, parent: null, visibility: shared, contributedMinutesAgo: 1}
+      - {name: mid, owner: b, localId: mid, parent: null, visibility: shared, contributedMinutesAgo: 10}
+    expectedOrder: {member: [new, mid, old], public: []}
+    expectedRoots: {member: [new, mid, old], public: []}
+
+  - name: equal-contributed-at-orders-by-id-desc
+    why: Equal contribution times break on the id, descending, so pages are disjoint.
+    rows:
+      - {name: t1, owner: a, localId: t1, parent: null, visibility: shared, contributedMinutesAgo: 5}
+      - {name: t2, owner: a, localId: t2, parent: null, visibility: shared, contributedMinutesAgo: 5}
+      - {name: t3, owner: a, localId: t3, parent: null, visibility: shared, contributedMinutesAgo: 5}
+    expectedOrder: {member: [t3, t2, t1], public: []}
+    expectedRoots: {member: [t3, t2, t1], public: []}
+
+  - name: children-order-by-contributed-at-within-family
+    why: Inside a family the children are newest contribution first.
+    rows:
+      - {name: r, owner: a, localId: r, parent: null, visibility: shared, contributedMinutesAgo: 1}
+      - {name: c-old, owner: a, localId: c-old, parent: r, visibility: shared, contributedMinutesAgo: 40}
+      - {name: c-new, owner: a, localId: c-new, parent: r, visibility: shared, contributedMinutesAgo: 2}
+      - {name: c-mid, owner: a, localId: c-mid, parent: r, visibility: shared, contributedMinutesAgo: 20}
+    expectedOrder: {member: [r, c-new, c-mid, c-old], public: []}
+    expectedRoots: {member: [r], public: []}
+
+  - name: offset-past-last-root-is-empty
+    why: Asking past the last root answers an empty page, not an error.
+    rows:
+      - {name: r1, owner: a, localId: r1, parent: null, visibility: public, contributedMinutesAgo: 1}
+      - {name: c1, owner: a, localId: c1, parent: r1, visibility: public, contributedMinutesAgo: 2}
+    expectedOrder: {member: [r1, c1], public: [r1, c1]}
+    expectedRoots: {member: [r1], public: [r1]}
+
+  - name: empty-collective
+    why: A collective with nothing contributed has no root and an empty page.
+    rows: []
+    expectedOrder: {member: [], public: []}
+    expectedRoots: {member: [], public: []}

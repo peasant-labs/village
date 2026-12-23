@@ -84,6 +84,14 @@ const withResolvedParents = (rows, idOf = (row) => row.id) => rows.map((row) => 
     : idOf(rows.find((other) => ROW_OWNERS.get(other) === ROW_OWNERS.get(row) && other.local_id === row.parent_session_id) ?? {}) ?? null,
 }))
 
+// A root is a transcript whose starter this list does not carry.
+const rootCount = (rows) => {
+  const held = new Set(rows.map((row) => row.id))
+  return rows.filter((row) => !(row.parent_transcript_id && held.has(row.parent_transcript_id))).length
+}
+// Each collective row was contributed as it was published.
+const asContributed = (rows) => rows.map((row) => ({ ...row, contributed_at: row.contributed_at ?? row.published_at }))
+
 const PEASANT_HASH = 'b'.repeat(64)
 const VILLAGE_HASH = 'c'.repeat(64)
 const PEASANT_REMOTE = 'git@github.com:peasant-labs/peasant.git'
@@ -399,9 +407,10 @@ const groupDetail = {
       github_orgs: ['anthropic-labs'],
     },
   ],
-  transcripts: withResolvedParents(groupTranscripts),
+  transcripts: asContributed(withResolvedParents(groupTranscripts)),
   stats: {
     total_transcripts: groupTranscripts.length,
+    total_root_transcripts: rootCount(withResolvedParents(groupTranscripts)),
     contributor_count: 2,
     total_turns: groupTranscripts.reduce((sum, t) => sum + Math.max(t.displayed_turn_count ?? 0, 0), 0),
     total_duration_ms: 2400000,
@@ -701,7 +710,7 @@ const server = createServer(async (req, res) => {
   if (req.method === HttpMethod.Get && p === `/collectives/${GROUP_ID}/pending`) return send(res, 200, withResolvedParents(pendingShares, (row) => row.transcript_id))
   if (req.method === HttpMethod.Get && p === `/collectives/${GROUP_ID}/my-shares`) return send(res, 200, withResolvedParents(myShares))
   if (req.method === HttpMethod.Get && p === `/collectives/${GROUP_ID}/transcripts`) {
-    return send(res, 200, { transcripts: withResolvedParents(groupTranscripts) })
+    return send(res, 200, { transcripts: asContributed(withResolvedParents(groupTranscripts)) })
   }
   if (req.method === HttpMethod.Get && p === `/collectives/${GROUP_ID}/contributable/projects`) return send(res, 200, contributableProjects())
   if (req.method === HttpMethod.Get && p === `/collectives/${GROUP_ID}/contributable` && url.searchParams.get('view') === VillageContributableView.Paged) {

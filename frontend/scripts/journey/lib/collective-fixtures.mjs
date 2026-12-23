@@ -103,6 +103,8 @@ const transcript = (id, title, provider, turns, author, prs, minutes) => ({
   git_branch: "main",
   model_name: null,
   published_at: ago(minutes),
+  // Contributed to the collective as it was published.
+  contributed_at: ago(minutes),
   session_start: ago(minutes + 40),
   token_count: turns * 12000,
   tokens_in: null,
@@ -271,6 +273,16 @@ function visibleRow(entry) {
   }
 }
 
+// The served stats count root transcripts as well as all of them: a child
+// session this collective holds alongside the session that started it is a
+// transcript but not a root. Only the rows the world carries can be told apart,
+// so every other transcript in the stated total counts as a root.
+const statsWithRoots = (entry) => {
+  const held = new Set(entry.transcripts.map((row) => row.id))
+  const children = entry.transcripts.filter((row) => row.parent_transcript_id && held.has(row.parent_transcript_id)).length
+  return { ...entry.stats, total_root_transcripts: Math.max(entry.stats.total_transcripts - children, 0) }
+}
+
 function detail(entry, url) {
   const readable = canRead(entry)
   const limit = Number(url.searchParams.get('limit') || 20)
@@ -279,7 +291,7 @@ function detail(entry, url) {
     group: entry.group,
     members: entry.members,
     transcripts: readable ? entry.transcripts.slice(offset, offset + limit) : [],
-    stats: entry.stats,
+    stats: statsWithRoots(entry),
     models: [],
     contributors: [],
     can_read: readable,

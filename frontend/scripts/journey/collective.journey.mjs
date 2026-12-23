@@ -23,6 +23,9 @@ import { JOURNEY_COLLECTIVES, JOURNEY_PENDING, RETAINED_CONTRIBUTIONS, RETAINED_
 const OWNER = JOURNEY_COLLECTIVES.owner
 const MEMBER = JOURNEY_COLLECTIVES.member
 const VISITOR = JOURNEY_COLLECTIVES.visitor
+// The owner's collective states 248 transcripts; one of the rows it serves was
+// started by another row it serves, so the table counts 247 roots and 1 child.
+const TRANSCRIPTS_TABLE = 'transcripts 247 sessions, 1 child session'
 
 /**
  * At a short viewport, the last transcript row must scroll into view: a shell
@@ -124,8 +127,8 @@ test.describe('collectives', () => {
       /your role:\s*you are the owner/,
     ])
     // An invite in an earlier journey adds to the member list the mock's reset starts from, so the tab counts whoever is there.
-    await expect(page.getByRole('tab')).toHaveText(['transcripts 248', /^members \d+$/, 'repositories', 'stats'])
-    await expect(page.getByRole('table', { name: 'transcripts 248' })).toContainText('Fix flaky ingest test')
+    await expect(page.getByRole('tab')).toHaveText([/^transcripts\s*247 \| 1/, /^members \d+$/, 'repositories', 'stats'])
+    await expect(page.getByRole('table', { name: TRANSCRIPTS_TABLE })).toContainText('Fix flaky ingest test')
     // The app sidebar carries a settings gear of its own, so the collective's
     // own control is read inside the collective's header actions.
     await expect(page.getByTestId('collective-header-actions').getByRole('link', { name: 'settings' })).toHaveAttribute('href', `/collectives/${OWNER.id}/settings`)
@@ -166,7 +169,7 @@ test.describe('collectives', () => {
     await expect(page.getByRole('list', { name: 'how this collective works' })).toContainText('you approve each session')
     // The table lists only approved transcripts, so it draws no status column:
     // what still waits is the waiting tab's own table.
-    const table = page.getByRole('table', { name: 'transcripts 248' })
+    const table = page.getByRole('table', { name: TRANSCRIPTS_TABLE })
     await expect(table.getByRole('columnheader')).toHaveText(['transcript', 'contributor', 'agent', 'turns', 'when'])
     await page.getByRole('button', { name: 'more', exact: true }).click()
     await expect(page.getByRole('menuitem')).toHaveText(['publish transcripts', 'review transcripts'])

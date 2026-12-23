@@ -158,6 +158,8 @@ const groupDetail = {
       blob_size_bytes: 4096,
       schema_version: '0.2.0',
       published_at: '2026-06-17T09:21:00Z',
+      // Contributed to the collective as it was published.
+      contributed_at: '2026-06-17T09:21:00Z',
       updated_at: '2026-06-17T09:21:00Z',
       parent_session_id: null,
       parent_transcript_id: null,
@@ -200,6 +202,8 @@ const groupDetail = {
       blob_size_bytes: 2048,
       schema_version: '0.2.0',
       published_at: '2026-06-18T09:20:00Z',
+      // Contributed to the collective as it was published.
+      contributed_at: '2026-06-18T09:20:00Z',
       updated_at: '2026-06-18T09:20:00Z',
       parent_session_id: null,
       parent_transcript_id: null,
@@ -226,6 +230,8 @@ const groupDetail = {
   ],
   stats: {
     total_transcripts: 2,
+    // Neither row names a parent, so both are roots.
+    total_root_transcripts: 2,
     contributor_count: 2,
     total_turns: 5,
     total_duration_ms: 900000,

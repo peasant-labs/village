@@ -24,9 +24,10 @@ cases:
     role: heading
     navCurrent: Acme Platform
     assertions:
-      - { role: table, name: transcripts 248, text: Fix flaky ingest test }
+      # 248 transcripts: 247 roots and the 1 child session the served rows hold.
+      - { role: table, name: 'transcripts 247 sessions, 1 child session', text: Fix flaky ingest test }
       - { role: link, name: settings }
-      - { role: tab, name: transcripts 248 }
+      - { role: tab, name: 'transcripts 247 sessions, 1 child session' }
     back: { name: collectives, href: /collectives, role: table, body: collectives you belong to }
   - name: settings
     suffix: /c011ec71-0000-4000-8000-000000000001/settings

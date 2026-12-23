@@ -10,7 +10,7 @@ import { profileOwner } from "@/test/publicOwnerFixture";
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); clearAuthTokenCookie(); });
 for (const testCase of loadCollectiveReadAccountFixtures()) {
   it(testCase.name, async () => {
-    const row: GroupTranscript = { ...makeTranscriptFixture({ id: "private-session", title: "initial-private", visibility: "private" }), license_id: null, outcome: null, source_format: null, subagents: null, owner: profileOwner({ id: "user-ada", github_username: "ada" }), pull_requests: { count: 0, recent: [] } };
+    const row: GroupTranscript = { ...makeTranscriptFixture({ id: "private-session", title: "initial-private", visibility: "private" }), license_id: null, outcome: null, source_format: null, subagents: null, owner: profileOwner({ id: "user-ada", github_username: "ada" }), pull_requests: { count: 0, recent: [] }, contributed_at: "2026-01-01T00:00:00Z" };
     const world: GroupRouteFixture = { groupId: "read-collective", groupName: "read collective", viewer: "ada", role: "owner", transcripts: [row] };
     installGroupRouteREST(world);
     const delegate = globalThis.fetch;

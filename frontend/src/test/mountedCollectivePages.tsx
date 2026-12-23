@@ -144,8 +144,10 @@ function groupTranscript(t: WorldTranscript, world: CollectiveWorld): GroupTrans
     if (!match) throw new Error(`pull request "${label}" is not owner/name#number`);
     return { owner: match[1], name: match[2], number: Number(match[3]) };
   });
+  const base = makeTranscriptFixture({ id: t.id, title: t.title });
   return {
-    ...makeTranscriptFixture({ id: t.id, title: t.title }),
+    ...base,
+    contributed_at: base.published_at,
     owner: profileOwner({ id: author?.id ?? `user-${t.author}`, github_username: t.author }),
     pull_requests: { count: t.pullRequestCount, recent },
   } as GroupTranscript;
@@ -225,6 +227,8 @@ export function installCollectiveREST(world: CollectiveWorld): RecordedRequest[]
         transcripts,
         stats: {
           total_transcripts: world.totalTranscripts ?? world.transcripts.length,
+          // Every world transcript is a root session: none names a parent.
+          total_root_transcripts: world.totalTranscripts ?? world.transcripts.length,
           contributor_count: 3,
           total_turns: 400,
           total_duration_ms: 3_600_000,

@@ -34,6 +34,7 @@ import {
   RadioGroup as FtRadioGroup,
   RailSection as FtRailSection,
   RailShell as FtRailShell,
+  SessionGroupDisclosure as FtSessionGroupDisclosure,
   OverflowList as FtOverflowList,
   Select as FtSelect,
   SettingGroup as FtSettingGroup,
@@ -117,13 +118,31 @@ export {
   ProviderName,
   ProviderTag,
   Segmented,
-  SessionGroupDisclosure,
   SettingsLayout,
   Tag,
   Toast,
   Tooltip,
   VisibilityEye,
 } from "@peasant-labs/fairtrade/ui";
+
+/**
+ * SessionGroupDisclosure, widened. The published `.d.ts` (0.9.1) stops reading
+ * the JSDoc after the deprecated `indent` entry, so it drops `testID` and
+ * `children`, which the component still takes and renders. The control is
+ * compact in every form; `indent` and `showActionHint` are ignored, so this
+ * type leaves them out. Remove this widening once fairtrade's published types
+ * declare `testID` and `children`.
+ */
+export const SessionGroupDisclosure = FtSessionGroupDisclosure as ComponentType<{
+  label: ReactNode;
+  collapsedLabel: ReactNode;
+  expanded: boolean;
+  onToggle: () => void;
+  rowsID: string;
+  bare?: boolean;
+  testID?: string;
+  children?: ReactNode;
+}>;
 
 // ── Layout shell ──────────────────────────────────────────────────────────────
 

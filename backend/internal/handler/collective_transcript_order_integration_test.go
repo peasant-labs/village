@@ -5,7 +5,9 @@ package handler
 // The order of a collective's transcript list, read through the real
 // ListGroupTranscripts statement and, for one case, through GET
 // /collectives/{id}. Rows are newest submission to the collective first
-// (transcript_shares.shared_at), with the transcript id as the tie-break.
+// (transcript_shares.shared_at, served as contributed_at), with the transcript
+// id as the tie-break. Every row here is a root session; the paging of
+// families is testdata/collective-root-paging.yaml's.
 //
 // Submissions are seeded as share attempts with explicit recorded_at values.
 // transcript_shares is never written: the derivation trigger maintains it from
@@ -245,14 +247,23 @@ func getGroupTranscriptOrder(t *testing.T, h *Handler, group, viewer pgtype.UUID
 	}
 	var body struct {
 		Transcripts []struct {
-			ID string `json:"id"`
+			ID            string    `json:"id"`
+			ContributedAt time.Time `json:"contributed_at"`
 		} `json:"transcripts"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode GET %s: %v", target, err)
 	}
 	names := make([]string, 0, len(body.Transcripts))
-	for _, tr := range body.Transcripts {
+	for i, tr := range body.Transcripts {
+		// Every row here is a root, so the served contribution times are the
+		// order itself: never missing, and newest first.
+		if tr.ContributedAt.IsZero() {
+			t.Fatalf("GET %s: %q has no contributed_at", target, nameOf[tr.ID])
+		}
+		if i > 0 && tr.ContributedAt.After(body.Transcripts[i-1].ContributedAt) {
+			t.Fatalf("GET %s: %q was contributed after the row above it", target, nameOf[tr.ID])
+		}
 		names = append(names, nameOf[tr.ID])
 	}
 	return names

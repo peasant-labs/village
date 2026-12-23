@@ -118,7 +118,7 @@ const groupDetail = {
   group,
   members,
   transcripts: [],
-  stats: { total_transcripts: 0, contributor_count: 3, total_turns: 0, total_duration_ms: 0, total_tokens: 0, pull_request_count: 0 },
+  stats: { total_transcripts: 0, total_root_transcripts: 0, contributor_count: 3, total_turns: 0, total_duration_ms: 0, total_tokens: 0, pull_request_count: 0 },
   models: [],
   contributors: [],
   can_read: true,
