@@ -275,8 +275,12 @@ ORDER BY latest.recorded_at DESC, latest.transcript_id;
 -- never negative, so a negative stored turn_count counts as zero.
 -- total_root_transcripts counts the roots ListGroupTranscripts pages by, over
 -- the same listed set and the same root rule; keep the two in step.
+-- week_starts and week_transcripts are one list in two columns: how many
+-- transcripts were contributed in each week, oldest first, weeks starting on
+-- Monday in UTC and an empty week left out. They are counted in this statement,
+-- over the same listed rows, so they always sum to total_transcripts.
 WITH RECURSIVE listed AS (
-    SELECT t.id, t.owner_id, t.local_id, t.parent_session_id
+    SELECT t.id, t.owner_id, t.local_id, t.parent_session_id, ts.shared_at
     FROM transcripts t
     JOIN transcript_shares ts ON t.id = ts.transcript_id
     WHERE ts.group_id = @group_id AND ts.status = 'approved'
@@ -298,6 +302,11 @@ WITH RECURSIVE listed AS (
     SELECT id FROM seeds
     UNION
     SELECT l.id FROM listed l WHERE l.id NOT IN (SELECT f.id FROM family f)
+), weeks AS (
+    SELECT date_trunc('week', l.shared_at AT TIME ZONE 'UTC')::date AS week_start,
+           COUNT(*)::int AS transcripts
+    FROM listed l
+    GROUP BY 1
 )
 SELECT
   COUNT(*)::int AS total_transcripts,
@@ -305,7 +314,9 @@ SELECT
   COUNT(DISTINCT t.owner_id)::int AS contributor_count,
   COALESCE(SUM(t.displayed_turn_count), 0)::bigint AS total_turns,
   COALESCE(SUM(t.duration_ms), 0)::bigint AS total_duration_ms,
-  COALESCE(SUM(COALESCE(t.tokens_in, 0) + COALESCE(t.tokens_out, 0)), 0)::bigint AS total_tokens
+  COALESCE(SUM(COALESCE(t.tokens_in, 0) + COALESCE(t.tokens_out, 0)), 0)::bigint AS total_tokens,
+  ARRAY(SELECT w.week_start FROM weeks w ORDER BY w.week_start)::date[] AS week_starts,
+  ARRAY(SELECT w.transcripts FROM weeks w ORDER BY w.week_start)::int[] AS week_transcripts
 FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
 WHERE ts.group_id = @group_id AND ts.status = 'approved'

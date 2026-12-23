@@ -280,7 +280,7 @@ function visibleRow(entry) {
 const statsWithRoots = (entry) => {
   const held = new Set(entry.transcripts.map((row) => row.id))
   const children = entry.transcripts.filter((row) => row.parent_transcript_id && held.has(row.parent_transcript_id)).length
-  return { ...entry.stats, total_root_transcripts: Math.max(entry.stats.total_transcripts - children, 0) }
+  return { ...entry.stats, total_root_transcripts: Math.max(entry.stats.total_transcripts - children, 0), weekly_transcripts: [] }
 }
 
 function detail(entry, url) {

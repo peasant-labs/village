@@ -1,0 +1,59 @@
+# Transcripts per week in a collective's stats (GET /collectives/{id}, flat and
+# grouped). Read by collective_weekly_transcripts_integration_test.go, which
+# seeds the rows in real PostgreSQL.
+#
+# Rule under test: a listed transcript counts in the week it was contributed.
+# Weeks start on Monday at 00:00 UTC, whatever time zone the database session
+# has; the test's sessions run in `sessionTimeZone`. A week with no transcript
+# is left out, and the weeks are oldest first. A reader without a role (public)
+# counts only the rows the public grant opens, as every other stat does.
+#
+# contributedAt is the time of the approved submission. 2026-11-16 is a Monday.
+sessionTimeZone: America/Sao_Paulo
+requiredNames:
+  - sunday-and-monday-are-two-weeks
+  - empty-weeks-are-left-out
+  - weeks-cross-the-year
+  - public-reader-counts-only-open-rows
+  - empty-collective-has-no-weeks
+cases:
+  - name: sunday-and-monday-are-two-weeks
+    why: The last minute of a Sunday and the first of the Monday after it are different weeks, in UTC and not in the session's zone.
+    rows:
+      - {name: sunday, visibility: public, contributedAt: 2026-11-15T23:59:00Z}
+      - {name: monday, visibility: public, contributedAt: 2026-11-16T00:00:00Z}
+      - {name: next-sunday, visibility: public, contributedAt: 2026-11-22T23:59:00Z}
+    expected:
+      member: [{week: 2026-11-09, transcripts: 1}, {week: 2026-11-16, transcripts: 2}]
+      public: [{week: 2026-11-09, transcripts: 1}, {week: 2026-11-16, transcripts: 2}]
+  - name: empty-weeks-are-left-out
+    why: Two weeks with nothing between two contributions are not listed.
+    rows:
+      - {name: late, visibility: public, contributedAt: 2026-11-25T12:00:00Z}
+      - {name: early, visibility: public, contributedAt: 2026-11-03T12:00:00Z}
+    expected:
+      member: [{week: 2026-11-02, transcripts: 1}, {week: 2026-11-23, transcripts: 1}]
+      public: [{week: 2026-11-02, transcripts: 1}, {week: 2026-11-23, transcripts: 1}]
+  - name: weeks-cross-the-year
+    why: The week of new year's day keeps the Monday it started on, in the year before.
+    rows:
+      - {name: december, visibility: public, contributedAt: 2025-12-30T12:00:00Z}
+      - {name: january, visibility: public, contributedAt: 2026-01-02T12:00:00Z}
+    expected:
+      member: [{week: 2025-12-29, transcripts: 2}]
+      public: [{week: 2025-12-29, transcripts: 2}]
+  - name: public-reader-counts-only-open-rows
+    why: A shared row submitted before the collective was public is counted for a member and not for a reader without a role.
+    rows:
+      - {name: open, visibility: public, contributedAt: 2026-11-17T12:00:00Z}
+      - {name: closed, visibility: shared, contributedAt: 2026-11-17T13:00:00Z}
+      - {name: closed-alone, visibility: shared, contributedAt: 2026-11-10T13:00:00Z}
+    expected:
+      member: [{week: 2026-11-09, transcripts: 1}, {week: 2026-11-16, transcripts: 2}]
+      public: [{week: 2026-11-16, transcripts: 1}]
+  - name: empty-collective-has-no-weeks
+    why: A collective with no transcript serves an empty list, never null.
+    rows: []
+    expected:
+      member: []
+      public: []

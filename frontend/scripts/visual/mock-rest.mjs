@@ -232,6 +232,7 @@ const groupDetail = {
     total_transcripts: 2,
     // Neither row names a parent, so both are roots.
     total_root_transcripts: 2,
+    weekly_transcripts: [{ week_start: '2026-06-08', transcripts: 2 }],
     contributor_count: 2,
     total_turns: 5,
     total_duration_ms: 900000,
