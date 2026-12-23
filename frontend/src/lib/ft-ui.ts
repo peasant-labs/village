@@ -34,6 +34,7 @@ import {
   RadioGroup as FtRadioGroup,
   RailSection as FtRailSection,
   RailShell as FtRailShell,
+  SessionGroupDisclosure as FtSessionGroupDisclosure,
   OverflowList as FtOverflowList,
   Select as FtSelect,
   SettingGroup as FtSettingGroup,
@@ -117,7 +118,6 @@ export {
   ProviderName,
   ProviderTag,
   Segmented,
-  SessionGroupDisclosure,
   SettingsLayout,
   Tag,
   Toast,
@@ -142,6 +142,28 @@ export {
  * required `any` in the function parameters — the correct `RailShellProps` /
  * `RailSectionProps` typedefs exist but are not re-exported from the index.
  */
+/**
+ * SessionGroupDisclosure, widened. The published `.d.ts` (0.9.1) stops reading
+ * the JSDoc after the deprecated `indent` entry, so it drops `testID` and
+ * `children`, which the component still takes and renders. The control is
+ * compact in every form; `indent` and `showActionHint` are accepted and
+ * ignored.
+ */
+export const SessionGroupDisclosure = FtSessionGroupDisclosure as ComponentType<{
+  label: ReactNode;
+  collapsedLabel: ReactNode;
+  expanded: boolean;
+  onToggle: () => void;
+  rowsID: string;
+  bare?: boolean;
+  /** @deprecated ignored by the shared control. */
+  indent?: boolean;
+  /** @deprecated ignored by the shared control. */
+  showActionHint?: boolean;
+  testID?: string;
+  children?: ReactNode;
+}>;
+
 export const RailShell = FtRailShell as ComponentType<{
   toolbar?: ReactNode;
   children: ReactNode;
