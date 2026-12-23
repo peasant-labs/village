@@ -183,22 +183,22 @@ test.describe('transcript context parity', () => {
       const footer = page.locator('.txn-footer')
       await expect(actions).toHaveCount(1)
       await expect(footer.getByTestId('transcript-header-actions')).toBeVisible()
-      await expect(page.getByRole('button', { name: 'copy link', exact: true })).toHaveCount(1)
       await expect(page.getByRole('button', { name: 'more', exact: true })).toHaveCount(1)
-      await actions.getByRole('button', { name: 'copy link' }).click()
+      await actions.getByRole('button', { name: 'more', exact: true }).click()
+      await page.getByRole('menuitem', { name: 'copy link' }).click()
       await expect.poll(() => page.evaluate(() => window.__transcriptCopies)).toEqual([
         `${new URL(page.url()).origin}/transcripts/${OWNED_TRANSCRIPT.id}`,
       ])
       const toast = page.locator('.tsx-host .fb-toast')
       if (c.copy_rejected) {
-        await expect(toast).toHaveCount(0)
+        await expect(toast).toContainText('could not copy the link')
       } else {
         await expect(toast).toContainText('transcript link copied.')
         await expect(page.locator('.txn-header .fb-toast')).toHaveCount(0)
       }
       await actions.getByRole('button', { name: 'more', exact: true }).click()
       const menu = page.getByRole('menu')
-      await expect(menu.getByRole('menuitem')).toHaveText(['manage access', 'edit title', 'download markdown', 'download json', 'download jsonl'])
+      await expect(menu.getByRole('menuitem')).toHaveText(['copy link', 'manage access', 'edit title', 'download markdown', 'download json', 'download jsonl'])
       await menu.getByRole('menuitem', { name: 'manage access' }).click()
       await expect(page.getByRole('dialog', { name: 'manage access' })).toBeVisible()
       await page.keyboard.press('Escape')
@@ -263,7 +263,7 @@ test.describe('transcript viewer', () => {
     expect(blocking, JSON.stringify(blocking, null, 2)).toEqual([])
   })
 })
-const SHOWN_BEFORE_SHOW_ALL = 3
+const SHOWN_BEFORE_MORE = 3
 
 async function recordAxe(page, testInfo) {
   const axe = await scanAxe(page)
@@ -311,15 +311,14 @@ test.describe('transcript page, as its owner', () => {
     const actions = page.getByTestId('transcript-header-actions')
     // The address is copied, never spelled out in the header.
     await expect(actions.locator('a')).toHaveCount(0)
-    const copy = actions.getByRole('button', { name: 'copy link' })
-    await expect(copy).toBeVisible()
-    await expect(actions.getByRole('button', { name: 'more', exact: true })).toBeVisible()
+    const more = actions.getByRole('button', { name: 'more', exact: true })
+    await expect(more).toBeVisible()
 
     const expected = `${new URL(page.url()).origin}/transcripts/${OWNED_TRANSCRIPT.id}`
-    await copy.click()
-    await expect(actions.getByRole('status')).toHaveText('copied')
+    await more.click()
+    await page.getByRole('menuitem', { name: 'copy link' }).click()
     await expect.poll(() => page.evaluate(() => window.__copiedFromTranscriptHeader)).toEqual([expected])
-    await expect(actions.getByRole('button', { name: 'copied' })).toBeVisible()
+    await expect(page.locator('.tsx-host .fb-toast')).toContainText('transcript link copied.')
 
     // The composite's own share/more tail and the outcome chip are off.
     await expect(page.locator('.txn-actions').getByRole('button', { name: /share|more actions/ })).toHaveCount(0)
@@ -338,14 +337,15 @@ test.describe('transcript page, as its owner', () => {
   test('the more menu, open', async ({ page }, testInfo) => {
     await page.getByRole('button', { name: 'more', exact: true }).click()
     const menu = page.getByRole('menu')
-    await expect(menu.getByRole('menuitem')).toHaveText(['manage access', 'edit title', 'download markdown', 'download json', 'download jsonl'])
-    // Who can read it, with the collective names in their own case: the menu
-    // sets its chrome in lowercase, and the names are user content.
-    const caption = page.getByTestId('transcript-access-caption')
-    await expect(caption).toHaveText('who can read it: Acme Platform, Acme Company')
-    const names = caption.locator('span')
-    await expect(names).toHaveCSS('text-transform', 'none')
+    await expect(menu.getByRole('menuitem')).toHaveText(['copy link', 'manage access', 'edit title', 'download markdown', 'download json', 'download jsonl'])
     await recordAxe(page, testInfo)
+  })
+
+  test('who can read it, beside the pull requests', async ({ page }) => {
+    const chips = page.getByTestId('transcript-readers').getByRole('listitem')
+    await expect(chips).toHaveText(['Acme Platform', 'Acme Company'])
+    // The names are user content, so they keep their own case.
+    await expect(chips.first().locator('.chip')).toHaveCSS('text-transform', 'none')
   })
 
   test('manage access, open', async ({ page }, testInfo) => {
@@ -366,16 +366,16 @@ test.describe('transcript page, as its owner', () => {
   test('pull requests, collapsed', async ({ page }) => {
     const section = page.getByTestId('transcript-pull-requests')
     await expect(section).toBeVisible()
-    await expect(section.getByTestId('transcript-pull-request')).toHaveCount(SHOWN_BEFORE_SHOW_ALL)
-    await expect(section.getByRole('button', { name: `show all ${OWNED_PULL_REQUESTS.length}` })).toBeVisible()
+    await expect(section.getByTestId('transcript-pull-request')).toHaveCount(SHOWN_BEFORE_MORE)
+    await expect(section.getByRole('button', { name: `show ${OWNED_PULL_REQUESTS.length - SHOWN_BEFORE_MORE} more pull requests` })).toBeVisible()
   })
 
   test('pull requests, expanded', async ({ page }) => {
     const section = page.getByTestId('transcript-pull-requests')
-    await section.getByRole('button', { name: `show all ${OWNED_PULL_REQUESTS.length}` }).click()
+    await section.getByRole('button', { name: `show ${OWNED_PULL_REQUESTS.length - SHOWN_BEFORE_MORE} more pull requests` }).click()
     await expect(section.getByTestId('transcript-pull-request')).toHaveCount(OWNED_PULL_REQUESTS.length)
-    // Focus moves to the first row the button revealed.
-    await expect(section.getByRole('link', { name: 'acme/ingest-api #51' })).toBeFocused()
-    await expect(section.getByRole('button', { name: /^show all/ })).toHaveCount(0)
+    // Focus moves to the first chip the count revealed.
+    await expect(section.getByRole('link', { name: 'acme/ingest-api#51' })).toBeFocused()
+    await expect(section.getByRole('button', { name: /more pull request/ })).toHaveCount(0)
   })
 })

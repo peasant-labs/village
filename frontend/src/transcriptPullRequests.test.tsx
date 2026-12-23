@@ -12,7 +12,7 @@ import { loadTranscriptPullRequestsFixtures } from "@/test/transcriptPullRequest
 
 // The pull requests a transcript is bound to, mounted through the real route
 // with `GET /transcripts/{id}/pulls` faked: none, one, more than the rows shown
-// before `show all`, and a failed read.
+// before `+N`, and a failed read.
 const fx = loadTranscriptPullRequestsFixtures();
 
 const detail: SessionDetailPayload = {
@@ -31,19 +31,19 @@ const detail: SessionDetailPayload = {
   turns: [{ index: 0, role: "user", content: "fix the flaky ingest test", timestamp: "2026-08-21T09:00:00.000Z", depth: 0 }],
 };
 
-/** One row as a person reads it: the link's text, then the state and title. */
+/** Every chip as a person reads it: the pull request, then whether it is detached. */
 function rows(): string[] {
   return screen.queryAllByTestId("transcript-pull-request").map((row) => {
-    const link = row.querySelector("a")!;
-    const rest = row.querySelector(".cmg-none")?.textContent?.trim() ?? "";
-    return `${link.textContent?.replace(/\s+/g, " ").trim()} · ${rest}`;
+    const note = row.querySelector(".on-chip-note")?.textContent;
+    const name = row.querySelector("a")!.firstChild!.textContent;
+    return note ? `${name} · ${note}` : name!;
   });
 }
 
 installMountedRouteTeardown();
 
 describe("mounted transcript route: pull request list", () => {
-  it("shows as many rows as the fixture says before show all", () => {
+  it("shows as many rows as the fixture says before the count", () => {
     expect(PULL_REQUESTS_SHOWN).toBe(fx.shownLimit);
   });
 
@@ -95,24 +95,25 @@ describe("mounted transcript route: pull request list", () => {
       }
 
       const section = await screen.findByTestId("transcript-pull-requests");
-      expect(within(section).getByText("pull requests")).toBeInTheDocument();
+      expect(section).toHaveAccessibleName(c.pullRequests.length === 1 ? "pull request" : "pull requests");
       expect(rows()).toEqual(c.expectShown);
       const shown = screen.getAllByTestId("transcript-pull-request");
       shown.forEach((row, i) => {
         const pr = c.pullRequests[i];
         expect(row.querySelector("a")?.getAttribute("href")).toBe(`/pulls/${pr.owner}/${pr.name}/${pr.number}`);
+        expect(row.querySelector("a")?.getAttribute("title")).toBe(pr.title);
       });
 
-      const showAll = within(section).queryByRole("button", { name: /^show all/ });
-      if (c.expectShowAll == null) {
-        expect(showAll).toBeNull();
+      const more = within(section).queryByRole("button", { name: /^show \d+ more pull request/ });
+      if (c.expectMore == null) {
+        expect(more).toBeNull();
         return;
       }
-      expect(showAll).toHaveTextContent(c.expectShowAll);
-      fireEvent.click(showAll!);
-      expect(rows()).toEqual(c.expectAfterShowAll);
-      expect(within(section).queryByRole("button", { name: /^show all/ })).toBeNull();
-      // Focus lands on the first row the button revealed.
+      expect(more).toHaveTextContent(c.expectMore);
+      fireEvent.click(more!);
+      expect(rows()).toEqual(c.expectAfterMore);
+      expect(within(section).queryByRole("button")).toBeNull();
+      // Focus lands on the first row the count revealed.
       expect(document.activeElement).toBe(screen.getAllByTestId("transcript-pull-request")[fx.shownLimit].querySelector("a"));
     });
   }

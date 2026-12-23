@@ -211,3 +211,19 @@
   .on-palette .cp-foot { display: none; }
   .on-palette .cp-meta { max-width: 8rem; }
 }
+
+/* The transcript header's second row: what the session is linked to on the
+   left, who can read it on the right, each a short row of chips. */
+.on-chiprows { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-5); }
+.on-chiprow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; }
+.on-chiprow-lead { display: inline-flex; align-items: center; gap: var(--sp-2); margin-inline-end: var(--sp-1); font-family: var(--font-mono); font-size: var(--fs-label); color: var(--ink-3); }
+.on-chiprow-lead > svg { width: var(--ic-sm); height: var(--ic-sm); }
+.on-chiprow-note { margin: 0; color: var(--ink-3); }
+.on-chips { display: contents; list-style: none; }
+.on-chips > li { display: inline-flex; min-width: 0; }
+.on-chips .chip { max-width: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: none; color: var(--ink); text-decoration: none; text-transform: none; }
+.on-chips button.chip { cursor: pointer; }
+.on-chips :is(a, button).chip:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+@media (hover: hover) { .on-chips :is(a, button).chip:hover { background: var(--surface-hover); } }
+.on-chip-note { color: var(--ink-3); }
+@media (pointer: coarse) { .on-chips :is(a, button).chip { height: var(--target-comfortable); } }

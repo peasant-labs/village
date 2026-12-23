@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
 import TranscriptHeaderActions from "@/components/transcript/TranscriptHeaderActions";
@@ -12,7 +12,7 @@ const fixture = parse(readFileSync(resolve(process.cwd(), "src/testdata/transcri
 };
 assertNamesMatch(fixture.cases.map((c) => c.name), ["accepted-copy-calls-success", "rejected-copy-does-not-call-success"], "transcript-copy-feedback cases");
 
-afterEach(() => { Reflect.deleteProperty(navigator, "clipboard"); });
+afterEach(() => { cleanup(); Reflect.deleteProperty(navigator, "clipboard"); });
 
 describe("transcript copy success boundary", () => {
   for (const c of fixture.cases) {
@@ -20,11 +20,14 @@ describe("transcript copy success boundary", () => {
       const writeText = vi.fn(async () => { if (c.reject) throw new Error("permission denied"); });
       Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
       const onCopied = vi.fn();
+      const onCopyFailed = vi.fn();
       const noop = () => {};
-      render(<TranscriptHeaderActions url={fixture.url} onCopied={onCopied} onDownloadMarkdown={noop} onDownloadJSON={noop} onDownloadJSONL={noop} />);
-      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "copy link" })); });
+      render(<TranscriptHeaderActions url={fixture.url} onCopied={onCopied} onCopyFailed={onCopyFailed} onDownloadMarkdown={noop} onDownloadJSON={noop} onDownloadJSONL={noop} />);
+      fireEvent.click(screen.getByRole("button", { name: "more" }));
+      await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: "copy link" })); });
       await waitFor(() => expect(writeText).toHaveBeenCalledWith(fixture.url));
       await waitFor(() => expect(onCopied).toHaveBeenCalledTimes(c.notifies ? 1 : 0));
+      expect(onCopyFailed).toHaveBeenCalledTimes(c.notifies ? 0 : 1);
     });
   }
 });

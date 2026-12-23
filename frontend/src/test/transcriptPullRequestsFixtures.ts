@@ -11,8 +11,8 @@ export interface TranscriptPullRequestsCase {
   status: number;
   pullRequests: VillageTranscriptPullRequest[];
   expectShown: string[];
-  expectShowAll: string | null;
-  expectAfterShowAll: string[];
+  expectMore: string | null;
+  expectAfterMore: string[];
 }
 
 export interface TranscriptPullRequestsFixtures {
@@ -22,8 +22,8 @@ export interface TranscriptPullRequestsFixtures {
 
 const requiredCaseNames = [
   "no-pull-requests-shows-no-section",
-  "one-pull-request-shows-it-without-show-all",
-  "more-than-the-limit-folds-behind-show-all",
+  "one-pull-request-shows-it-alone",
+  "more-than-the-limit-folds-behind-a-count",
   "a-failed-read-says-so-and-offers-a-retry",
 ] as const;
 
@@ -41,18 +41,18 @@ export function loadTranscriptPullRequestsFixtures(): TranscriptPullRequestsFixt
   for (const c of fixtures.cases) {
     assertExactKeys(
       c,
-      ["name", "status", "pullRequests", "expectShown", "expectShowAll", "expectAfterShowAll"],
+      ["name", "status", "pullRequests", "expectShown", "expectMore", "expectAfterMore"],
       `case ${c.name}`,
     );
     for (const pr of c.pullRequests) assertExactKeys(pr, rowKeys, `case ${c.name} pull request #${pr.number}`);
     if (c.expectShown.length !== Math.min(c.pullRequests.length, fixtures.shownLimit)) {
       throw new Error(`case ${c.name}: expectShown must list the first ${fixtures.shownLimit} rows served`);
     }
-    if ((c.expectShowAll != null) !== c.pullRequests.length > fixtures.shownLimit) {
-      throw new Error(`case ${c.name}: show all appears exactly when more than ${fixtures.shownLimit} rows are served`);
+    if ((c.expectMore != null) !== c.pullRequests.length > fixtures.shownLimit) {
+      throw new Error(`case ${c.name}: a count appears exactly when more than ${fixtures.shownLimit} rows are served`);
     }
-    if (c.expectAfterShowAll.length !== c.pullRequests.length) {
-      throw new Error(`case ${c.name}: expectAfterShowAll must list every row served`);
+    if (c.expectAfterMore.length !== c.pullRequests.length) {
+      throw new Error(`case ${c.name}: expectAfterMore must list every row served`);
     }
   }
   return fixtures;
