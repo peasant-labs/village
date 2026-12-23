@@ -1,7 +1,7 @@
 "use client";
 
 import { FileText, Lock, Upload } from "lucide-react";
-import { VillageCollectiveDataAccess } from "@peasant-labs/schema";
+import { VillageCollectiveAcceptanceMode, VillageCollectiveDataAccess } from "@peasant-labs/schema";
 import { ConsentDialog } from "@/lib/ft-ui";
 import { PublicReadNotice, readsPublicly } from "@/components/collective/publicReadNotice";
 import { countOf } from "@/components/contribute/contributeLabel";
@@ -14,6 +14,8 @@ interface CollectiveTarget {
   name: string;
   /** Who the collective lets read what is published to it. */
   dataAccess: VillageCollectiveDataAccess;
+  /** Whether a submission is accepted at once or waits for an owner. */
+  acceptanceMode: VillageCollectiveAcceptanceMode;
 }
 
 interface TranscriptTarget {
@@ -35,14 +37,22 @@ interface ConfirmContributeDialogProps {
 
 const MAX_LISTED = 5;
 
-/** Who can read the transcripts once they are published. It restates the
- *  collective's read policy and decides nothing. */
-function readersLine(dataAccess: VillageCollectiveDataAccess, count: number): string {
+/** Who can read the transcripts, and when. A curated collective holds every
+ *  submission until an owner approves it, and its owners can read one while it
+ *  waits, so the line names them first. It restates the collective's two
+ *  policies and decides nothing. */
+function readersLine({ dataAccess, acceptanceMode }: CollectiveTarget, count: number): string {
+  const all = count === 1 ? "it" : `all ${count}`;
+  if (acceptanceMode !== VillageCollectiveAcceptanceMode.Curated) return whoReads(dataAccess, all);
+  const them = count === 1 ? "it" : "them";
+  return `its owners can read ${all} now, to review ${them}. once one approves, ${whoReads(dataAccess, them)}`;
+}
+
+function whoReads(dataAccess: VillageCollectiveDataAccess, what: string): string {
   if (readsPublicly(dataAccess)) return PublicReadNotice.Line.wire;
-  const them = count === 1 ? "it" : `all ${count}`;
   return dataAccess === VillageCollectiveDataAccess.Contributors
-    ? `its members, and everyone who publishes to it, can read ${them}.`
-    : `its members can read ${them}.`;
+    ? `its members, and everyone who publishes to it, can read ${what}.`
+    : `its members can read ${what}.`;
 }
 
 /**
@@ -73,7 +83,7 @@ export default function ConfirmContributeDialog({
           publish {countOf(count, "transcript")} to <span className="cns-name">{collective.name}</span>?
         </>
       }
-      intro={<p data-testid={ConfirmContributeTestId.Readers.wire}>{readersLine(collective.dataAccess, count)}</p>}
+      intro={<p data-testid={ConfirmContributeTestId.Readers.wire}>{readersLine(collective, count)}</p>}
       consentLabel={consentLabel(count)}
       confirmLabel={confirmLabel(count)}
       cancelLabel={ConfirmContributeLabel.Cancel.wire}
