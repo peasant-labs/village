@@ -223,10 +223,13 @@ export function useRemoveGroupMember() {
   });
 }
 
-export function useSearchCollectives(query: string) {
+/** @param options.staleTime how long an answer may be reused without asking
+ *  again; 0 asks every time. The app's default when left out. */
+export function useSearchCollectives(query: string, options?: { staleTime?: number }) {
   return useQuery({
     queryKey: ["collective-search", query],
     queryFn: () => api<CollectiveSearchResponse>(`/collectives/search?q=${encodeURIComponent(query)}`),
     enabled: query.trim().length > 0,
+    ...(options?.staleTime === undefined ? {} : { staleTime: options.staleTime }),
   });
 }

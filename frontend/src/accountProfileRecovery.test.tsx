@@ -108,7 +108,7 @@ it(fixtures.headerPending.name, async () => {
     fireEvent.click(await screen.findByRole("button", { name: "@alice-dev" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "log out" }));
     const dialog = await screen.findByRole("dialog", { name: "logging out" });
-    expect(within(dialog).getByRole("status")).toHaveTextContent("waiting for the sign-out request");
+    expect(within(dialog).getByRole("status")).toHaveTextContent("waiting for the log-out request");
     expect(within(dialog).getByRole("button", { name: "close dialog" })).toBeDisabled();
     expect(within(dialog).queryByRole("button", { name: "try again" })).not.toBeInTheDocument();
     expect(backend.writes).toEqual(["POST /auth/logout"]);

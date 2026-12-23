@@ -21,6 +21,7 @@ contributed:
   - d1000000-0000-4000-8000-000000000004
 
 searchable:
+  - d1000000-0000-4000-8000-000000000006
   - d1000000-0000-4000-8000-000000000001
   - d1000000-0000-4000-8000-000000000003
   - { id: d1000000-0000-4000-8000-000000000009, name: Acme Archive, role: null, mode: open, org: acme, members: 2, transcripts: 5 }
@@ -107,6 +108,13 @@ joinCases:
       tags: [joined]
       action: { label: open, href: /collectives/d1000000-0000-4000-8000-000000000002, primary: true }
       message: ""
+
+# After joining one collective, a search that does not show it: the one primary
+# action moves to the first result anybody can join.
+afterJoining:
+  join: Open Evals 2026
+  query: reading
+  primary: [ML Reading Group]
 
 # Both result kinds live at Discover and keep their own in-progress search.
 navigation:

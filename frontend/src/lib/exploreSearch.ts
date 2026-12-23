@@ -2,12 +2,12 @@ import { useEffect, type RefObject } from "react";
 
 /**
  * Discover's transcript search, opened from somewhere else in the app: the
- * search palette hands it the words to look for. Discover may not have drawn
- * its box yet, so the request waits for the box, for a short while.
+ * search palette hands it the words to look for. A request waits a short while
+ * for Discover to open, and then for as long as Discover takes to draw its box.
  */
 export const EXPLORE_HREF = "/discover?view=transcripts";
 const SEARCH_EVENT = "peasant-online:search-transcripts";
-/** How long a request waits for Discover to draw its search box. */
+/** How long a request waits for Discover to open. */
 const ARRIVAL_MS = 3000;
 let pending: { query: string; until: number } | null = null;
 
@@ -19,16 +19,29 @@ export function searchAllTranscripts(push: (href: string) => void, query: string
   window.dispatchEvent(new Event(SEARCH_EVENT));
 }
 
-/** Answers a waiting request with the text box inside `root`, once it is drawn. */
-export function useSearchRequest(root: RefObject<HTMLElement | null>): void {
-  // Runs after every render: the box is drawn only once the first results
-  // arrive, and a waiting request is answered on the render that draws it.
-  useEffect(() => answer(root.current));
+/**
+ * Answers a waiting request with the text box inside `root`, once it is drawn.
+ * `enabled` is false for the same surface at another address: the request is
+ * leaving that page, so its box must not take the words.
+ */
+export function useSearchRequest(root: RefObject<HTMLElement | null>, enabled = true): void {
   useEffect(() => {
+    if (!enabled) return;
+    // Discover is open, so a request that is still fresh waits for its box
+    // however long the first results take.
+    if (pending && Date.now() <= pending.until) pending.until = Infinity;
     const onAsk = () => answer(root.current);
     window.addEventListener(SEARCH_EVENT, onAsk);
-    return () => window.removeEventListener(SEARCH_EVENT, onAsk);
-  }, [root]);
+    return () => {
+      window.removeEventListener(SEARCH_EVENT, onAsk);
+      if (pending) pending.until = Date.now() + ARRIVAL_MS;
+    };
+  }, [root, enabled]);
+  // Runs after every render: the box is drawn only once the first results
+  // arrive, and a waiting request is answered on the render that draws it.
+  useEffect(() => {
+    if (enabled) answer(root.current);
+  });
 }
 
 function answer(root: HTMLElement | null): void {

@@ -47,7 +47,7 @@ export default function ContributePicker({
           const name =
             groups?.find((g) => g.id === selected)?.name ?? "collective";
           setConfirmOpen(false);
-          setConfirmation(`contributed to ${name}.`);
+          setConfirmation(`published to ${name}.`);
           setTimeout(() => {
             setConfirmation(null);
             setSelected(null);
@@ -68,7 +68,7 @@ export default function ContributePicker({
   }
 
   const selectedGroup = groups?.find((g) => g.id === selected);
-  // A public collective says so before `contribute`, whatever the transcript's
+  // A public collective says so before `publish`, whatever the transcript's
   // visibility: the submission is the contributor's consent to be read by anyone.
   const selectedReadsPublicly = selectedGroup ? readsPublicly(selectedGroup.data_access) : false;
 
@@ -80,7 +80,7 @@ export default function ContributePicker({
         className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-canvas/70 backdrop-blur-sm"
         role="dialog"
         aria-modal
-        aria-label="contribute to a collective"
+        aria-label="publish to a collective"
         onClick={onClose}
       >
         <div
@@ -89,7 +89,7 @@ export default function ContributePicker({
         >
           <header className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-rule">
             <h2 className="font-display text-[14px] font-semibold text-ink">
-              contribute to a collective
+              publish to a collective
             </h2>
           </header>
 
@@ -139,7 +139,7 @@ export default function ContributePicker({
             )}
             {share.isError && (
               <p className="text-[length:var(--fs-body)] text-danger">
-                could not contribute. try again.
+                could not publish. try again.
               </p>
             )}
             {confirmation && (
@@ -157,7 +157,7 @@ export default function ContributePicker({
               onClick={submit}
               disabled={!selected || share.isPending || !!confirmation}
             >
-              {share.isPending ? "contributing…" : "contribute"}
+              {share.isPending ? "publishing…" : "publish"}
             </Button>
           </footer>
         </div>

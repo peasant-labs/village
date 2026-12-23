@@ -444,7 +444,7 @@ export default function NewCollectiveDialog({ onClose }: { onClose: () => void }
             ) : null}
             <p className="on-muted" style={{ margin: 0 }}>
               each person gets an invitation once the collective exists and joins only if they accept. if a name has a
-              village account they&apos;ll see it; we don&apos;t say whether it does. you can invite more people later
+              peasant online account they&apos;ll see it; we don&apos;t say whether it does. you can invite more people later
               from settings.
             </p>
             {createError ? (

@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
 import { assertExactKeys, assertNamesMatch } from "@/test/fixtureAssertions";
 import type { HomeCollectiveCase } from "@/test/homePageFixtures";
+import { HomeFirstRunTestId } from "@/components/home/homeFirstRunNames";
+import { testdataPath } from "@/test/testdataPath";
 import { installHomeRouteREST, installHomeRouteTeardown, renderAppRoute } from "@/test/mountedHomeRoute";
 
 // Home for somebody who has published nothing, on the real root route.
@@ -18,7 +19,7 @@ type FirstRunFixture = {
   never: string[];
 };
 
-const fixture = parse(readFileSync(resolve("src/testdata/home-first-run.yaml"), "utf8")) as FirstRunFixture;
+const fixture = parse(readFileSync(testdataPath("home-first-run.yaml"), "utf8")) as FirstRunFixture;
 assertExactKeys(fixture, ["title", "lede", "steps", "commands", "links", "cases", "never"], "home-first-run");
 assertNamesMatch(
   fixture.cases.map((c) => c.name),
@@ -40,7 +41,7 @@ afterEach(() => {
 async function mountEmptyHome(collectives: HomeCollectiveCase[] = []) {
   installHomeRouteREST({ viewerUsername: "newcomer", transcripts: [], collectives });
   await renderAppRoute("/");
-  return await screen.findByTestId("home-empty-state");
+  return await screen.findByTestId(HomeFirstRunTestId.Root.wire);
 }
 
 describe("home before the first publish", () => {

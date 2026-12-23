@@ -48,8 +48,11 @@ export function myPromptRequestsKey(username: string) {
  * while none of their published sessions matches yet. The server answers only
  * attachments in the `waiting` state, oldest request first; the page orders
  * and groups them for reading and decides nothing about which ones belong.
+ *
+ * @param options.staleTime how long an answer may be reused without asking
+ *   again; 0 asks every time. The app's default when left out.
  */
-export function useMyPromptRequests(enabled: boolean, username: string) {
+export function useMyPromptRequests(enabled: boolean, username: string, options?: { staleTime?: number }) {
   return useQuery({
     queryKey: myPromptRequestsKey(username),
     queryFn: async (): Promise<VillagePromptRequest[]> => {
@@ -57,6 +60,7 @@ export function useMyPromptRequests(enabled: boolean, username: string) {
       return res.requests ?? [];
     },
     enabled: enabled && !!username,
+    ...(options?.staleTime === undefined ? {} : { staleTime: options.staleTime }),
   });
 }
 

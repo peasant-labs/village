@@ -74,11 +74,16 @@ function search(query: string) {
   fireEvent.keyDown(box, { key: "Enter" });
 }
 
+/** The page once its list of collectives is drawn. */
+async function openDiscover() {
+  await renderDiscoverPage();
+  await screen.findByRole("list", { name: "collectives you can join" });
+}
+
 describe("the discover page lists", () => {
   it.each(listCases.map((c) => [c.name, c] as const))("%s", async (_name, c) => {
     const requests = installSurfacesREST(worldFrom({ ...base, visible: freshVisible() }));
-    await renderDiscoverPage();
-    await screen.findByRole("list", { name: "collectives you can join" });
+    await openDiscover();
 
     if (c.query) search(c.query);
 
@@ -104,8 +109,7 @@ describe("joining from discover", () => {
   it.each(joinCases.map((c) => [c.name, c] as const))("%s", async (_name, c) => {
     const world = worldFrom({ ...base, visible: freshVisible(), viewer: { id: "user-viewer", username: "alice-dev", discoverable: c.discoverable } });
     const requests = installSurfacesREST(world);
-    await renderDiscoverPage();
-    await screen.findByRole("list", { name: "collectives you can join" });
+    await openDiscover();
 
     fireEvent.click(within(cardNamed(c.card)).getByRole("button", { name: `join ${c.card}` }));
 
@@ -127,10 +131,22 @@ describe("joining from discover", () => {
     }
   });
 
+  it("keeps one primary action when a search leaves out what was just joined", async () => {
+    const after = fixture.afterJoining as { join: string; query: string; primary: string[] };
+    installSurfacesREST(worldFrom({ ...base, visible: freshVisible() }));
+    await openDiscover();
+    const primaries = () => cards().filter((card) => card.action?.primary).map((card) => card.name);
+    fireEvent.click(within(cardNamed(after.join)).getByRole("button", { name: `join ${after.join}` }));
+    await waitFor(() => expect(primaries()).toEqual([after.join]));
+    await waitFor(() => expect(cards().find((card) => card.name === after.join)?.tags).toEqual(["joined"]));
+    search(after.query);
+    await screen.findByRole("list", { name: `collectives matching ${after.query}` });
+    await waitFor(() => expect(primaries()).toEqual(after.primary));
+  });
+
   it("offers no join on an invite-only collective", async () => {
     installSurfacesREST(worldFrom({ ...base, visible: freshVisible() }));
-    await renderDiscoverPage();
-    await screen.findByRole("list", { name: "collectives you can join" });
+    await openDiscover();
     const curated = visible.find((row) => row.mode === "curated" && row.role === null);
     if (!curated) throw new Error("discover.yaml must hold a curated collective the viewer has not joined");
     const card = cardNamed(curated.name);
@@ -175,8 +191,7 @@ describe("the discover page's other states", () => {
 
   it("writes its chrome in lowercase", async () => {
     installSurfacesREST(worldFrom({ ...base, visible: freshVisible() }));
-    await renderDiscoverPage();
-    await screen.findByRole("list", { name: "collectives you can join" });
+    await openDiscover();
     const box = screen.getByRole("searchbox", { name: "find a collective" });
     // The search box says what it finds; the heading stands alone, with no
     // sentence explaining the page beside it.

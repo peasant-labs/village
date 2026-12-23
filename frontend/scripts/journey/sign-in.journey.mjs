@@ -422,7 +422,7 @@ test.describe('sign-in', () => {
     await page.getByRole('menuitem', { name: 'log out' }).click()
     const dialog = page.getByRole('dialog')
     await expect(page.getByRole('dialog', { name: 'logging out' })).toBeVisible()
-    await expect(dialog.getByRole('status')).toHaveText('waiting for the sign-out request.')
+    await expect(dialog.getByRole('status')).toHaveText('waiting for the log-out request.')
     await expect.poll(() => posts).toBe(1)
     await expectFairtradeDisabledButton(dialog.getByRole('button', { name: 'close dialog' }))
     await page.evaluate(() => window.scrollTo(0, 0))

@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
 import TranscriptHeaderActions from "@/components/transcript/TranscriptHeaderActions";
+import { TranscriptHeaderActionsLabel } from "@/components/transcript/transcriptHeaderActionsNames";
 import { assertNamesMatch } from "@/test/fixtureAssertions";
 
 const fixture = parse(readFileSync(resolve(process.cwd(), "src/testdata/transcript-copy-feedback.yaml"), "utf8")) as {
@@ -23,8 +24,8 @@ describe("transcript copy success boundary", () => {
       const onCopyFailed = vi.fn();
       const noop = () => {};
       render(<TranscriptHeaderActions url={fixture.url} onCopied={onCopied} onCopyFailed={onCopyFailed} onDownloadMarkdown={noop} onDownloadJSON={noop} onDownloadJSONL={noop} />);
-      fireEvent.click(screen.getByRole("button", { name: "more" }));
-      await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: "copy link" })); });
+      fireEvent.click(screen.getByRole("button", { name: TranscriptHeaderActionsLabel.More.wire }));
+      await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: TranscriptHeaderActionsLabel.CopyLink.wire })); });
       await waitFor(() => expect(writeText).toHaveBeenCalledWith(fixture.url));
       await waitFor(() => expect(onCopied).toHaveBeenCalledTimes(c.notifies ? 1 : 0));
       expect(onCopyFailed).toHaveBeenCalledTimes(c.notifies ? 0 : 1);

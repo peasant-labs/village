@@ -1,8 +1,10 @@
 "use client";
 
 import { useId } from "react";
+import { VillageTranscriptVisibility } from "@peasant-labs/schema";
 import Link from "next/link";
 import { Eye } from "lucide-react";
+import { TranscriptReadersTestId } from "./transcriptHeaderActionsNames";
 import { CollectiveSwatch } from "@/components/online/Page";
 
 /** How many collectives show before `+N`. */
@@ -26,12 +28,12 @@ export default function TranscriptReaders({
   onManageAccess: () => void;
 }) {
   const titleId = useId();
-  const open = visibility === "public";
+  const open = visibility === VillageTranscriptVisibility.Public;
   if (!open && (collectives ?? []).length === 0) return null;
   const more = open ? 0 : collectives!.length - COLLECTIVES_SHOWN;
 
   return (
-    <section className="on-chiprow" aria-labelledby={titleId} data-testid="transcript-readers">
+    <section className="on-chiprow" aria-labelledby={titleId} data-testid={TranscriptReadersTestId.Root.wire}>
       <span className="on-chiprow-lead" id={titleId}>
         <Eye aria-hidden="true" />
         readable by

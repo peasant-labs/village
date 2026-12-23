@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { NewCollectiveLabel } from "@/components/collectives/newCollectiveLabel";
+import { SearchPaletteLabel } from "@/components/shell/searchPaletteNames";
+import { testdataPath } from "@/test/testdataPath";
 import { assertNamesMatch } from "@/test/fixtureAssertions";
 import type { HomeTranscriptCase } from "@/test/homePageFixtures";
 import {
@@ -28,10 +30,11 @@ type PaletteFixture = {
   collectives: NonNullable<MountedHomeFixture["findableCollectives"]>;
   waiting: NonNullable<MountedHomeFixture["waiting"]>;
   cases: PaletteCase[];
+  refusals: { name: string; path: string; says: string }[];
   opens: { typed: string; row: string; to: string }[];
 };
 
-const fixture = parse(readFileSync(resolve("src/testdata/search-palette.yaml"), "utf8")) as PaletteFixture;
+const fixture = parse(readFileSync(testdataPath("search-palette.yaml"), "utf8")) as PaletteFixture;
 assertNamesMatch(
   fixture.cases.map((c) => c.name),
   [
@@ -43,6 +46,14 @@ assertNamesMatch(
   ],
   "search palette cases",
 );
+assertNamesMatch(
+  fixture.refusals.map((c) => c.name),
+  ["collectives-that-cannot-be-searched-are-named", "pull-requests-that-cannot-be-searched-are-named"],
+  "search palette refusals",
+);
+
+// The button says its shortcut after its name.
+const OPENER = new RegExp(`^${SearchPaletteLabel.Dialog.wire}`);
 
 installHomeRouteTeardown();
 beforeEach(() => resetNextNavigation());
@@ -59,10 +70,10 @@ async function openPalette(over: Partial<MountedHomeFixture> = {}, at = "/collec
   const backend = installHomeRouteREST({ ...world, ...over });
   await renderHeaderAt(at);
   await screen.findByRole("button", { name: `@${fixture.viewer}` });
-  const opener = screen.getByRole("button", { name: /^search/ });
+  const opener = screen.getByRole("button", { name: OPENER });
   opener.focus();
   fireEvent.click(opener);
-  return { backend, opener, dialog: await screen.findByRole("dialog", { name: "search" }) };
+  return { backend, opener, dialog: await screen.findByRole("dialog", { name: SearchPaletteLabel.Dialog.wire }) };
 }
 
 function type(value: string) {
@@ -124,10 +135,10 @@ describe("the search palette", () => {
   it("opens and closes with command or control and k, and gives the focus back", async () => {
     installHomeRouteREST(world);
     await renderHeaderAt("/collectives");
-    const opener = await screen.findByRole("button", { name: /^search/ });
+    const opener = await screen.findByRole("button", { name: OPENER });
     opener.focus();
     fireEvent.keyDown(window, { key: "k", metaKey: true });
-    expect(await screen.findByRole("dialog", { name: "search" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: SearchPaletteLabel.Dialog.wire })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "K", ctrlKey: true });
     expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.keyDown(window, { key: "k", metaKey: true });
@@ -145,7 +156,7 @@ describe("the search palette", () => {
     fireEvent.keyDown(screen.getByRole("combobox"), { key: "Escape" });
     backend.hold();
     fireEvent.keyDown(window, { key: "k", metaKey: true });
-    const again = await screen.findByRole("dialog", { name: "search" });
+    const again = await screen.findByRole("dialog", { name: SearchPaletteLabel.Dialog.wire });
     expect(groupsOf(again).recent).toBeUndefined();
     expect(again.textContent).not.toContain("Fix flaky ingest test");
     await act(async () => backend.release());
@@ -158,14 +169,69 @@ describe("the search palette", () => {
     expect(Object.keys(groupsOf(dialog))).toEqual(["go to", "actions"]);
   });
 
+  for (const c of fixture.refusals) {
+    it(c.name, async () => {
+      const { dialog } = await openPalette({ refused: [c.path] });
+      type("zebra");
+      await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent(c.says));
+      expect(dialog).not.toHaveTextContent("nothing matches");
+    });
+  }
+
+  it("claims nothing is missing while the collectives are still being searched", async () => {
+    let answer = () => {};
+    const { dialog } = await openPalette({ delayed: { "/collectives/search": new Promise<void>((done) => (answer = done)) } });
+    type("solo");
+    await waitFor(() => expect(groupsOf(dialog).transcripts).toBeUndefined());
+    expect(dialog).not.toHaveTextContent("nothing matches");
+    expect(screen.getAllByRole("status").map((s) => s.textContent)).toContain("searching");
+    await act(async () => answer());
+    await waitFor(() => expect(groupsOf(dialog).collectives).toEqual(["Solo Circle | 1 member"]));
+  });
+
+  // A members-only collective found earlier may since have closed to this person.
+  it("shows no collective until the server has answered this opening", async () => {
+    const delayed: Record<string, Promise<void>> = {};
+    const { dialog } = await openPalette({ delayed });
+    type("solo");
+    await waitFor(() => expect(groupsOf(dialog).collectives).toHaveLength(1));
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Escape" });
+    let answer = () => {};
+    delayed["/collectives/search"] = new Promise<void>((done) => (answer = done));
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    const again = await screen.findByRole("dialog", { name: SearchPaletteLabel.Dialog.wire });
+    type("solo");
+    await waitFor(() => expect(groupsOf(again).transcripts).toBeUndefined());
+    expect(again).not.toHaveTextContent("Solo Circle");
+    await act(async () => answer());
+    await waitFor(() => expect(groupsOf(again).collectives).toHaveLength(1));
+  });
+
+  it("leaves the focus where the chosen row put it", async () => {
+    await openPalette();
+    const box = document.body.appendChild(document.createElement("input"));
+    const takeFocus = () => box.focus();
+    window.addEventListener("peasant-online:search-transcripts", takeFocus);
+    try {
+      const all = fixture.opens.find((open) => open.to.startsWith("/discover"))!;
+      type(all.typed);
+      fireEvent.click(await screen.findByRole("option", { name: new RegExp(all.row) }));
+      await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
+      expect(box).toHaveFocus();
+    } finally {
+      window.removeEventListener("peasant-online:search-transcripts", takeFocus);
+      box.remove();
+    }
+  });
+
   it("switches the theme and starts a collective in place", async () => {
     await openPalette();
     const before = document.documentElement.getAttribute("data-theme");
-    fireEvent.click(await screen.findByRole("option", { name: "switch theme" }));
+    fireEvent.click(await screen.findByRole("option", { name: SearchPaletteLabel.SwitchTheme.wire }));
     expect(document.documentElement.getAttribute("data-theme")).not.toBe(before);
     fireEvent.keyDown(window, { key: "k", metaKey: true });
-    fireEvent.click(await screen.findByRole("option", { name: "new collective" }));
-    expect(await screen.findByRole("dialog", { name: /new collective/ })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("option", { name: NewCollectiveLabel.Open.wire }));
+    expect(await screen.findByRole("dialog", { name: new RegExp(NewCollectiveLabel.Open.wire) })).toBeInTheDocument();
     expect(pushedRoutes).toEqual([]);
   });
 });

@@ -34,7 +34,7 @@ for (const row of loadHeaderLogoutRecoveryFixtures().cases) {
       }
       if (row.mode !== "failed") {
         const pending = await screen.findByRole("dialog", { name: "logging out" });
-        expect(within(pending).getByRole("status")).toHaveTextContent("waiting for the sign-out request");
+        expect(within(pending).getByRole("status")).toHaveTextContent("waiting for the log-out request");
         expect(within(pending).getByRole("button", { name: "close dialog" })).toBeDisabled();
         expect(within(pending).queryByRole("button", { name: "try again" })).not.toBeInTheDocument();
         expect(writes).toEqual(["POST /auth/logout"]);

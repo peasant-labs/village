@@ -13,7 +13,7 @@ import { ConfirmContributeTestId } from "./confirmContributeTestId";
 interface CollectiveTarget {
   name: string;
   /** Who the collective lets read what is published to it. */
-  dataAccess?: VillageCollectiveDataAccess;
+  dataAccess: VillageCollectiveDataAccess;
 }
 
 interface TranscriptTarget {
@@ -37,8 +37,8 @@ const MAX_LISTED = 5;
 
 /** Who can read the transcripts once they are published. It restates the
  *  collective's read policy and decides nothing. */
-function readersLine(dataAccess: VillageCollectiveDataAccess | undefined, count: number): string {
-  if (dataAccess && readsPublicly(dataAccess)) return PublicReadNotice.Line.wire;
+function readersLine(dataAccess: VillageCollectiveDataAccess, count: number): string {
+  if (readsPublicly(dataAccess)) return PublicReadNotice.Line.wire;
   const them = count === 1 ? "it" : `all ${count}`;
   return dataAccess === VillageCollectiveDataAccess.Contributors
     ? `its members, and everyone who publishes to it, can read ${them}.`

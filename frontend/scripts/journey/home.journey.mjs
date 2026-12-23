@@ -11,6 +11,7 @@ import { writeFileSync } from 'node:fs'
 import { test, expect } from './lib/fixtures.mjs'
 import { setScenario } from './lib/scenario.mjs'
 import { scanAxe, seriousViolations, expectTheme, expectComputedTokens } from './lib/assertions.mjs'
+import { HomeFirstRunLabel, HomeFirstRunTestId } from '../../src/components/home/homeFirstRunNames.ts'
 import { HOME_ROWS } from './lib/home-fixtures.mjs'
 
 async function evidence(page, testInfo, name, locator) {
@@ -159,19 +160,19 @@ test.describe('home', () => {
     await setScenario(request, 'empty')
     try {
       await page.goto('/')
-      const empty = page.getByTestId('home-empty-state')
+      const empty = page.getByTestId(HomeFirstRunTestId.Root.wire)
       await expect(empty).toBeVisible()
       await expectTheme(page, theme)
-      await expect(empty.getByRole('heading', { name: 'publish your first session', exact: true })).toBeVisible()
+      await expect(empty.getByRole('heading', { name: HomeFirstRunLabel.Title.wire, exact: true })).toBeVisible()
       await expect(empty).toContainText('only you can read it until you add a collective.')
-      await expect(empty.getByRole('button', { name: 'copy /peasant', exact: true })).toBeVisible()
+      await expect(empty).toContainText('/peasant')
       // Installing lives in the docs; the app links there in a new tab, with no
       // window handle back.
-      const install = empty.getByRole('link', { name: /install peasant/ })
+      const install = empty.getByRole('link', { name: HomeFirstRunLabel.Install.wire })
       await expect(install).toHaveAttribute('href', 'https://peasantlabs.org/docs#install')
       await expect(install).toHaveAttribute('target', '_blank')
       await expect(install).toHaveAttribute('rel', /noopener/)
-      await expect(empty.getByRole('link', { name: 'browse collectives', exact: true })).toHaveAttribute('href', '/discover')
+      await expect(empty.getByRole('link', { name: HomeFirstRunLabel.Collectives.wire, exact: true })).toHaveAttribute('href', '/discover')
       await expect(page.getByTestId('home-transcript-row')).toHaveCount(0)
       await expect(page.getByRole('searchbox')).toHaveCount(0)
 

@@ -485,8 +485,8 @@ async function mountSurface(c: LowercaseChromeCase): Promise<Element> {
       }
       if (c.state === "contributed") {
         fireEvent.click(screen.getByRole("button", { name: new RegExp(content.collective) }));
-        fireEvent.click(screen.getByRole("button", { name: "contribute" }));
-        await screen.findByText(`contributed to ${content.collective}.`);
+        fireEvent.click(screen.getByRole("button", { name: "publish" }));
+        await screen.findByText(`published to ${content.collective}.`);
         expect(shared).toEqual([JSON.stringify({ group_ids: [GROUP_ID] })]);
       }
       return document.body;

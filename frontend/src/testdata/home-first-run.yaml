@@ -36,3 +36,5 @@ never:
   - not in a collective yet
   - agent
   - your machine
+  # the redaction engine finds email addresses, not people's names
+  - and names

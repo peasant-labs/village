@@ -469,10 +469,11 @@ describe("mounted home route: your transcripts, their totals and your collective
 
       expect(screen.queryByTestId("home-recent")).not.toBeInTheDocument();
       // Nothing published has no library to head: the page is the first steps.
-      expect(document.querySelectorAll(".on-home-library")).toHaveLength(c.expectHomeSurface === "empty" ? 0 : 1);
+      const nothingPublished = c.expectHomeSurface === "empty";
+      expect(document.querySelectorAll(".on-home-library")).toHaveLength(nothingPublished ? 0 : 1);
       const empty = document.querySelector('[data-testid="home-empty-state"]');
-      expect(empty !== null).toBe(c.expectHomeSurface === "empty");
-      if (c.expectHomeSurface === "empty") {
+      expect(empty !== null).toBe(nothingPublished);
+      if (nothingPublished) {
         expect(document.querySelector('[data-testid="home-transcripts"]')).toBeNull();
         // Nothing to search, so no search box offering to.
         expect(screen.queryByRole("searchbox")).toBeNull();

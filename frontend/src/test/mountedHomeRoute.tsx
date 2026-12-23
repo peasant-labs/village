@@ -61,6 +61,10 @@ export interface MountedHomeFixture {
   findable?: (HomeTranscriptCase & { owner: string })[];
   /** What `GET /collectives/search` matches by name. Defaults to none. */
   findableCollectives?: { id: string; name: string; members: number }[];
+  /** Paths, by prefix, that answer 503. */
+  refused?: string[];
+  /** Paths, by prefix, that answer only once their promise resolves. */
+  delayed?: Record<string, Promise<void>>;
   /** What `GET /users/me/prompt-requests` answers. Defaults to none. */
   waiting?: { repo: string; number: number }[];
 }
@@ -218,6 +222,10 @@ export function installHomeRouteREST(fixture: MountedHomeFixture): MountedHomeBa
     const url = String(input);
     const path = url.slice(url.indexOf("/api/v1") + "/api/v1".length);
     requested.push(path);
+    for (const [prefix, ready] of Object.entries(fixture.delayed ?? {})) {
+      if (path.startsWith(prefix)) await ready;
+    }
+    if (fixture.refused?.some((prefix) => path.startsWith(prefix))) return json({ error: "unavailable" }, 503);
 
     if (path === "/auth/logout") {
       if ((init?.method ?? "GET").toUpperCase() !== "POST") {

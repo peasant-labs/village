@@ -39,9 +39,10 @@ const DEFAULT_FILTERS: ExploreFilters = {
 export default function ExplorePage({ embedded = false }: { embedded?: boolean }) {
   const router = useRouter();
   const [filters, setFilters] = useState<ExploreFilters>(DEFAULT_FILTERS);
-  // The search palette's "search all transcripts" lands here.
+  // The search palette's "search all transcripts" lands on Discover, which
+  // embeds this page; at its own address the words pass it by.
   const resultsRef = useRef<HTMLDivElement>(null);
-  useSearchRequest(resultsRef);
+  useSearchRequest(resultsRef, embedded);
 
   const params = useMemo(() => buildTranscriptListParams(filters), [filters]);
 

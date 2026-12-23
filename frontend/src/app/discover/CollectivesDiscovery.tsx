@@ -127,9 +127,9 @@ export default function CollectivesDiscovery({ embedded = false }: { embedded?: 
       .map((g) => fromVisible(g, contributed));
   }, [searching, search.data, visible.data, visibleById, contributed, joined]);
 
-  // One amber action on the page: the collective just joined, or else the first
-  // one anybody can join.
-  const leadId = [...joined].at(-1) ?? cards.find((card) => card.mode === "open" && !card.role)?.id;
+  // One amber action on the page: the collective just joined, if it is showing,
+  // or else the first one anybody can join.
+  const leadId = [...joined].filter((id) => cards.some((card) => card.id === id)).at(-1) ?? cards.find((card) => card.mode === "open" && !card.role)?.id;
 
   const join = (card: CardData) => {
     setJoinErrors((errors) => {

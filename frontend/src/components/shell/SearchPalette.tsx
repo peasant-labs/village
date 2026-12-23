@@ -4,6 +4,8 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type R
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { Compass, FileText, GitPullRequest, Home, Plus, Search, SearchX, Settings, SunMoon, Users } from "lucide-react";
+import { NewCollectiveLabel } from "@/components/collectives/newCollectiveLabel";
+import { SearchPaletteLabel } from "@/components/shell/searchPaletteNames";
 import { useTheme } from "@/hooks/useTheme";
 import { CollectiveSwatch } from "@/components/online/Page";
 import { formatRelativeTime, ownerHandle } from "@/lib/format";
@@ -50,9 +52,9 @@ const PAGES = [
  * waiting pull requests that match it.
  *
  * Every result is the server's own answer for this person, so nothing they
- * cannot read is listed. The transcript reads never reuse an earlier opening's
- * answer: a row is drawn only after the server has answered this one, because
- * a transcript found a minute ago may have been withdrawn since.
+ * cannot read is listed. No read reuses an earlier opening's answer: a row is
+ * drawn only after the server has answered this one, because what was found a
+ * minute ago may have been withdrawn, or closed to this person, since.
  *
  * The frame is fairtrade's command palette (its `cmdk` and `cp-*` classes).
  */
@@ -87,14 +89,23 @@ export default function SearchPalette({
   const page = { page: "1", per_page: String(TRANSCRIPT_PAGE_SIZE) };
   const recent = useTranscripts({ owner: username, ...page }, { enabled: username !== "" && !searching, staleTime: 0 });
   const found = useTranscripts({ q: query, ...page }, { enabled: query !== "", staleTime: 0 });
-  const collectives = useSearchCollectives(query);
-  const waiting = useMyPromptRequests(searching, username);
+  const collectives = useSearchCollectives(query, { staleTime: 0 });
+  const waiting = useMyPromptRequests(searching, username, { staleTime: 0 });
 
   const transcripts = searching ? found : recent;
   const answered = settled && transcripts.isFetchedAfterMount && !transcripts.isPlaceholderData;
   const failed = answered && transcripts.isError;
   const items = answered && !failed ? (transcripts.data?.transcripts ?? []) : [];
-  const loading = (searching || username !== "") && !answered;
+  const collectivesAnswered = settled && collectives.isFetchedAfterMount;
+  const pullsAnswered = waiting.isFetchedAfterMount;
+  const loading = searching
+    ? !answered || !collectivesAnswered || (username !== "" && !pullsAnswered)
+    : username !== "" && !answered;
+  const failures = [
+    failed && (searching ? "transcripts could not be searched." : "your transcripts could not be loaded."),
+    searching && collectivesAnswered && collectives.isError && "collectives could not be searched.",
+    searching && pullsAnswered && waiting.isError && "pull requests could not be searched.",
+  ].filter((line): line is string => Boolean(line));
 
   const words = useMemo(() => searchWords(typed), [typed]);
 
@@ -138,7 +149,7 @@ export default function SearchPalette({
     ]);
     add(
       "collectives",
-      (settled ? (collectives.data?.collectives ?? []) : []).slice(0, COLLECTIVES_SHOWN).map((c) => ({
+      (collectivesAnswered && !collectives.isError ? (collectives.data?.collectives ?? []) : []).slice(0, COLLECTIVES_SHOWN).map((c) => ({
         id: `collective-${c.id}`,
         icon: <CollectiveSwatch id={c.id} />,
         label: c.name,
@@ -149,7 +160,7 @@ export default function SearchPalette({
     );
     add(
       "pull requests",
-      (waiting.data ?? [])
+      (pullsAnswered && !waiting.isError ? (waiting.data ?? []) : [])
         .map((pr) => ({ pr, name: `${pr.owner}/${pr.name}#${pr.number}` }))
         .filter(({ name }) => matchesEvery(name, words))
         .slice(0, PULLS_SHOWN)
@@ -177,8 +188,8 @@ export default function SearchPalette({
   add(
     "actions",
     [
-      { id: "new-collective", icon: <Plus aria-hidden="true" />, label: "new collective", choose: onNewCollective },
-      { id: "switch-theme", icon: <SunMoon aria-hidden="true" />, label: "switch theme", choose: switchTheme },
+      { id: "new-collective", icon: <Plus aria-hidden="true" />, label: NewCollectiveLabel.Open.wire, choose: onNewCollective },
+      { id: "switch-theme", icon: <SunMoon aria-hidden="true" />, label: SearchPaletteLabel.SwitchTheme.wire, choose: switchTheme },
     ].filter(({ label }) => matchesEvery(label, words)),
   );
 
@@ -191,8 +202,9 @@ export default function SearchPalette({
     row.choose();
   };
 
-  // Everything behind holds still while the palette is open, and the focus
-  // goes back to whatever opened it, if that is still on screen.
+  // Everything behind holds still while the palette is open. The focus goes
+  // back to whatever opened it, if that is still on screen, unless the chosen
+  // row has already put it somewhere else.
   useEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const root = document.documentElement;
@@ -201,7 +213,9 @@ export default function SearchPalette({
     inputRef.current?.focus();
     return () => {
       root.style.overflow = overflow;
-      if (opener?.isConnected) opener.focus({ preventScroll: true });
+      const focused = document.activeElement;
+      const moved = focused !== null && focused !== document.body && !focused.closest(".on-palette");
+      if (opener?.isConnected && !moved) opener.focus({ preventScroll: true });
     };
   }, []);
 
@@ -228,7 +242,7 @@ export default function SearchPalette({
   return createPortal(
     <div className="cmdk on-palette" onKeyDown={onKeyDown}>
       <div className="cp-scrim" onMouseDown={onClose} />
-      <div className="cp-panel" role="dialog" aria-modal="true" aria-label="search">
+      <div className="cp-panel" role="dialog" aria-modal="true" aria-label={SearchPaletteLabel.Dialog.wire}>
         <div className="cp-search">
           <Search aria-hidden="true" />
           <input
@@ -259,10 +273,14 @@ export default function SearchPalette({
           {searching ? status : ""}
         </p>
         <div className="cp-results">
-          {failed && (
-            <p role="alert" className="on-palette-note">
-              {searching ? "transcripts could not be searched." : "your transcripts could not be loaded."}
-            </p>
+          {failures.length > 0 && (
+            <div role="alert">
+              {failures.map((line) => (
+                <p key={line} className="on-palette-note">
+                  {line}
+                </p>
+              ))}
+            </div>
           )}
           <div id={listId} role="listbox" aria-label="results">
             {groups.map((group, index) => (
@@ -296,7 +314,7 @@ export default function SearchPalette({
               </div>
             ))}
           </div>
-          {rows.length === 0 && !loading && (
+          {rows.length === 0 && !loading && failures.length === 0 && (
             <div className="cp-empty">
               <SearchX aria-hidden="true" />
               <p className="cp-empty-t">nothing matches “{typed}”</p>

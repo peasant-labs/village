@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { HomeFirstRunLabel, HomeFirstRunTestId } from "./homeFirstRunNames";
 import CommandLine from "@/components/online/CommandLine";
 import DocsLink from "@/components/online/DocsLink";
 import { DOCS_INSTALL_URL } from "@/lib/appLinks";
@@ -10,15 +11,15 @@ import { DOCS_INSTALL_URL } from "@/lib/appLinks";
  * Home before the first publish: the three steps that put a session here.
  *
  * Publishing comes first and needs no collective, so collectives are one quiet
- * link after the steps. Somebody who has published nothing can still have
- * submissions to review, so what waits for them (`waiting`, which draws nothing
- * when nothing does) comes before the steps.
+ * link after the steps. `waiting` is the person's own submissions that wait for
+ * approval; it draws nothing when there are none, and comes before the steps if
+ * the server still names one.
  */
 export default function HomeFirstRun({ waiting }: { waiting?: ReactNode }) {
   return (
-    <div className="on-first" data-testid="home-empty-state">
+    <div className="on-first" data-testid={HomeFirstRunTestId.Root.wire}>
       <header className="on-first-head">
-        <h1 className="on-title">publish your first session</h1>
+        <h1 className="on-title">{HomeFirstRunLabel.Title.wire}</h1>
         <p className="on-lede">only you can read it until you add a collective.</p>
       </header>
 
@@ -31,11 +32,11 @@ export default function HomeFirstRun({ waiting }: { waiting?: ReactNode }) {
             <CommandLine where="any other harness" command="peasant web start" />
           </div>
           <p>
-            first time? <DocsLink href={DOCS_INSTALL_URL} className="on-quiet-link">install peasant</DocsLink>
+            first time? <DocsLink href={DOCS_INSTALL_URL} className="on-quiet-link">{HomeFirstRunLabel.Install.wire}</DocsLink>
           </p>
         </Step>
         <Step n={2} title="check what leaves your computer">
-          <p>peasant hides keys and passwords, emails and names, file paths, and project names.</p>
+          <p>peasant hides keys and passwords, email addresses, your home folder, and project names. read it over before you publish.</p>
         </Step>
         <Step n={3} title="press publish">
           <p>the session shows up here.</p>
@@ -43,7 +44,7 @@ export default function HomeFirstRun({ waiting }: { waiting?: ReactNode }) {
       </ol>
 
       <p className="on-first-more">
-        working with others? <Link href="/discover" className="on-quiet-link">browse collectives</Link>
+        working with others? <Link href="/discover" className="on-quiet-link">{HomeFirstRunLabel.Collectives.wire}</Link>
       </p>
     </div>
   );

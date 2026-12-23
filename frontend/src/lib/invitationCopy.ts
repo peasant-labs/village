@@ -11,7 +11,7 @@ import { publicProfile } from "./publicOwner";
 
 /** What the owner is told after any invitation the server took. */
 export function invitedDetail(username: string): string {
-  return `if @${username} has a village account they'll see it. we don't say whether they do.`;
+  return `if @${username} has a peasant online account they'll see it. we don't say whether they do.`;
 }
 
 /**

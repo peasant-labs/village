@@ -25,7 +25,7 @@ import { WholeDocumentGraph } from './WholeDocumentGraph';
 import { useWholeDocumentGraph, type WholeDocumentReadEpoch } from './useWholeDocumentGraph';
 import { TranscriptViewMode } from './transcriptViewMode';
 import type { SessionDetailPayload } from '@/types/messages';
-import type { SessionRelationshipNavigation, UnverifiedPullRequestSource, VillageTranscriptIntegrity } from '@peasant-labs/schema';
+import { VillageTranscriptVisibility, type SessionRelationshipNavigation, type UnverifiedPullRequestSource, type VillageTranscriptIntegrity } from '@peasant-labs/schema';
 import {
   readTranscriptReadState,
   writeTranscriptReadState,
@@ -786,7 +786,7 @@ function SessionDetailV2Content({
   const project = projectName;
   const projectHref = buildProjectHref(owner, projectHash);
   const visibility = transcriptVisibility ?? 'private';
-  const hasReaders = isOwner && (visibility === 'public' || (ownerCollectives.data?.length ?? 0) > 0);
+  const hasReaders = isOwner && (visibility === VillageTranscriptVisibility.Public || (ownerCollectives.data?.length ?? 0) > 0);
 
   return (
     // Bounded host: the composite's .txn-app is height:100%, so a bounded

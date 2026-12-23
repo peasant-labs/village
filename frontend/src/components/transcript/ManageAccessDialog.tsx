@@ -1,6 +1,6 @@
 "use client";
 
-import { VillageCollectiveViewerRole, VillageShareStatus } from "@peasant-labs/schema";
+import { VillageCollectiveViewerRole, VillageShareStatus, type VillageCollectiveDataAccess } from "@peasant-labs/schema";
 
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
@@ -25,6 +25,8 @@ const ACCEPTANCE_NOTE: Record<string, string | undefined> = {
 };
 
 type Change = { kind: "add" | "remove"; id: string; name: string };
+/** An `add` waiting for consent, with the read policy the consent is about. */
+type Consent = Change & { dataAccess: VillageCollectiveDataAccess };
 
 interface ManageAccessDialogProps {
   open: boolean;
@@ -73,7 +75,7 @@ export default function ManageAccessDialog({ open, onClose, transcriptId }: Mana
   const [query, setQuery] = useState("");
   const [change, setChange] = useState<Change | null>(null);
   const [failed, setFailed] = useState<Change | null>(null);
-  const [consent, setConsent] = useState<Change | null>(null);
+  const [consent, setConsent] = useState<Consent | null>(null);
   const [recorded, setRecorded] = useState<boolean | null>(null);
 
   // Replacing one modal with the other runs its focus-return frame. Move focus
@@ -155,9 +157,10 @@ export default function ManageAccessDialog({ open, onClose, transcriptId }: Mana
 
   function add(id: string) {
     if (busy) return;
-    const name = groups.data?.find((g) => g.id === id)?.name ?? "that collective";
-    const next: Change = { kind: "add", id, name };
-    if (transcript.data?.transcript.visibility === "private") setConsent(next);
+    const group = groups.data?.find((g) => g.id === id);
+    if (!group) return;
+    const next: Change = { kind: "add", id, name: group.name };
+    if (transcript.data?.transcript.visibility === "private") setConsent({ ...next, dataAccess: group.data_access });
     else submit(next);
   }
 
@@ -267,7 +270,7 @@ export default function ManageAccessDialog({ open, onClose, transcriptId }: Mana
       onClose={() => setConsent(null)}
       onConfirm={() => { if (consent) submit(consent); }}
       transcripts={[{ id: transcriptId, title: transcript.data?.transcript.title ?? null, privateNow: true }]}
-      collective={consent ? { name: consent.name, dataAccess: groups.data?.find((g) => g.id === consent.id)?.data_access } : null}
+      collective={consent ? { name: consent.name, dataAccess: consent.dataAccess } : null}
       isSubmitting={busy}
     />
     </>

@@ -64,6 +64,12 @@ cases:
     marked: []
     empty: nothing matches “zebra”
 
+# One read refused: what is said about it, and that nothing is claimed to be
+# missing because of it.
+refusals:
+  - { name: collectives-that-cannot-be-searched-are-named, path: /collectives/search, says: collectives could not be searched. }
+  - { name: pull-requests-that-cannot-be-searched-are-named, path: /users/me/prompt-requests, says: pull requests could not be searched. }
+
 # Where choosing a row leads, by its label.
 opens:
   - { typed: "", row: Fix flaky ingest test, to: "/transcripts/t-flaky?in=home" }
