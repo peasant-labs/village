@@ -182,7 +182,7 @@ navCases:
     expectBackHref: null
 
 # The account menu at the foot of the sidebar, the only way to the signed-in
-# person's profile and the only way to sign out from the chrome. Each row names the item as it is read and what choosing it
+# person's profile and the only way to log out from the chrome. Each row names the item as it is read and what choosing it
 # must do: `navigate` pushes `target`; `sign-out` posts to the logout route.
 # The rows are the menu's whole item set, in order.
 accountMenuCases:
@@ -195,7 +195,7 @@ accountMenuCases:
     effect: navigate
     target: "/settings"
   - name: sign-out-ends-the-session
-    item: sign out
+    item: log out
     effect: sign-out
     target: null
 
@@ -1054,7 +1054,7 @@ homeCases:
       - 38 transcripts
       - 3 collectives
       - 9 pull requests linked
-      - 19.1M tokens recorded
+      - 19.1M tokens indexed
 
   - name: a-search-lists-only-the-matching-transcripts
     # The query is sent to the list as `q`; the table lists what the server

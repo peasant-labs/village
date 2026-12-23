@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { Compass, GitPullRequest, Home, Users } from "lucide-react";
 import { AppSidebar } from "@peasant-labs/fairtrade/ui";
 import { useGroups } from "@/lib/queries/groups";
@@ -10,9 +11,13 @@ import { useTheme } from "@/hooks/useTheme";
 import { collectiveToneColor } from "@/lib/collectiveTone";
 import { DOCS_URL } from "@/lib/appLinks";
 import { useAccountMenu } from "@/components/shell/AccountMenu";
-import { openExploreSearch, useSearchShortcut } from "@/lib/exploreSearch";
+import SearchPalette from "@/components/shell/SearchPalette";
+import { useSearchShortcut } from "@/lib/exploreSearch";
 import { CONTEXT_PARAM, parseTranscriptContext, type TranscriptContext } from "@/lib/transcriptContext";
 import type { User } from "@/lib/types";
+
+// The dialog a person rarely opens is not part of every page's first load.
+const NewCollectiveDialog = dynamic(() => import("@/components/collectives/NewCollectiveDialog"), { ssr: false });
 
 /**
  * The app switcher: the docs, which open in a new tab. The app does not list itself (the
@@ -66,10 +71,18 @@ export default function OnlineSidebar({ user }: { user: User | null }) {
   const { theme, setTheme } = useTheme();
   const collectives = useGroups();
   const mine = collectives.data ?? [];
-  // Search and its keyboard shortcut open Discover with the cursor in the active view.
-  const router = useRouter();
-  const openSearch = useCallback(() => openExploreSearch(router.push, pathname), [router, pathname]);
-  useSearchShortcut(openSearch);
+  // Search and its keyboard shortcut open the palette over whatever page this is.
+  const [searching, setSearching] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const openSearch = useCallback(() => setSearching(true), []);
+  const closeSearch = useCallback(() => setSearching(false), []);
+  useSearchShortcut(
+    useCallback(() => {
+      // Not over another dialog: that one holds the page until it is answered.
+      const dialog = document.querySelector('[aria-modal="true"]');
+      if (dialog === null || dialog.closest(".on-palette") !== null) setSearching((open) => !open);
+    }, []),
+  );
   const accountMenu = useAccountMenu(user);
   const ids = new Set(mine.map((c) => c.id));
 
@@ -115,6 +128,14 @@ export default function OnlineSidebar({ user }: { user: User | null }) {
         settingsHref="/settings"
       />
       {accountMenu.dialog}
+      {searching && (
+        <SearchPalette
+          username={user?.github_username ?? ""}
+          onClose={closeSearch}
+          onNewCollective={() => setCreating(true)}
+        />
+      )}
+      {creating && user ? <NewCollectiveDialog onClose={() => setCreating(false)} /> : null}
     </>
   );
 }

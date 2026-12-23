@@ -44,11 +44,11 @@ it(fixtures.logout.name, async () => {
   const backend = installSettingsRouteREST(base, undefined, { failLogout: true });
   await renderSettingsRoute();
   const connection = await screen.findByTestId("settings-sign-in-account");
-  fireEvent.click(within(connection).getByRole("button", { name: "sign out" }));
+  fireEvent.click(within(connection).getByRole("button", { name: "log out" }));
   expect(await within(connection).findByRole("alert")).toHaveTextContent(fixtures.logout.error);
   expect(within(connection).getByRole("alert")).toHaveTextContent("try again");
   expect(screen.getByTestId("settings-page")).toBeInTheDocument();
-  fireEvent.click(within(connection).getByRole("button", { name: "sign out" }));
+  fireEvent.click(within(connection).getByRole("button", { name: "log out" }));
   await waitFor(() => expect(backend.writes).toEqual(["POST /auth/logout", "POST /auth/logout"]));
 });
 
@@ -57,8 +57,8 @@ it(fixtures.headerLogout.name, async () => {
   await renderHeader();
   const account = await screen.findByRole("button", { name: "@alice-dev" });
   fireEvent.click(account);
-  fireEvent.click(screen.getByRole("menuitem", { name: "sign out" }));
-  const dialog = await screen.findByRole("dialog", { name: "could not sign out" });
+  fireEvent.click(screen.getByRole("menuitem", { name: "log out" }));
+  const dialog = await screen.findByRole("dialog", { name: "could not log out" });
   expect(within(dialog).getByRole("alert")).toHaveTextContent(fixtures.headerLogout.error);
   expect(account).toBeInTheDocument();
   fireEvent.click(within(dialog).getByRole("button", { name: "try again" }));
@@ -106,9 +106,9 @@ it(fixtures.headerPending.name, async () => {
   try {
     await renderHeader();
     fireEvent.click(await screen.findByRole("button", { name: "@alice-dev" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "sign out" }));
-    const dialog = await screen.findByRole("dialog", { name: "signing out" });
-    expect(within(dialog).getByRole("status")).toHaveTextContent("waiting for the sign-out request");
+    fireEvent.click(screen.getByRole("menuitem", { name: "log out" }));
+    const dialog = await screen.findByRole("dialog", { name: "logging out" });
+    expect(within(dialog).getByRole("status")).toHaveTextContent("waiting for the log-out request");
     expect(within(dialog).getByRole("button", { name: "close dialog" })).toBeDisabled();
     expect(within(dialog).queryByRole("button", { name: "try again" })).not.toBeInTheDocument();
     expect(backend.writes).toEqual(["POST /auth/logout"]);
@@ -126,9 +126,9 @@ it(fixtures.headerRapid.name, async () => {
     const account = await screen.findByRole("button", { name: "@alice-dev" });
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { frames.push(callback); return frames.length; });
     fireEvent.click(account);
-    fireEvent.click(screen.getByRole("menuitem", { name: "sign out" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "log out" }));
     fireEvent.click(account);
-    const repeated = screen.getByRole("menuitem", { name: "sign out" });
+    const repeated = screen.getByRole("menuitem", { name: "log out" });
     expect(repeated).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(repeated);
     await act(async () => { while (frames.length) frames.shift()!(0); });

@@ -6,7 +6,7 @@ import { closed } from "@peasant-labs/fairtrade/closed-value";
  */
 export const CollectiveHeadLabel = {
   More: closed("more", "the menu of the actions that do not fit in the head"),
-  SignInToJoin: closed("sign in to join", "the link a signed-out reader follows to sign in and join"),
+  SignInToJoin: closed("log in to join", "the link a signed-out reader follows to sign in and join"),
 } as const;
 
 /** The collective page's own test id. */

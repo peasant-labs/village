@@ -56,18 +56,18 @@ private_records:
     expect: [t2, t3]
 
 # The shared and public records the consent step names beside the private ones.
-unchanged_visibility:
-  - name: shared-and-public-are-counted-apart
+visible_records:
+  - name: shared-and-public-are-listed-in-submission-order
     selection:
       - { id: t1, project: pA, visibility: private }
       - { id: t2, project: pA, visibility: public }
       - { id: t3, project: pB, visibility: shared, title: "a snapshot record" }
       - { id: t4, project: pB, visibility: public }
-    expect: { shared: 1, public: 2 }
-  - name: an-all-private-selection-counts-none
+    expect: [t2, t3, t4]
+  - name: an-all-private-selection-lists-none
     selection:
       - { id: t1, project: pA, visibility: private }
-    expect: { shared: 0, public: 0 }
+    expect: []
 
 runs:
   - name: every-chunk-accepted

@@ -2,17 +2,14 @@
 # transcript is bound to, under the header's meta row, mounted through the real
 # `/transcripts/[id]` route with `GET /transcripts/{id}/pulls` faked.
 #
-# A transcript can be bound to many pull requests, so the list shows the first
-# `shownLimit` rows and a `show all N` control for the rest. The limit is the
-# contract here, so the fixture states it and the loader checks it against the
-# page's own constant.
+# A transcript can be bound to many pull requests, so the row shows the first
+# `shownLimit` chips and a `+N` for the rest. The limit is the contract here, so
+# the fixture states it and the loader checks it against the page's own constant.
 #
-# Each row is `owner/name #number`, linking to peasant's page for that pull
-# request, then its state and title ("attached, Fix flaky ingest test").
-# `expectShown` restates the rows on screen in order, written here as
-# `link · state, title`: the `·` only joins the link to the rest in this corpus,
-# it is not on screen. `expectAfterShowAll` is the list after pressing
-# `show all`.
+# Each chip is `owner/name#number`, linking to peasant's page for that pull
+# request, with its title on hover; one no longer attached is written here as
+# `chip · detached` (the `·` only joins the two in this corpus). `expectMore` is
+# the `+N` control's text, and `expectAfterMore` the row after pressing it.
 #
 # Deletion protection is the required-NAME manifest in
 # `src/test/transcriptPullRequestsFixtures.ts`.
@@ -24,20 +21,20 @@ cases:
     status: 200
     pullRequests: []
     expectShown: []
-    expectShowAll: null
-    expectAfterShowAll: []
+    expectMore: null
+    expectAfterMore: []
 
-  - name: one-pull-request-shows-it-without-show-all
+  - name: one-pull-request-shows-it-alone
     status: 200
     pullRequests:
       - { owner: acme, name: ingest-api, number: 42, title: Fix flaky ingest test, head_ref: fix/flaky-ingest, state: attached }
     expectShown:
-      - "acme/ingest-api #42 · attached, Fix flaky ingest test"
-    expectShowAll: null
-    expectAfterShowAll:
-      - "acme/ingest-api #42 · attached, Fix flaky ingest test"
+      - "acme/ingest-api#42"
+    expectMore: null
+    expectAfterMore:
+      - "acme/ingest-api#42"
 
-  - name: more-than-the-limit-folds-behind-show-all
+  - name: more-than-the-limit-folds-behind-a-count
     status: 200
     pullRequests:
       - { owner: acme, name: ingest-api, number: 42, title: Fix flaky ingest test, head_ref: fix/flaky-ingest, state: attached }
@@ -46,16 +43,16 @@ cases:
       - { owner: acme, name: ingest-api, number: 51, title: Drop the sleep, head_ref: chore/no-sleep, state: attached }
       - { owner: Acme-Labs, name: Platform-API, number: 60, title: Bump the ingest client, head_ref: deps/ingest, state: attached }
     expectShown:
-      - "acme/ingest-api #42 · attached, Fix flaky ingest test"
-      - "acme/ingest-api #45 · attached, Retry with the injected clock"
-      - "acme/web #31 · detached"
-    expectShowAll: show all 5
-    expectAfterShowAll:
-      - "acme/ingest-api #42 · attached, Fix flaky ingest test"
-      - "acme/ingest-api #45 · attached, Retry with the injected clock"
-      - "acme/web #31 · detached"
-      - "acme/ingest-api #51 · attached, Drop the sleep"
-      - "Acme-Labs/Platform-API #60 · attached, Bump the ingest client"
+      - "acme/ingest-api#42"
+      - "acme/ingest-api#45"
+      - "acme/web#31 · detached"
+    expectMore: "+2"
+    expectAfterMore:
+      - "acme/ingest-api#42"
+      - "acme/ingest-api#45"
+      - "acme/web#31 · detached"
+      - "acme/ingest-api#51"
+      - "Acme-Labs/Platform-API#60"
 
   # A failed read is said out loud, with a retry, instead of looking like a
   # transcript bound to no pull request.
@@ -63,5 +60,5 @@ cases:
     status: 500
     pullRequests: []
     expectShown: []
-    expectShowAll: null
-    expectAfterShowAll: []
+    expectMore: null
+    expectAfterMore: []

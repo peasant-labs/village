@@ -49,11 +49,11 @@ export default function PullRequestsPage() {
         <OnHead title="pull requests" />
         <OnEmpty
           icon={<LogIn aria-hidden="true" />}
-          title="sign in to see your pull requests"
-          body="the pull requests waiting for your transcripts are listed here once you sign in."
+          title="log in to see your pull requests"
+          body="the pull requests waiting for your transcripts are listed here once you log in."
           actions={
             <Link href={loginHref("/pulls")} className="btn btn-primary" data-testid="pulls-sign-in">
-              sign in
+              log in
             </Link>
           }
         />

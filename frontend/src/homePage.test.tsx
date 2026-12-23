@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { parse } from "yaml";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   installHomeRouteREST,
@@ -318,11 +318,6 @@ describe("mounted home route: your transcripts, their totals and your collective
         // the empty library, now that it is an answer.
         const empty = document.querySelector<HTMLElement>('[data-testid="home-empty-state"]');
         expect(empty).not.toBeNull();
-        // How to publish is in the docs: one link out, no commands restated here.
-        const docs = within(empty!).getByRole("link", { name: /how to publish/ });
-        expect(docs).toHaveAttribute("href", "https://peasantlabs.org/docs#publish");
-        expect(docs).toHaveAttribute("target", "_blank");
-        expect(empty!.textContent).not.toMatch(/curl|kickstart/);
         return;
       }
 
@@ -473,10 +468,12 @@ describe("mounted home route: your transcripts, their totals and your collective
       }
 
       expect(screen.queryByTestId("home-recent")).not.toBeInTheDocument();
-      expect(document.querySelectorAll(".on-home-library")).toHaveLength(1);
+      // Nothing published has no library to head: the page is the first steps.
+      const nothingPublished = c.expectHomeSurface === "empty";
+      expect(document.querySelectorAll(".on-home-library")).toHaveLength(nothingPublished ? 0 : 1);
       const empty = document.querySelector('[data-testid="home-empty-state"]');
-      expect(empty !== null).toBe(c.expectHomeSurface === "empty");
-      if (c.expectHomeSurface === "empty") {
+      expect(empty !== null).toBe(nothingPublished);
+      if (nothingPublished) {
         expect(document.querySelector('[data-testid="home-transcripts"]')).toBeNull();
         // Nothing to search, so no search box offering to.
         expect(screen.queryByRole("searchbox")).toBeNull();
@@ -504,14 +501,14 @@ describe("mounted home route: your transcripts, their totals and your collective
         expect(named.length > 0 ? named : [text(td)]).toEqual(cell.text);
       }
       for (const mark of c.expectProviderMarks ?? []) {
-        const agent = cellOf(rowTitled(mark.title), "agent");
-        const icons = [...agent.querySelectorAll<SVGElement>("svg[data-brand]")];
+        const harness = cellOf(rowTitled(mark.title), "harness");
+        const icons = [...harness.querySelectorAll<SVGElement>("svg[data-brand]")];
         expect(icons.map((icon) => icon.dataset.brand)).toEqual(mark.brand === null ? [] : [mark.brand]);
         // The mark leads the name and is decorative beside it: the name is
         // what is read, so the mark is not announced a second time.
-        expect(text(agent)).toBe(mark.name);
+        expect(text(harness)).toBe(mark.name);
         for (const icon of icons) expect(icon).not.toHaveAttribute("role", "img");
-        // And the title names no provider: the agent has its own column.
+        // And the title names no provider: the harness has its own column.
         const titleMarks = [
           ...rowTitled(mark.title).querySelectorAll('[data-testid="home-transcript-row"] svg[data-brand]'),
         ];

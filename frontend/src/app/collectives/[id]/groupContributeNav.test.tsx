@@ -68,7 +68,7 @@ describe("groups contribute navigation", () => {
     expect(await screen.findByTestId("contribute-member-panel")).toBeInTheDocument();
     // The heading keeps the collective's name in its own case, so the name is
     // a separate element inside it: the heading's accessible name is asserted.
-    expect(screen.getByRole("heading", { level: 1, name: "contribute to acme collective" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "publish to acme collective" })).toBeInTheDocument();
     expect(screen.queryByTestId("contribute-non-member-notice")).not.toBeInTheDocument();
   });
 

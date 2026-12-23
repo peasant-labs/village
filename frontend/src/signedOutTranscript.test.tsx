@@ -57,7 +57,7 @@ describe("the app frame on a transcript page, signed out", () => {
       await renderHeaderAt(c.pathname, standIn(c));
       await waitFor(() => {
         if (c.expectChrome === "sections") expect(document.querySelector(".asb-foot .asb-account")).not.toBeNull();
-        else if (c.expectChrome === "public") expect(screen.getByRole("link", { name: "sign in" })).toBeInTheDocument();
+        else if (c.expectChrome === "public") expect(screen.getByRole("link", { name: "log in" })).toBeInTheDocument();
         else expect(screen.getByTestId("leaving-for-sign-in")).toBeInTheDocument();
       });
       await waitFor(() =>
@@ -174,7 +174,7 @@ describe("the transcript page, signed out", () => {
 
       // The transcript is read, in the public bar with its one way in.
       await waitFor(() => expect(document.querySelector(".txn-title")?.textContent).toBe(TITLE));
-      await waitFor(() => expect(screen.getByRole("link", { name: "sign in" })).toBeInTheDocument());
+      await waitFor(() => expect(screen.getByRole("link", { name: "log in" })).toBeInTheDocument());
       expect(screen.getByTestId("public-top-bar")).toBeInTheDocument();
       expect(screen.queryByTestId("leaving-for-sign-in")).toBeNull();
       expect(vi.mocked(leaveForSignIn)).not.toHaveBeenCalled();
@@ -208,7 +208,7 @@ describe("the transcript page, signed out", () => {
         for (const row of screen.getAllByTestId("transcript-pull-request")) {
           expect(row.querySelector("a"), row.textContent ?? "").toBeNull();
         }
-        expect(screen.getByTestId("transcript-pull-request")).toHaveTextContent("acme/widgets #7");
+        expect(screen.getByTestId("transcript-pull-request")).toHaveTextContent("acme/widgets#7");
       }
 
       // Nothing links to a page that needs a session.
@@ -221,7 +221,7 @@ describe("the transcript page, signed out", () => {
       // No owner or member action: no labels, no contributing, and the menu
       // offers downloads only.
       expect(screen.queryByRole("button", { name: "Add label" })).toBeNull();
-      expect(screen.queryByTestId("transcript-access-caption")).toBeNull();
+      expect(screen.queryByTestId("transcript-readers")).toBeNull();
       const actions = screen.getByTestId("transcript-header-actions");
       fireEvent.click(within(actions).getByRole("button", { name: "more" }));
       const items = await screen.findAllByRole("menuitem");

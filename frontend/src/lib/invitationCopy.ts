@@ -11,7 +11,7 @@ import { publicProfile } from "./publicOwner";
 
 /** What the owner is told after any invitation the server took. */
 export function invitedDetail(username: string): string {
-  return `if @${username} has a village account they'll see it. we don't say whether they do.`;
+  return `if @${username} has a peasant online account they'll see it. we don't say whether they do.`;
 }
 
 /**
@@ -27,7 +27,7 @@ export function inviteRefusal(username: string, error: unknown): string {
     return "you've reached the invitation limit. revoke an open invitation or try again tomorrow.";
   }
   if (isApiErrorStatus(error, 400)) return "type a username of 1 to 100 characters with no spaces.";
-  if (isApiErrorStatus(error, 401)) return "your session has ended. sign in again to invite people.";
+  if (isApiErrorStatus(error, 401)) return "your session has ended. log in again to invite people.";
   if (isApiErrorStatus(error, 403)) return "only an owner of this collective can invite people.";
   return `${at} was not invited. try again.`;
 }

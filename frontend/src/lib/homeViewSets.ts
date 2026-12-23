@@ -12,7 +12,7 @@ import { closed } from "@peasant-labs/fairtrade/closed-value";
 const GroupByValues = {
   Project: closed("project", "project"),
   Collective: closed("collective", "collective"),
-  Agent: closed("agent", "agent"),
+  Agent: closed("agent", "harness"),
   None: closed("none", "nothing"),
 } as const;
 
@@ -32,7 +32,7 @@ const ColumnIdValues = {
   Transcript: closed("transcript", "transcript"),
   Project: closed("project", "project"),
   Readers: closed("readers", "who can read"),
-  Agent: closed("agent", "agent"),
+  Agent: closed("agent", "harness"),
   PullRequests: closed("pullRequests", "pull requests"),
   Turns: closed("turns", "turns"),
   When: closed("when", "when"),

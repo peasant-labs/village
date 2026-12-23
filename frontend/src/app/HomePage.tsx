@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { FileText, Search, Terminal } from "lucide-react";
+import { FileText, Search } from "lucide-react";
 import { useTranscripts } from "@/lib/queries/transcripts";
 import { transcriptListFailureNote } from "@/lib/transcriptPageRequest";
 import { useGroupedTranscriptsPaged } from "@/lib/queries/helperGroups";
@@ -16,10 +16,9 @@ import {
 } from "@/components/transcript/ScopedHelperGroups";
 import { useAuth } from "@/providers/AuthProvider";
 import AgentSessionGroup from "@/components/transcript/AgentSessionGroup";
+import HomeFirstRun from "@/components/home/HomeFirstRun";
 import HomeWaiting from "@/components/home/HomeWaiting";
-import DocsLink from "@/components/online/DocsLink";
-import { DOCS_PUBLISH_URL } from "@/lib/appLinks";
-import { OnEmpty, OnHead, OnPage } from "@/components/online/Page";
+import { OnHead, OnPage } from "@/components/online/Page";
 import { CheckRow, ViewMenu } from "@/components/online/ViewMenu";
 import RequestFailureState from "@/components/RequestFailureState";
 import MalformedProjectNotice from "@/components/MalformedProjectNotice";
@@ -174,7 +173,7 @@ export default function HomePage() {
           <p>
             <strong>your account has no handle.</strong> your transcripts are stored under your
             handle, and this account is recorded as having chosen one while carrying none, so they
-            cannot be looked up. nothing has been lost. sign out and back in; if the page still says
+            cannot be looked up. nothing has been lost. log out and back in; if the page still says
             this, the account needs a maintainer.
           </p>
         </div>
@@ -407,7 +406,7 @@ function HomeBody({ username }: { username: string }) {
             ? [counted(collectives.data.length, "collective", "collectives")]
             : []),
           counted(stats.data.pull_request_count, "pull request linked", "pull requests linked"),
-          { label: "tokens recorded", value: formatCount(stats.data.total_tokens) },
+          { label: "tokens indexed", value: formatCount(stats.data.total_tokens) },
         ];
   const libraryEmpty = own != null && total === 0 && agentTotal === 0 && query === "";
   const showStats = statItems.length > 0 && stats.data!.total_transcripts > 0;
@@ -613,28 +612,6 @@ function HomeBody({ username }: { username: string }) {
         <p>sessions with your own prompts appear in the main library.</p>
       </div>
     );
-  } else if (libraryEmpty) {
-    listRegion = (
-      <div className="on-section" data-testid="home-empty-state">
-        <OnEmpty
-          icon={<Terminal />}
-          title="publish the session behind your next change"
-          body="open a session in peasant, review what will leave your machine, then choose the collectives that can read it."
-          actions={<DocsLink href={DOCS_PUBLISH_URL}>how to publish</DocsLink>}
-        />
-        {collectives.data != null && collectives.data.length === 0 && (
-          <div className="on-row" data-testid="home-no-collective">
-            <span className="on-muted">not in a collective yet?</span>
-            <Link href="/collectives" className="btn btn-primary">
-              new collective
-            </Link>
-            <Link href="/discover" className="btn btn-secondary">
-              discover
-            </Link>
-          </div>
-        )}
-      </div>
-    );
   } else if (rows.length === 0) {
     listRegion = (
       <div data-testid="home-no-match" className="on-nomatch">
@@ -702,7 +679,29 @@ function HomeBody({ username }: { username: string }) {
     );
   }
 
-  const showTools = !libraryEmpty && list.data != null && !(failed && own == null && !searching);
+  const waiting = (
+    <HomeWaiting
+      contributions={{
+        data: contributions.data,
+        isError: contributions.isError,
+        isFetching: contributions.isFetching,
+        refetch: contributions.refetch,
+      }}
+    />
+  );
+
+  if (libraryEmpty) {
+    return (
+      <OnPage testId="home-page">
+        <p role="status" aria-live="polite" className="sr-only" data-testid="home-status">
+          {statusText}
+        </p>
+        <HomeFirstRun waiting={waiting} />
+      </OnPage>
+    );
+  }
+
+  const showTools = list.data != null && !(failed && own == null && !searching);
 
   return (
     <OnPage testId="home-page">
@@ -726,14 +725,7 @@ function HomeBody({ username }: { username: string }) {
         </p>
       ) : null}
 
-      <HomeWaiting
-        contributions={{
-          data: contributions.data,
-          isError: contributions.isError,
-          isFetching: contributions.isFetching,
-          refetch: contributions.refetch,
-        }}
-      />
+      {waiting}
 
       <section className="on-home-library" aria-labelledby="home-library-title">
       <h2 id="home-library-title" className="on-h2">library</h2>

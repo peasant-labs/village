@@ -483,7 +483,7 @@ function ProjectSection({
             <MetaItems
               items={[
                 plural(project.matching_count, "transcript"),
-                live > 0 && `${live} already contributed`,
+                live > 0 && `${live} ${ContributeLabel.AlreadyContributed.wire}`,
                 selected > 0 && `${selected} selected`,
               ]}
             />

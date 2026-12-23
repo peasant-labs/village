@@ -203,7 +203,7 @@ async function mountSurface(c: LowercaseChromeCase): Promise<Element> {
       // Signed out, the public bar is drawn only on the privacy notice.
       await renderHeaderAt(signedIn ? "/collectives" : "/privacy");
       if (!signedIn) {
-        await screen.findByRole("link", { name: "sign in" });
+        await screen.findByRole("link", { name: "log in" });
         return screen.getByTestId("public-top-bar");
       }
       await screen.findByRole("link", { name: content.collective });
@@ -372,7 +372,7 @@ async function mountSurface(c: LowercaseChromeCase): Promise<Element> {
       await waitFor(() => expect(document.body.textContent).toContain(content.collective));
       if (!owner) {
         await screen.findAllByText(/data access restricted/i);
-        if (c.state === "signed-out") await screen.findByRole("link", { name: "sign in to join" });
+        if (c.state === "signed-out") await screen.findByRole("link", { name: "log in to join" });
         return document.body;
       }
       await screen.findByTestId("my-contributions-panel");
@@ -485,8 +485,8 @@ async function mountSurface(c: LowercaseChromeCase): Promise<Element> {
       }
       if (c.state === "contributed") {
         fireEvent.click(screen.getByRole("button", { name: new RegExp(content.collective) }));
-        fireEvent.click(screen.getByRole("button", { name: "contribute" }));
-        await screen.findByText(`contributed to ${content.collective}.`);
+        fireEvent.click(screen.getByRole("button", { name: "publish" }));
+        await screen.findByText(`published to ${content.collective}.`);
         expect(shared).toEqual([JSON.stringify({ group_ids: [GROUP_ID] })]);
       }
       return document.body;

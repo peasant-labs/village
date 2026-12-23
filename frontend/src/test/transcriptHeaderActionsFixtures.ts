@@ -39,7 +39,7 @@ export interface HeaderCase {
   name: string;
   viewer: HeaderViewer;
   expectEntries: HeaderEntry[];
-  expectAccessCaption: string | null;
+  expectReadableBy: string[];
   readsCollectives: boolean;
   visibility?: "private" | "shared" | "public";
 }
@@ -53,7 +53,7 @@ export interface ManageAccessCase {
   reopen?: boolean;
   expectRequest: string;
   expectAccess: string[];
-  expectAccessCaption: string;
+  expectReadableBy: string[];
   expectMessage: string | null;
 }
 
@@ -91,7 +91,7 @@ const VIEWERS: readonly HeaderViewer[] = ["owner", "reader", "signed-out", "prev
 
 const requiredCaseNames = [
   "the-owner-sees-every-entry",
-  "a-public-owner-sees-everyone-in-the-audience-caption",
+  "a-public-transcript-is-readable-by-anyone-with-the-link",
   "a-signed-in-reader-can-copy-and-download-only",
   "a-signed-out-reader-can-copy-and-download-only",
   "the-preview-column-shows-no-header-entries",
@@ -133,7 +133,7 @@ export function loadTranscriptHeaderActionsFixtures(): TranscriptHeaderActionsFi
 
   assertNamesMatch(fixtures.cases.map((c) => c.name), requiredCaseNames, "transcript-header-actions cases");
   for (const c of fixtures.cases) {
-    assertExactKeys(c, ["name", "viewer", "expectEntries", "expectAccessCaption", "readsCollectives"].concat("visibility" in c ? ["visibility"] : []), `case ${c.name}`);
+    assertExactKeys(c, ["name", "viewer", "expectEntries", "expectReadableBy", "readsCollectives"].concat("visibility" in c ? ["visibility"] : []), `case ${c.name}`);
     if (!VIEWERS.includes(c.viewer)) throw new Error(`case ${c.name}: unknown viewer ${c.viewer}`);
     for (const e of c.expectEntries) {
       if (!HEADER_ENTRIES.includes(e)) throw new Error(`case ${c.name}: unknown header entry ${e}`);
@@ -142,8 +142,8 @@ export function loadTranscriptHeaderActionsFixtures(): TranscriptHeaderActionsFi
     if (ownerOnly !== (c.viewer === "owner")) {
       throw new Error(`case ${c.name}: only the owner may be offered manage access and edit title`);
     }
-    if ((c.expectAccessCaption != null) !== c.expectEntries.includes("manage access")) {
-      throw new Error(`case ${c.name}: a who-can-read-it caption is stated exactly when manage access shows`);
+    if ((c.expectReadableBy.length > 0) !== c.expectEntries.includes("manage access")) {
+      throw new Error(`case ${c.name}: readers are stated exactly when manage access shows`);
     }
   }
 
@@ -155,7 +155,7 @@ export function loadTranscriptHeaderActionsFixtures(): TranscriptHeaderActionsFi
   for (const c of fixtures.manageAccessCases) {
     assertExactKeys(
       c,
-      ["name", "action", "collective", "answer", "expectRequest", "expectAccess", "expectAccessCaption", "expectMessage"].concat(["visibility", "reopen"].filter((key) => key in c)),
+      ["name", "action", "collective", "answer", "expectRequest", "expectAccess", "expectReadableBy", "expectMessage"].concat(["visibility", "reopen"].filter((key) => key in c)),
       `manage access case ${c.name}`,
     );
     if (!fixtures.content.groups.some((g) => g.name === c.collective)) {

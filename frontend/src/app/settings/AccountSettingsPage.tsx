@@ -88,11 +88,11 @@ export default function AccountSettingsPage() {
         <OnHead title="your settings" />
         <OnEmpty
           icon={<LogIn aria-hidden="true" />}
-          title="sign in to change your settings"
-          body="your profile, organizations and connections are here once you sign in."
+          title="log in to change your settings"
+          body="your profile, organizations and connections are here once you log in."
           actions={
             <Link href={loginHref("/settings")} className="btn btn-primary" data-testid="settings-sign-in">
-              sign in
+              log in
             </Link>
           }
         />
@@ -212,7 +212,7 @@ function Settings({ user }: { user: User }) {
                 <span className="srow-text-col">
                   <span className="srow-help">
                     no github organizations found. make one public on github, then
-                    sign out and sign in again.
+                    log out and log in again.
                   </span>
                 </span>
               </div>
@@ -308,7 +308,7 @@ function GitHubConnection({ user }: { user: User }) {
         </span>
         {logout.isError && (
           <span role="alert" style={{ fontSize: "var(--fs-body)", color: "var(--error)" }}>
-            could not sign out: {errorMessage(logout.error)}. try again.
+            could not log out: {errorMessage(logout.error)}. try again.
           </span>
         )}
       </span>
@@ -318,7 +318,7 @@ function GitHubConnection({ user }: { user: User }) {
         disabled={logout.isPending}
         onClick={() => logout.mutate()}
       >
-        {logout.isPending ? "signing out" : "sign out"}
+        {logout.isPending ? "logging out" : "log out"}
       </button>
     </div>
   );
@@ -404,7 +404,7 @@ function PeasantConnection({ handle }: { handle: string }) {
         )}
       </span>
       <ConfirmInline
-        label="sign out everywhere"
+        label="log out everywhere"
         busy={revoke.isPending}
         onConfirm={async () => {
           setRevokeError(null);

@@ -3,8 +3,8 @@
 # the preview column, through the real contribute-page preview), with only the
 # REST layer faked.
 #
-# The header holds an icon-only copy-link button and a `more` menu; the address
-# itself is not spelled out. `manage access` and `edit title` are the owner's;
+# The header holds one `more` menu, with `copy link` first; the address itself
+# is not spelled out. `manage access` and `edit title` are the owner's;
 # every reader can download the markdown. Each case lists the EXACT set of
 # header entries that must show, drawn from `entries`: an entry a case does not
 # list must be absent.
@@ -15,8 +15,8 @@
 # Every header entry a viewer can meet. Closed set: a case naming anything else
 # fails the loader.
 entries:
-  - copy link
   - more
+  - copy link
   - manage access
   - edit title
   - download markdown
@@ -69,46 +69,46 @@ content:
       member_count: 9
       takes: skipped
 
-# One case per viewer. `expectAccessCaption` is what the owner's open `more`
-# menu says about who can read it (names keep their case). `readsCollectives`
+# One case per viewer. `expectReadableBy` is the header's `readable by` chips
+# (names keep their case), none for anybody but the owner. `readsCollectives`
 # says whether the page asks for the collectives at all: only the owner is
 # shown them, so nobody else's page may ask.
 cases:
   - name: the-owner-sees-every-entry
     viewer: owner
-    expectEntries: [copy link, more, manage access, edit title, download markdown, download json, download jsonl]
-    expectAccessCaption: "who can read it: Acme Platform, Acme Company"
+    expectEntries: [more, copy link, manage access, edit title, download markdown, download json, download jsonl]
+    expectReadableBy: [Acme Platform, Acme Company]
     readsCollectives: true
 
-  - name: a-public-owner-sees-everyone-in-the-audience-caption
+  - name: a-public-transcript-is-readable-by-anyone-with-the-link
     viewer: owner
     visibility: public
-    expectEntries: [copy link, more, manage access, edit title, download markdown, download json, download jsonl]
-    expectAccessCaption: "who can read it: anyone with the link"
+    expectEntries: [more, copy link, manage access, edit title, download markdown, download json, download jsonl]
+    expectReadableBy: [anyone with the link]
     readsCollectives: true
 
   - name: a-signed-in-reader-can-copy-and-download-only
     viewer: reader
-    expectEntries: [copy link, more, download markdown, download json, download jsonl]
-    expectAccessCaption: null
+    expectEntries: [more, copy link, download markdown, download json, download jsonl]
+    expectReadableBy: []
     readsCollectives: false
 
   - name: a-signed-out-reader-can-copy-and-download-only
     viewer: signed-out
-    expectEntries: [copy link, more, download markdown, download json, download jsonl]
-    expectAccessCaption: null
+    expectEntries: [more, copy link, download markdown, download json, download jsonl]
+    expectReadableBy: []
     readsCollectives: false
 
   - name: the-preview-column-shows-no-header-entries
     viewer: preview
     expectEntries: []
-    expectAccessCaption: null
+    expectReadableBy: []
     readsCollectives: false
 
 # The owner's `manage access` popup. Each case opens it from the `more` menu,
 # makes one change, and reads the list again after the request settles.
 # `answer` is the HTTP status the fake server gives the change;
-# `expectAccessCaption` is the `more` menu's caption once the popup closes.
+# `expectReadableBy` is the header's `readable by` chips once the popup closes.
 manageAccessCases:
   - name: removing-a-collective-withdraws-it-and-rereads-the-list
     action: remove
@@ -116,7 +116,7 @@ manageAccessCases:
     answer: 200
     expectRequest: DELETE /transcripts/{transcriptId}/share/22222222-2222-4222-8222-222222222222
     expectAccess: [Acme Platform]
-    expectAccessCaption: "who can read it: Acme Platform"
+    expectReadableBy: [Acme Platform]
     expectMessage: null
 
   - name: a-failed-removal-keeps-the-collective-and-says-so
@@ -125,7 +125,7 @@ manageAccessCases:
     answer: 500
     expectRequest: DELETE /transcripts/{transcriptId}/share/22222222-2222-4222-8222-222222222222
     expectAccess: [Acme Platform, Acme Company]
-    expectAccessCaption: "who can read it: Acme Platform, Acme Company"
+    expectReadableBy: [Acme Platform, Acme Company]
     expectMessage: "could not remove Acme Company. review the list and try again."
 
   - name: adding-an-open-collective-lists-it
@@ -134,7 +134,7 @@ manageAccessCases:
     answer: 200
     expectRequest: POST /transcripts/{transcriptId}/share {"group_ids":["33333333-3333-4333-8333-333333333333"]}
     expectAccess: [Acme Platform, Acme Company, Infra Guild]
-    expectAccessCaption: "who can read it: Acme Platform, Acme Company +1"
+    expectReadableBy: [Acme Platform, Acme Company, "+1"]
     expectMessage: null
 
   - name: adding-a-curated-collective-waits-for-its-approval
@@ -144,7 +144,7 @@ manageAccessCases:
     answer: 200
     expectRequest: POST /transcripts/{transcriptId}/share {"group_ids":["44444444-4444-4444-8444-444444444444"]}
     expectAccess: [Acme Platform, Acme Company, "ML Reading Group · adding, waits for approval"]
-    expectAccessCaption: "who can read it: Acme Platform, Acme Company"
+    expectReadableBy: [Acme Platform, Acme Company]
     expectMessage: null
 
   - name: adding-a-private-transcript-requires-consent
@@ -154,7 +154,7 @@ manageAccessCases:
     answer: 200
     expectRequest: POST /transcripts/{transcriptId}/share {"group_ids":["33333333-3333-4333-8333-333333333333"]}
     expectAccess: [Acme Platform, Acme Company, Infra Guild]
-    expectAccessCaption: "who can read it: Acme Platform, Acme Company +1"
+    expectReadableBy: [Acme Platform, Acme Company, "+1"]
     expectMessage: "submitted to Infra Guild."
 
   - name: a-collective-that-skips-the-submission-says-it-was-not-recorded
@@ -163,7 +163,7 @@ manageAccessCases:
     answer: 200
     expectRequest: POST /transcripts/{transcriptId}/share {"group_ids":["55555555-5555-4555-8555-555555555555"]}
     expectAccess: [Acme Platform, Acme Company]
-    expectAccessCaption: "who can read it: Acme Platform, Acme Company"
+    expectReadableBy: [Acme Platform, Acme Company]
     expectMessage: "Verified Makers did not record a submission."
 
 # `download markdown` for a signed-out reader: the file's name and lines the

@@ -27,7 +27,7 @@ refusalCases:
     username: erin-z
     status: 401
     error: Authentication required
-    expect: your session has ended. sign in again to invite people.
+    expect: your session has ended. log in again to invite people.
   - name: a-non-owner-is-told-who-may-invite
     username: frank-o
     status: 403

@@ -3,8 +3,7 @@
 # The disclosure line is one shared copy, shown wherever a transcript becomes
 # readable by anyone besides its owner: the manage access dialog, the contribute
 # confirmation, and the public choice in the edit dialog. `line` is the exact
-# wording as rendered, ending at the link; `linkLabel` is the link text and
-# `lineEnd` the text after it. `lineMany` is the same line for a contribute
+# wording as rendered, ending at the link; `linkLabel` is the link text. `lineMany` is the same line for a contribute
 # confirmation that covers more than one transcript.
 #
 # Cases are guarded by a required-NAME manifest in the loader, never by a count.
@@ -12,10 +11,9 @@
 # make_public, share_choice, already_public; `check` is one of shown,
 # shown_many, link, no_middle_dot, no_access_claim.
 
-line: "once this transcript is shared, an automated check reads it for signs of editing. the check does not store any content; village only keeps metadata about the check result and timestamp (see the"
-lineMany: "once these transcripts are shared, an automated check reads each one for signs of editing. the check does not store any content; village only keeps metadata about the check result and timestamp (see the"
-linkLabel: privacy notice
-lineEnd: ")."
+line: "peasant online checks it for signs of editing, and keeps only the result and when the check ran."
+lineMany: "peasant online checks them for signs of editing, and keeps only the result and when the check ran."
+linkLabel: privacy
 href: /privacy#privacy-integrity
 
 # Phrases the rendered text must never contain.

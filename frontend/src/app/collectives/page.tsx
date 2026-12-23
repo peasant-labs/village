@@ -46,11 +46,11 @@ export default function CollectivesPage() {
         <OnEmpty
           testId="collectives-signed-out"
           icon={<Users />}
-          title="sign in to see your collectives"
+          title="log in to see your collectives"
           body="a collective is a group that reads the transcripts its members publish to it."
           actions={
             <Link className="btn btn-primary" href={loginHref("/collectives")}>
-              sign in
+              log in
             </Link>
           }
         />

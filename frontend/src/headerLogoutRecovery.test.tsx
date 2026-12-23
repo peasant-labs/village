@@ -24,23 +24,23 @@ for (const row of loadHeaderLogoutRecoveryFixtures().cases) {
       const frames: FrameRequestCallback[] = [];
       if (row.mode === "rapid") vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { frames.push(callback); return frames.length; });
       fireEvent.click(account);
-      fireEvent.click(screen.getByRole("menuitem", { name: "sign out" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "log out" }));
       if (row.mode === "rapid") {
         fireEvent.click(account);
-        const repeated = screen.getByRole("menuitem", { name: "sign out" });
+        const repeated = screen.getByRole("menuitem", { name: "log out" });
         expect(repeated).toHaveAttribute("aria-disabled", "true");
         fireEvent.click(repeated);
         await act(async () => { while (frames.length) frames.shift()!(0); });
       }
       if (row.mode !== "failed") {
-        const pending = await screen.findByRole("dialog", { name: "signing out" });
-        expect(within(pending).getByRole("status")).toHaveTextContent("waiting for the sign-out request");
+        const pending = await screen.findByRole("dialog", { name: "logging out" });
+        expect(within(pending).getByRole("status")).toHaveTextContent("waiting for the log-out request");
         expect(within(pending).getByRole("button", { name: "close dialog" })).toBeDisabled();
         expect(within(pending).queryByRole("button", { name: "try again" })).not.toBeInTheDocument();
         expect(writes).toEqual(["POST /auth/logout"]);
         release();
       }
-      const dialog = await screen.findByRole("dialog", { name: "could not sign out" });
+      const dialog = await screen.findByRole("dialog", { name: "could not log out" });
       expect(within(dialog).getByRole("alert")).toHaveTextContent(row.error);
       expect(account).toBeInTheDocument();
       if (row.mode === "failed") {

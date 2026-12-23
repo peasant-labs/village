@@ -13,7 +13,8 @@ import { GROUP_ID, projectHashOf, transcriptIdOf, transcriptOf } from "@/lib/con
 import { PrivateApproval } from "@/lib/contribute/chunkedSubmit";
 import { ContributePageTestId, ContributionReceiptTestId, ContributeRowTestId } from "@/components/contribute/contributeTestId";
 import { ContributeLabel, contributeLabel, deselectUnlistedLabel } from "@/components/contribute/contributeLabel";
-import { ConfirmContributeLabel } from "@/components/transcript/confirmContributeLabel";
+import { ConfirmContributeLabel, confirmLabel, consentLabel } from "@/components/transcript/confirmContributeLabel";
+import { PublicReadNotice } from "@/components/collective/publicReadNotice";
 import { ConfirmContributeTestId } from "@/components/transcript/confirmContributeTestId";
 import { ChildSessionDisclosureTestId } from "@/components/transcript/childSessionDisclosureTestId";
 import { testdataPath } from "@/test/testdataPath";
@@ -79,7 +80,7 @@ const REQUIRED_CASES = [
   "a-snapshot-over-the-size-limit-asks-to-narrow",
   "a-busy-snapshot-asks-to-retry",
   "a-private-selection-opens-the-consent-dialog",
-  "a-mixed-selection-names-what-keeps-its-visibility",
+  "a-mixed-selection-marks-what-is-private-now",
   "a-helper-in-another-project-is-submitted-under-its-own-project",
   "a-single-helper-can-be-contributed-alone",
   "a-selection-outside-the-search-stays-and-is-named",
@@ -484,14 +485,12 @@ describe("the paged contribute route", () => {
     // The dialog opens BEFORE anything is sent.
     expect(await screen.findByText(new RegExp(c.expect.dialog as string))).toBeInTheDocument();
     expect(shareBodies(requests)).toHaveLength(0);
-    // An all-private selection has nothing whose visibility stays put.
-    expect(screen.queryByTestId(ConfirmContributeTestId.Unchanged.wire)).toBeNull();
 
     act(() => {
-      fireEvent.click(screen.getByRole("checkbox", { name: ConfirmContributeLabel.Consent.wire }));
+      fireEvent.click(screen.getByRole("checkbox", { name: consentLabel(1) }));
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: ConfirmContributeLabel.Confirm.wire }));
+      fireEvent.click(screen.getByRole("button", { name: confirmLabel(1) }));
     });
     await waitFor(() => expect(shareBodies(requests)).toHaveLength(1));
     expectRequest(shareBodies(requests)[0], expected);
@@ -513,8 +512,7 @@ describe("the paged contribute route", () => {
     act(() => {
       fireEvent.click(screen.getByRole("button", { name: contributeLabel(1) }));
     });
-    expect(textOf(await screen.findByTestId(ConfirmContributeTestId.PublicRead.wire))).toBe(c.expect.notice);
-    expect(screen.getByText(c.expect.axis as string)).toBeInTheDocument();
+    expect(textOf(await screen.findByTestId(ConfirmContributeTestId.Readers.wire))).toBe(c.expect.notice);
     expect(shareBodies(requests)).toHaveLength(0);
   });
 
@@ -532,11 +530,11 @@ describe("the paged contribute route", () => {
       fireEvent.click(screen.getByRole("button", { name: contributeLabel(1) }));
     });
     expect(await screen.findByText(new RegExp(c.expect.dialog as string))).toBeInTheDocument();
-    expect(screen.queryByTestId(ConfirmContributeTestId.PublicRead.wire)).toBeNull();
+    expect(textOf(screen.getByTestId(ConfirmContributeTestId.Readers.wire))).not.toBe(PublicReadNotice.Line.wire);
   });
 
-  it("a-mixed-selection-names-what-keeps-its-visibility", async () => {
-    const c = caseNamed("a-mixed-selection-names-what-keeps-its-visibility");
+  it("a-mixed-selection-marks-what-is-private-now", async () => {
+    const c = caseNamed("a-mixed-selection-marks-what-is-private-now");
     const requests = installLibrary(c);
     await renderRoute();
     const ticks = c.expect.ticks as string[];
@@ -553,7 +551,11 @@ describe("the paged contribute route", () => {
     });
 
     expect(await screen.findByText(new RegExp(c.expect.dialog as string))).toBeInTheDocument();
-    expect(textOf(screen.getByTestId(ConfirmContributeTestId.Unchanged.wire))).toBe(c.expect.unchanged);
+    expect(textOf(screen.getByTestId(ConfirmContributeTestId.Readers.wire))).toBe(c.expect.readers);
+    const listed = screen.getAllByTestId(ConfirmContributeTestId.Transcript.wire).map((row) =>
+      [...row.children].map((part) => part.textContent?.trim()).join(", "),
+    );
+    expect(listed).toEqual(c.expect.listed);
     expect(shareBodies(requests)).toHaveLength(0);
   });
 
@@ -775,10 +777,10 @@ describe("the paged contribute route", () => {
 
     if (answer === PrivateApproval.Approve.wire) {
       act(() => {
-        fireEvent.click(screen.getByRole("checkbox", { name: ConfirmContributeLabel.Consent.wire }));
+        fireEvent.click(screen.getByRole("checkbox", { name: consentLabel(1) }));
       });
       await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: ConfirmContributeLabel.Confirm.wire }));
+        fireEvent.click(screen.getByRole("button", { name: confirmLabel(1) }));
       });
     } else {
       await act(async () => {

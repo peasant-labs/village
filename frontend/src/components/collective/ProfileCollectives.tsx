@@ -159,7 +159,7 @@ function ProfileCollectivesBody({ isOwnProfile, initialCollectiveId }: { isOwnPr
             section and is out of scope here. */}
         <span className="inline-flex items-center gap-2 text-sm font-medium text-ink">
           <Boxes size={14} className="text-ink-3" />
-          collectives you contribute to
+          collectives you publish to
         </span>
       </div>
 
@@ -178,7 +178,7 @@ function ProfileCollectivesBody({ isOwnProfile, initialCollectiveId }: { isOwnPr
               <TeachingEmptyState
                 icon={Boxes}
                 title="you have not offered a transcript to a collective yet"
-                body="open a transcript of yours and contribute it to a collective. what you offer, and how each collective answered, is recorded here."
+                body="open a transcript of yours and publish it to a collective. what you offer, and how each collective answered, shows here."
                 privacy={null}
                 style={{ border: "none", background: "transparent" }}
               />

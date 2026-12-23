@@ -11,6 +11,7 @@ import { writeFileSync } from 'node:fs'
 import { test, expect } from './lib/fixtures.mjs'
 import { setScenario } from './lib/scenario.mjs'
 import { scanAxe, seriousViolations, expectTheme, expectComputedTokens } from './lib/assertions.mjs'
+import { HomeFirstRunLabel, HomeFirstRunTestId } from '../../src/components/home/homeFirstRunNames.ts'
 import { HOME_ROWS } from './lib/home-fixtures.mjs'
 
 async function evidence(page, testInfo, name, locator) {
@@ -57,7 +58,7 @@ test.describe('home', () => {
     await expect(stats).toContainText('38 transcripts')
     await expect(stats).toContainText('3 collectives')
     await expect(stats).toContainText('9 pull requests linked')
-    await expect(stats).toContainText('19.1M tokens recorded')
+    await expect(stats).toContainText('19.1M tokens indexed')
 
     await expect(page.getByTestId('home-recent')).toHaveCount(0)
     await expect(page.locator('.on-home-library')).toHaveCount(1)
@@ -76,14 +77,14 @@ test.describe('home', () => {
       )
     }
 
-    // The agent column leads with the provider's mark beside its name. The
+    // The harness column leads with the provider's mark beside its name. The
     // header order is the reader's own: transcript, project, who can read,
-    // agent, when.
+    // harness, when.
     const headers = await page.locator('[data-testid="home-transcripts"] thead th').allInnerTexts()
     const firstRow = page.locator('[data-row-kind="row"]').first()
-    const agent = cellOf(firstRow, headers, 'agent')
-    await expect(agent.locator('svg[data-brand]')).toHaveAttribute('data-brand', 'claude')
-    await expect(agent).toHaveText('claude-code')
+    const harness = cellOf(firstRow, headers, 'harness')
+    await expect(harness.locator('svg[data-brand]')).toHaveAttribute('data-brand', 'claude')
+    await expect(harness).toHaveText('claude-code')
 
     // The pull requests column is one the person turns on: two numbers, then
     // the true count of the rest.
@@ -159,19 +160,19 @@ test.describe('home', () => {
     await setScenario(request, 'empty')
     try {
       await page.goto('/')
-      const empty = page.getByTestId('home-empty-state')
+      const empty = page.getByTestId(HomeFirstRunTestId.Root.wire)
       await expect(empty).toBeVisible()
       await expectTheme(page, theme)
-      await expect(empty.getByRole('heading', { name: 'publish the session behind your next change', exact: true })).toBeVisible()
-      await expect(empty).toContainText('open a session in peasant, review what will leave your machine, then choose the collectives that can read it.')
-      // How to publish lives in the docs; the app links there instead of
-      // restating the command.
-      const publish = empty.getByRole('link', { name: /how to publish/ })
-      await expect(publish).toHaveAttribute('href', 'https://peasantlabs.org/docs#publish')
-      // It leaves the app: a new tab on the docs, with no window handle back.
-      await expect(publish).toHaveAttribute('target', '_blank')
-      await expect(publish).toHaveAttribute('rel', /noopener/)
-      await expect(empty).not.toContainText('curl -fsSL')
+      await expect(empty.getByRole('heading', { name: HomeFirstRunLabel.Title.wire, exact: true })).toBeVisible()
+      await expect(empty).toContainText('only you can read it until you add a collective.')
+      await expect(empty).toContainText('/peasant')
+      // Installing lives in the docs; the app links there in a new tab, with no
+      // window handle back.
+      const install = empty.getByRole('link', { name: HomeFirstRunLabel.Install.wire })
+      await expect(install).toHaveAttribute('href', 'https://peasantlabs.org/docs#install')
+      await expect(install).toHaveAttribute('target', '_blank')
+      await expect(install).toHaveAttribute('rel', /noopener/)
+      await expect(empty.getByRole('link', { name: HomeFirstRunLabel.Collectives.wire, exact: true })).toHaveAttribute('href', '/discover')
       await expect(page.getByTestId('home-transcript-row')).toHaveCount(0)
       await expect(page.getByRole('searchbox')).toHaveCount(0)
 

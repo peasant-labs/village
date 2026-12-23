@@ -301,7 +301,7 @@ export default function PullRequestPage({
                   className="btn btn-primary"
                   data-testid="pull-request-sign-in"
                 >
-                  sign in
+                  log in
                 </Link>
               )}
               <Link

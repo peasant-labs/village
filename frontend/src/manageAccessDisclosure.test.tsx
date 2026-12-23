@@ -24,15 +24,15 @@ const flat = (el: Element) => (el.textContent ?? "").replace(/\s+/g, " ").trim()
 
 async function mountSurface(c: DisclosureCase): Promise<HTMLElement> {
   if (c.surface === DisclosureSurface.ContributeConfirm || c.surface === DisclosureSurface.ContributeConfirmMany) {
-    const transcripts = [{ id: "t1", title: "a session" }];
-    if (c.surface === DisclosureSurface.ContributeConfirmMany) transcripts.push({ id: "t2", title: "another session" });
+    const transcripts = [{ id: "t1", title: "a session", privateNow: true }];
+    if (c.surface === DisclosureSurface.ContributeConfirmMany) transcripts.push({ id: "t2", title: "another session", privateNow: false });
     render(
       <ConfirmContributeDialog
         open
         onClose={() => {}}
         onConfirm={() => {}}
         transcripts={transcripts}
-        collectives={[{ id: "g1", name: "lab" }]}
+        collective={{ name: "lab", dataAccess: VillageCollectiveDataAccess.MembersOnly }}
       />,
     );
     return screen.findByRole("dialog");
@@ -98,10 +98,10 @@ for (const c of fixtures.cases) {
     const text = flat(dialog);
     switch (c.check) {
       case DisclosureCheck.Shown:
-        expect(text).toContain(`${fixtures.line} ${fixtures.linkLabel}${fixtures.lineEnd}`);
+        expect(text).toContain(`${fixtures.line} ${fixtures.linkLabel}`);
         break;
       case DisclosureCheck.ShownMany:
-        expect(text).toContain(`${fixtures.lineMany} ${fixtures.linkLabel}${fixtures.lineEnd}`);
+        expect(text).toContain(`${fixtures.lineMany} ${fixtures.linkLabel}`);
         expect(text).not.toContain(fixtures.line);
         break;
       case DisclosureCheck.Link: {

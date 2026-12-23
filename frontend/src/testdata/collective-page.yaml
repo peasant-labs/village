@@ -71,7 +71,7 @@ cases:
       yourRole: you are the owner
       actions: [more, settings, invite people]
       overflow:
-        - { label: contribute transcripts, route: "/collectives/{id}/contribute" }
+        - { label: publish transcripts, route: "/collectives/{id}/contribute" }
         - { label: review transcripts, route: "/collectives/{id}/review" }
       tabs: [transcripts, waiting for approval, members, repositories, stats]
       transcriptRows: 2
@@ -97,7 +97,7 @@ cases:
       yourRole: you are the owner
       actions: [more, settings, invite people]
       overflow:
-        - { label: contribute transcripts, route: "/collectives/{id}/contribute" }
+        - { label: publish transcripts, route: "/collectives/{id}/contribute" }
       tabs: [transcripts, members, repositories, stats]
       transcriptRows: 2
       orgLine: "acme: 3 of 5 repos linked"
@@ -121,7 +121,7 @@ cases:
       yourRole: you are the owner
       actions: [more, connect github, settings, invite people]
       overflow:
-        - { label: contribute transcripts, route: "/collectives/{id}/contribute" }
+        - { label: publish transcripts, route: "/collectives/{id}/contribute" }
       tabs: [transcripts, members, repositories, stats]
       transcriptRows: 2
       orgLine: nothing linked
@@ -145,7 +145,7 @@ cases:
       yourRole: you are a member
       actions: [more, leave]
       overflow:
-        - { label: contribute transcripts, route: "/collectives/{id}/contribute" }
+        - { label: publish transcripts, route: "/collectives/{id}/contribute" }
       tabs: [transcripts, members, repositories, stats]
       transcriptRows: 2
       orgLine: acme
@@ -169,7 +169,7 @@ cases:
       yourRole: you publish here but cannot read
       actions: [more, leave]
       overflow:
-        - { label: contribute transcripts, route: "/collectives/{id}/contribute" }
+        - { label: publish transcripts, route: "/collectives/{id}/contribute" }
       tabs: [transcripts, members, repositories, stats]
       transcriptRows: 0
       orgLine: acme
@@ -236,7 +236,7 @@ cases:
       whoCanPublish: public can join and publish
       whoCanRead: public can read
       yourRole: you are not a member
-      actions: [sign in to join]
+      actions: [log in to join]
       overflow: []
       tabs: [transcripts, members, repositories, stats]
       transcriptRows: 2
@@ -260,7 +260,7 @@ cases:
       yourRole: you are a member
       actions: [more, leave]
       overflow:
-        - { label: contribute transcripts, route: "/collectives/{id}/contribute" }
+        - { label: publish transcripts, route: "/collectives/{id}/contribute" }
       tabs: [transcripts, members, repositories, stats]
       transcriptRows: 2
       orgLine: nothing linked

@@ -1,0 +1,80 @@
+# The search the sidebar and ⌘K open, for `src/searchPalette.test.tsx`: the
+# signed-in app with this world behind it.
+viewer: alice-dev
+
+# What GET /transcripts answers for the viewer's own list, newest first.
+own:
+  - { id: t-flaky, title: Fix flaky ingest test, projectHash: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, projectDisplayName: ingest-api, publishedAt: "2026-08-04T10:00:00Z" }
+  - { id: t-clock, title: Retry with the injected clock, projectHash: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, projectDisplayName: ingest-api, publishedAt: "2026-08-03T10:00:00Z" }
+  - { id: t-blank, title: "", projectHash: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, projectDisplayName: ingest-api, publishedAt: "2026-08-02T10:00:00Z" }
+  - { id: t-fourth, title: Older than the recent ones, projectHash: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, projectDisplayName: ingest-api, publishedAt: "2026-08-01T10:00:00Z" }
+
+# Transcripts by other people that the server lets the viewer find.
+others:
+  - { id: t-bench, title: Rerun the ingest benchmarks, owner: bob-dev, projectHash: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, projectDisplayName: bench, publishedAt: "2026-07-01T10:00:00Z", sharedWith: [Open Evals 2026] }
+
+collectives:
+  - { id: c0000000-0000-4000-8000-000000000001, name: Acme Ingest, members: 6 }
+  - { id: c0000000-0000-4000-8000-000000000002, name: Solo Circle, members: 1 }
+
+waiting:
+  - { repo: acme/ingest-api, number: 45 }
+  - { repo: acme/website, number: 7 }
+
+# What the palette lists for what is typed: each group's name and its rows, as
+# `label` or `label | meta`. `marked` is every run of text drawn as a match.
+# Dates are relative, so a row's meta is given without its age.
+cases:
+  - name: nothing-typed-lists-recent-pages-and-actions
+    typed: ""
+    groups:
+      recent:
+        - Fix flaky ingest test | ingest-api
+        - Retry with the injected clock | ingest-api
+        - untitled transcript | ingest-api
+      go to: [home, discover, pull requests, collectives, settings]
+      actions: [new collective, switch theme]
+    marked: []
+  - name: a-word-finds-transcripts-collectives-and-waiting-pull-requests
+    typed: ingest
+    groups:
+      transcripts:
+        - Fix flaky ingest test | ingest-api
+        - Rerun the ingest benchmarks | Open Evals 2026
+        - search all transcripts for “ingest” | discover
+      collectives:
+        - Acme Ingest | 6 members
+      pull requests:
+        - acme/ingest-api#45 | waiting
+    marked: [ingest, ingest, Ingest, ingest]
+  - name: a-page-is-found-by-its-name
+    typed: SETT
+    groups:
+      go to: [settings]
+    marked: [sett]
+  - name: one-member-is-not-members
+    typed: solo
+    groups:
+      collectives:
+        - Solo Circle | 1 member
+    marked: [Solo]
+  - name: a-search-that-matches-nothing-says-so
+    typed: zebra
+    groups: {}
+    marked: []
+    empty: nothing matches “zebra”
+
+# One read refused: what is said about it, and that nothing is claimed to be
+# missing because of it.
+refusals:
+  - { name: collectives-that-cannot-be-searched-are-named, path: /collectives/search, says: collectives could not be searched. }
+  - { name: pull-requests-that-cannot-be-searched-are-named, path: /users/me/prompt-requests, says: pull requests could not be searched. }
+
+# Where choosing a row leads, by its label.
+opens:
+  - { typed: "", row: Fix flaky ingest test, to: "/transcripts/t-flaky?in=home" }
+  - { typed: "", row: pull requests, to: /pulls }
+  - { typed: ingest, row: Rerun the ingest benchmarks, to: /transcripts/t-bench }
+  - { typed: ingest, row: Acme Ingest, to: /collectives/c0000000-0000-4000-8000-000000000001 }
+  - { typed: ingest, row: "acme/ingest-api#45", to: /pulls/acme/ingest-api/45 }
+  - { typed: ingest, row: search all transcripts for “ingest”, to: "/discover?view=transcripts" }

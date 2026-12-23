@@ -178,13 +178,14 @@ function menuLabels(menu: HTMLElement): string[] {
     .map((item) => item.textContent?.trim() ?? "");
 }
 
-/** Every header entry on screen, read the way a person meets them: the copy
- *  button, the `more` trigger, and the rows the menu opens. */
+/** Every header entry on screen, in the order a person meets them: the `more`
+ *  trigger, and the rows the menu opens. */
 async function readHeaderEntries(): Promise<string[]> {
   const entries: string[] = [];
   const actions = document.querySelector<HTMLElement>('[data-testid="transcript-header-actions"]');
   if (!actions) return entries;
-  if (within(actions).queryByRole("button", { name: "copy link" })) entries.push("copy link");
+  // One control: anything else beside the menu is an entry nobody listed.
+  expect(within(actions).getAllByRole("button")).toHaveLength(1);
   if (within(actions).queryByRole("button", { name: "more" })) {
     entries.push("more");
     const menu = await openMore();
@@ -194,6 +195,12 @@ async function readHeaderEntries(): Promise<string[]> {
     closeMore();
   }
   return entries;
+}
+
+/** The header's `readable by` chips, as text. */
+function readableBy(): string[] {
+  const readers = screen.queryByTestId("transcript-readers");
+  return readers ? within(readers).getAllByRole("listitem").map((chip) => chip.textContent ?? "") : [];
 }
 
 function accessRows(): string[] {
@@ -234,29 +241,21 @@ describe("mounted transcript route: header actions per viewer", () => {
         expect(home !== null).toBe(c.viewer !== "signed-out");
       }
       const entries = await readHeaderEntries();
-      expect([...entries].sort()).toEqual([...c.expectEntries].sort());
+      expect(entries).toEqual(c.expectEntries);
 
       // The composite's own share/more tail and its outcome chip stay off.
       const actionRow = document.querySelector<HTMLElement>(".txn-actions");
       expect(actionRow?.querySelector(".menu-trigger:not([aria-label='more'])") ?? null).toBeNull();
       expect(document.querySelector(".txn-meta")?.textContent ?? "").not.toMatch(/resolved/);
 
-      if (c.expectAccessCaption != null) {
-        await openMore();
-        await waitFor(() =>
-          expect(screen.getByTestId("transcript-access-caption")).toHaveTextContent(c.expectAccessCaption!),
-        );
-        closeMore();
-      } else {
-        expect(screen.queryByTestId("transcript-access-caption")).toBeNull();
-      }
+      await waitFor(() => expect(readableBy()).toEqual(c.expectReadableBy));
 
       // The address is copied, never spelled out in the header.
       expect(document.querySelector('[data-testid="transcript-header-actions"] a')).toBeNull();
 
       if (c.expectEntries.includes("copy link")) {
         const url = `${window.location.origin}/transcripts/${content.transcriptId}`;
-        fireEvent.click(screen.getByRole("button", { name: "copy link" }));
+        fireEvent.click(within(await openMore()).getByRole("menuitem", { name: "copy link" }));
         await waitFor(() => expect(writeText).toHaveBeenCalledWith(url));
       }
 
@@ -290,10 +289,10 @@ describe("mounted transcript route: the owner's manage access popup", () => {
         );
         fireEvent.click(within(dialog).getByRole("button", { name: `add ${c.collective}` }));
         if (c.visibility === "private") {
-          const confirm = await screen.findByRole("dialog", { name: "contribute 1 private transcript?" });
+          const confirm = await screen.findByRole("dialog", { name: /^publish 1 transcript to / });
           expect(log).toHaveLength(0);
           fireEvent.click(within(confirm).getByRole("checkbox"));
-          fireEvent.click(within(confirm).getByRole("button", { name: "contribute" }));
+          fireEvent.click(within(confirm).getByRole("button", { name: "publish" }));
           await screen.findByRole("dialog", { name: "manage access" });
         }
       }
@@ -314,11 +313,7 @@ describe("mounted transcript route: the owner's manage access popup", () => {
 
       fireEvent.click(within(screen.getByRole("dialog", { name: "manage access" })).getByRole("button", { name: "done" }));
       await waitFor(() => expect(screen.queryByRole("dialog", { name: "manage access" })).toBeNull());
-      await openMore();
-      await waitFor(() =>
-        expect(screen.getByTestId("transcript-access-caption")).toHaveTextContent(c.expectAccessCaption),
-      );
-      closeMore();
+      await waitFor(() => expect(readableBy()).toEqual(c.expectReadableBy));
       if (c.reopen) {
         const menu = await openMore();
         fireEvent.click(within(menu).getByRole("menuitem", { name: "manage access" }));
@@ -425,9 +420,9 @@ it(fx.consentCancel.name, async () => {
   fireEvent.click(within(await openMore()).getByRole("menuitem", { name: "manage access" }));
   const dialog = await screen.findByRole("dialog", { name: "manage access" });
   fireEvent.click(await within(dialog).findByRole("button", { name: `add ${fx.consentCancel.collective}` }));
-  const confirm = await screen.findByRole("dialog", { name: "contribute 1 private transcript?" });
+  const confirm = await screen.findByRole("dialog", { name: /^publish 1 transcript to / });
   await waitFor(() => expect(confirm.contains(document.activeElement)).toBe(true));
-  expect(within(confirm).getByRole("button", { name: "contribute" })).toBeDisabled();
+  expect(within(confirm).getByRole("button", { name: "publish" })).toBeDisabled();
   fireEvent.click(within(confirm).getByRole("button", { name: "cancel" }));
   const restored = await screen.findByRole("dialog", { name: "manage access" });
   await waitFor(() => expect(restored.contains(document.activeElement)).toBe(true));

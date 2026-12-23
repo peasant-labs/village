@@ -273,7 +273,7 @@ export function buildContributeTree(rows: ContributableTranscript[]): ProjectNod
     rows,
     (row) => ({
       meta: contributableMeta(row),
-      mark: row.already_shared ? "already contributed" : null,
+      mark: row.already_shared ? "already here" : null,
       locked: row.already_shared,
     }),
   );

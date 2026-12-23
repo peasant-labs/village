@@ -115,12 +115,11 @@ rules:
     frontend/src/components/transcript/ScopedHelperGroups.test.tsx: 4
     frontend/src/components/transcript/ScopedHelperGroups.tsx: 3
     frontend/src/components/transcript/TranscriptEditDialog.tsx: 5
-    frontend/src/components/transcript/TranscriptHeaderActions.tsx: 1
     frontend/src/components/transcript/TranscriptList.tsx: 7
     frontend/src/finalContractCompatibility.test.tsx: 3
     frontend/src/headerLogoutRecovery.test.tsx: 5
     frontend/src/hiddenSurfaces.test.tsx: 2
-    frontend/src/homePage.test.tsx: 14
+    frontend/src/homePage.test.tsx: 13
     frontend/src/homeView.test.tsx: 1
     frontend/src/hooks/useTheme.ts: 2
     frontend/src/lib/adapters/collective.ts: 17
@@ -210,10 +209,10 @@ rules:
     frontend/scripts/journey/collectives-built.journey.mjs: 16
     frontend/scripts/journey/discover.journey.mjs: 25
     frontend/scripts/journey/explore.journey.mjs: 12
-    frontend/scripts/journey/home.journey.mjs: 14
+    frontend/scripts/journey/home.journey.mjs: 12
     frontend/scripts/journey/pull-request.journey.mjs: 8
     frontend/scripts/journey/sign-in.journey.mjs: 21
-    frontend/scripts/journey/transcript.journey.mjs: 39
+    frontend/scripts/journey/transcript.journey.mjs: 38
     frontend/src/accountAutoLink.test.tsx: 2
     frontend/src/accountEmail.test.tsx: 1
     frontend/src/accountProfileRecovery.test.tsx: 24
@@ -222,7 +221,7 @@ rules:
     frontend/src/app/collectives/[id]/groupContributeNav.test.tsx: 2
     frontend/src/app/collectives/[id]/review/page.test.tsx: 8
     frontend/src/app/collectives/collectivesList.test.tsx: 7
-    frontend/src/app/discover/discover.test.tsx: 18
+    frontend/src/app/discover/discover.test.tsx: 15
     frontend/src/app/discover/unifiedDiscover.test.tsx: 6
     frontend/src/app/sessionPageOrchestration.test.tsx: 4
     frontend/src/collectiveInviteSearch.test.tsx: 5
@@ -238,7 +237,7 @@ rules:
     frontend/src/emailUnsubscribe.test.tsx: 2
     frontend/src/headerLogoutRecovery.test.tsx: 8
     frontend/src/hiddenSurfaces.test.tsx: 2
-    frontend/src/homePage.test.tsx: 8
+    frontend/src/homePage.test.tsx: 7
     frontend/src/homeView.test.tsx: 4
     frontend/src/homeWaitingActions.test.tsx: 1
     frontend/src/lowercaseChrome.test.tsx: 26
@@ -258,15 +257,14 @@ rules:
     frontend/src/pullRequestPage.test.tsx: 5
     frontend/src/pullsIndex.test.tsx: 1
     frontend/src/repoPicker.test.tsx: 9
-    frontend/src/sidebar.test.tsx: 17
+    frontend/src/sidebar.test.tsx: 16
     frontend/src/signInPage.test.tsx: 2
     frontend/src/signedOutTranscript.test.tsx: 7
     frontend/src/test/mountedCollectivePages.tsx: 2
     frontend/src/test/mountedCollectivesSurfaces.tsx: 3
     frontend/src/transcriptContextRoute.test.tsx: 5
-    frontend/src/transcriptCopyFeedback.test.tsx: 1
-    frontend/src/transcriptHeaderActions.test.tsx: 32
-    frontend/src/transcriptPullRequests.test.tsx: 4
+    frontend/src/transcriptHeaderActions.test.tsx: 31
+    frontend/src/transcriptPullRequests.test.tsx: 2
   data-path-literal:
     frontend/scripts/journey/collectives-built.journey.mjs: 1
     frontend/scripts/journey/evidence-paths.test.mjs: 1
@@ -783,7 +781,7 @@ rules:
     frontend/src/transcriptContextRoute.test.tsx: 1
     frontend/src/transcriptPullRequests.test.tsx: 1
   jsx-literal-testid:
-    frontend/src/app/HomePage.tsx: 11
+    frontend/src/app/HomePage.tsx: 10
     frontend/src/app/auth/start/SignInStart.tsx: 1
     frontend/src/app/collectives/[id]/page.tsx: 3
     frontend/src/app/collectives/[id]/review/page.tsx: 5
@@ -819,7 +817,6 @@ rules:
     frontend/src/components/transcript/ScopedGroupedContinuation.tsx: 1
     frontend/src/components/transcript/ScopedGroupedHelperSection.tsx: 1
     frontend/src/components/transcript/ScopedHelperGroups.tsx: 6
-    frontend/src/components/transcript/TranscriptHeaderActions.tsx: 1
     frontend/src/components/transcript/TranscriptList.tsx: 1
     frontend/src/components/transcript/TranscriptPullRequests.tsx: 2
     frontend/src/privacyLinks.test.tsx: 1
@@ -828,7 +825,7 @@ rules:
     frontend/scripts/journey/collective-settings.journey.mjs: 3
     frontend/scripts/journey/collective.journey.mjs: 16
     frontend/scripts/journey/discover.journey.mjs: 1
-    frontend/scripts/journey/home.journey.mjs: 21
+    frontend/scripts/journey/home.journey.mjs: 20
     frontend/scripts/journey/project.journey.mjs: 4
     frontend/scripts/journey/pull-request.journey.mjs: 21
     frontend/scripts/journey/sign-in.journey.mjs: 9
@@ -872,7 +869,7 @@ rules:
     frontend/src/sidebar.test.tsx: 3
     frontend/src/signInPage.test.tsx: 1
     frontend/src/signedOutTranscript.test.tsx: 11
-    frontend/src/transcriptHeaderActions.test.tsx: 4
+    frontend/src/transcriptHeaderActions.test.tsx: 2
     frontend/src/transcriptPullRequests.test.tsx: 6
   testid-selector-string:
     frontend/scripts/journey/account-settings.journey.mjs: 1

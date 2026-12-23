@@ -1,10 +1,9 @@
 "use client";
 
-import { Suspense, useRef, useState } from "react";
+import { Suspense, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Tabs } from "@peasant-labs/fairtrade/ui";
 import { OnHead, OnPage } from "@/components/online/Page";
-import { useExploreSearchFocus } from "@/lib/exploreSearch";
 import ExplorePage from "@/app/explore/ExplorePage";
 import CollectivesDiscovery from "./CollectivesDiscovery";
 
@@ -19,8 +18,6 @@ function DiscoverViews() {
   const requested: DiscoverView = params.get("view") === "transcripts" ? "transcripts" : "collectives";
   const [selection, setSelection] = useState({ requested, view: requested });
   const [visited, setVisited] = useState<ReadonlySet<DiscoverView>>(() => new Set([requested]));
-  const root = useRef<HTMLDivElement>(null);
-  useExploreSearchFocus(root);
 
   // Adjust before children render when browser navigation changes the URL.
   // The local selection keeps tab clicks immediate while the router commits.
@@ -43,7 +40,7 @@ function DiscoverViews() {
   return (
     <OnPage testId="discover-page">
       <OnHead title="discover" />
-      <div ref={root} className="on-discover-views">
+      <div className="on-discover-views">
         <Tabs
           aria-label="discover"
           value={selection.view}

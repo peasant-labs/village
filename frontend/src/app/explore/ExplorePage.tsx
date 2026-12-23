@@ -21,7 +21,7 @@ import ScopedGroupedHelperSection from "@/components/transcript/ScopedGroupedHel
 import { groupChildSessions, visibleTranscriptTotal } from "@/lib/childSessions";
 import RequestFailureState from "@/components/RequestFailureState";
 import RetryButton from "@/components/RetryButton";
-import { useExploreSearchFocus } from "@/lib/exploreSearch";
+import { useSearchRequest } from "@/lib/exploreSearch";
 import { OnHead, OnPage } from "@/components/online/Page";
 
 /** The page's title: fairtrade's explore surface heads the loaded page with
@@ -39,9 +39,10 @@ const DEFAULT_FILTERS: ExploreFilters = {
 export default function ExplorePage({ embedded = false }: { embedded?: boolean }) {
   const router = useRouter();
   const [filters, setFilters] = useState<ExploreFilters>(DEFAULT_FILTERS);
-  // The app's search lands here: its box takes the cursor when asked.
+  // The search palette's "search all transcripts" lands on Discover, which
+  // embeds this page; at its own address the words pass it by.
   const resultsRef = useRef<HTMLDivElement>(null);
-  useExploreSearchFocus(resultsRef);
+  useSearchRequest(resultsRef, embedded);
 
   const params = useMemo(() => buildTranscriptListParams(filters), [filters]);
 

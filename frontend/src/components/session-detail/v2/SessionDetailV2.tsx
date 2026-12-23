@@ -25,7 +25,7 @@ import { WholeDocumentGraph } from './WholeDocumentGraph';
 import { useWholeDocumentGraph, type WholeDocumentReadEpoch } from './useWholeDocumentGraph';
 import { TranscriptViewMode } from './transcriptViewMode';
 import type { SessionDetailPayload } from '@/types/messages';
-import type { SessionRelationshipNavigation, UnverifiedPullRequestSource, VillageTranscriptIntegrity } from '@peasant-labs/schema';
+import { VillageTranscriptVisibility, type SessionRelationshipNavigation, type UnverifiedPullRequestSource, type VillageTranscriptIntegrity } from '@peasant-labs/schema';
 import {
   readTranscriptReadState,
   writeTranscriptReadState,
@@ -48,6 +48,7 @@ import TurnLabelPopover from '@/components/transcript/TurnLabelPopover';
 import ContributePicker from '@/components/transcript/ContributePicker';
 import TranscriptHeaderActions from '@/components/transcript/TranscriptHeaderActions';
 import TranscriptPullRequests from '@/components/transcript/TranscriptPullRequests';
+import TranscriptReaders from '@/components/transcript/TranscriptReaders';
 import ManageAccessDialog from '@/components/transcript/ManageAccessDialog';
 import { useTranscriptCollectives } from '@/lib/queries/collectives';
 import { useTranscriptPullRequests } from '@/lib/queries/pulls';
@@ -324,17 +325,14 @@ function SessionDetailV2Content({
   const [accessOpen, setAccessOpen] = useState(false);
   const [contributeOpen, setContributeOpen] = useState(false);
 
-  // Who can read it, for the owner's `manage access` row and popup. Nobody
+  // Who can read it, for the owner's `readable by` chips and popup. Nobody
   // else asks: the header shows the collectives to no one but the owner.
   const ownerCollectives = useTranscriptCollectives(isOwner ? transcriptId : '');
-  const accessNames = useMemo(
-    () => ownerCollectives.data?.map((c) => c.name),
-    [ownerCollectives.data],
-  );
 
   // The pull requests this transcript is bound to that this viewer may read.
   // The preview column shows none.
   const pullRequestsQuery = useTranscriptPullRequests(transcriptId, !isPreview);
+  const hasPullRequests = pullRequestsQuery.isError || (pullRequestsQuery.data?.pull_requests?.length ?? 0) > 0;
 
   // The ONE wire→view projection (fairtrade's adapter). Village has no
   // personal-medians stream; the scorecard rides when the payload carries one.
@@ -788,6 +786,7 @@ function SessionDetailV2Content({
   const project = projectName;
   const projectHref = buildProjectHref(owner, projectHash);
   const visibility = transcriptVisibility ?? 'private';
+  const hasReaders = isOwner && (visibility === VillageTranscriptVisibility.Public || (ownerCollectives.data?.length ?? 0) > 0);
 
   return (
     // Bounded host: the composite's .txn-app is height:100%, so a bounded
@@ -865,13 +864,10 @@ function SessionDetailV2Content({
           sidebarLayout={isPreview ? previewSidebarLayout : undefined}
           onSidebarLayoutChange={isPreview ? setPreviewSidebarLayout : undefined}
           theme={theme}
-          // The header row is the host's own, as in the fairtrade in-use demo:
-          // the link, an icon-only copy button and a `more` menu. The
-          // composite's share/more tail is off, and so is the outcome chip.
-          // The owner's `more` menu adds `manage access` (who can read it,
-          // which used to sit in this row as chips) and `edit title`; every
-          // reader can download the markdown. The preview column shows none
-          // of it.
+          // The header row's one control is the host's own `more` menu: copy
+          // the link, the owner's `manage access` and `edit title`, and the
+          // downloads. The composite's share/more tail is off, and so is the
+          // outcome chip. The preview column shows none of it.
           utilityActions={
             isPreview ? undefined : (
               <span className="inline-flex items-center gap-2">
@@ -879,11 +875,10 @@ function SessionDetailV2Content({
                   <TranscriptHeaderActions
                     url={transcriptUrl}
                     onCopied={() => toast.ok('transcript link copied.', { title: 'copied' })}
+                    onCopyFailed={() => toast.err('copy it from the address bar.', { title: 'could not copy the link' })}
                     owner={
                       isOwner
                         ? {
-                            accessNames,
-                            visibility,
                             onManageAccess: () => setAccessOpen(true),
                             onEditTitle: () => setEditOpen(true),
                           }
@@ -902,16 +897,29 @@ function SessionDetailV2Content({
           // The footer's shortcut hint and position counter stay available.
           footer={{ hints: true, progress: true }}
           pullRequests={
-            !isPreview && (pullRequestsQuery.isError || (pullRequestsQuery.data?.pull_requests?.length ?? 0) > 0 || (pullRequestsQuery.data?.unverified_pull_requests?.length ?? 0) > 0) ? (
+            !isPreview && (hasPullRequests || (pullRequestsQuery.data?.unverified_pull_requests?.length ?? 0) > 0 || hasReaders) ? (
               <>
-              <UnverifiedPullRequests pullRequests={pullRequestsQuery.data?.unverified_pull_requests ?? []} onSourceSelect={(source) => setSourcePosition((previous) => ({ ...source, requestKey: (previous?.requestKey ?? 0) + 1 }))} />
-              {(pullRequestsQuery.isError || (pullRequestsQuery.data?.pull_requests?.length ?? 0) > 0) && <TranscriptPullRequests
-                pullRequests={pullRequestsQuery.data?.pull_requests ?? []}
-                failed={pullRequestsQuery.isError}
-                onRetry={() => void pullRequestsQuery.refetch()}
-                // A pull request's page needs a session.
-                linked={!!user}
-              />}
+                <UnverifiedPullRequests pullRequests={pullRequestsQuery.data?.unverified_pull_requests ?? []} onSourceSelect={(source) => setSourcePosition((previous) => ({ ...source, requestKey: (previous?.requestKey ?? 0) + 1 }))} />
+                {(hasPullRequests || hasReaders) && (
+                  <div className="on-chiprows">
+                    {hasPullRequests && (
+                      <TranscriptPullRequests
+                        pullRequests={pullRequestsQuery.data?.pull_requests ?? []}
+                        failed={pullRequestsQuery.isError}
+                        onRetry={() => void pullRequestsQuery.refetch()}
+                        // A pull request's page needs a session.
+                        linked={!!user}
+                      />
+                    )}
+                    {hasReaders && (
+                      <TranscriptReaders
+                        collectives={ownerCollectives.data}
+                        visibility={visibility}
+                        onManageAccess={() => setAccessOpen(true)}
+                      />
+                    )}
+                  </div>
+                )}
               </>
             ) : undefined
           }

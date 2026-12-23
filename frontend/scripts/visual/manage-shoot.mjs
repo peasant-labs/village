@@ -23,7 +23,7 @@ import puppeteer from 'puppeteer-core'
 import { SurfaceGate } from './surface-gate.mjs'
 import { applyDeterminism } from './determinism.mjs'
 import { ContributePageTestId } from '../../src/components/contribute/contributeTestId.ts'
-import { ConfirmContributeLabel } from '../../src/components/transcript/confirmContributeLabel.ts'
+import { confirmLabel, consentLabel } from '../../src/components/transcript/confirmContributeLabel.ts'
 import { ManageSurfaceLabel } from '../../src/lib/adapters/manageSurfaceLabel.ts'
 
 const CHROME = process.env.CHROME_PATH
@@ -157,7 +157,7 @@ const buttons = await page.$$('button')
 let contributeBtn = null
 for (const b of buttons) {
   const text = await page.evaluate((el) => el.textContent, b)
-  if (text && /^contribute \d+ transcript/.test(text.trim())) { contributeBtn = b; break }
+  if (text && /^publish \d+$/.test(text.trim())) { contributeBtn = b; break }
 }
 if (contributeBtn) {
   await contributeBtn.click()
@@ -169,13 +169,13 @@ if (contributeBtn) {
   let consentCheckbox = null
   for (const b of await page.$$('input[type="checkbox"]')) {
     const label = await page.evaluate((el) => el.closest('label')?.textContent || '', b)
-    if (label.includes(ConfirmContributeLabel.Consent.wire)) { consentCheckbox = b; break }
+    if (label.includes(consentLabel(1))) { consentCheckbox = b; break }
   }
   if (consentCheckbox) await consentCheckbox.click()
   let confirmBtn = null
   for (const b of dialogButtons) {
     const text = await page.evaluate((el) => el.textContent, b)
-    if (text?.trim() === ConfirmContributeLabel.Confirm.wire) { confirmBtn = b; break }
+    if (text?.trim() === confirmLabel(1)) { confirmBtn = b; break }
   }
   if (confirmBtn) {
     await confirmBtn.click()
