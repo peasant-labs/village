@@ -50,6 +50,8 @@ const VIEWER_GROUPED = profileOwner({ id: fixtureUUID(VIEWER_ID), github_usernam
 /** A person's public profile from the fixture's legacy account id: `user-<login>`, or the viewer. */
 const LOGINS = { [VIEWER_ID]: VIEWER_LOGIN, 'user-bob': 'bob-ai', 'user-carol': 'carol-ml', 'user-dan': 'dan-ops' }
 const personRef = (id) => profileOwner({ id, github_username: LOGINS[id] ?? id.replace(/^user-/, '') })
+/** A person as the grouped reads name them, under a real UUID. */
+const withUUID = (profile) => ({ ...profile, id: fixtureUUID(profile.id) })
 const ago = (minutes) => new Date(FROZEN_EPOCH_MS - minutes * 60_000).toISOString()
 
 export const JOURNEY_COLLECTIVES = {
@@ -295,7 +297,7 @@ const split = (total, shares) => {
 // week and the ones before it, one of them empty and so left out.
 const WEEK_SHARES = [30, 4, 6, 9, 7, 0, 12, 10, 8, 11, 15, 12, 5]
 const weeklyOf = (total) => {
-  const now = new Date()
+  const now = new Date(FROZEN_EPOCH_MS)
   const monday = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - ((now.getUTCDay() + 6) % 7))
   return split(total, WEEK_SHARES)
     .map((transcripts, index) => ({ week_start: new Date(monday - (WEEK_SHARES.length - 1 - index) * 7 * 86_400_000).toISOString().slice(0, 10), transcripts }))
@@ -409,7 +411,7 @@ export function handleCollectiveRequest(req, res) {
   const rest = match[2] || ''
 
   if (rest === '' && req.method === 'GET') {
-    send(res, 200, url.searchParams.get("view") === "grouped" ? validated(zVillageGroupedGroupDetailResponse, { ...detail(entry, url), group: { ...entry.group, creator: { ...entry.group.creator, id: fixtureUUID(entry.group.creator.id) } }, members: entry.members.map((member) => ({ ...member, member: { ...member.member, id: fixtureUUID(member.member.id) } })), transcriptList: emptyGrouped(url) }) : detail(entry, url))
+    send(res, 200, url.searchParams.get("view") === "grouped" ? validated(zVillageGroupedGroupDetailResponse, { ...detail(entry, url), group: { ...entry.group, creator: { ...entry.group.creator, id: fixtureUUID(entry.group.creator.id) } }, members: entry.members.map((member) => ({ ...member, member: withUUID(member.member) })), contributors: contributorsOf(entry).map((row) => ({ ...row, contributor: withUUID(row.contributor) })), transcriptList: emptyGrouped(url) }) : detail(entry, url))
     return true
   }
   if (rest === '' && req.method === 'PATCH') {
