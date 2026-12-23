@@ -318,11 +318,6 @@ describe("mounted home route: your transcripts, their totals and your collective
         // the empty library, now that it is an answer.
         const empty = document.querySelector<HTMLElement>('[data-testid="home-empty-state"]');
         expect(empty).not.toBeNull();
-        // How to publish is in the docs: one link out, no commands restated here.
-        const docs = within(empty!).getByRole("link", { name: /how to publish/ });
-        expect(docs).toHaveAttribute("href", "https://peasantlabs.org/docs#publish");
-        expect(docs).toHaveAttribute("target", "_blank");
-        expect(empty!.textContent).not.toMatch(/curl|kickstart/);
         return;
       }
 
@@ -473,7 +468,8 @@ describe("mounted home route: your transcripts, their totals and your collective
       }
 
       expect(screen.queryByTestId("home-recent")).not.toBeInTheDocument();
-      expect(document.querySelectorAll(".on-home-library")).toHaveLength(1);
+      // Nothing published has no library to head: the page is the first steps.
+      expect(document.querySelectorAll(".on-home-library")).toHaveLength(c.expectHomeSurface === "empty" ? 0 : 1);
       const empty = document.querySelector('[data-testid="home-empty-state"]');
       expect(empty !== null).toBe(c.expectHomeSurface === "empty");
       if (c.expectHomeSurface === "empty") {

@@ -1,0 +1,38 @@
+# What home teaches somebody who has published nothing yet, for
+# `src/homeFirstRun.test.tsx`. Publishing comes first and needs no collective;
+# collectives are one quiet link at the end.
+title: publish your first session
+lede: only you can read it until you add a collective.
+steps:
+  - open a session in peasant
+  - check what leaves your computer
+  - press publish
+# In order; each is copied exactly as written.
+commands:
+  - where: in claude code
+    command: /peasant
+  - where: any other harness
+    command: peasant web start
+links:
+  - name: install peasant
+    href: https://peasantlabs.org/docs#install
+    newTab: true
+  - name: browse collectives
+    href: /discover
+    newTab: false
+# The page is the same whether or not the person is in a collective.
+cases:
+  - name: somebody-in-no-collective
+    collectives: []
+  - name: somebody-already-in-a-collective
+    collectives:
+      - id: c011ec71-0000-4000-8000-000000000001
+        name: Acme Platform
+        role: member
+        members: 3
+# Words that would push a collective, or name a harness an agent.
+never:
+  - new collective
+  - not in a collective yet
+  - agent
+  - your machine

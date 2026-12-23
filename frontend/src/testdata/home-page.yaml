@@ -1054,7 +1054,7 @@ homeCases:
       - 38 transcripts
       - 3 collectives
       - 9 pull requests linked
-      - 19.1M tokens recorded
+      - 19.1M tokens indexed
 
   - name: a-search-lists-only-the-matching-transcripts
     # The query is sent to the list as `q`; the table lists what the server

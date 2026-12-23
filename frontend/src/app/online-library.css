@@ -164,3 +164,28 @@
 
 /* The agent-only library explains two distinct things without a ragged shared line. */
 .on-agent-library-note { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; justify-content: stretch; gap: var(--sp-2); }
+
+/* Home before the first publish: three numbered steps in one reading column. */
+.on-first { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-8); max-width: 47.5rem; }
+.on-first-head { display: grid; gap: var(--sp-4); }
+.on-first-steps { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-7); margin: 0; padding: 0; list-style: none; }
+.on-first-steps > li { display: grid; grid-template-columns: var(--sp-6) minmax(0, 1fr); column-gap: var(--sp-4); }
+.on-first-n { font-family: var(--font-mono); font-weight: 700; font-size: var(--fs-lg); line-height: 1.2; color: var(--amber); }
+.on-first-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+.on-first-body > p { margin: 0; max-width: 56ch; color: var(--ink-3); }
+.on-first-more { margin: 0; padding-block-start: var(--sp-5); border-block-start: var(--bd); color: var(--ink-3); }
+.on-quiet-link { color: var(--ink-2); text-decoration: underline dotted; text-underline-offset: 3px; }
+@media (hover: hover) { .on-quiet-link:hover { color: var(--ink-strong); text-decoration-style: solid; } }
+.on-quiet-link:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+
+/* A command, where it is run, and its copy button. The words sit above on a phone. */
+.on-commands { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); margin-block: var(--sp-2); }
+.on-command { display: grid; grid-template-columns: 11rem minmax(0, 1fr) 6rem; align-items: center; gap: var(--sp-2) var(--sp-4); }
+.on-command-where { font-family: var(--font-mono); font-size: var(--fs-sm); color: var(--ink-2); }
+.on-command > code { display: flex; align-items: center; min-height: var(--control-h); padding-inline: var(--sp-4); background: var(--surface-2); color: var(--ink-strong); font-family: var(--font-mono); font-size: var(--fs-body); overflow-wrap: anywhere; }
+.on-command > .btn { width: 100%; justify-content: center; }
+@media (max-width: 767px) {
+  .on-first { gap: var(--sp-7); }
+  .on-command { grid-template-columns: minmax(0, 1fr) 6rem; }
+  .on-command-where { grid-column: 1 / -1; }
+}

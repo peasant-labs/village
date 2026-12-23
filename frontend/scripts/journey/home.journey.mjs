@@ -57,7 +57,7 @@ test.describe('home', () => {
     await expect(stats).toContainText('38 transcripts')
     await expect(stats).toContainText('3 collectives')
     await expect(stats).toContainText('9 pull requests linked')
-    await expect(stats).toContainText('19.1M tokens recorded')
+    await expect(stats).toContainText('19.1M tokens indexed')
 
     await expect(page.getByTestId('home-recent')).toHaveCount(0)
     await expect(page.locator('.on-home-library')).toHaveCount(1)
@@ -162,16 +162,16 @@ test.describe('home', () => {
       const empty = page.getByTestId('home-empty-state')
       await expect(empty).toBeVisible()
       await expectTheme(page, theme)
-      await expect(empty.getByRole('heading', { name: 'publish the session behind your next change', exact: true })).toBeVisible()
-      await expect(empty).toContainText('open a session in peasant, review what will leave your machine, then choose the collectives that can read it.')
-      // How to publish lives in the docs; the app links there instead of
-      // restating the command.
-      const publish = empty.getByRole('link', { name: /how to publish/ })
-      await expect(publish).toHaveAttribute('href', 'https://peasantlabs.org/docs#publish')
-      // It leaves the app: a new tab on the docs, with no window handle back.
-      await expect(publish).toHaveAttribute('target', '_blank')
-      await expect(publish).toHaveAttribute('rel', /noopener/)
-      await expect(empty).not.toContainText('curl -fsSL')
+      await expect(empty.getByRole('heading', { name: 'publish your first session', exact: true })).toBeVisible()
+      await expect(empty).toContainText('only you can read it until you add a collective.')
+      await expect(empty.getByRole('button', { name: 'copy /peasant', exact: true })).toBeVisible()
+      // Installing lives in the docs; the app links there in a new tab, with no
+      // window handle back.
+      const install = empty.getByRole('link', { name: /install peasant/ })
+      await expect(install).toHaveAttribute('href', 'https://peasantlabs.org/docs#install')
+      await expect(install).toHaveAttribute('target', '_blank')
+      await expect(install).toHaveAttribute('rel', /noopener/)
+      await expect(empty.getByRole('link', { name: 'browse collectives', exact: true })).toHaveAttribute('href', '/discover')
       await expect(page.getByTestId('home-transcript-row')).toHaveCount(0)
       await expect(page.getByRole('searchbox')).toHaveCount(0)
 
