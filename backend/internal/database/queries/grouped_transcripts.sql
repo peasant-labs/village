@@ -8,9 +8,10 @@ WHERE (
     OR t.owner_id = sqlc.narg(viewer_id)::uuid
     OR (t.visibility = 'shared' AND EXISTS (
         SELECT 1 FROM transcript_shares ts
+        JOIN groups g ON g.id = ts.group_id
         JOIN group_members gm ON gm.group_id = ts.group_id
         WHERE ts.transcript_id = t.id AND gm.user_id = sqlc.narg(viewer_id)::uuid
-          AND ((ts.status = 'approved' AND gm.role IN ('owner', 'member', 'contributor'))
+          AND ((ts.status = 'approved' AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND g.data_access IN ('contributors', 'public'))))
             OR (ts.status = 'pending' AND gm.role = 'owner'))
     ))
 )

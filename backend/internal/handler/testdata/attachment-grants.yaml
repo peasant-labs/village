@@ -27,17 +27,35 @@
   visibility: shared
   share: approved
   member: pending
+  collective_access: contributors
   action: promote-member
   before: neutral
   after: success
+- name: accepting_a_contributor_who_may_not_read_stays_neutral
+  visibility: shared
+  share: approved
+  member: pending
+  action: promote-member
+  before: neutral
+  after: neutral
 - name: an_open_join_refreshes_the_check
+  visibility: shared
+  share: approved
+  member: absent
+  collective_access: contributors
+  action: join
+  before: neutral
+  after: success
+- name: an_open_join_where_contributors_do_not_read_stays_neutral
   visibility: shared
   share: approved
   member: absent
   action: join
   before: neutral
-  after: success
-# collective_access is the collective's data_access (default members_only). An
+  after: neutral
+# collective_access is the collective's data_access (default members_only). A
+# person who joins or is accepted as a contributor reads only where it lets
+# contributors read. An
 # approved share of a shared transcript to a public collective lets anyone read
 # it, so the check succeeds with no other member.
 - name: a_public_collective_satisfies_the_check_without_a_member

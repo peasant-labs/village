@@ -55,14 +55,26 @@ func (h *Handler) retractedTranscriptVisible(ctx context.Context, id pgtype.UUID
 	}
 }
 
+// canReadTranscriptGroups reports whether any of the collectives, each of which
+// approved the transcript, lets the user read it.
 func (h *Handler) canReadTranscriptGroups(ctx context.Context, user *AuthUser, groups []pgtype.UUID) (bool, error) {
 	for _, groupID := range groups {
 		member, err := h.queries.GetGroupMember(ctx, sqlc.GetGroupMemberParams{GroupID: groupID, UserID: user.PgID()})
-		if err == nil && canReadData(member.Role, "contributors") {
-			return true, nil
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
 		}
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		if err != nil {
 			return false, err
+		}
+		group, err := h.queries.GetGroupByID(ctx, groupID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		if readsApprovedShares(member.Role, group.DataAccess) {
+			return true, nil
 		}
 	}
 	return false, nil

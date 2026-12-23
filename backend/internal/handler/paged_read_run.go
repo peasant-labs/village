@@ -132,8 +132,8 @@ type rowShapeFacts struct {
 	Present      bool // content_state is present
 	Public       bool
 	Shared       bool
-	MemberRoles  []string // roles of non-owner members of approved-share collectives
-	PreviewOwner bool     // a non-owner owns a collective where a submission of the shared row waits for a decision
+	MemberReads  bool // someone else reads the row through a collective that approved it (readsApprovedShares)
+	PreviewOwner bool // a non-owner owns a collective where a submission of the shared row waits for a decision
 	// PublicCollective: an approved share opens the row to every reader
 	// (share_opens_to_every_reader: submitted while its collective was
 	// public, which it still is).
@@ -141,7 +141,7 @@ type rowShapeFacts struct {
 }
 
 // audienceKinds is every audience kind through which some viewer reaches the
-// row, decided by the same role rule transcriptViewAccess applies.
+// row, by the grants transcriptViewAccess applies.
 func (f rowShapeFacts) audienceKinds() []transcriptAudienceKind {
 	if f.Public {
 		return []transcriptAudienceKind{audiencePublic, audienceOwner}
@@ -150,13 +150,8 @@ func (f rowShapeFacts) audienceKinds() []transcriptAudienceKind {
 	if f.Shared && f.PublicCollective {
 		kinds = append(kinds, audienceCollectivePublic)
 	}
-	if f.Shared {
-		for _, role := range f.MemberRoles {
-			if canReadData(role, "contributors") {
-				kinds = append(kinds, audienceCollectiveMember)
-				break
-			}
-		}
+	if f.Shared && f.MemberReads {
+		kinds = append(kinds, audienceCollectiveMember)
 	}
 	if f.PreviewOwner {
 		kinds = append(kinds, audienceCollectiveOwnerPreview)
@@ -171,7 +166,7 @@ const collectiveOwnerRole = "owner"
 // order. $1 is the hash syntax, $2 the present content state, $3 and $4 the
 // public and shared visibilities, $5 the approved share status, $6 the
 // collective owner role, $7 the waiting share status. It selects no hash, key, size value or content.
-const shapeFactColumns = `
+var shapeFactColumns = `
 	t.content_hash IS NULL,
 	COALESCE(t.content_hash ~ $1, false),
 	CASE WHEN t.blob_size_bytes IS NULL THEN 0 WHEN t.blob_size_bytes < 0 THEN 1 ELSE 2 END,
@@ -182,9 +177,8 @@ const shapeFactColumns = `
 	t.content_state = $2,
 	t.visibility = $3,
 	t.visibility = $4,
-	COALESCE((SELECT array_agg(DISTINCT gm.role ORDER BY gm.role)
-		FROM transcript_shares ts JOIN group_members gm ON gm.group_id = ts.group_id
-		WHERE ts.transcript_id = t.id AND ts.status = $5 AND gm.user_id <> t.owner_id), '{}'::text[]),
+	EXISTS (SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id JOIN group_members gm ON gm.group_id = ts.group_id
+		WHERE ts.transcript_id = t.id AND ts.status = $5 AND gm.user_id <> t.owner_id AND ` + approvedReaderSQL("gm", "g") + `),
 	t.visibility = $4 AND EXISTS (SELECT 1 FROM transcript_shares ts JOIN group_members gm ON gm.group_id = ts.group_id
 		WHERE ts.transcript_id = t.id AND ts.status = $7 AND gm.role = $6 AND gm.user_id <> t.owner_id),
 	EXISTS (SELECT 1 FROM transcript_shares ts
@@ -194,11 +188,11 @@ const shapeFactCount = 13
 
 // pagedReadCensusQuery is the one GROUP BY over the shape facts. It returns
 // counts only.
-const pagedReadCensusQuery = `SELECT ` + shapeFactColumns + `, count(*) FROM transcripts t GROUP BY 1,2,3,4,5,6,7,8,9,10,11,12,13`
+var pagedReadCensusQuery = `SELECT ` + shapeFactColumns + `, count(*) FROM transcripts t GROUP BY 1,2,3,4,5,6,7,8,9,10,11,12,13`
 
 // pagedReadSampleQuery streams the same facts per row, with the row's id, owner
 // and plaintext size for the sample bounds.
-const pagedReadSampleQuery = `SELECT t.id, t.owner_id, t.blob_size_bytes, ` + shapeFactColumns + ` FROM transcripts t ORDER BY t.id`
+var pagedReadSampleQuery = `SELECT t.id, t.owner_id, t.blob_size_bytes, ` + shapeFactColumns + ` FROM transcripts t ORDER BY t.id`
 
 func shapeFactArgs() []any {
 	return []any{storage.CanonicalContentHashPattern, string(contentstate.Present), dbVisibilityPublic, dbVisibilityShared, string(ShareStatusApproved), collectiveOwnerRole, string(ShareStatusPending)}
@@ -208,7 +202,7 @@ func scanShapeFacts(dest []any, f *rowShapeFacts) []any {
 	var size int32
 	var revision int64
 	f.Identity = rowIdentityFacts{}
-	return append(dest, &f.Identity.HashNull, &f.Identity.HashCanonical, &size, &f.Identity.SegmentedHash, &f.Identity.SegmentedSize, &revision, &f.Identity.Metadata, &f.Present, &f.Public, &f.Shared, &f.MemberRoles, &f.PreviewOwner, &f.PublicCollective)
+	return append(dest, &f.Identity.HashNull, &f.Identity.HashCanonical, &size, &f.Identity.SegmentedHash, &f.Identity.SegmentedSize, &revision, &f.Identity.Metadata, &f.Present, &f.Public, &f.Shared, &f.MemberReads, &f.PreviewOwner, &f.PublicCollective)
 }
 
 // finishShapeFacts copies the scanned size class and revision into f. The scan
@@ -361,24 +355,16 @@ func (h *Handler) audienceViewer(ctx context.Context, subject pagedReadSubject) 
 	case audienceOwner:
 		viewer = &AuthUser{ID: subject.Owner}
 	case audienceCollectiveMember:
-		members, err := h.pool.Query(ctx, `SELECT gm.user_id, gm.role FROM transcript_shares ts JOIN group_members gm ON gm.group_id = ts.group_id
-			WHERE ts.transcript_id = $1 AND ts.status = $2 AND gm.user_id <> $3 ORDER BY gm.user_id LIMIT 100`, row.ID, string(ShareStatusApproved), row.OwnerID)
-		if err != nil {
+		var reader pgtype.UUID
+		err := h.pool.QueryRow(ctx, `SELECT gm.user_id FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id JOIN group_members gm ON gm.group_id = ts.group_id
+			WHERE ts.transcript_id = $1 AND ts.status = $2 AND gm.user_id <> $3 AND `+approvedReaderSQL("gm", "g")+` ORDER BY gm.user_id LIMIT 1`,
+			row.ID, string(ShareStatusApproved), row.OwnerID).Scan(&reader)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return nil, err
 		}
-		for members.Next() {
-			var user pgtype.UUID
-			var role string
-			if err := members.Scan(&user, &role); err != nil {
-				members.Close()
-				return nil, err
-			}
-			if canReadData(role, "contributors") {
-				viewer = &AuthUser{ID: uuid.UUID(user.Bytes)}
-				break
-			}
+		if err == nil {
+			viewer = &AuthUser{ID: uuid.UUID(reader.Bytes)}
 		}
-		members.Close()
 	case audienceCollectiveOwnerPreview:
 		owners, err := h.queries.ListGroupOwnersForTranscript(ctx, row.ID)
 		if err != nil {

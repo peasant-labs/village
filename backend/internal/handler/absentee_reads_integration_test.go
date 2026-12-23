@@ -39,16 +39,22 @@ func testSharedRetraction(t *testing.T, w *orderingWorld, pool *pgxpool.Pool, mu
 	group := pullInsertGroup(t, w.ctx, pool, groupOwner, "audience-"+uuid.NewString()[:8])
 	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), "DELETE FROM groups WHERE id=$1", group) })
 	role := "member"
-	if name == "read-retracted-shared-role-denied-404" {
+	switch name {
+	case "read-retracted-shared-role-denied-404":
 		role = "pending"
+	case "read-retracted-shared-contributor-404", "read-retracted-shared-contributor-410":
+		role = "contributor"
 	}
 	pullAddMember(t, w.ctx, pool, group, memberID, role)
 	if name == "read-retracted-shared-owner-account-deleted" {
 		pullAddMember(t, w.ctx, pool, group, w.owner.PgID(), "member")
 	}
 	dataAccess := schema.VillageCollectiveDataAccessMembersOnly
-	if name == "read-retracted-shared-public-collective-anonymous-404" {
+	switch name {
+	case "read-retracted-shared-public-collective-anonymous-404":
 		dataAccess = schema.VillageCollectiveDataAccessPublic
+	case "read-retracted-shared-contributor-410":
+		dataAccess = schema.VillageCollectiveDataAccessContributors
 	}
 	if _, err := pool.Exec(w.ctx, "UPDATE groups SET data_access=$2 WHERE id=$1", group, string(dataAccess)); err != nil {
 		t.Fatal(err)
@@ -92,11 +98,11 @@ func testSharedRetraction(t *testing.T, w *orderingWorld, pool *pgxpool.Pool, mu
 		t.Fatalf("delete: %d %s", got.Code, got.Body.String())
 	}
 	switch name {
-	case "read-retracted-shared-member-410":
+	case "read-retracted-shared-member-410", "read-retracted-shared-contributor-410":
 		check410(read("/transcripts/", id, meta, member), retractedCopy)
 	case "read-retracted-shared-nonmember-404":
 		compare404("/transcripts/", meta, w.owner)
-	case "read-retracted-shared-role-denied-404", "read-retracted-shared-departed-member-404":
+	case "read-retracted-shared-role-denied-404", "read-retracted-shared-departed-member-404", "read-retracted-shared-contributor-404":
 		compare404("/transcripts/", meta, member)
 	case "read-retracted-shared-public-collective-anonymous-404", "read-retracted-shared-members-only-anonymous-404":
 		compare404("/transcripts/", meta, nil)
@@ -111,6 +117,7 @@ var requiredAbsenteeReads = []string{
 	"read-retracted-public-410", "read-retracted-shared-member-410",
 	"read-retracted-shared-owner-account-deleted", "read-retracted-shared-nonmember-404",
 	"read-retracted-shared-role-denied-404", "read-retracted-shared-departed-member-404",
+	"read-retracted-shared-contributor-404", "read-retracted-shared-contributor-410",
 	"read-retracted-private-stranger-404", "read-retracted-content-routes-404",
 	"pull-retracted-stays-404", "pull-unavailable-stays-404",
 	"pull-list-omits-unavailable",

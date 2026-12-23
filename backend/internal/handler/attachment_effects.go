@@ -226,12 +226,16 @@ func (h *Handler) readableBeyondItsAuthor(ctx context.Context, transcript sqlc.T
 		return false, fmt.Errorf("could not read accepted grants for a prompt check: %w", err)
 	}
 	for _, group := range groups {
+		collective, err := h.queries.GetGroupByID(ctx, group)
+		if err != nil {
+			return false, fmt.Errorf("could not read an accepting collective for a prompt check: %w", err)
+		}
 		members, err := h.queries.ListGroupMembers(ctx, sqlc.ListGroupMembersParams{GroupID: group, ViewerIsOwner: true})
 		if err != nil {
 			return false, fmt.Errorf("could not read accepted members for a prompt check: %w", err)
 		}
 		for _, member := range members {
-			if member.ID != transcript.OwnerID && canReadData(member.Role, "contributors") {
+			if member.ID != transcript.OwnerID && readsApprovedShares(member.Role, collective.DataAccess) {
 				return true, nil
 			}
 		}

@@ -1,0 +1,7 @@
+# Which role reads what its collective approved, for each data_access: the one
+# rule every read applies (readsApprovedShares). reads lists the roles; every
+# other role in owner, member, contributor, pending, none does not read.
+- {name: members_only, data_access: members_only, reads: [owner, member]}
+- {name: contributors, data_access: contributors, reads: [owner, member, contributor]}
+- {name: public, data_access: public, reads: [owner, member, contributor]}
+- {name: an_access_value_nobody_named, data_access: something_else, reads: [owner, member]}

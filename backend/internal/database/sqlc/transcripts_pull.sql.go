@@ -280,8 +280,9 @@ SELECT COUNT(DISTINCT t.id)
 FROM transcripts t
 LEFT JOIN transcript_shares ts
     ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
+LEFT JOIN groups g ON g.id = ts.group_id
 LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
-    AND gm.role IN ('owner', 'member', 'contributor')
+    AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND g.data_access IN ('contributors', 'public')))
 WHERE (t.owner_id = $1 OR gm.user_id = $1)
   AND t.content_state <> 'unavailable'
 `
@@ -300,8 +301,9 @@ SELECT COUNT(DISTINCT t.id)
 FROM transcripts t
 JOIN transcript_shares ts
     ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
+JOIN groups g ON g.id = ts.group_id
 JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
-    AND gm.role IN ('owner', 'member', 'contributor')
+    AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND g.data_access IN ('contributors', 'public')))
 WHERE ts.group_id = ANY($2::uuid[])
   AND t.content_state <> 'unavailable'
 `
@@ -408,8 +410,9 @@ SELECT DISTINCT t.id, t.local_id, t.owner_id,
 FROM transcripts t
 LEFT JOIN transcript_shares ts
     ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
+LEFT JOIN groups g ON g.id = ts.group_id
 LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
-    AND gm.role IN ('owner', 'member', 'contributor')
+    AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND g.data_access IN ('contributors', 'public')))
 WHERE (t.owner_id = $1 OR gm.user_id = $1)
   AND t.content_state <> 'unavailable'
 ORDER BY t.published_at DESC, t.id
@@ -444,8 +447,8 @@ type ListPullableTranscriptsRow struct {
 // fetched. The count and the collective queries below apply the same filter.
 // Returns the full rows the requester may pull, encoding the
 // canPullTranscript policy's two surviving clauses (owner OR group-shared with an
-// APPROVED share to a group where the requester holds an accepted role:
-// handler.acceptedReaderRoleSQL). Public visibility and
+// APPROVED share to a group that lets the requester's role read:
+// handler.approvedReaderSQL). Public visibility and
 // collective-owner preview are DELIBERATELY excluded (pull policy is narrower than
 // canViewTranscript). This projects every column pullTranscriptInfo needs —
 // including content_hash and a per-row annotation count (correlated subquery
@@ -496,8 +499,9 @@ SELECT DISTINCT t.id, t.content_hash, t.local_id
 FROM transcripts t
 LEFT JOIN transcript_shares ts
     ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
+LEFT JOIN groups g ON g.id = ts.group_id
 LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
-    AND gm.role IN ('owner', 'member', 'contributor')
+    AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND g.data_access IN ('contributors', 'public')))
 WHERE (t.owner_id = $1 OR gm.user_id = $1) AND t.id = ANY($2::uuid[])
 `
 
@@ -559,8 +563,9 @@ SELECT DISTINCT t.id, t.local_id, t.owner_id,
 FROM transcripts t
 JOIN transcript_shares ts
     ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
+JOIN groups g ON g.id = ts.group_id
 JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
-    AND gm.role IN ('owner', 'member', 'contributor')
+    AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND g.data_access IN ('contributors', 'public')))
 WHERE ts.group_id = ANY($2::uuid[])
   AND t.content_state <> 'unavailable'
 ORDER BY t.published_at DESC, t.id
@@ -592,13 +597,13 @@ type ListPullableTranscriptsInCollectiveRow struct {
 }
 
 // Returns the rows the requester may pull FROM ONE OR MORE COLLECTIVES: a
-// transcript with an approved share into any listed collective where the
-// requester is a member. Narrower than ListPullableTranscripts: the owner clause
+// transcript with an approved share into any listed collective that lets the
+// requester's role read. Narrower than ListPullableTranscripts: the owner clause
 // is deliberately absent, so a transcript the requester owns but never shared
 // with a listed collective is NOT returned. Public visibility and
 // collective-owner preview stay excluded, matching the pull policy. The
-// group_members inner join enforces membership, so a collective the requester is
-// not in contributes no rows and no error (no membership or existence oracle).
+// group_members inner join enforces that, so a collective the requester does not
+// read in contributes no rows and no error (no membership or existence oracle).
 // Projects the same columns as ListPullableTranscripts, including the per-row
 // annotation count, newest-first, offset pagination.
 func (q *Queries) ListPullableTranscriptsInCollective(ctx context.Context, arg ListPullableTranscriptsInCollectiveParams) ([]ListPullableTranscriptsInCollectiveRow, error) {

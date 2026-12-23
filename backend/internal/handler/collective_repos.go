@@ -242,10 +242,10 @@ func (h *Handler) ListRepositories(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "Authentication required")
 		return
 	}
-	if _, err := h.queries.GetGroupMember(r.Context(), sqlc.GetGroupMemberParams{
+	if member, err := h.queries.GetGroupMember(r.Context(), sqlc.GetGroupMemberParams{
 		GroupID: groupID,
 		UserID:  user.PgID(),
-	}); err != nil {
+	}); err != nil || !acceptedRole(member.Role) {
 		writeError(w, http.StatusForbidden, "Collective membership required")
 		return
 	}
@@ -318,10 +318,10 @@ func (h *Handler) ListRepositoryCommits(w http.ResponseWriter, r *http.Request) 
 	}
 	// Membership is checked before the link is read, so a caller who is not in
 	// the collective cannot tell a linked repository from an unlinked one.
-	if _, err := h.queries.GetGroupMember(r.Context(), sqlc.GetGroupMemberParams{
+	if member, err := h.queries.GetGroupMember(r.Context(), sqlc.GetGroupMemberParams{
 		GroupID: groupID,
 		UserID:  user.PgID(),
-	}); err != nil {
+	}); err != nil || !acceptedRole(member.Role) {
 		writeError(w, http.StatusForbidden, "Collective membership required")
 		return
 	}
