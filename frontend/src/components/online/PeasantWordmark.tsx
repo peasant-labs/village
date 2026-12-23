@@ -21,8 +21,6 @@ export function PeasantStalk() {
       <path d="M9 7l4-3" />
       <path d="M9 11 5 8" />
       <path d="M9 11l4-3" />
-      <path d="M9 15l-4-3" />
-      <path d="M9 15l4-3" />
     </svg>
   );
 }
