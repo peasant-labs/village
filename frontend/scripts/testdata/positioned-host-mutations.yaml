@@ -135,18 +135,18 @@ mutations:
       - {kind: vitest, file: src/lib/queries/positionedTransport.test.ts, name: transport-retry-after-parse}
 
   - name: graph-reads-content-on-mount
-    why: the graph reading the whole document every time it mounts, instead of once per revision
-    file: ../../src/components/session-detail/v2/useWholeDocumentGraph.tsx
-    original: "    if (!graphWanted || graphCurrent.status !== GraphReadStatus.Idle) return;\n    if (graphRequested.current && graphRequested.current.revision === revision) return;\n"
-    replacement: "    if (!graphWanted) return;\n"
+    why: the graphs forgetting the whole document they read, instead of keeping it for the revision
+    file: ../../src/components/session-detail/v2/useWholeTranscript.tsx
+    original: "  const current = 'revision' in read && read.revision === revision ? read : IDLE;\n"
+    replacement: "  const current = 'revision' in read && read.revision === revision && !('whole' in read) ? read : IDLE;\n"
     killers:
       - {kind: vitest, file: src/transcriptPositionedHost.test.tsx, name: graph-open-reads-content-once}
 
   - name: list-reads-content
-    why: the list reading the whole document though the graph was never opened
-    file: ../../src/components/session-detail/v2/useWholeDocumentGraph.tsx
-    original: "  const graphWanted = positioned && viewMode === TranscriptViewMode.Graph;\n"
-    replacement: "  const graphWanted = positioned;\n"
+    why: the list reading the whole document though the reader never asked for it
+    file: ../../src/components/session-detail/v2/useWholeTranscript.tsx
+    original: "  const viewModel = 'whole' in current ? current.whole.viewModel : null;\n"
+    replacement: "  const viewModel = 'whole' in current ? current.whole.viewModel : null;\n  if (inFlight.current === null && current === IDLE) queueMicrotask(load);\n"
     killers:
       - {kind: vitest, file: src/transcriptPositionedHost.test.tsx, name: list-mode-never-reads-content}
 

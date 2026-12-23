@@ -1021,6 +1021,7 @@ function SessionDetailV2Content({
               : undefined
           }
           wholeDocument={positioned ? wholeDocument : undefined}
+          showSearchTrigger={!isPreview}
           showOverview={!isPreview}
           showGraphs={!isPreview}
           notes={notes}

@@ -267,7 +267,13 @@ await surface('txn-label-popover', async () => {
 // trajectory graph view-mode (the package's @xyflow engine in the composite's graph slot)
 await surface('txn-graph', async () => {
   await txnTab('full trace'); await resetView()
-  await viewMode('graph'); await pause(600)
+  await viewMode('graphs')
+  const flow = await page.evaluate(() => {
+    const tab = [...document.querySelectorAll('.txn-app [role="tab"]')].find((x) => x.textContent.trim().toLowerCase() === 'flow')
+    tab?.click(); return Boolean(tab)
+  })
+  if (!flow) throw new Error('graphs tab "flow" not found')
+  await pause(600)
   await shotFull('txn-graph', '.txn-graphslot')
   await viewMode('list')
 })
