@@ -71,7 +71,7 @@ WHERE (
         JOIN groups g ON g.id = ts.group_id
         JOIN group_members gm ON gm.group_id = ts.group_id
         WHERE ts.transcript_id = t.id AND gm.user_id = $1::uuid
-          AND ((ts.status = 'approved' AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND g.data_access IN ('contributors', 'public'))))
+          AND ((ts.status = 'approved' AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND (g.data_access = 'contributors' OR (g.data_access = 'public' AND share_opens_to_every_reader(ts.transcript_id, ts.group_id))))))
             OR (ts.status = 'pending' AND gm.role = 'owner'))
     ))
 )

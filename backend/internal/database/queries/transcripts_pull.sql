@@ -57,7 +57,7 @@ LEFT JOIN transcript_shares ts
     ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
 LEFT JOIN groups g ON g.id = ts.group_id
 LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
-    AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND g.data_access IN ('contributors', 'public')))
+    AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND (g.data_access = 'contributors' OR (g.data_access = 'public' AND share_opens_to_every_reader(ts.transcript_id, ts.group_id)))))
 WHERE (t.owner_id = $1 OR gm.user_id = $1)
   AND t.content_state <> 'unavailable'
 ORDER BY t.published_at DESC, t.id
@@ -72,7 +72,7 @@ LEFT JOIN transcript_shares ts
     ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
 LEFT JOIN groups g ON g.id = ts.group_id
 LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
-    AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND g.data_access IN ('contributors', 'public')))
+    AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND (g.data_access = 'contributors' OR (g.data_access = 'public' AND share_opens_to_every_reader(ts.transcript_id, ts.group_id)))))
 WHERE (t.owner_id = $1 OR gm.user_id = $1)
   AND t.content_state <> 'unavailable';
 
@@ -108,7 +108,7 @@ JOIN transcript_shares ts
     ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
 JOIN groups g ON g.id = ts.group_id
 JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = @user_id
-    AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND g.data_access IN ('contributors', 'public')))
+    AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND (g.data_access = 'contributors' OR (g.data_access = 'public' AND share_opens_to_every_reader(ts.transcript_id, ts.group_id)))))
 WHERE ts.group_id = ANY(@collectives::uuid[])
   AND t.content_state <> 'unavailable'
 ORDER BY t.published_at DESC, t.id
@@ -123,7 +123,7 @@ JOIN transcript_shares ts
     ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
 JOIN groups g ON g.id = ts.group_id
 JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = @user_id
-    AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND g.data_access IN ('contributors', 'public')))
+    AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND (g.data_access = 'contributors' OR (g.data_access = 'public' AND share_opens_to_every_reader(ts.transcript_id, ts.group_id)))))
 WHERE ts.group_id = ANY(@collectives::uuid[])
   AND t.content_state <> 'unavailable';
 
@@ -164,7 +164,7 @@ LEFT JOIN transcript_shares ts
     ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
 LEFT JOIN groups g ON g.id = ts.group_id
 LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = @user_id
-    AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND g.data_access IN ('contributors', 'public')))
+    AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND (g.data_access = 'contributors' OR (g.data_access = 'public' AND share_opens_to_every_reader(ts.transcript_id, ts.group_id)))))
 WHERE (t.owner_id = @user_id OR gm.user_id = @user_id) AND t.id = ANY(@transcript_ids::uuid[]);
 
 -- name: CompareAndSwapContentIdentity :execrows

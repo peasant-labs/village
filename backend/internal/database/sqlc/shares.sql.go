@@ -69,7 +69,7 @@ WITH RECURSIVE listed AS (
     JOIN transcript_shares ts ON t.id = ts.transcript_id
     WHERE ts.group_id = $1 AND ts.status = 'approved'
       AND t.visibility IN ('public', 'shared')
-      AND (NOT $2::boolean OR t.visibility = 'public'
+      AND (NOT $2::boolean OR t.visibility = 'public' OR t.owner_id = $3::uuid
            OR share_opens_to_every_reader(t.id, ts.group_id))
 ), seeds AS (
     SELECT l.id FROM listed l
@@ -105,13 +105,14 @@ FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
 WHERE ts.group_id = $1 AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
-  AND (NOT $2::boolean OR t.visibility = 'public'
+  AND (NOT $2::boolean OR t.visibility = 'public' OR t.owner_id = $3::uuid
        OR share_opens_to_every_reader(t.id, ts.group_id))
 `
 
 type GetGroupTranscriptStatsParams struct {
 	GroupID         pgtype.UUID `db:"group_id" json:"group_id"`
 	PublicGrantOnly bool        `db:"public_grant_only" json:"public_grant_only"`
+	ViewerID        pgtype.UUID `db:"viewer_id" json:"viewer_id"`
 }
 
 type GetGroupTranscriptStatsRow struct {
@@ -135,7 +136,7 @@ type GetGroupTranscriptStatsRow struct {
 // Monday in UTC and an empty week left out. They are counted in this statement,
 // over the same listed rows, so they always sum to total_transcripts.
 func (q *Queries) GetGroupTranscriptStats(ctx context.Context, arg GetGroupTranscriptStatsParams) (GetGroupTranscriptStatsRow, error) {
-	row := q.db.QueryRow(ctx, getGroupTranscriptStats, arg.GroupID, arg.PublicGrantOnly)
+	row := q.db.QueryRow(ctx, getGroupTranscriptStats, arg.GroupID, arg.PublicGrantOnly, arg.ViewerID)
 	var i GetGroupTranscriptStatsRow
 	err := row.Scan(
 		&i.TotalTranscripts,
@@ -191,11 +192,11 @@ JOIN transcript_shares ts ON t.id = ts.transcript_id
 JOIN users u ON t.owner_id = u.id
 WHERE ts.group_id = $1 AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
-  AND (NOT $2::boolean OR t.visibility = 'public'
+  AND (NOT $2::boolean OR t.visibility = 'public' OR t.owner_id = $3::uuid
        OR share_opens_to_every_reader(t.id, ts.group_id))
   -- Listed to the collective's owners and to the person themselves when not
   -- discoverable; a person always sees their own row.
-  AND (u.is_discoverable = TRUE OR $3::boolean OR u.id = $4::uuid)
+  AND (u.is_discoverable = TRUE OR $4::boolean OR u.id = $3::uuid)
 GROUP BY u.id, u.github_username, u.avatar_url
 ORDER BY transcript_count DESC
 `
@@ -203,8 +204,8 @@ ORDER BY transcript_count DESC
 type ListGroupContributorsParams struct {
 	GroupID         pgtype.UUID `db:"group_id" json:"group_id"`
 	PublicGrantOnly bool        `db:"public_grant_only" json:"public_grant_only"`
-	ViewerIsOwner   bool        `db:"viewer_is_owner" json:"viewer_is_owner"`
 	ViewerID        pgtype.UUID `db:"viewer_id" json:"viewer_id"`
+	ViewerIsOwner   bool        `db:"viewer_is_owner" json:"viewer_is_owner"`
 }
 
 type ListGroupContributorsRow struct {
@@ -218,8 +219,8 @@ func (q *Queries) ListGroupContributors(ctx context.Context, arg ListGroupContri
 	rows, err := q.db.Query(ctx, listGroupContributors,
 		arg.GroupID,
 		arg.PublicGrantOnly,
-		arg.ViewerIsOwner,
 		arg.ViewerID,
+		arg.ViewerIsOwner,
 	)
 	if err != nil {
 		return nil, err
@@ -250,7 +251,7 @@ FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
 WHERE ts.group_id = $1 AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
-  AND (NOT $2::boolean OR t.visibility = 'public'
+  AND (NOT $2::boolean OR t.visibility = 'public' OR t.owner_id = $3::uuid
        OR share_opens_to_every_reader(t.id, ts.group_id))
 GROUP BY t.model_provider
 ORDER BY transcript_count DESC
@@ -259,6 +260,7 @@ ORDER BY transcript_count DESC
 type ListGroupModelBreakdownParams struct {
 	GroupID         pgtype.UUID `db:"group_id" json:"group_id"`
 	PublicGrantOnly bool        `db:"public_grant_only" json:"public_grant_only"`
+	ViewerID        pgtype.UUID `db:"viewer_id" json:"viewer_id"`
 }
 
 type ListGroupModelBreakdownRow struct {
@@ -267,7 +269,7 @@ type ListGroupModelBreakdownRow struct {
 }
 
 func (q *Queries) ListGroupModelBreakdown(ctx context.Context, arg ListGroupModelBreakdownParams) ([]ListGroupModelBreakdownRow, error) {
-	rows, err := q.db.Query(ctx, listGroupModelBreakdown, arg.GroupID, arg.PublicGrantOnly)
+	rows, err := q.db.Query(ctx, listGroupModelBreakdown, arg.GroupID, arg.PublicGrantOnly, arg.ViewerID)
 	if err != nil {
 		return nil, err
 	}
@@ -327,7 +329,7 @@ WITH RECURSIVE listed AS (
     JOIN transcript_shares ts ON t.id = ts.transcript_id
     WHERE ts.group_id = $1 AND ts.status = 'approved'
       AND t.visibility IN ('public', 'shared')
-      AND (NOT $4::boolean OR t.visibility = 'public'
+      AND (NOT $4::boolean OR t.visibility = 'public' OR t.owner_id = $5::uuid
            OR share_opens_to_every_reader(t.id, ts.group_id))
 ), seeds AS (
     SELECT l.id, l.shared_at FROM listed l
@@ -390,6 +392,7 @@ type ListGroupTranscriptsParams struct {
 	Limit           int32       `db:"limit" json:"limit"`
 	Offset          int32       `db:"offset" json:"offset"`
 	PublicGrantOnly bool        `db:"public_grant_only" json:"public_grant_only"`
+	ViewerID        pgtype.UUID `db:"viewer_id" json:"viewer_id"`
 }
 
 type ListGroupTranscriptsRow struct {
@@ -487,9 +490,10 @@ type ListGroupTranscriptsRow struct {
 // ListGroupModelBreakdown, ListGroupContributors) count only public and shared
 // transcripts, for every viewer: a private row with an approved share cannot be
 // read through the collective, so it is neither listed nor counted.
-// public_grant_only is set for a viewer who reads a public collective without
-// an accepted role: they are listed and counted only the rows they can open,
-// the public ones and those share_opens_to_every_reader opens (migration 058).
+// public_grant_only is set for a viewer of a public collective who is not one of
+// its owners or members: they are listed and counted only the rows they can
+// open, which are the public ones, their own, and those
+// share_opens_to_every_reader opens (migration 058).
 //
 // The page counts root sessions, not rows (limit and offset are roots). A
 // row's direct parent is the listed row of the same owner whose local_id is
@@ -508,6 +512,7 @@ func (q *Queries) ListGroupTranscripts(ctx context.Context, arg ListGroupTranscr
 		arg.Limit,
 		arg.Offset,
 		arg.PublicGrantOnly,
+		arg.ViewerID,
 	)
 	if err != nil {
 		return nil, err

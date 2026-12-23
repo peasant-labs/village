@@ -51,7 +51,7 @@ func TestSharedReadRuleMatchesTheStatements(t *testing.T) {
 			case fragmentKindSharedRead:
 				want = sharedReadSQL("t", c.Viewer)
 			case fragmentKindApprovedReader:
-				want = approvedReaderSQL("gm", "g")
+				want = approvedReaderSQL("gm", "g", "ts")
 			default:
 				t.Fatalf("unknown fragment kind %q", c.Kind)
 			}

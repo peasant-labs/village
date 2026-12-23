@@ -14,6 +14,11 @@ SELECT ts.group_id
 FROM transcript_shares ts
 WHERE ts.transcript_id = $1 AND ts.status = 'approved';
 
+-- name: ShareOpensToEveryReader :one
+-- Whether one approved share opens its transcript to every reader. In a public
+-- collective a contributor reads and pulls exactly these through it.
+SELECT share_opens_to_every_reader(@transcript_id::uuid, @group_id::uuid)::boolean AS open;
+
 -- name: TranscriptOpenToEveryReader :one
 -- Whether any approved share of the transcript opens it to every reader, signed
 -- in or not: submitted while its collective was public, which it still is

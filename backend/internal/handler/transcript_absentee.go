@@ -49,7 +49,7 @@ func (h *Handler) retractedTranscriptVisible(ctx context.Context, id pgtype.UUID
 		if err != nil {
 			return false, err
 		}
-		return h.canReadTranscriptGroups(ctx, user, groups)
+		return h.canReadTranscriptGroups(ctx, user, id, groups)
 	default:
 		return false, nil
 	}
@@ -57,7 +57,7 @@ func (h *Handler) retractedTranscriptVisible(ctx context.Context, id pgtype.UUID
 
 // canReadTranscriptGroups reports whether any of the collectives, each of which
 // approved the transcript, lets the user read it.
-func (h *Handler) canReadTranscriptGroups(ctx context.Context, user *AuthUser, groups []pgtype.UUID) (bool, error) {
+func (h *Handler) canReadTranscriptGroups(ctx context.Context, user *AuthUser, transcriptID pgtype.UUID, groups []pgtype.UUID) (bool, error) {
 	for _, groupID := range groups {
 		member, err := h.queries.GetGroupMember(ctx, sqlc.GetGroupMemberParams{GroupID: groupID, UserID: user.PgID()})
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -75,6 +75,12 @@ func (h *Handler) canReadTranscriptGroups(ctx context.Context, user *AuthUser, g
 		}
 		if readsApprovedShares(member.Role, group.DataAccess) {
 			return true, nil
+		}
+		if acceptedRole(member.Role) && readsOnlyThroughPublicGrant(member.Role, group.DataAccess) {
+			open, err := h.queries.ShareOpensToEveryReader(ctx, sqlc.ShareOpensToEveryReaderParams{TranscriptID: transcriptID, GroupID: groupID})
+			if err != nil || open {
+				return open, err
+			}
 		}
 	}
 	return false, nil

@@ -30,6 +30,7 @@ type listReadRuleCase struct {
 	Name           string   `yaml:"name"`
 	Visibility     string   `yaml:"visibility"`
 	Share          string   `yaml:"share"`
+	SubmittedUnder string   `yaml:"submitted_under"`
 	DataAccess     []string `yaml:"data_access"`
 	Listed         []string `yaml:"listed"`
 	PageOnly       []string `yaml:"page_only"`
@@ -48,22 +49,34 @@ var listReadRuleAccess = []string{
 	string(schema.VillageCollectiveDataAccessMembersOnly), string(schema.VillageCollectiveDataAccessContributors), string(schema.VillageCollectiveDataAccessPublic),
 }
 
+var requiredChangedAccessCases = []string{
+	"shared_approved_before_the_public_read", "shared_approved_before_contributors_read",
+	"shared_approved_while_the_public_read", "public_approved_before_the_public_read",
+}
+
 func loadListReadRuleCases(t *testing.T) []listReadRuleCase {
 	t.Helper()
 	cases, err := decodeFixtureRows[listReadRuleCase](transcriptListReadRuleYAML)
 	if err != nil {
 		t.Fatalf("load the list read rule fixture: %v", err)
 	}
-	covered := map[string]int{}
+	covered, changed := map[string]int{}, []string{}
 	for _, c := range cases {
 		for _, who := range slices.Concat(c.Listed, c.PageOnly, c.CollectivePage, c.Pulls) {
 			if !slices.Contains(listReadRuleViewers, who) {
 				t.Fatalf("%s names the unknown viewer %q", c.Name, who)
 			}
 		}
+		if c.SubmittedUnder != "" {
+			changed = append(changed, c.Name)
+			continue
+		}
 		for _, access := range c.DataAccess {
 			covered[c.Visibility+"/"+c.Share+"/"+access]++
 		}
+	}
+	if !slices.Equal(changed, requiredChangedAccessCases) {
+		t.Fatalf("the rows where data_access changed are %v, want %v", changed, requiredChangedAccessCases)
 	}
 	states := 0
 	for _, visibility := range shareAttemptVisibilities {
@@ -120,8 +133,16 @@ func TestTranscriptListsFollowTheReadRule(t *testing.T) {
 				people[who] = id
 			}
 			access, org := c.access, "org-"+w.localID
-			if _, err := pool.Exec(ctx, `UPDATE groups SET data_access = $2, linked_github_org = $3 WHERE id = $1`, w.group, access, org); err != nil {
-				t.Fatal(err)
+			setAccess := func(access string) {
+				t.Helper()
+				if _, err := pool.Exec(ctx, `UPDATE groups SET data_access = $2, linked_github_org = $3 WHERE id = $1`, w.group, access, org); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.SubmittedUnder != "" {
+				setAccess(c.SubmittedUnder)
+			} else {
+				setAccess(access)
 			}
 			if _, err := pool.Exec(ctx, `UPDATE users SET is_discoverable = true WHERE id = $1`, w.owner); err != nil {
 				t.Fatal(err)
@@ -143,6 +164,7 @@ func TestTranscriptListsFollowTheReadRule(t *testing.T) {
 					}
 				}
 			}
+			setAccess(access)
 			w.transcript = session
 			projectHash := strings.Repeat(strings.ReplaceAll(uuid.NewString(), "-", ""), 2)
 			project, remote, tag := "project-"+w.localID, "https://github.com/example/"+w.localID, "tag-"+w.localID
@@ -352,6 +374,64 @@ func statusFor(ctx context.Context, handle http.HandlerFunc, viewer *AuthUser, p
 	rec := httptest.NewRecorder()
 	handle(rec, httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx))
 	return rec.Code
+}
+
+// TestContributorKeepsTheirOwnInAPublicCollective holds that a contributor's own
+// submission stays on the collective's page and in its counts for them when only
+// they, the owners and the members can open it.
+func TestContributorKeepsTheirOwnInAPublicCollective(t *testing.T) {
+	ctx := context.Background()
+	pool := govTestPool(t)
+	defer pool.Close()
+	h := New(&config.Config{}, pool, nil)
+	if err := h.registerCollectiveGroupedScopes(); err != nil {
+		t.Fatal(err)
+	}
+	w := newShareWorld(t, ctx, pool, "own-in-public", "open")
+	defer w.cleanup(t, ctx)
+	other := shareInsertUser(t, ctx, pool, "own-in-public-"+strings.ReplaceAll(uuid.NewString(), "-", "")[:12])
+	defer cleanupOwners(t, ctx, pool, other)
+	shareAddMember(t, ctx, pool, w.group, other, "contributor")
+	if status := w.submitTo(t, h, w.group); status != http.StatusOK {
+		t.Fatalf("submit answered %d", status)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE group_members SET role = 'contributor' WHERE group_id = $1 AND user_id = $2`, w.group, w.owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE groups SET data_access = 'public' WHERE id = $1`, w.group); err != nil {
+		t.Fatal(err)
+	}
+	group := uuidFromPg(w.group).String()
+	for name, viewer := range map[string]struct {
+		id   pgtype.UUID
+		want int
+	}{"the author": {w.owner, 1}, "another contributor": {other, 0}, "an owner": {w.moderator, 1}} {
+		read := func(target string, into any) {
+			t.Helper()
+			rec := httptest.NewRecorder()
+			h.GetGroup(rec, w.request(viewer.id, "viewer", http.MethodGet, target, nil, map[string]string{"id": group}))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("%s: GET %s answered %d: %s", name, target, rec.Code, rec.Body.String())
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), into); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var flat struct {
+			Transcripts []json.RawMessage `json:"transcripts"`
+			Models      []json.RawMessage `json:"models"`
+			Stats       struct {
+				Total int `json:"total_transcripts"`
+			} `json:"stats"`
+		}
+		read("/", &flat)
+		var grouped schema.VillageGroupedCollectiveDetailResponse
+		read("/?view=grouped", &grouped)
+		if len(flat.Transcripts) != viewer.want || flat.Stats.Total != viewer.want || len(flat.Models) != viewer.want || len(grouped.TranscriptList.Items) != viewer.want {
+			t.Errorf("%s sees %d rows, total %d, %d models, %d grouped; want %d of each", name,
+				len(flat.Transcripts), flat.Stats.Total, len(flat.Models), len(grouped.TranscriptList.Items), viewer.want)
+		}
+	}
 }
 
 //go:embed testdata/two-collective-readers.yaml

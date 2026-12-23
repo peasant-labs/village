@@ -106,6 +106,7 @@ type Querier interface {
 	RecordTranscriptContentRewrite(ctx context.Context, arg sqlc.RecordTranscriptContentRewriteParams) error
 	ListTranscriptDescriptorsForRewrap(ctx context.Context, arg sqlc.ListTranscriptDescriptorsForRewrapParams) ([]sqlc.ListTranscriptDescriptorsForRewrapRow, error)
 	ListApprovedTranscriptShareGroups(ctx context.Context, transcriptID pgtype.UUID) ([]pgtype.UUID, error)
+	ShareOpensToEveryReader(ctx context.Context, arg sqlc.ShareOpensToEveryReaderParams) (bool, error)
 	TranscriptOpenToEveryReader(ctx context.Context, transcriptID pgtype.UUID) (bool, error)
 
 	// Transcript integrity methods

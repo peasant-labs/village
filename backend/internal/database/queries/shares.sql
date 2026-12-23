@@ -47,9 +47,10 @@ WHERE ts.transcript_id = $1;
 -- ListGroupModelBreakdown, ListGroupContributors) count only public and shared
 -- transcripts, for every viewer: a private row with an approved share cannot be
 -- read through the collective, so it is neither listed nor counted.
--- public_grant_only is set for a viewer who reads a public collective without
--- an accepted role: they are listed and counted only the rows they can open,
--- the public ones and those share_opens_to_every_reader opens (migration 058).
+-- public_grant_only is set for a viewer of a public collective who is not one of
+-- its owners or members: they are listed and counted only the rows they can
+-- open, which are the public ones, their own, and those
+-- share_opens_to_every_reader opens (migration 058).
 --
 -- The page counts root sessions, not rows (limit and offset are roots). A
 -- row's direct parent is the listed row of the same owner whose local_id is
@@ -68,7 +69,7 @@ WITH RECURSIVE listed AS (
     JOIN transcript_shares ts ON t.id = ts.transcript_id
     WHERE ts.group_id = $1 AND ts.status = 'approved'
       AND t.visibility IN ('public', 'shared')
-      AND (NOT @public_grant_only::boolean OR t.visibility = 'public'
+      AND (NOT @public_grant_only::boolean OR t.visibility = 'public' OR t.owner_id = sqlc.narg(viewer_id)::uuid
            OR share_opens_to_every_reader(t.id, ts.group_id))
 ), seeds AS (
     SELECT l.id, l.shared_at FROM listed l
@@ -291,7 +292,7 @@ WITH RECURSIVE listed AS (
     JOIN transcript_shares ts ON t.id = ts.transcript_id
     WHERE ts.group_id = @group_id AND ts.status = 'approved'
       AND t.visibility IN ('public', 'shared')
-      AND (NOT @public_grant_only::boolean OR t.visibility = 'public'
+      AND (NOT @public_grant_only::boolean OR t.visibility = 'public' OR t.owner_id = sqlc.narg(viewer_id)::uuid
            OR share_opens_to_every_reader(t.id, ts.group_id))
 ), seeds AS (
     SELECT l.id FROM listed l
@@ -327,7 +328,7 @@ FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
 WHERE ts.group_id = @group_id AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
-  AND (NOT @public_grant_only::boolean OR t.visibility = 'public'
+  AND (NOT @public_grant_only::boolean OR t.visibility = 'public' OR t.owner_id = sqlc.narg(viewer_id)::uuid
        OR share_opens_to_every_reader(t.id, ts.group_id));
 
 -- name: ListGroupModelBreakdown :many
@@ -336,7 +337,7 @@ FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
 WHERE ts.group_id = @group_id AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
-  AND (NOT @public_grant_only::boolean OR t.visibility = 'public'
+  AND (NOT @public_grant_only::boolean OR t.visibility = 'public' OR t.owner_id = sqlc.narg(viewer_id)::uuid
        OR share_opens_to_every_reader(t.id, ts.group_id))
 GROUP BY t.model_provider
 ORDER BY transcript_count DESC;
@@ -348,7 +349,7 @@ JOIN transcript_shares ts ON t.id = ts.transcript_id
 JOIN users u ON t.owner_id = u.id
 WHERE ts.group_id = $1 AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
-  AND (NOT @public_grant_only::boolean OR t.visibility = 'public'
+  AND (NOT @public_grant_only::boolean OR t.visibility = 'public' OR t.owner_id = sqlc.narg(viewer_id)::uuid
        OR share_opens_to_every_reader(t.id, ts.group_id))
   -- Listed to the collective's owners and to the person themselves when not
   -- discoverable; a person always sees their own row.

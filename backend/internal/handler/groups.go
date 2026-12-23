@@ -246,16 +246,18 @@ func (h *Handler) SearchCollectives(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"collectives": out})
 }
 
-// canReadData determines whether a user with the given role can browse the
-// group's pooled dataset based on the group's data_access policy.
 // readsOnlyThroughPublicGrant reports whether a viewer reads a collective's
-// transcripts only because its data_access is public: they hold no accepted
-// role, so its lists and counts give them only the rows they can open, the
-// public ones and those share_opens_to_every_reader opens (migration 058).
+// transcripts only because its data_access is public: they are not one of its
+// owners or members, so its lists and counts give them only the rows they can
+// open, which are the public ones, their own, and those
+// share_opens_to_every_reader opens (migration 058). A contributor is such a
+// viewer.
 func readsOnlyThroughPublicGrant(role string, dataAccess string) bool {
-	return dataAccess == string(schema.VillageCollectiveDataAccessPublic) && !acceptedRole(role)
+	return dataAccess == string(schema.VillageCollectiveDataAccessPublic) && !readsApprovedShares(role, dataAccess)
 }
 
+// canReadData determines whether a user with the given role can browse the
+// group's pooled dataset based on the group's data_access policy.
 func canReadData(role string, dataAccess string) bool {
 	switch dataAccess {
 	case "public":
@@ -311,7 +313,7 @@ func (h *Handler) GetGroup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Collective members could not be loaded because the roster or profile visibility lookup failed. No collective was returned; retry the request.")
 		return
 	}
-	stats, _ := h.queries.GetGroupTranscriptStats(r.Context(), sqlc.GetGroupTranscriptStatsParams{GroupID: pgID, PublicGrantOnly: publicGrantOnly})
+	stats, _ := h.queries.GetGroupTranscriptStats(r.Context(), sqlc.GetGroupTranscriptStatsParams{GroupID: pgID, PublicGrantOnly: publicGrantOnly, ViewerID: viewerID(user)})
 	pullRequestCount, err := h.collectivePullRequestCountFor(r.Context(), user, pgID, canRead, publicGrantOnly)
 	if err != nil {
 		// Refused rather than served as zero: the page would otherwise say the
@@ -319,7 +321,7 @@ func (h *Handler) GetGroup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Could not read the collective's pull requests; retry the request")
 		return
 	}
-	models, _ := h.queries.ListGroupModelBreakdown(r.Context(), sqlc.ListGroupModelBreakdownParams{GroupID: pgID, PublicGrantOnly: publicGrantOnly})
+	models, _ := h.queries.ListGroupModelBreakdown(r.Context(), sqlc.ListGroupModelBreakdownParams{GroupID: pgID, PublicGrantOnly: publicGrantOnly, ViewerID: viewerID(user)})
 
 	groupStats := collectiveTranscriptStats(stats, pullRequestCount)
 
@@ -359,6 +361,7 @@ func (h *Handler) GetGroup(w http.ResponseWriter, r *http.Request) {
 			Limit:           limit,
 			Offset:          offset,
 			PublicGrantOnly: publicGrantOnly,
+			ViewerID:        viewerID(user),
 		})
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "Could not read the collective's transcripts; retry the request")

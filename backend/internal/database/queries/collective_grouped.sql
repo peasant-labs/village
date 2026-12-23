@@ -22,7 +22,7 @@ WHERE (
     (@route_kind::text = 'collective' AND ts.status = 'approved'
         AND t.visibility IN ('public', 'shared') AND (
         (g.data_access = 'public' AND (NOT @public_grant_only::boolean
-            OR t.visibility = 'public' OR share_opens_to_every_reader(t.id, g.id)))
+            OR t.visibility = 'public' OR t.owner_id = sqlc.narg(viewer_id) OR share_opens_to_every_reader(t.id, g.id)))
         OR (g.data_access = 'contributors' AND gm.role IN ('contributor', 'member', 'owner'))
         OR (g.data_access = 'members_only' AND gm.role IN ('member', 'owner'))
     ))
