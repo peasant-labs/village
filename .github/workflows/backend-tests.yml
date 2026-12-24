@@ -141,6 +141,30 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
+      # A registry can refuse a pull for a moment (a rate limit, a dropped
+      # connection). Pull what the steps below run before they need it, and wait
+      # longer after each refusal. The runner pulls the PostgreSQL service itself.
+      - name: Pull the pinned RustFS and AWS CLI images
+        shell: bash
+        run: |
+          set -euo pipefail
+          pull() {
+            local image="$1" wait
+            # The digest names the exact image, so a copy already here is the same one.
+            if docker image inspect "$image" >/dev/null 2>&1; then return 0; fi
+            for wait in 10 30 60 last; do
+              if docker pull --quiet "$image"; then return 0; fi
+              if [[ "$wait" != last ]]; then
+                echo "Could not pull ${image}; trying again in ${wait}s." >&2
+                sleep "$wait"
+              fi
+            done
+            echo "::error::Could not pull ${image} after 4 tries."
+            return 1
+          }
+          pull "$RUSTFS_IMAGE"
+          pull "$AWS_CLI_IMAGE"
+
       - name: Start RustFS and create test bucket
         shell: bash
         run: |
