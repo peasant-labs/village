@@ -2,7 +2,7 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { act } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { formatCount } from "@/lib/ft-ui";
+import { formatCount, providerDisplayName } from "@/lib/ft-ui";
 import { makeTranscriptFixture } from "@/test/transcriptRowFixture";
 import type { GroupTranscript, UserGroupShare } from "@/lib/types";
 import {
@@ -266,7 +266,7 @@ describe("a collective's contributions read a started session under the session 
       const where = `${row.name}: the collective's browse row`;
       expect(text, `${where} states its title`).toContain(ROW_TITLE(row));
       expect(text, `${where} states who contributed it`).toContain(row.ownerID);
-      expect(text, `${where} states the provider`).toContain(ROW_PROVIDER);
+      expect(text, `${where} states the provider`).toContain(providerDisplayName(ROW_PROVIDER));
       expect(text, `${where} states the turns`).toContain(`${expectedTurns(index)} turns`);
       expect(text, `${where} states the tokens`).toContain(expectedTokens(index));
       expect(text, `${where} states the date`).toContain(expectedDate(index));

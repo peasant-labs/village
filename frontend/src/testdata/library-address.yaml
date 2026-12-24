@@ -15,6 +15,6 @@ cases:
     path: /?perPage=50&groupBy=agent&campaign=hello#reading
     expectedAddress: /?campaign=hello&perPage=50&groupBy=agent#reading
     perPage: '50'
-    groupLabel: claude-code
+    groupLabel: claude code
     legacyColumns: { project: true, when: true }
     expectedColumns: [transcript, project, when]
