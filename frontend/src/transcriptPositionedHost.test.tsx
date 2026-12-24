@@ -45,7 +45,7 @@ type DownloadRow = { name: string; label: string; file: string; type: string };
 /** What a graph case ends on: the drawn graph, the list alone, or the graph's failure state. */
 const GraphOutcome = Object.freeze({ Graph: "graph", List: "list", Failure: "failure" } as const);
 type GraphCase = {
-  name: string; views: TranscriptView[]; contentStatus: number; retry?: boolean; everyPart?: boolean; expectContentReads: number;
+  name: string; views: TranscriptView[]; contentStatus: number; retry?: boolean; everyPart?: boolean; searches?: boolean; graphTab?: string; expectContentReads: number;
   expect: (typeof GraphOutcome)[keyof typeof GraphOutcome];
 };
 type SearchCase = { name: string; loadRest: boolean; expectContentReads: number; expectStatus?: string };
@@ -86,6 +86,7 @@ type Fixture = {
   graphFailureTitle: string;
   graphRetry: string;
   graph: GraphCase[];
+  graphRevisionChange: { name: string; revision: string; lastTurn: string };
   search: { box: string; loadRest: string; query: string; cases: SearchCase[] };
   notes: { readers: string; writeControls: string[]; cases: NoteCase[] };
   builderRefusals: BuilderRefusal[];
@@ -107,7 +108,9 @@ const requiredFixtureNames = [
   "turn-param-lands-requested-position", "turn-param-snapped-status-copy", "turn-param-snapped-unnumbered-row",
   "download-json-bytes-partial-load", "download-jsonl-bytes-partial-load", "download-markdown-bytes-partial-load",
   "graph-open-reads-content-once", "list-mode-never-reads-content", "graph-content-failure-keeps-list", "graph-retry-reads-content-again",
-  "graph-with-every-part-held-reads-content-once", "graph-with-every-part-held-retries", "list-with-every-part-held-never-reads-content",
+  "graph-with-every-part-held-reads-content-once", "graph-with-every-part-held-retries", "graph-with-every-part-held-failure-is-not-retried-alone",
+  "other-graph-with-every-part-held-never-reads-content", "search-with-every-part-held-never-reads-content",
+  "graph-reads-again-for-a-new-revision", "list-with-every-part-held-never-reads-content",
   "search-states-the-loaded-part", "search-reads-the-rest-once", "note-shown-beside-its-recorded-turn",
   "mock-refuses-header-body", "mock-refuses-directory-body", "mock-refuses-default-window-body",
   "mock-refuses-anchored-window-body", "mock-refuses-segment-body", "mock-refuses-locate-body", "mock-refuses-content-body",
@@ -128,7 +131,7 @@ const requiredFixtureNames = [
 
 it("retains every named positioned-host case", () => {
   const names = [
-    ...fixture.noFallback, ...fixture.landing, ...fixture.downloads.rows, ...fixture.graph,
+    ...fixture.noFallback, ...fixture.landing, ...fixture.downloads.rows, ...fixture.graph, fixture.graphRevisionChange,
     ...fixture.search.cases, ...fixture.notes.cases,
     ...fixture.builderRefusals, ...fixture.requestRefusals, ...fixture.restore, fixture.scrollSave,
     ...fixture.restoreGuards, fixture.restoreBudget,
@@ -956,6 +959,16 @@ describe("graph", () => {
           await waitFor(() => expect(document.querySelector(".react-flow")).not.toBeNull());
         }
       }
+      if (row.searches) {
+        fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${fixture.search.box}`) }));
+        fireEvent.change(await screen.findByRole("textbox", { name: fixture.search.box }), { target: { value: fixture.search.query } });
+        await waitFor(() => expect(document.querySelectorAll(".txn-result").length).toBeGreaterThan(0));
+      } else if (row.graphTab) {
+        pickTranscriptView(TranscriptView.Graphs);
+        const tab = await screen.findByRole("tab", { name: row.graphTab });
+        fireEvent.click(tab);
+        await waitFor(() => expect(tab).toHaveAttribute("aria-selected", "true"));
+      }
       if (row.expect === GraphOutcome.Failure) {
         await waitFor(() => expect(screen.getByText(fixture.graphFailureTitle)).toBeInTheDocument());
         // The list beside it stays positioned and keeps its rows.
@@ -973,6 +986,49 @@ describe("graph", () => {
       expect(contentReads(fetchMock)).toHaveLength(row.expectContentReads);
     });
   }
+});
+
+it(fixture.graphRevisionChange.name, async () => {
+  const change = fixture.graphRevisionChange;
+  const before = buildPositionedBodies(spec);
+  const after = buildPositionedBodies({
+    ...spec,
+    revision: change.revision,
+    // One part holds the new revision, so only the graph can start its read.
+    rowsPerSegment: spec.turns.length,
+    turns: spec.turns.map((turn, position) => (position === spec.turns.length - 1 ? { ...turn, content: change.lastTurn } : turn)),
+  });
+  let reloaded = false;
+  let answerHeader: (() => void) | undefined;
+  const routes: MountedRouteHandler = (raw, init) => {
+    const path = new URL(raw).pathname;
+    if (!reloaded) return positionedRoutes(before, { segmentFailure: { status: 409 } })(raw, init);
+    if (path.endsWith("/content")) return json(after.content);
+    if (path.endsWith("/header") && !answerHeader) {
+      return new Promise<Response>((resolveHeader) => {
+        answerHeader = () => resolveHeader(json(after.header));
+      });
+    }
+    return positionedRoutes(after)(raw, init);
+  };
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  const fetchMock = installRESTFixture(id, metadata(), before.content, "positioned host", undefined, routes);
+  await renderProductionRoute(id);
+  const reload = await screen.findByRole("button", { name: fixture.downloads.staleReloadAction });
+  reloaded = true;
+  fireEvent.click(reload);
+  await waitFor(() => expect(answerHeader).toBeDefined());
+  await openFlowGraph();
+  await waitFor(() => expect(document.querySelector(".react-flow")).not.toBeNull());
+  const early = contentReads(fetchMock).length;
+  await act(async () => answerHeader?.());
+  // The page moved to the new revision with the graph open: one more read, and the graph is drawn.
+  await waitFor(() => expect(contentReads(fetchMock)).toHaveLength(early + 1));
+  await readsSettled(fetchMock);
+  expect(contentReads(fetchMock)).toHaveLength(early + 1);
+  await waitFor(() => expect(document.querySelector(".react-flow")).not.toBeNull());
+  expect(screen.queryByTestId(SessionDetailV2TestId.GraphLoading.wire)).toBeNull();
+  expect(document.querySelector(".tb-graph")).toHaveTextContent(change.lastTurn);
 });
 
 describe("search", () => {

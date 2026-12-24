@@ -69,6 +69,21 @@ snapped:
   unservedTurn: 999
   openedLabel: '#1'
 
+# A short transcript: one part holds all of it, so the page never has anything
+# left to load.
+short:
+  transcriptId: 8f2d6b14-0c9e-4a37-b5d1-6e4f7a920c35
+  title: read a short session that opens with every part
+  owner: riley-owner
+  ownerId: 0f1e2d3c-4b5a-4968-8776-655443322110
+  rowsPerSegment: 4
+  segments: 1
+  session: {project: positioned-reader, gitBranch: feature/positioned-reads}
+  prompts:
+    - Check that a short transcript opens whole.
+  replies:
+    - One part holds every turn, so nothing is left to load.
+
 preview:
   transcriptId: 7b000000-0000-4000-8000-000000000001
   title: Add retries to the webhook
