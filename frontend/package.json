@@ -49,7 +49,7 @@
   },
   "dependencies": {
     "@peasant-labs/fairtrade": "0.12.0",
-    "@peasant-labs/schema": "0.73.0",
+    "@peasant-labs/schema": "0.74.0",
     "@tanstack/react-query": "^5.90.21",
     "@tanstack/react-table": "^8.21.3",
     "@xyflow/react": "^12.10.1",
