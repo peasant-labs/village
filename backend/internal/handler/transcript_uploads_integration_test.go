@@ -95,9 +95,25 @@ type uploadRemovalCase struct {
 	Status       int       `yaml:"status"`
 }
 
+// uploadRacer is one side of an account deletion that meets a publish.
+type uploadRacer string
+
+const (
+	uploadRacerPublish  uploadRacer = "publish"
+	uploadRacerDeletion uploadRacer = "deletion"
+)
+
+type uploadDeletionCase struct {
+	Name   string      `yaml:"name"`
+	Update bool        `yaml:"update"`
+	First  uploadRacer `yaml:"first"`
+	Status int         `yaml:"status"`
+}
+
 type transcriptUploadsFixture struct {
-	Refusals []uploadRefusalCase `yaml:"refusals"`
-	Removals []uploadRemovalCase `yaml:"removals"`
+	Refusals  []uploadRefusalCase  `yaml:"refusals"`
+	Removals  []uploadRemovalCase  `yaml:"removals"`
+	Deletions []uploadDeletionCase `yaml:"deletions"`
 }
 
 var requiredUploadRefusals = []string{
@@ -127,13 +143,20 @@ var requiredUploadRemovals = []string{
 	"the account was deleted",
 }
 
+var requiredUploadDeletions = []string{
+	"a first publish finishes before the deletion",
+	"a first publish finds the account gone",
+	"an update finishes before the deletion",
+	"an update finds the account gone",
+}
+
 func loadTranscriptUploadsFixture(t *testing.T) transcriptUploadsFixture {
 	t.Helper()
 	fixture, err := decodeFixtureDocument[transcriptUploadsFixture](transcriptUploadsYAML)
 	if err != nil {
 		t.Fatalf("load the transcript uploads fixture: %v", err)
 	}
-	refusals, removals := map[string]bool{}, map[string]bool{}
+	refusals, removals, deletions := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, c := range fixture.Refusals {
 		if c.Name == "" || refusals[c.Name] || c.Status == 0 || c.Answer == "" {
 			t.Fatalf("refusal %+v must carry a unique name, a status and an answer", c)
@@ -145,6 +168,17 @@ func loadTranscriptUploadsFixture(t *testing.T) transcriptUploadsFixture {
 			t.Fatalf("removal %+v must carry a unique name", c)
 		}
 		removals[c.Name] = true
+	}
+	for _, c := range fixture.Deletions {
+		if c.Name == "" || deletions[c.Name] || c.Status == 0 || (c.First != uploadRacerPublish && c.First != uploadRacerDeletion) {
+			t.Fatalf("deletion %+v must carry a unique name, a status and which side is first", c)
+		}
+		deletions[c.Name] = true
+	}
+	for _, name := range requiredUploadDeletions {
+		if !deletions[name] {
+			t.Fatalf("the transcript uploads fixture no longer contains the deletion %q; restore it", name)
+		}
 	}
 	for _, name := range requiredUploadRefusals {
 		if !refusals[name] {
@@ -760,6 +794,105 @@ func TestTranscriptUploadRemovals(t *testing.T) {
 				t.Fatalf("another account's open upload lost its part: %v", keys)
 			}
 		})
+	}
+}
+
+// TestTranscriptUploadMeetsAccountDeletion runs an account deletion while a
+// publish of the same account finishes. A lock on the transcripts table holds
+// the first side in the middle of its transaction until the second one waits
+// too, so both always overlap. Neither may end in a deadlock.
+func TestTranscriptUploadMeetsAccountDeletion(t *testing.T) {
+	for _, c := range loadTranscriptUploadsFixture(t).Deletions {
+		t.Run(c.Name, func(t *testing.T) {
+			w := newUploadWorld(t)
+			localID := uuid.NewString()
+			if c.Update {
+				w.publish(w.start(localID, "the first copy"), http.StatusCreated)
+			}
+			u := w.start(localID, "finishing")
+			for number := 1; number <= u.parts(); number++ {
+				w.mustPut(u, number)
+			}
+
+			ctx := context.Background()
+			gate, err := w.pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = gate.Rollback(ctx) }()
+			// Readers and row locks pass; an insert, an update or a delete waits.
+			if _, err := gate.Exec(ctx, `LOCK TABLE transcripts IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+				t.Fatal(err)
+			}
+			type result struct {
+				status int
+				answer []byte
+			}
+			sides := map[uploadRacer]func() (int, []byte){
+				uploadRacerPublish: func() (int, []byte) { return w.complete(u) },
+				uploadRacerDeletion: func() (int, []byte) {
+					return w.request(uploadCallerOwner, schemaRoute.VillageDeleteMyAccount.Method(), schemaRoute.VillageDeleteMyAccount.Pattern(), nil)
+				},
+			}
+			second := uploadRacerPublish
+			if c.First == uploadRacerPublish {
+				second = uploadRacerDeletion
+			}
+			results := map[uploadRacer]chan result{uploadRacerPublish: make(chan result, 1), uploadRacerDeletion: make(chan result, 1)}
+			for waiting, side := range []uploadRacer{c.First, second} {
+				go func() {
+					status, answer := sides[side]()
+					results[side] <- result{status, answer}
+				}()
+				w.awaitBlockedBehind(gate.Conn().PgConn().PID(), waiting+1)
+			}
+			if err := gate.Rollback(ctx); err != nil {
+				t.Fatal(err)
+			}
+
+			if deleted := <-results[uploadRacerDeletion]; deleted.status != http.StatusOK {
+				t.Errorf("account deletion = %d %s, want 200", deleted.status, deleted.answer)
+			}
+			if published := <-results[uploadRacerPublish]; published.status != c.Status {
+				t.Errorf("publish = %d %s, want %d", published.status, published.answer, c.Status)
+			}
+			if n := w.count(`SELECT count(*) FROM users WHERE id = $1`, w.owner); n != 0 {
+				t.Error("the account is still there")
+			}
+			if n := w.transcripts(); n != 0 {
+				t.Errorf("the account left %d transcripts", n)
+			}
+			if err := w.sweep(); err != nil {
+				t.Fatal(err)
+			}
+			if n := w.count(`SELECT count(*) FROM transcript_uploads WHERE id = $1`, u.id); n != 0 {
+				t.Error("the upload row is still there")
+			}
+			if keys := w.partKeys(u); len(keys) != 0 {
+				t.Errorf("part rows are still there: %v", keys)
+			}
+		})
+	}
+}
+
+// awaitBlockedBehind waits until count sessions wait for a lock of the session
+// pid, directly or behind one another.
+func (w *uploadWorld) awaitBlockedBehind(pid uint32, count int) {
+	w.t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		blocked := w.count(`WITH RECURSIVE behind(pid) AS (
+			SELECT $1::int
+			UNION
+			SELECT a.pid FROM pg_stat_activity a JOIN behind b ON b.pid = ANY(pg_blocking_pids(a.pid))
+		) SELECT count(*) - 1 FROM behind`, int32(pid))
+		if blocked >= count {
+			return
+		}
+		if time.Now().After(deadline) {
+			w.t.Fatalf("%d sessions wait behind the gate, want %d", blocked, count)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 

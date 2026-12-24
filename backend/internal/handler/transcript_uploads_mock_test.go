@@ -19,6 +19,8 @@ func (m *mockQuerier) SumOpenTranscriptUploads(ctx context.Context, arg sqlc.Sum
 	panic("SumOpenTranscriptUploads: not stubbed")
 }
 
+func (m *mockQuerier) LockPublishOwner(context.Context, pgtype.UUID) error { return nil }
+
 func (m *mockQuerier) CreateTranscriptUpload(ctx context.Context, arg sqlc.CreateTranscriptUploadParams) (pgtype.UUID, error) {
 	panic("CreateTranscriptUpload: not stubbed")
 }

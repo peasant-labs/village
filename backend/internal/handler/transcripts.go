@@ -712,6 +712,9 @@ func (h *Handler) publishDocuments(w http.ResponseWriter, r *http.Request, metad
 				defer cancelReplace()
 			}
 			persistence = h.inEncryptedTxAsOnConn(replaceCtx, conn, ownerPgID, func(q Querier) error {
+				if lockErr := q.LockPublishOwner(replaceCtx, ownerPgID); lockErr != nil {
+					return fmt.Errorf("lock the publisher's account before its transcript: %w", lockErr)
+				}
 				locked, lockErr := q.GetTranscriptByIDForUpdate(replaceCtx, existingID)
 				if errors.Is(lockErr, pgx.ErrNoRows) {
 					return errGenerationGone
@@ -872,6 +875,9 @@ func (h *Handler) publishDocuments(w http.ResponseWriter, r *http.Request, metad
 			// One txn, actor = the publisher; the migration-026 AFTER INSERT trigger
 			// appends the 'published' snapshot — there is no application audit writer.
 			persistence = h.inEncryptedTxAsOnConn(r.Context(), conn, ownerPgID, func(q Querier) error {
+				if err := q.LockPublishOwner(r.Context(), ownerPgID); err != nil {
+					return fmt.Errorf("lock the publisher's account before its upload: %w", err)
+				}
 				if closeUpload != nil {
 					if err := closeUpload(r.Context(), q); err != nil {
 						return err

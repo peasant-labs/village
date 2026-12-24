@@ -36,6 +36,7 @@ type Querier interface {
 
 	// Transcript upload methods (a publish sent in parts)
 	LockUploadOwner(ctx context.Context, ownerID pgtype.UUID) (pgtype.UUID, error)
+	LockPublishOwner(ctx context.Context, ownerID pgtype.UUID) error
 	SumOpenTranscriptUploads(ctx context.Context, arg sqlc.SumOpenTranscriptUploadsParams) (sqlc.SumOpenTranscriptUploadsRow, error)
 	CreateTranscriptUpload(ctx context.Context, arg sqlc.CreateTranscriptUploadParams) (pgtype.UUID, error)
 	GetOpenTranscriptUpload(ctx context.Context, arg sqlc.GetOpenTranscriptUploadParams) (sqlc.TranscriptUpload, error)
