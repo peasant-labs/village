@@ -285,3 +285,21 @@ test('journey-capability-absent-content-page', async ({ page }) => {
   expect(log.filter(({ url }) => POSITIONED_PATH.test(url.pathname))).toEqual([])
   expect(contentReads(log).length).toBeGreaterThan(0)
 })
+
+test('journey-content-page-shows-its-loading-blocks', async ({ page }) => {
+  // A server without part-by-part reading sends the whole transcript at once,
+  // so the blocks are all a reader sees until it arrives.
+  let release
+  const held = new Promise((resolve) => { release = resolve })
+  await page.route((url) => url.pathname.endsWith(`/transcripts/${OWNED_TRANSCRIPT.id}/content`), async (route) => {
+    await held
+    await route.continue()
+  })
+  await page.goto(`/transcripts/${OWNED_TRANSCRIPT.id}`)
+  const blocks = page.locator('main .animate-shimmer')
+  await expect(blocks).toHaveCount(4)
+  const widths = await blocks.evaluateAll((all) => all.map((block) => block.getBoundingClientRect().width / block.closest('main').clientWidth))
+  expect(Math.min(...widths)).toBeGreaterThan(0.2)
+  release()
+  await expect(page.locator('.txn-stream')).toBeVisible()
+})
