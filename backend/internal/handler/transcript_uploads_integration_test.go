@@ -806,8 +806,14 @@ func TestTranscriptUploadMeetsAccountDeletion(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			w := newUploadWorld(t)
 			localID := uuid.NewString()
+			// The deletion takes the transcripts and leaves their audit rows.
+			var published []pgtype.UUID
+			defer func() { purgeAuditRows(t, context.Background(), w.pool, published) }()
+			record := func(receipt schema.AuthoritativePublishResponse) {
+				published = append(published, toPgUUID(uuid.MustParse(string(receipt.TranscriptID))))
+			}
 			if c.Update {
-				w.publish(w.start(localID, "the first copy"), http.StatusCreated)
+				record(w.publish(w.start(localID, "the first copy"), http.StatusCreated))
 			}
 			u := w.start(localID, "finishing")
 			for number := 1; number <= u.parts(); number++ {
@@ -853,8 +859,12 @@ func TestTranscriptUploadMeetsAccountDeletion(t *testing.T) {
 			if deleted := <-results[uploadRacerDeletion]; deleted.status != http.StatusOK {
 				t.Errorf("account deletion = %d %s, want 200", deleted.status, deleted.answer)
 			}
-			if published := <-results[uploadRacerPublish]; published.status != c.Status {
-				t.Errorf("publish = %d %s, want %d", published.status, published.answer, c.Status)
+			finished := <-results[uploadRacerPublish]
+			if finished.status != c.Status {
+				t.Errorf("publish = %d %s, want %d", finished.status, finished.answer, c.Status)
+			}
+			if finished.status < http.StatusBadRequest {
+				record(w.receipt(finished.status, finished.answer, finished.status))
 			}
 			if n := w.count(`SELECT count(*) FROM users WHERE id = $1`, w.owner); n != 0 {
 				t.Error("the account is still there")
