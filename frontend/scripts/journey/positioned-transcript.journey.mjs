@@ -21,6 +21,7 @@ const DESKTOP = { width: 1440, height: 900 }
 const MAIN = POSITIONED.main
 const PREVIEW = POSITIONED.preview
 const SNAPPED = POSITIONED.snapped
+const SHORT = POSITIONED.short
 const page_ = (search = '') => `/transcripts/${MAIN.transcriptId}${search}`
 const MOCK_PORT = String(process.env.JOURNEY_MOCK_PORT || 8799)
 const POSITIONED_TESTID = SessionDetailV2TestId.ModePositioned.wire
@@ -68,6 +69,13 @@ async function failRead(page, matches, answer, { once = true } = {}) {
   })
 }
 
+/** Opens the flow graph the way a reader does, and waits for it to be drawn. */
+async function openFlow(page) {
+  await page.getByRole('button', { name: POSITIONED.viewButtons.graphs, exact: true }).click()
+  await page.getByRole('tab', { name: POSITIONED.flowTab, exact: true }).click()
+  await expect(page.locator('.react-flow')).toBeVisible()
+}
+
 test.describe('positioned transcript reader', () => {
   test.beforeEach(async ({ page, request }) => {
     await page.setViewportSize(DESKTOP)
@@ -94,15 +102,23 @@ test.describe('positioned transcript reader', () => {
     ]))
     expect(contentReads(log)).toEqual([])
     // Opening the graphs is a reader action that reads the whole stored copy, exactly once.
-    const openFlow = async () => {
-      await page.getByRole('button', { name: POSITIONED.viewButtons.graphs, exact: true }).click()
-      await page.getByRole('tab', { name: POSITIONED.flowTab, exact: true }).click()
-      await expect(page.locator('.react-flow')).toBeVisible()
-    }
-    await openFlow()
+    await openFlow(page)
     await expect.poll(() => contentReads(log).length).toBe(1)
     await page.getByRole('button', { name: POSITIONED.viewButtons.list, exact: true }).click()
-    await openFlow()
+    await openFlow(page)
+    expect(contentReads(log)).toHaveLength(1)
+  })
+
+  test('journey-short-transcript-flow', async ({ page }) => {
+    // The page already holds every part, so the graph itself starts the one read it is drawn from.
+    const log = recordRequests(page)
+    await page.goto(`/transcripts/${SHORT.transcriptId}`)
+    await expect(page.getByTestId(POSITIONED_TESTID)).toBeVisible()
+    await expect(stream(page).getByText(`${SHORT.replies[0]} [step 2]`)).toBeVisible()
+    expect(contentReads(log)).toEqual([])
+    await openFlow(page)
+    await expect(page.locator('.react-flow__node-turn')).toHaveCount(SHORT.rowsPerSegment)
+    await expect(page.getByTestId(SessionDetailV2TestId.GraphLoading.wire)).toHaveCount(0)
     expect(contentReads(log)).toHaveLength(1)
   })
 
