@@ -275,6 +275,9 @@
   gap: var(--sp-2) var(--sp-4);
 }
 .on-discover-collective .on-card-foot {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-2);
   padding: var(--sp-3) 0 0;
   border-top: var(--bd);
 }
@@ -287,6 +290,12 @@
   width: var(--ic-md);
   height: var(--ic-md);
   margin-top: var(--sp-1);
+}
+.on-discover-collective .on-card-who[data-card="joined"] {
+  color: var(--ink);
+}
+.on-discover-collective .on-card-who[data-card="joined"] svg {
+  color: var(--olive);
 }
 .on-discover-search {
   flex: 1;

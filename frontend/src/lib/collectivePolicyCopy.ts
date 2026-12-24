@@ -12,7 +12,7 @@
  * clean up.
  */
 
-import type { VillageCollectiveDataAccess } from "@peasant-labs/schema";
+import { VillageCollectiveDataAccess } from "@peasant-labs/schema";
 
 /** The three ways a collective takes members and transcripts, as the wire names them. */
 export type AcceptanceMode = "open" | "verified_only" | "curated";
@@ -55,6 +55,42 @@ export function whoCanJoin(mode: string, linkedOrg: string | null): string {
       return "invite only; each session approved";
     default:
       return "";
+  }
+}
+
+/**
+ * Who can read, on a discover card. A person who joins becomes a contributor,
+ * not a member, so where only members read the card says the owner picks them.
+ * A public collective opens to everyone only what is published while it is
+ * public. An unknown policy says nothing.
+ */
+export function whoCanReadHere(dataAccess: string): string {
+  switch (dataAccess) {
+    case VillageCollectiveDataAccess.Public:
+      return "anyone can read what is published while it is public";
+    case VillageCollectiveDataAccess.Contributors:
+      return "everyone in it can read";
+    case VillageCollectiveDataAccess.MembersOnly:
+      return "only members the owner picks can read";
+    default:
+      return "";
+  }
+}
+
+/**
+ * What a person who just joined can do. Joining makes them a contributor: they
+ * can always publish, and `data_access` decides what they read.
+ */
+export function joinedLine(dataAccess: string): string {
+  switch (dataAccess) {
+    case VillageCollectiveDataAccess.Public:
+      return "you joined. you can publish your sessions here, and anyone can read what is published while it is public.";
+    case VillageCollectiveDataAccess.Contributors:
+      return "you joined. you can publish your sessions here and read what others publish.";
+    case VillageCollectiveDataAccess.MembersOnly:
+      return "you joined. you can publish your sessions here. only members the owner picks can read what others publish.";
+    default:
+      return "you joined. you can publish your sessions here.";
   }
 }
 

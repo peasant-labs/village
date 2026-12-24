@@ -63,6 +63,8 @@ test.describe('discover and new collective', () => {
     await page.getByRole('button', { name: `join ${open.name}` }).click()
     expect((await joined).ok()).toBe(true)
     await expect(page.getByRole('link', { name: `open ${open.name}` })).toHaveAttribute('href', `/collectives/${open.id}`)
+    // Joining lets a person publish; this collective's members alone read.
+    await expect(list.getByText('you joined. you can publish your sessions here. only members the owner picks can read what others publish.')).toBeVisible()
 
     await page.getByRole('button', { name: `join ${verified.name}` }).click()
     await expect(page.getByTestId('discover-page').getByRole('alert')).toContainText(`This collective requires membership of @${verified.org}`)

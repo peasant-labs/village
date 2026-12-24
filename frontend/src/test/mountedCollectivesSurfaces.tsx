@@ -32,6 +32,8 @@ export interface WorldCollective {
   role: VisibleGroup["role"];
   mode: VisibleGroup["acceptance_mode"];
   org: string | null;
+  /** The read policy; members_only when absent. */
+  access?: VisibleGroup["data_access"];
   description?: string | null;
   members?: number;
   transcripts?: number;
@@ -132,7 +134,7 @@ function visibleRow(row: WorldCollective): VisibleGroup {
     name: row.name,
     description: row.description ?? null,
     acceptance_mode: row.mode,
-    data_access: "members_only",
+    data_access: row.access ?? "members_only",
     linked_github_org: row.org,
     display_members: true,
     transcript_deletion_policy: "user_choice",
@@ -382,7 +384,11 @@ export interface CardRead {
   name: string;
   href: string | null;
   members: string;
+  /** Who can join, and who can read: each empty where the card does not say. */
   who: string;
+  read: string;
+  /** What a person who just joined can do; empty before they join. */
+  joined: string;
   tags: string[];
   transcripts: string;
   /** The card's action: its visible label, and whether it is a link (with its address) or a button. */
@@ -409,7 +415,9 @@ function cardRead(card: HTMLElement): CardRead {
     name: textOf(card.querySelector("h2")),
     href: card.querySelector("h2 a")?.getAttribute("href") ?? null,
     members: textOf(card.querySelector(".on-card-members")),
-    who: textOf(card.querySelector(".on-card-who")),
+    who: textOf(card.querySelector('[data-card="join"]')),
+    read: textOf(card.querySelector('[data-card="read"]')),
+    joined: textOf(card.querySelector('[data-card="joined"]')),
     tags: [...card.querySelectorAll(".on-card-tags .on-tag")].map(textOf),
     transcripts: textOf(card.querySelector(".on-card-transcripts")),
     action: action
