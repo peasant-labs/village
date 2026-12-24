@@ -76,6 +76,7 @@ const fixtures = parse(readFileSync(testdataPath("paged-contribute-page.yaml"), 
 const REQUIRED_CASES = [
   "sections-state-their-counts-before-any-session-loads",
   "opening-a-section-reads-only-that-project",
+  "a-submitted-private-session-says-so-and-links-to-it",
   "select-all-takes-the-snapshot-and-submits-it",
   "a-snapshot-over-the-size-limit-asks-to-narrow",
   "a-busy-snapshot-asks-to-retry",
@@ -399,6 +400,30 @@ describe("the paged contribute route", () => {
     expect(checkboxOf(locked)).not.toBeChecked();
     expect(checkboxOf(locked)).toHaveAttribute("data-contributed", "true");
     expect(locked.querySelector(".contribute-check__done")).not.toBeNull();
+  });
+
+  it("a-submitted-private-session-says-so-and-links-to-it", async () => {
+    const c = caseNamed("a-submitted-private-session-says-so-and-links-to-it");
+    installLibrary(c);
+    await renderRoute();
+    const project = c.expect.open as string;
+    await openSection(project);
+    const hash = projectHashOf(project);
+    await waitFor(() => expect(screen.getByTestId(ContributeRowTestId.projectLoaded(hash))).toBeInTheDocument());
+    act(() => {
+      fireEvent.click(within(section(project)).getByTestId(ChildSessionDisclosureTestId.Toggle.wire));
+    });
+
+    const links = c.expect.private_links as Record<string, string>;
+    const sessions = c.families!.pA.flatMap((family) => [family.root, ...(family.helpers ?? [])]);
+    for (const { id } of sessions) {
+      const row = sessionRow(id);
+      const mark = within(row).queryByText(ContributeLabel.AlreadyContributed.wire);
+      expect(mark !== null, `${id} says already here`).toBe((c.expect.already_here as string[]).includes(id));
+      const link = within(row).queryByRole("link");
+      expect(link?.textContent, `${id} says it is private`).toBe(links[id]);
+      if (link) expect(link).toHaveAttribute("href", `/transcripts/${transcriptIdOf(id)}`);
+    }
   });
 
   it("select-all-takes-the-snapshot-and-submits-it", async () => {

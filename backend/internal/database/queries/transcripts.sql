@@ -199,6 +199,13 @@ UPDATE transcripts
 SET accepted_request_operation_fingerprint = $2
 WHERE id = $1;
 
+-- name: LockPublishOwner :exec
+-- Holds the publisher's account for the rest of the transaction. An account
+-- deletion locks the account first and its transcripts and uploads after, so a
+-- publish takes this lock before any of those. An account that is gone locks
+-- nothing, and the statements that follow find its rows gone.
+SELECT id FROM users WHERE id = @owner_id FOR KEY SHARE;
+
 -- name: GetTranscriptGovernanceForUpdate :one
 -- Locks the row (FOR UPDATE) so a mutation can resolve a partial patch / pin
 -- republish state against the pre-image under one lock, serialising concurrent

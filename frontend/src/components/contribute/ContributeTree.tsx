@@ -5,13 +5,14 @@ import { ChevronRight, GitBranch } from "lucide-react";
 import type { ContributeNode, ProjectNode, SessionNode, TreeRowFacts } from "@/lib/contribute/tree";
 import { leafIds, nodeState, type Selection } from "@/lib/contribute/selection";
 import type { ContributeFilters } from "@/lib/contribute/filter";
-import { Button, Input, Select, Tag } from "@/lib/ft-ui";
+import { Button, Input, Select } from "@/lib/ft-ui";
 import { SessionGroupDisclosure } from "@/lib/ft-ui";
 import { childSessionGroupLabel, childSessionGroupSelectionLabel } from "@/lib/childSessions";
 import TriStateCheckbox from "./TriStateCheckbox";
 import MetaItems from "@/components/MetaItems";
 import { ContributeLabel, countOf } from "./contributeLabel";
 import { ContributeRowTestId } from "./contributeTestId";
+import SessionMarks from "./SessionMarks";
 import { ChildSessionDisclosureTestId } from "@/components/transcript/childSessionDisclosureTestId";
 import { TreeRail, useTreeRail, type RailRow } from "./treeRail";
 
@@ -121,7 +122,7 @@ function SessionRow({
           >
             {session.label}
           </button>
-          {session.mark != null && <Tag className="contribute-session-mark shrink-0">{session.mark}</Tag>}
+          <SessionMarks mark={session.mark} privateHere={session.privateHere} transcriptId={session.id} title={session.label} />
         </div>
         <div className="font-mono text-[length:var(--fs-label)] text-ink-3 tabular-nums [overflow-wrap:anywhere]">{sessionFacts?.(session) ?? <MetaItems items={session.meta} />}</div>
         {sessionActions?.(session)}

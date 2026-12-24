@@ -74,3 +74,62 @@
   action: none
   before: neutral
   after: neutral
+# change-access saves new_access as the collective's data_access, and rename
+# saves another setting. posts_nothing: the save must not reach GitHub, so the
+# posted comment and check stay exactly as they were.
+- name: letting_contributors_read_refreshes_the_check
+  visibility: shared
+  share: approved
+  member: contributor
+  collective_access: members_only
+  action: change-access
+  new_access: contributors
+  before: neutral
+  after: success
+- name: ending_contributor_reads_refreshes_the_check
+  visibility: shared
+  share: approved
+  member: contributor
+  collective_access: contributors
+  action: change-access
+  new_access: members_only
+  before: success
+  after: neutral
+# Everyone reads only what was submitted while the collective was public.
+- name: opening_the_collective_keeps_an_earlier_share_neutral
+  visibility: shared
+  share: approved
+  member: absent
+  collective_access: members_only
+  action: change-access
+  new_access: public
+  before: neutral
+  after: neutral
+- name: closing_a_public_collective_refreshes_the_check
+  visibility: shared
+  share: approved
+  member: absent
+  collective_access: public
+  action: change-access
+  new_access: members_only
+  before: success
+  after: neutral
+- name: saving_the_same_access_again_posts_nothing
+  visibility: shared
+  share: approved
+  member: absent
+  collective_access: public
+  action: change-access
+  new_access: public
+  before: success
+  after: success
+  posts_nothing: true
+- name: renaming_the_collective_posts_nothing
+  visibility: shared
+  share: approved
+  member: absent
+  collective_access: public
+  action: rename
+  before: success
+  after: success
+  posts_nothing: true

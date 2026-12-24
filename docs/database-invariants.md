@@ -470,6 +470,12 @@ boundary are documented in
   - An upload ends in the transaction that stores its transcript. A cancel that
     was answered therefore stops a publish that is still running, and one upload
     publishes once.
+  - The transaction that stores a transcript, first or again, locks the
+    publisher's `users` row (`LockPublishOwner`, `FOR KEY SHARE`) before the
+    transcript row and before it ends the upload. An account deletion locks the
+    `users` row first and reaches the transcripts and uploads through their
+    foreign keys, so the two always wait for each other in one order. A new
+    statement in that transaction must stay after the lock.
   - A part whose write failed keeps its row, because a write whose answer was lost
     can still land. The sweep removes every copy that never counted after one
     hour, also while its upload is open.

@@ -1241,6 +1241,19 @@ func (q *Queries) ListTranscriptsByOwnerLocalIDs(ctx context.Context, arg ListTr
 	return items, nil
 }
 
+const lockPublishOwner = `-- name: LockPublishOwner :exec
+SELECT id FROM users WHERE id = $1 FOR KEY SHARE
+`
+
+// Holds the publisher's account for the rest of the transaction. An account
+// deletion locks the account first and its transcripts and uploads after, so a
+// publish takes this lock before any of those. An account that is gone locks
+// nothing, and the statements that follow find its rows gone.
+func (q *Queries) LockPublishOwner(ctx context.Context, ownerID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, lockPublishOwner, ownerID)
+	return err
+}
+
 const setAcceptedRequestOperationFingerprint = `-- name: SetAcceptedRequestOperationFingerprint :exec
 UPDATE transcripts
 SET accepted_request_operation_fingerprint = $2

@@ -178,3 +178,23 @@ removals:
   - name: the account was deleted
     end: delete account
     status: 200
+
+# deletions: an account is deleted while a publish of the same account finishes.
+# first says which of the two takes its locks first; the other one waits for it.
+# update publishes a transcript again. status is the answer to the publish. The
+# deletion always answers 200, and the account leaves no transcript and no part.
+deletions:
+  - name: a first publish finishes before the deletion
+    first: publish
+    status: 201
+  - name: a first publish finds the account gone
+    first: deletion
+    status: 404
+  - name: an update finishes before the deletion
+    update: true
+    first: publish
+    status: 200
+  - name: an update finds the account gone
+    update: true
+    first: deletion
+    status: 409

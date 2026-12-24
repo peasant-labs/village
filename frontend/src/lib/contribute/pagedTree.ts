@@ -1,5 +1,5 @@
 import type { VillageContributableTranscript, VillageContributionPageItem } from "@peasant-labs/schema";
-import { formatSessionDate, UNKNOWN_BRANCH_LABEL } from "./tree";
+import { formatSessionDate, listedVisibility, UNKNOWN_BRANCH_LABEL } from "./tree";
 import { loadedRows, type LoadedRow } from "./frozenSelection";
 
 /**
@@ -67,7 +67,7 @@ export function pagedRowMeta(row: LoadedRow): string[] {
   const parts = [
     transcript.model_provider || "unknown harness",
     formatSessionDate(lastActivity(transcript)),
-    transcript.visibility,
+    ...listedVisibility(transcript),
   ];
   if (transcript.project_hash !== row.family_project_hash) parts.push(`in ${transcript.project_display_name}`);
   return parts;

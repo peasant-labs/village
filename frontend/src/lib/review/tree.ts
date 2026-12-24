@@ -96,6 +96,7 @@ export function buildReviewTree(rows: ReviewRow[]): ProjectNode<ReviewRow>[] {
     (row) => ({
       meta: ["by @" + row.owner_label, formatDate(row.share.shared_at), row.model_provider || "unknown harness"],
       mark: row.stale ? "no longer waiting" : null,
+      privateHere: false,
       locked: row.stale,
     }),
     (row) => row.share.parent_transcript_id,
