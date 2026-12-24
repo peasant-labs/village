@@ -19,12 +19,10 @@ import {
 import type { CollectiveDetailView, CollectivesView } from "@peasant-labs/fairtrade/commons";
 import { ownerHandle } from "@/lib/format";
 import { publicProfile } from "@/lib/publicOwner";
-import { formatCount } from "@/lib/ft-ui";
 import type {
   Group,
   GroupMember,
   GroupTranscript,
-  GroupTranscriptStats,
   LinkedRepository,
   VisibleGroup,
 } from "@/lib/types";
@@ -198,7 +196,7 @@ export function yourRoleText({ role, canRead, acceptanceMode }: PolicyInput): st
   }
 }
 
-// ── stats and members ────────────────────────────────────────────────────────
+// ── members ────────────────────────────────────────────────────────
 
 /** The members that belong to the collective, owner first; a pending request is not a member. */
 export function collectiveMembers(members: readonly GroupMember[]): GroupMember[] {
@@ -223,19 +221,6 @@ export function memberBreakdown(members: readonly GroupMember[]): string {
   ]
     .filter(Boolean)
     .join(", ");
-}
-
-/** The stats line: transcripts, members, tokens, and the pull requests linked. */
-export function collectiveStats(
-  stats: GroupTranscriptStats | undefined,
-  memberCount: number,
-): { value: number | string; label: string }[] {
-  return [
-    { value: stats?.total_transcripts ?? 0, label: "transcripts" },
-    { value: memberCount, label: "members" },
-    { value: formatCount(Number(stats?.total_tokens ?? 0)), label: "tokens" },
-    { value: stats?.pull_request_count ?? 0, label: "pull requests linked" },
-  ];
 }
 
 // ── the transcripts table and its pull requests ─────────────────────────────

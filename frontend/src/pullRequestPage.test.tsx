@@ -302,7 +302,7 @@ describe("the pull request page", () => {
     await mountSettled(pullRequestPageCase("author previewing two transcripts with one audience"));
     const [first] = screen.getAllByTestId("pull-request-transcript");
     expect(spoken(first.querySelector(".on-pr-rowmeta"))).toMatch(
-      /^@alice-dev, claude-code, 2 turns, 1 commit, \S/,
+      /^@alice-dev, Claude Code, 2 turns, 1 commit, \S/,
     );
     // The title opens the whole transcript from this pull request.
     expect(first.querySelector(".is-title")?.getAttribute("href")).toBe(

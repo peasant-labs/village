@@ -256,8 +256,8 @@ homeCases:
     expectRowTitles: [Claude recorded work, Codex recorded work, Earlier recorded work]
     expectProjectLinks: []
     expectProviderMarks:
-      - { title: Claude recorded work, brand: claude, name: claude-code }
-      - { title: Codex recorded work, brand: openai, name: codex }
+      - { title: Claude recorded work, brand: claude, name: Claude Code }
+      - { title: Codex recorded work, brand: openai, name: Codex }
       - { title: Earlier recorded work, brand: null, name: earlier-agent }
   - name: recent-sessions-lead-and-projects-follow
     # Newest first, whatever order the rows arrive in, and each row's project

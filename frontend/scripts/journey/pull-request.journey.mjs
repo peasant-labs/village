@@ -78,7 +78,7 @@ test.describe('pull request page', () => {
     await expect(rows).toHaveCount(2)
     await expect(rows.nth(0).locator('.is-title')).toHaveText(FIX.title)
     await expect(rows.nth(1).locator('.is-title')).toHaveText(GUARD.title)
-    await expect(rows.nth(0).locator('.on-pr-rowmeta')).toContainText('@alice-dev, claude-code, 40 turns, 2 commits')
+    await expect(rows.nth(0).locator('.on-pr-rowmeta')).toContainText('@alice-dev, Claude Code, 40 turns, 2 commits')
     // Who can read them comes from each transcript's own reads, once both answer.
     await expect(page.getByTestId('pull-request-actions')).toContainText(
       'who can read them: members of Acme Platform and Acme Company. attaching does not change that.',

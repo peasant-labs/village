@@ -124,7 +124,7 @@ cases:
     stored: null
     steps: []
     expect:
-      groups: [claude-code, codex]
+      groups: [claude code, codex]
       rows: [Fix flaky ingest test, Reproduce the benchmark, Paginate the collectives list, Guard empty turns]
       columns: [transcript, project, who can read, harness, when]
       stored: null

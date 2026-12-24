@@ -4,6 +4,8 @@ import { Harness } from "@peasant-labs/schema";
 import { describe, expect, it } from "vitest";
 import { AgentCell } from "@/components/collective/page/CollectiveTranscriptsTable";
 import { ProviderIcon } from "@/lib/ft-ui";
+import { agentLabel } from "@/lib/homeView";
+import type { TranscriptListItem } from "@/lib/types";
 import { loadFinalContractCompatibilityFixtures } from "@/test/finalContractCompatibilityFixtures";
 
 // Every harness the contract names leads with its brand mark wherever a list
@@ -15,6 +17,8 @@ describe("the agent cell marks every harness the contract names", () => {
     it(harness.name, () => {
       const { container } = render(<AgentCell provider={harness.value} />);
       expect(container.querySelector("svg"), `${harness.value} leads with its mark`).not.toBeNull();
+      // The library's group heading names the harness as its rows do; css sets the row's name in lowercase.
+      expect(agentLabel({ transcript: { model_provider: harness.value } } as TranscriptListItem)).toBe(container.textContent?.toLowerCase());
     });
   }
 
@@ -34,7 +38,7 @@ describe("the agent cell marks every harness the contract names", () => {
     const displayName = providerDisplayName(Harness.AntigravityCLI);
     expect(container.querySelector(".on-none"), "a contract harness must not use the neutral fallback").toBeNull();
     expect(container.querySelector("svg[data-brand='gemini']"), "fairtrade maps this harness to the gemini mark").not.toBeNull();
-    expect(container.querySelector(".pv-name-label")?.textContent).toBe(Harness.AntigravityCLI);
+    expect(container.querySelector(".pv-name-label")?.textContent).toBe(displayName);
     const mark = screen.getByRole("img", { name: displayName });
     expect(mark.getAttribute("data-brand")).toBe("gemini");
     expect(mark.closest<HTMLElement>(".pv-icon")?.style.color).toBe("var(--teal)");

@@ -84,7 +84,7 @@ test.describe('home', () => {
     const firstRow = page.locator('[data-row-kind="row"]').first()
     const harness = cellOf(firstRow, headers, 'harness')
     await expect(harness.locator('svg[data-brand]')).toHaveAttribute('data-brand', 'claude')
-    await expect(harness).toHaveText('claude-code')
+    await expect(harness).toHaveText('Claude Code')
 
     // The pull requests column is one the person turns on: two numbers, then
     // the true count of the rest.

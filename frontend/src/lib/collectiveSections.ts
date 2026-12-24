@@ -31,11 +31,12 @@ export const COLLECTIVE_TABS: readonly CollectiveTabDef[] = [
 /**
  * The tabs a viewer is offered. Only the owner of a curated collective has
  * sessions waiting on them: the pending queue is owner-only on the server, and
- * only a curated collective holds anything in it.
+ * only a curated collective holds anything in it. The stats are for the people
+ * who can read the collective's transcripts (`can_read`).
  */
-export function collectiveTabsFor(viewer: { role: string; acceptanceMode: string }): CollectiveTabDef[] {
+export function collectiveTabsFor(viewer: { role: string; acceptanceMode: string; canRead: boolean }): CollectiveTabDef[] {
   const reviews = viewer.role === "owner" && viewer.acceptanceMode === "curated";
-  return COLLECTIVE_TABS.filter((tab) => tab.id !== "waiting" || reviews);
+  return COLLECTIVE_TABS.filter((tab) => (tab.id !== "waiting" || reviews) && (tab.id !== "stats" || viewer.canRead));
 }
 
 /** The tab the address asks for, when it is one this viewer is offered; else the first. */

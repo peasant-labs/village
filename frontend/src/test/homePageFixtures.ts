@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parse } from "yaml";
 import { assertExactKeys, assertNamesMatch } from "@/test/fixtureAssertions";
+import { providerDisplayName } from "@/lib/ft-ui";
+import { isHarness } from "@/lib/harness";
 import { ALL_VILLAGE_COLUMNS } from "@/lib/homeView";
 
 /**
@@ -642,10 +644,11 @@ export function loadHomePageFixtures(): HomePageFixtures {
             (mark.brand !== null && (typeof mark.brand !== "string" || !mark.brand))) {
           throw new Error(`home case ${c.name}: each provider mark must state a received input and complete expected identity`);
         }
-        // The name beside the mark is the harness the row arrived with, never
-        // a display name invented for it.
-        if (mark.name !== received) {
-          throw new Error(`home case ${c.name}: ${mark.title} arrived as ${received}, so its agent cell names ${received}; got ${mark.name}`);
+        // The name beside the mark is the one the design system gives the harness
+        // the row arrived with; a value outside the contract keeps its own words.
+        const named = isHarness(received) ? providerDisplayName(received) : received;
+        if (mark.name !== named) {
+          throw new Error(`home case ${c.name}: ${mark.title} arrived as ${received}, so its agent cell names ${named}; got ${mark.name}`);
         }
       }
     }

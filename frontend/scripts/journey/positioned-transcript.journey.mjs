@@ -93,13 +93,16 @@ test.describe('positioned transcript reader', () => {
       'segments/0 partition=main',
     ]))
     expect(contentReads(log)).toEqual([])
-    // Opening the graph is a reader action that reads the whole stored copy, exactly once.
-    await page.getByRole('button', { name: POSITIONED.viewButtons.graph, exact: true }).click()
-    await expect(page.locator('.react-flow')).toBeVisible()
+    // Opening the graphs is a reader action that reads the whole stored copy, exactly once.
+    const openFlow = async () => {
+      await page.getByRole('button', { name: POSITIONED.viewButtons.graphs, exact: true }).click()
+      await page.getByRole('tab', { name: POSITIONED.flowTab, exact: true }).click()
+      await expect(page.locator('.react-flow')).toBeVisible()
+    }
+    await openFlow()
     await expect.poll(() => contentReads(log).length).toBe(1)
     await page.getByRole('button', { name: POSITIONED.viewButtons.list, exact: true }).click()
-    await page.getByRole('button', { name: POSITIONED.viewButtons.graph, exact: true }).click()
-    await expect(page.locator('.react-flow')).toBeVisible()
+    await openFlow()
     expect(contentReads(log)).toHaveLength(1)
   })
 

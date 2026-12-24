@@ -13,7 +13,7 @@ const timestamp = (index) => new Date(Date.parse(LONG_DEMO.start) + index * 60_0
 const toolKind = (tool) => tool.kind ?? (tool.name === 'Read' ? 'read' : 'search')
 const turns = LONG_DEMO.steps.flatMap((step, position) => {
   const index = position * 3
-  const common = (offset, role, content, tokensIn, tokensOut) => ({ index: index + offset, role, content, depth: 0,
+  const common = (offset, role, content, tokensIn, tokensOut) => ({ index: index + offset, role, entryType: 'text', content, depth: 0,
     timestamp: timestamp(index + offset), sourceEntryRef: `long-demo-entry-${index + offset}`, tokensIn, tokensOut })
   return [
     common(0, 'user', step.prompt, 80, 0),

@@ -18,7 +18,6 @@ import { loginHref } from "@/lib/signIn";
 import { useAuth } from "@/providers/AuthProvider";
 import {
   collectiveMembers,
-  collectiveStats,
   collectiveTranscriptRow,
   isMemberRole,
   pullRequestCells,
@@ -114,7 +113,7 @@ export default function GroupDetailPage({
   const [notice, setNotice] = useState<Notice | null>(null);
 
   // The open tab lives in the address, so a link can open one and a reload keeps it.
-  const offeredTabs = collectiveTabsFor({ role, acceptanceMode });
+  const offeredTabs = collectiveTabsFor({ role, acceptanceMode, canRead });
   const askedTab = searchParams.get(TAB_PARAM);
   const [chosenTab, setChosenTab] = useState<string | null>(askedTab);
   // A link that changes the tab while the page is open (the sidebar, say) wins.
@@ -380,12 +379,13 @@ export default function GroupDetailPage({
         return {
           id: def.id,
           label: def.label,
-          panel: (
+          panel: stats && (
             <CollectiveStats
               name={group.name}
-              stats={collectiveStats(stats, members.length)}
-              github={github}
-              onManage={github.canManage ? () => setPickerOpen(true) : undefined}
+              stats={stats}
+              models={data.models}
+              contributors={data.contributors}
+              now={now}
             />
           ),
         };

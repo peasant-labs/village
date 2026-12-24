@@ -476,6 +476,9 @@ export { BrandMark, RepoPicker } from "@peasant-labs/fairtrade/ui";
  */
 export { formatCount, formatInteger } from "@peasant-labs/fairtrade/ui";
 
+/** The name a harness goes by ("Claude Code"), for chrome that draws its own mark. */
+export { providerDisplayName } from "@peasant-labs/fairtrade/ui";
+
 /**
  * The shared transcript library table and the two host contracts that come with
  * it. The table is controlled: it renders the rows, page, and saved view the
