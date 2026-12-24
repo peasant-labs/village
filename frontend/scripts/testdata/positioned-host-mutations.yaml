@@ -142,6 +142,14 @@ mutations:
     killers:
       - {kind: vitest, file: src/transcriptPositionedHost.test.tsx, name: graph-open-reads-content-once}
 
+  - name: flow-waits-for-a-read-nobody-starts
+    why: the flow graph waiting for the viewer to ask for the whole document, which it never does once every part is held
+    file: ../../src/components/session-detail/v2/useWholeTranscript.tsx
+    original: "    if (unread) onRead();\n"
+    replacement: ""
+    killers:
+      - {kind: vitest, file: src/transcriptPositionedHost.test.tsx, name: graph-with-every-part-held-reads-content-once}
+
   - name: list-reads-content
     why: the list reading the whole document though the reader never asked for it
     file: ../../src/components/session-detail/v2/useWholeTranscript.tsx

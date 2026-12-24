@@ -42,6 +42,7 @@ const requiredNames = [
   "representation-echo-dropped",
   "http-date-read-as-seconds",
   "graph-reads-content-on-mount",
+  "flow-waits-for-a-read-nobody-starts",
   "list-reads-content",
   "snapped-line-prints-recorded-index",
   "discovery-timeout-removed",

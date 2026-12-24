@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { WholeDocumentStatus, type WholeDocument } from '@peasant-labs/fairtrade/ui';
 import type { SessionRelationshipNavigation } from '@peasant-labs/schema';
 import RequestFailureState from '@/components/RequestFailureState';
@@ -25,8 +25,15 @@ type WholeRead =
 const IDLE: WholeRead = { status: WholeDocumentStatus.Idle };
 
 /** The flow graph of a positioned page: the read in flight, its failure with a retry, or the graph.
- *  The list beside it stays positioned whatever happens here. */
-function PositionedFlow({ read, onRetry }: { read: WholeRead; onRetry: () => void }) {
+ *  The list beside it stays positioned whatever happens here.
+ *
+ *  It is drawn from the whole stored copy, so opening it starts that read when nobody has: the
+ *  viewer only asks for the copy while some of the transcript's parts are missing. */
+function PositionedFlow({ read, onRead }: { read: WholeRead; onRead: () => void }) {
+  const unread = read.status === WholeDocumentStatus.Idle;
+  useEffect(() => {
+    if (unread) onRead();
+  }, [unread, onRead]);
   if ('whole' in read) return <WholeDocumentGraph detail={read.whole.detail} viewModel={read.whole.viewModel} />;
   if ('message' in read) {
     return (
@@ -34,7 +41,7 @@ function PositionedFlow({ read, onRetry }: { read: WholeRead; onRetry: () => voi
         title="the trajectory graph could not load"
         message={read.message}
         retryLabel="retry the graph"
-        onRetry={onRetry}
+        onRetry={onRead}
       />
     );
   }
@@ -58,9 +65,10 @@ export interface WholeTranscriptOptions {
 
 /**
  * The positioned page's one read of the whole stored copy, for the overview, the graphs and a
- * search of every turn. The viewer starts it when the reader asks for one of those: a reader action
- * like a download, never an answer to a positioned failure. The list never reads it. The read
- * carries the page's epoch, so a revision change or an unmount aborts it and discards its answer.
+ * search of every turn. The viewer starts it when the reader asks for one of those and some parts
+ * are missing, and the flow graph starts it when nobody has: a reader action like a download, never
+ * an answer to a positioned failure. The list never reads it. The read carries the page's epoch, so
+ * a revision change or an unmount aborts it and discards its answer.
  */
 export function useWholeTranscript({
   revision,
@@ -103,5 +111,5 @@ export function useWholeTranscript({
     () => ({ status: current.status, viewModel, load }),
     [current.status, viewModel, load],
   );
-  return { wholeDocument, renderFlow: () => <PositionedFlow read={current} onRetry={load} /> };
+  return { wholeDocument, renderFlow: () => <PositionedFlow read={current} onRead={load} /> };
 }

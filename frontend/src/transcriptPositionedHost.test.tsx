@@ -45,7 +45,7 @@ type DownloadRow = { name: string; label: string; file: string; type: string };
 /** What a graph case ends on: the drawn graph, the list alone, or the graph's failure state. */
 const GraphOutcome = Object.freeze({ Graph: "graph", List: "list", Failure: "failure" } as const);
 type GraphCase = {
-  name: string; views: TranscriptView[]; contentStatus: number; retry?: boolean; expectContentReads: number;
+  name: string; views: TranscriptView[]; contentStatus: number; retry?: boolean; everyPart?: boolean; expectContentReads: number;
   expect: (typeof GraphOutcome)[keyof typeof GraphOutcome];
 };
 type SearchCase = { name: string; loadRest: boolean; expectContentReads: number; expectStatus?: string };
@@ -107,6 +107,7 @@ const requiredFixtureNames = [
   "turn-param-lands-requested-position", "turn-param-snapped-status-copy", "turn-param-snapped-unnumbered-row",
   "download-json-bytes-partial-load", "download-jsonl-bytes-partial-load", "download-markdown-bytes-partial-load",
   "graph-open-reads-content-once", "list-mode-never-reads-content", "graph-content-failure-keeps-list", "graph-retry-reads-content-again",
+  "graph-with-every-part-held-reads-content-once", "graph-with-every-part-held-retries", "list-with-every-part-held-never-reads-content",
   "search-states-the-loaded-part", "search-reads-the-rest-once", "note-shown-beside-its-recorded-turn",
   "mock-refuses-header-body", "mock-refuses-directory-body", "mock-refuses-default-window-body",
   "mock-refuses-anchored-window-body", "mock-refuses-segment-body", "mock-refuses-locate-body", "mock-refuses-content-body",
@@ -936,7 +937,8 @@ describe("graph", () => {
   for (const row of fixture.graph) {
     it(row.name, async () => {
       const answers = { contentStatus: row.contentStatus };
-      const fetchMock = await mountPositioned(buildPositionedBodies(spec), "", answers);
+      const served = row.everyPart ? { ...spec, rowsPerSegment: spec.turns.length } : spec;
+      const fetchMock = await mountPositioned(buildPositionedBodies(served), "", answers);
       vi.stubGlobal("ResizeObserver", resizeObserver);
       await waitFor(() => expect(screen.getAllByText(opening).length).toBeGreaterThan(0));
       for (const view of row.views) {

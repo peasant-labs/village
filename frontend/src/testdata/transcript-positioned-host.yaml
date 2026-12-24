@@ -79,7 +79,9 @@ downloads:
 # shows the failure and a retry while the list stays positioned. `views` are
 # the view toggles clicked in order (`graphs` also opens the trajectory graph's
 # own tab); `contentStatus` is the /content answer; `retry` answers 200 after
-# the refusal and asks again.
+# the refusal and asks again. `everyPart` serves the transcript in one part, so
+# the page already holds all of it and the viewer never asks for the rest: the
+# graph starts the read itself.
 graphFailureTitle: the trajectory graph could not load
 graphRetry: retry the graph
 graph:
@@ -87,6 +89,9 @@ graph:
   - {name: list-mode-never-reads-content, views: [], contentStatus: 200, expectContentReads: 0, expect: list}
   - {name: graph-content-failure-keeps-list, views: [graphs], contentStatus: 403, expectContentReads: 1, expect: failure}
   - {name: graph-retry-reads-content-again, views: [graphs], contentStatus: 403, retry: true, expectContentReads: 2, expect: graph}
+  - {name: graph-with-every-part-held-reads-content-once, everyPart: true, views: [graphs, list, graphs], contentStatus: 200, expectContentReads: 1, expect: graph}
+  - {name: graph-with-every-part-held-retries, everyPart: true, views: [graphs], contentStatus: 403, retry: true, expectContentReads: 2, expect: graph}
+  - {name: list-with-every-part-held-never-reads-content, everyPart: true, views: [], contentStatus: 200, expectContentReads: 0, expect: list}
 
 # Search on the positioned page looks through the loaded turns and says how many
 # those are. `loadRest` presses the reader's own action to read the rest: one
