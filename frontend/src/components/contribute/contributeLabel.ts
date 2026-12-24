@@ -9,6 +9,7 @@ export const ContributeLabel = {
   Search: closed("search transcripts", "the search over the sessions a member can contribute"),
   DeselectAll: closed("deselect all", "the control that clears a project's selection"),
   AlreadyContributed: closed("already here", "the mark on a session the collective already holds"),
+  PrivateContribution: closed("private", "the link on a session already here that only its author can read"),
   Stop: closed("stop", "the control that stops a running publish"),
   RetryTranscripts: closed("retry your transcripts", "the retry after the project list failed to load"),
   NothingToContribute: closed("no transcripts to publish", "the notice when a member has no session to offer"),

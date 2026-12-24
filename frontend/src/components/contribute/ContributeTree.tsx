@@ -12,6 +12,7 @@ import TriStateCheckbox from "./TriStateCheckbox";
 import MetaItems from "@/components/MetaItems";
 import { ContributeLabel, countOf } from "./contributeLabel";
 import { ContributeRowTestId } from "./contributeTestId";
+import PrivateContributionLink from "./PrivateContributionLink";
 import { ChildSessionDisclosureTestId } from "@/components/transcript/childSessionDisclosureTestId";
 import { TreeRail, useTreeRail, type RailRow } from "./treeRail";
 
@@ -122,6 +123,7 @@ function SessionRow({
             {session.label}
           </button>
           {session.mark != null && <Tag className="contribute-session-mark shrink-0">{session.mark}</Tag>}
+          {session.privateHere && <PrivateContributionLink transcriptId={session.id} title={session.label} />}
         </div>
         <div className="font-mono text-[length:var(--fs-label)] text-ink-3 tabular-nums [overflow-wrap:anywhere]">{sessionFacts?.(session) ?? <MetaItems items={session.meta} />}</div>
         {sessionActions?.(session)}

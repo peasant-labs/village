@@ -103,6 +103,7 @@ const requiredCaseNames = [
   "multi_harness_counts",
   "search_narrows_rows",
   "already_shared_disabled",
+  "private_submission_is_told_apart",
   "one_post_per_project",
   "failure_continues_and_reports",
   "failed_projects_stay_selected",

@@ -28,12 +28,14 @@ import {
   type LoadedRow,
 } from "@/lib/contribute/frozenSelection";
 import { pagedRowMeta, sectionBranches, type PagedBranch, type PagedFamily } from "@/lib/contribute/pagedTree";
+import { isPrivateContribution } from "@/lib/contribute/tree";
 import MetaItems from "@/components/MetaItems";
 import RequestFailureState from "@/components/RequestFailureState";
 import { ChildSessionDisclosureTestId } from "@/components/transcript/childSessionDisclosureTestId";
 import TriStateCheckbox from "./TriStateCheckbox";
 import { ContributeLabel } from "./contributeLabel";
 import { ContributeRowTestId } from "./contributeTestId";
+import PrivateContributionLink from "./PrivateContributionLink";
 import { TreeRail, useTreeRail, type RailRow } from "./treeRail";
 import { listedTranscriptTitle } from "@/lib/untitledTranscript";
 
@@ -116,6 +118,7 @@ function SessionRowView({
             {label}
           </button>
           {locked && <Tag className="contribute-session-mark shrink-0">{ContributeLabel.AlreadyContributed.wire}</Tag>}
+          {isPrivateContribution(row.transcript) && <PrivateContributionLink transcriptId={id} title={label} />}
         </div>
         <MetaItems className="font-mono text-[length:var(--fs-label)] text-ink-3 tabular-nums" items={pagedRowMeta(row)} />
       </div>

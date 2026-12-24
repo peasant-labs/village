@@ -159,6 +159,41 @@ cases:
       selectableLeafIds: [s-fresh]
       excludedLeafId: s-shared
 
+  - name: private_submission_is_told_apart
+    kind: tree
+    why: >-
+      a transcript its author made private after submitting it stays "already
+      here", but the collective cannot read it. The row says "private" and links
+      to the transcript, where the author can share it again. A submission the
+      collective can read, and a private transcript that was never submitted,
+      carry no such link.
+    rows:
+      - id: s-readable
+        local_id: local-readable
+        title: readable submission
+        visibility: shared
+        project_hash: proj-private
+        project_display_name: private submissions
+        already_shared: true
+      - id: s-withheld
+        local_id: local-withheld
+        title: withheld submission
+        visibility: private
+        project_hash: proj-private
+        project_display_name: private submissions
+        already_shared: true
+      - id: s-unsubmitted
+        local_id: local-unsubmitted
+        title: never submitted
+        visibility: private
+        project_hash: proj-private
+        project_display_name: private submissions
+        already_shared: false
+    expect:
+      alreadyHere: [s-readable, s-withheld]
+      privateLinks:
+        s-withheld: private, open withheld submission to share it again
+
   # --- kind: post (the sequential one-POST-per-project run) ------------------
 
   - name: one_post_per_project

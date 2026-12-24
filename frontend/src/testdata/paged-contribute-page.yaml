@@ -58,6 +58,25 @@ cases:
       loaded: loaded 3 of 3 transcripts
       locked: t3
 
+  # The author made t2 and the helper t4 private after submitting them. t3 is
+  # private and was never submitted.
+  - name: a-submitted-private-session-says-so-and-links-to-it
+    projects:
+      - { project: pA, matching: 4, selectable: 1 }
+    families:
+      pA:
+        - root: { id: t1, project: pA, visibility: shared, already_shared: true }
+          helpers:
+            - { id: t4, project: pA, visibility: private, title: a helper, already_shared: true }
+        - { root: { id: t2, project: pA, visibility: private, title: withheld submission, already_shared: true } }
+        - { root: { id: t3, project: pA, visibility: private } }
+    expect:
+      open: pA
+      already_here: [t1, t2, t4]
+      private_links:
+        t2: private, open withheld submission to share it again
+        t4: private, open a helper to share it again
+
   - name: select-all-takes-the-snapshot-and-submits-it
     projects:
       - { project: pA, matching: 3, selectable: 2 }
