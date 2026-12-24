@@ -6,15 +6,17 @@
 # the server's answers to writes it refuses. `contributed` names collectives
 # holding a live contribution of the person's.
 #
+# `access` is the read policy, members_only when absent.
+#
 # A card reads: its name (a link to the collective), the member count, who can
-# join, its standing tags, the transcript count, and one action.
+# join, who can read, its standing tags, the transcript count, and one action.
 
 visible:
   - { id: d1000000-0000-4000-8000-000000000001, name: Acme Platform, role: owner, mode: open, org: acme, members: 6, transcripts: 248 }
-  - { id: d1000000-0000-4000-8000-000000000002, name: Open Evals 2026, role: null, mode: open, org: null, members: 12, transcripts: 1940, description: Shared evaluation runs for agent benchmarks. }
+  - { id: d1000000-0000-4000-8000-000000000002, name: Open Evals 2026, role: null, mode: open, access: contributors, org: null, members: 12, transcripts: 1940, description: Shared evaluation runs for agent benchmarks. }
   - { id: d1000000-0000-4000-8000-000000000003, name: Rust Review Club, role: null, mode: verified_only, org: rust-club, members: 4, transcripts: 310 }
   - { id: d1000000-0000-4000-8000-000000000004, name: Agents In Class, role: null, mode: curated, org: null, members: 1, transcripts: 1 }
-  - { id: d1000000-0000-4000-8000-000000000005, name: Any Org Guild, role: null, mode: verified_only, org: null, members: 9, transcripts: 0 }
+  - { id: d1000000-0000-4000-8000-000000000005, name: Any Org Guild, role: null, mode: verified_only, access: public, org: null, members: 9, transcripts: 0 }
   - { id: d1000000-0000-4000-8000-000000000006, name: ML Reading Group, role: null, mode: open, org: null, members: 2, transcripts: 54 }
 
 contributed:
@@ -41,11 +43,11 @@ listCases:
     query: ""
     expect:
       cards:
-        - { name: Open Evals 2026, href: /collectives/d1000000-0000-4000-8000-000000000002, members: 12 members, who: anyone can join and publish, tags: [], transcripts: "1,940 transcripts", action: { label: join, href: null, primary: true } }
-        - { name: Rust Review Club, href: /collectives/d1000000-0000-4000-8000-000000000003, members: 4 members, who: members of the rust-club github org, tags: [], transcripts: 310 transcripts, action: { label: join, href: null, primary: false } }
-        - { name: Agents In Class, href: /collectives/d1000000-0000-4000-8000-000000000004, members: 1 member, who: invite only; each session approved, tags: [], transcripts: 1 transcript, action: { label: view, href: /collectives/d1000000-0000-4000-8000-000000000004, primary: false } }
-        - { name: Any Org Guild, href: /collectives/d1000000-0000-4000-8000-000000000005, members: 9 members, who: members of any github org, tags: [], transcripts: 0 transcripts, action: { label: join, href: null, primary: false } }
-        - { name: ML Reading Group, href: /collectives/d1000000-0000-4000-8000-000000000006, members: 2 members, who: anyone can join and publish, tags: [], transcripts: 54 transcripts, action: { label: join, href: null, primary: false } }
+        - { name: Open Evals 2026, href: /collectives/d1000000-0000-4000-8000-000000000002, members: 12 members, who: anyone can join and publish, read: everyone in it can read, joined: "", tags: [], transcripts: "1,940 transcripts", action: { label: join, href: null, primary: true } }
+        - { name: Rust Review Club, href: /collectives/d1000000-0000-4000-8000-000000000003, members: 4 members, who: members of the rust-club github org, read: only members the owner picks can read, joined: "", tags: [], transcripts: 310 transcripts, action: { label: join, href: null, primary: false } }
+        - { name: Agents In Class, href: /collectives/d1000000-0000-4000-8000-000000000004, members: 1 member, who: invite only; each session approved, read: only members the owner picks can read, joined: "", tags: [], transcripts: 1 transcript, action: { label: view, href: /collectives/d1000000-0000-4000-8000-000000000004, primary: false } }
+        - { name: Any Org Guild, href: /collectives/d1000000-0000-4000-8000-000000000005, members: 9 members, who: members of any github org, read: anyone can read what is published while it is public, joined: "", tags: [], transcripts: 0 transcripts, action: { label: join, href: null, primary: false } }
+        - { name: ML Reading Group, href: /collectives/d1000000-0000-4000-8000-000000000006, members: 2 members, who: anyone can join and publish, read: only members the owner picks can read, joined: "", tags: [], transcripts: 54 transcripts, action: { label: join, href: null, primary: false } }
 
   - name: a-search-shows-what-the-server-matched
     why: >-
@@ -56,8 +58,8 @@ listCases:
     expect:
       request: /collectives/search?q=acme
       cards:
-        - { name: Acme Platform, href: /collectives/d1000000-0000-4000-8000-000000000001, members: 6 members, who: anyone can join and publish, tags: [owner], transcripts: 248 transcripts, action: { label: open, href: /collectives/d1000000-0000-4000-8000-000000000001, primary: false } }
-        - { name: Acme Archive, href: /collectives/d1000000-0000-4000-8000-000000000009, members: 2 members, who: "", tags: [], transcripts: 5 transcripts, action: { label: view, href: /collectives/d1000000-0000-4000-8000-000000000009, primary: false } }
+        - { name: Acme Platform, href: /collectives/d1000000-0000-4000-8000-000000000001, members: 6 members, who: anyone can join and publish, read: only members the owner picks can read, joined: "", tags: [owner], transcripts: 248 transcripts, action: { label: open, href: /collectives/d1000000-0000-4000-8000-000000000001, primary: false } }
+        - { name: Acme Archive, href: /collectives/d1000000-0000-4000-8000-000000000009, members: 2 members, who: "", read: "", joined: "", tags: [], transcripts: 5 transcripts, action: { label: view, href: /collectives/d1000000-0000-4000-8000-000000000009, primary: false } }
 
   - name: a-search-with-no-match-says-so
     why: >-
@@ -73,14 +75,41 @@ joinCases:
   - name: joining-an-open-collective-uses-the-join-route
     why: >-
       join sends POST /collectives/{id}/join; the card stays where it was and
-      says joined, with a primary link into the collective.
+      says what the person can do now, with a primary link into the collective.
+      Joining makes them a contributor, who reads where contributors may.
     card: Open Evals 2026
     discoverable: true
     expect:
       request: /collectives/d1000000-0000-4000-8000-000000000002/join
       consent: false
-      tags: [joined]
+      joined: you joined. you can publish your sessions here and read what others publish.
       action: { label: open, href: /collectives/d1000000-0000-4000-8000-000000000002, primary: true }
+      message: ""
+
+  - name: joining-where-only-members-read-does-not-promise-reading
+    why: >-
+      a person who joins is a contributor, and this collective's transcripts are
+      read by members only, so the card promises publishing and nothing else.
+    card: ML Reading Group
+    discoverable: true
+    expect:
+      request: /collectives/d1000000-0000-4000-8000-000000000006/join
+      consent: false
+      joined: you joined. you can publish your sessions here. only members the owner picks can read what others publish.
+      action: { label: open, href: /collectives/d1000000-0000-4000-8000-000000000006, primary: true }
+      message: ""
+
+  - name: joining-a-public-collective-says-publishing-is-public
+    why: >-
+      what is published while the collective is public opens to everyone, the
+      person's own sessions included; what came before stays with members.
+    card: Any Org Guild
+    discoverable: true
+    expect:
+      request: /collectives/d1000000-0000-4000-8000-000000000005/join
+      consent: false
+      joined: you joined. you can publish your sessions here, and anyone can read what is published while it is public.
+      action: { label: open, href: /collectives/d1000000-0000-4000-8000-000000000005, primary: true }
       message: ""
 
   - name: a-refused-join-shows-the-server-reason
@@ -92,7 +121,7 @@ joinCases:
     expect:
       request: /collectives/d1000000-0000-4000-8000-000000000003/join
       consent: false
-      tags: []
+      joined: ""
       action: { label: join, href: null, primary: false }
       message: "could not join: This collective requires membership of @rust-club"
 
@@ -105,7 +134,7 @@ joinCases:
     expect:
       request: /collectives/d1000000-0000-4000-8000-000000000002/join
       consent: true
-      tags: [joined]
+      joined: you joined. you can publish your sessions here and read what others publish.
       action: { label: open, href: /collectives/d1000000-0000-4000-8000-000000000002, primary: true }
       message: ""
 

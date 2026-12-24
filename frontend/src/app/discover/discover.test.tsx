@@ -35,7 +35,7 @@ interface JoinCase {
   why: string;
   card: string;
   discoverable: boolean;
-  expect: { request: string; consent: boolean; tags: string[]; action: CardRead["action"]; message: string };
+  expect: { request: string; consent: boolean; joined: string; action: CardRead["action"]; message: string };
 }
 
 const fixture = readFixture("discover.yaml");
@@ -55,6 +55,8 @@ assertCaseNames("discover.yaml listCases", listCases.map((c) => c.name), [
 ]);
 assertCaseNames("discover.yaml joinCases", joinCases.map((c) => c.name), [
   "joining-an-open-collective-uses-the-join-route",
+  "joining-where-only-members-read-does-not-promise-reading",
+  "joining-a-public-collective-says-publishing-is-public",
   "a-refused-join-shows-the-server-reason",
   "a-person-who-is-not-discoverable-consents-before-joining",
 ]);
@@ -124,8 +126,10 @@ describe("joining from discover", () => {
     await waitFor(() => expect(requests.filter((r) => r.method === "POST").map((r) => r.path)).toEqual([c.expect.request]));
     await waitFor(() => {
       const card = cards().find((read) => read.name === c.card);
-      expect(card, c.why).toMatchObject({ tags: c.expect.tags, action: c.expect.action, message: c.expect.message });
+      expect(card, c.why).toMatchObject({ joined: c.expect.joined, tags: [], action: c.expect.action, message: c.expect.message });
     });
+    // The join button is gone, so the same line is announced.
+    expect(textOf(screen.getByRole("status"))).toBe(c.expect.joined && `${c.card}: ${c.expect.joined}`);
     if (c.expect.message) {
       expect(within(cardNamed(c.card)).getByRole("alert")).toHaveTextContent(c.expect.message);
     }
@@ -138,7 +142,7 @@ describe("joining from discover", () => {
     const primaries = () => cards().filter((card) => card.action?.primary).map((card) => card.name);
     fireEvent.click(within(cardNamed(after.join)).getByRole("button", { name: `join ${after.join}` }));
     await waitFor(() => expect(primaries()).toEqual([after.join]));
-    await waitFor(() => expect(cards().find((card) => card.name === after.join)?.tags).toEqual(["joined"]));
+    await waitFor(() => expect(cards().find((card) => card.name === after.join)?.joined).not.toBe(""));
     search(after.query);
     await screen.findByRole("list", { name: `collectives matching ${after.query}` });
     await waitFor(() => expect(primaries()).toEqual(after.primary));
@@ -199,7 +203,7 @@ describe("the discover page's other states", () => {
     const heading = screen.getByRole("heading", { level: 1, name: "discover" });
     expect(heading.parentElement!.querySelectorAll("p")).toHaveLength(0);
     for (const card of cards()) {
-      const chrome = [card.members, card.who, card.transcripts, card.action?.label ?? "", ...card.tags];
+      const chrome = [card.members, card.who, card.read, card.transcripts, card.action?.label ?? "", ...card.tags];
       expect(chrome.join(" "), textOf(cardNamed(card.name))).toBe(chrome.join(" ").toLowerCase());
     }
   });

@@ -734,7 +734,9 @@ function SessionDetailV2Content({
       );
     }
     return (
-      <div className="max-w-[1600px] mx-auto px-6 pt-6 pb-12">
+      // The page lays its children out in a column, where auto margins shrink a
+      // block with no words to nothing: the width has to be asked for.
+      <div className="w-full max-w-[1600px] mx-auto px-6 pt-6 pb-12">
         <div className="flex flex-col gap-3">
           <div className="h-4 w-1/3 animate-shimmer" />
           <div className="h-9 w-2/3 animate-shimmer" />

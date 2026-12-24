@@ -2,13 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Building2, CircleAlert, Compass, DoorOpen, Search, ShieldCheck, X } from "lucide-react";
+import { BookOpen, Building2, CircleAlert, CircleCheck, Compass, DoorOpen, Search, ShieldCheck, X } from "lucide-react";
 import type { VillageCollectiveSearchResult } from "@peasant-labs/schema";
 import { useJoinGroup, useSearchCollectives, useVisibleGroups } from "@/lib/queries/groups";
 import { useMyCollectiveContributions } from "@/lib/queries/collectives";
 import { useAuth } from "@/providers/AuthProvider";
 import { collectiveStanding, contributedCollectiveIds } from "@/lib/collectiveBadges";
-import { counted, whoCanJoin } from "@/lib/collectivePolicyCopy";
+import { counted, joinedLine, whoCanJoin, whoCanReadHere } from "@/lib/collectivePolicyCopy";
 import { loginHref } from "@/lib/signIn";
 import type { VisibleGroup } from "@/lib/types";
 import { CollectiveSwatch, OnEmpty, OnPage } from "@/components/online/Page";
@@ -21,8 +21,8 @@ const SEARCH_SETTLE_MS = 250;
 
 /**
  * One card: what the search or the visible list answered, and, when the
- * collective is in the visible list, how it is joined and the viewer's role.
- * A search result the visible list does not hold claims neither.
+ * collective is in the visible list, how it is joined, who reads it and the
+ * viewer's role. A search result the visible list does not hold claims none.
  */
 interface CardData {
   id: string;
@@ -32,6 +32,8 @@ interface CardData {
   memberCount: number;
   transcriptCount: number;
   mode: string | null;
+  /** The collective's read policy, `data_access`. */
+  access: string | null;
   role: string | null;
   contributed: boolean;
 }
@@ -46,6 +48,7 @@ function fromVisible(group: VisibleGroup, contributed: ReadonlySet<string>): Car
     memberCount: group.member_count,
     transcriptCount: group.transcript_count,
     mode: group.acceptance_mode,
+    access: group.data_access,
     role: standing.memberRole,
     contributed: standing.hasContributed,
   };
@@ -66,6 +69,7 @@ function fromSearch(
     memberCount: result.member_count,
     transcriptCount: result.transcript_count,
     mode: null,
+    access: null,
     role: null,
     contributed: contributed.has(result.id),
   };
@@ -129,6 +133,7 @@ export default function CollectivesDiscovery({ embedded = false }: { embedded?: 
 
   // One amber action on the page: the collective just joined, if it is showing,
   // or else the first one anybody can join.
+  const lastJoined = visibleById.get([...joined].at(-1) ?? "");
   const leadId = [...joined].filter((id) => cards.some((card) => card.id === id)).at(-1) ?? cards.find((card) => card.mode === "open" && !card.role)?.id;
 
   const join = (card: CardData) => {
@@ -281,7 +286,8 @@ export default function CollectivesDiscovery({ embedded = false }: { embedded?: 
               </Link>
             );
           }
-          const who = card.mode ? whoCanJoin(card.mode, card.linkedOrg) : "";
+          const who = card.mode && !justJoined ? whoCanJoin(card.mode, card.linkedOrg) : "";
+          const read = card.access && !justJoined ? whoCanReadHere(card.access) : "";
           const role = justJoined ? null : card.role;
           return (
             <li key={card.id}>
@@ -297,19 +303,32 @@ export default function CollectivesDiscovery({ embedded = false }: { embedded?: 
                 <div className="on-discover-facts">
                   <span className="on-chrome is-n on-card-members">{counted(card.memberCount, "member")}</span>
                   <span className="on-chrome is-n on-card-transcripts">{counted(card.transcriptCount, "transcript")}</span>
-                  {role || justJoined ? (
+                  {role ? (
                     <div className="on-card-tags" data-card="standing">
-                      {justJoined ? <span className="on-tag" data-tone="ok">joined</span> : null}
-                      {role ? <span className="on-tag">{role}</span> : null}
+                      <span className="on-tag">{role}</span>
                     </div>
                   ) : null}
                 </div>
-                {who && card.mode ? (
+                {who || read || justJoined ? (
                   <div className="on-card-foot">
-                    <div className="on-card-who">
-                      <JoinIcon mode={card.mode} />
-                      <span>{who}</span>
-                    </div>
+                    {who && card.mode ? (
+                      <div className="on-card-who" data-card="join">
+                        <JoinIcon mode={card.mode} />
+                        <span>{who}</span>
+                      </div>
+                    ) : null}
+                    {read ? (
+                      <div className="on-card-who" data-card="read">
+                        <BookOpen aria-hidden="true" />
+                        <span>{read}</span>
+                      </div>
+                    ) : null}
+                    {justJoined ? (
+                      <div className="on-card-who" data-card="joined">
+                        <CircleCheck aria-hidden="true" />
+                        <span>{joinedLine(card.access ?? "")}</span>
+                      </div>
+                    ) : null}
                   </div>
                 ) : null}
                 {error ? (
@@ -358,6 +377,11 @@ export default function CollectivesDiscovery({ embedded = false }: { embedded?: 
       </div>
       <div aria-live="polite" className="sr-only">
         {searching && !loading && !failed ? `${cards.length} ${cards.length === 1 ? "match" : "matches"}` : ""}
+      </div>
+      {/* The join button is gone once the person joined, so what they can do is
+          said here as well as on the card. */}
+      <div role="status" className="sr-only">
+        {lastJoined ? <><span className="normal-case">{lastJoined.name}</span>: {joinedLine(lastJoined.data_access)}</> : ""}
       </div>
       {body}
       {consentFor ? (
