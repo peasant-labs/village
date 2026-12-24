@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, GitBranch } from "lucide-react";
 import type { VillageContributionProjectSummary } from "@peasant-labs/schema";
-import { Button, SessionGroupDisclosure, Tag } from "@/lib/ft-ui";
+import { Button, SessionGroupDisclosure } from "@/lib/ft-ui";
 import { childSessionGroupLabel, childSessionGroupSelectionLabel } from "@/lib/childSessions";
 import {
   classifyContributionReadError,
@@ -35,7 +35,7 @@ import { ChildSessionDisclosureTestId } from "@/components/transcript/childSessi
 import TriStateCheckbox from "./TriStateCheckbox";
 import { ContributeLabel } from "./contributeLabel";
 import { ContributeRowTestId } from "./contributeTestId";
-import PrivateContributionLink from "./PrivateContributionLink";
+import SessionMarks from "./SessionMarks";
 import { TreeRail, useTreeRail, type RailRow } from "./treeRail";
 import { listedTranscriptTitle } from "@/lib/untitledTranscript";
 
@@ -84,7 +84,6 @@ function SessionRowView({
 }) {
   const id = row.transcript.id;
   const label = listedTranscriptTitle(row.transcript.title);
-  const locked = isLockedRow(row);
   const isActive = previewId === id;
   const rowRef = useCallback((element: HTMLDivElement | null) => setRowElement(`s:${id}`, element), [id, setRowElement]);
   // A root whose own row is live can still carry helpers that are not, so it
@@ -117,8 +116,12 @@ function SessionRowView({
           >
             {label}
           </button>
-          {locked && <Tag className="contribute-session-mark shrink-0">{ContributeLabel.AlreadyContributed.wire}</Tag>}
-          {isPrivateContribution(row.transcript) && <PrivateContributionLink transcriptId={id} title={label} />}
+          <SessionMarks
+            mark={isLockedRow(row) ? ContributeLabel.AlreadyContributed.wire : null}
+            privateHere={isPrivateContribution(row.transcript)}
+            transcriptId={id}
+            title={label}
+          />
         </div>
         <MetaItems className="font-mono text-[length:var(--fs-label)] text-ink-3 tabular-nums" items={pagedRowMeta(row)} />
       </div>
