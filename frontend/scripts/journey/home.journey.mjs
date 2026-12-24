@@ -156,6 +156,13 @@ test.describe('home', () => {
     expect(overflow).toBeLessThanOrEqual(0)
   })
 
+  test('opens from the address the publishing page had', async ({ page, request }) => {
+    await setScenario(request, 'default')
+    await page.goto('/publish')
+    await expect(page).toHaveURL('/')
+    await expect(page.getByRole('main')).toBeVisible()
+  })
+
   test('teaches publishing when nothing is published yet', async ({ page, request, theme }, testInfo) => {
     await setScenario(request, 'empty')
     try {
