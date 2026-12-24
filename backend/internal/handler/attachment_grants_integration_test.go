@@ -29,6 +29,9 @@ type attachmentGrantCase struct {
 	DuringPost string `yaml:"during_post"`
 	// CollectiveAccess is the collective's data_access; empty means members_only.
 	CollectiveAccess string `yaml:"collective_access"`
+	// NewAccess is the data_access a change-access action saves.
+	NewAccess    string `yaml:"new_access"`
+	PostsNothing bool   `yaml:"posts_nothing"`
 }
 
 func TestPromptChecksFollowActualTranscriptGrants_RealPostgres(t *testing.T) {
@@ -42,13 +45,14 @@ func TestPromptChecksFollowActualTranscriptGrants_RealPostgres(t *testing.T) {
 			t.Fatalf("empty or duplicate grant case %q", c.Name)
 		}
 		present[c.Name] = struct{}{}
-		if !containsString([]string{"private", "shared"}, c.Visibility) || !containsString([]string{"", "pending", "approved"}, c.Share) || !containsString([]string{"owner", "member", "pending", "absent"}, c.Member) || !containsString([]string{"none", "approve", "batch-approve", "reject", "remove-transcript", "remove-member", "accept-invitation", "promote-member", "join"}, c.Action) || !containsString([]string{"success", "neutral"}, c.Before) || !containsString([]string{"success", "neutral"}, c.After) || !containsString([]string{"", "members_only", "contributors", "public"}, c.CollectiveAccess) {
+		if !containsString([]string{"private", "shared"}, c.Visibility) || !containsString([]string{"", "pending", "approved"}, c.Share) || !containsString([]string{"owner", "member", "contributor", "pending", "absent"}, c.Member) || !containsString([]string{"none", "approve", "batch-approve", "reject", "remove-transcript", "remove-member", "accept-invitation", "promote-member", "join", "change-access", "rename"}, c.Action) || !containsString([]string{"success", "neutral"}, c.Before) || !containsString([]string{"success", "neutral"}, c.After) || !containsString([]string{"", "members_only", "contributors", "public"}, c.CollectiveAccess) || (c.Action == "change-access") != (c.NewAccess != "") {
 			t.Fatalf("invalid grant fixture %q", c.Name)
 		}
 	}
 	assertExactTitleFixtureNames(t, "attachment-grants", present, []string{
 		"shared_without_an_accepted_grant_is_neutral", "a_pending_member_cannot_satisfy_the_check", "an_accepted_member_satisfies_the_check", "a_review_owner_can_read_a_shared_submission", "a_review_owner_cannot_read_a_private_submission", "approval_refreshes_the_check_without_a_visibility_change", "batch_approval_refreshes_the_check_without_a_visibility_change", "rejection_refreshes_the_unaccepted_check", "removing_the_contribution_revokes_the_check", "the_last_member_leaving_revokes_the_check", "shared_to_private_during_post_revokes_check_success", "accepting_an_invitation_refreshes_the_check", "accepting_a_pending_member_refreshes_the_check", "accepting_a_contributor_who_may_not_read_stays_neutral", "an_open_join_refreshes_the_check", "an_open_join_where_contributors_do_not_read_stays_neutral",
 		"a_public_collective_satisfies_the_check_without_a_member", "a_pending_share_to_a_public_collective_is_neutral",
+		"letting_contributors_read_refreshes_the_check", "ending_contributor_reads_refreshes_the_check", "opening_the_collective_keeps_an_earlier_share_neutral", "closing_a_public_collective_refreshes_the_check", "saving_the_same_access_again_posts_nothing", "renaming_the_collective_posts_nothing",
 	})
 	for i, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
@@ -111,6 +115,7 @@ func TestPromptChecksFollowActualTranscriptGrants_RealPostgres(t *testing.T) {
 			router.Post("/users/me/invitations/{invitationID}/accept", w.h.AcceptMyInvitation)
 			router.Post("/groups/{id}/join", w.h.JoinGroup)
 			router.Patch("/groups/{id}/members/{userID}/role", w.h.PromoteMember)
+			router.Patch("/groups/{id}", w.h.UpdateGroup)
 			actor := w.owner
 			method, path, body := http.MethodPatch, fmt.Sprintf("/groups/%s/shares/%s", uuidFromPg(w.groupID), uuidFromPg(w.transcriptID)), `{"status":"approved"}`
 			switch c.Action {
@@ -149,6 +154,12 @@ func TestPromptChecksFollowActualTranscriptGrants_RealPostgres(t *testing.T) {
 				path = fmt.Sprintf("/groups/%s/join", uuidFromPg(w.groupID))
 				body = ""
 				actor = w.member
+			case "change-access":
+				path = fmt.Sprintf("/groups/%s", uuidFromPg(w.groupID))
+				body = fmt.Sprintf(`{"data_access":%q}`, c.NewAccess)
+			case "rename":
+				path = fmt.Sprintf("/groups/%s", uuidFromPg(w.groupID))
+				body = `{"name":"renamed collective"}`
 			case "remove-member":
 				method = http.MethodDelete
 				path = fmt.Sprintf("/groups/%s/members/%s", uuidFromPg(w.groupID), w.member.ID)
@@ -163,6 +174,12 @@ func TestPromptChecksFollowActualTranscriptGrants_RealPostgres(t *testing.T) {
 				t.Fatalf("grant action status %d: %s", rec.Code, rec.Body.String())
 			}
 			after := postedNow(w.fake)
+			if c.PostsNothing {
+				if after != before {
+					t.Fatal("a setting that changes no reader reached the pull request")
+				}
+				return
+			}
 			if after.edits <= before.edits {
 				t.Fatal("the committed grant change never refreshed the posted check")
 			}

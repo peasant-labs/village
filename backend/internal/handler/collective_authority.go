@@ -171,10 +171,17 @@ func finalShareStatus(ctx context.Context, q Querier, user *AuthUser, groupID pg
 	return status, nil
 }
 
+// grantsAlwaysMove is a mutation of a share or a membership.
+func grantsAlwaysMove() bool { return true }
+
 // mutateCollective runs the existing handler's reads and writes under the same
 // authority transaction. The scoped handler has no GitHub client: external
 // attachment work must not hold database authority or publish locks.
-func (h *Handler) mutateCollective(w http.ResponseWriter, r *http.Request, mutation func(*Handler, http.ResponseWriter, *http.Request), refreshGrants bool) {
+//
+// grantsMoved is asked once the mutation committed: true refreshes the posted
+// checks of the collective's attached pull requests. Nil is a mutation that
+// never changes who reads a transcript.
+func (h *Handler) mutateCollective(w http.ResponseWriter, r *http.Request, mutation func(*Handler, http.ResponseWriter, *http.Request), grantsMoved func() bool) {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid group ID")
@@ -203,7 +210,7 @@ func (h *Handler) mutateCollective(w http.ResponseWriter, r *http.Request, mutat
 	var affected []sqlc.PullRequestAttachment
 	err = h.inCollectiveAuthorityTx(r.Context(), nil, GetUser(r.Context()).PgID(), []pgtype.UUID{groupID}, func(ctx context.Context, q Querier) error {
 		r = r.WithContext(ctx)
-		if refreshGrants && h.gh != nil {
+		if grantsMoved != nil && h.gh != nil {
 			// Capture before retracting share rows, or the affected attachments
 			// would disappear from the grant join before their checks refresh.
 			var err error
@@ -225,7 +232,7 @@ func (h *Handler) mutateCollective(w http.ResponseWriter, r *http.Request, mutat
 		writeError(w, http.StatusInternalServerError, "The collective mutation could not be confirmed by the database. Reload current membership and policy before explicitly retrying; no automatic retry was queued.")
 		return
 	}
-	if err == nil && len(affected) > 0 {
+	if err == nil && len(affected) > 0 && grantsMoved() {
 		ctx, cancel := attachmentWorkContext(r.Context())
 		defer cancel()
 		if err := h.refreshKnownAttachments(ctx, affected); err != nil {
