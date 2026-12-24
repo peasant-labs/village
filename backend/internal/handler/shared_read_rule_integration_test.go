@@ -417,19 +417,31 @@ func TestContributorKeepsTheirOwnInAPublicCollective(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		var flat struct {
-			Transcripts []json.RawMessage `json:"transcripts"`
-			Models      []json.RawMessage `json:"models"`
-			Stats       struct {
-				Total int `json:"total_transcripts"`
-			} `json:"stats"`
-		}
+		var flat schema.VillageCollectiveDetailResponse
 		read("/", &flat)
 		var grouped schema.VillageGroupedCollectiveDetailResponse
 		read("/?view=grouped", &grouped)
-		if len(flat.Transcripts) != viewer.want || flat.Stats.Total != viewer.want || len(flat.Models) != viewer.want || len(grouped.TranscriptList.Items) != viewer.want {
-			t.Errorf("%s sees %d rows, total %d, %d models, %d grouped; want %d of each", name,
-				len(flat.Transcripts), flat.Stats.Total, len(flat.Models), len(grouped.TranscriptList.Items), viewer.want)
+		// What a viewer is counted is what the viewer is listed: the total, the
+		// weeks, the harnesses and the people of both forms of the page.
+		sum := func(stats schema.VillageCollectiveTranscriptStats, models []schema.VillageCollectiveModelBreakdown, contributors []schema.VillageCollectiveContributor) []int {
+			var weeks, byModel, byPerson int32
+			for _, week := range stats.WeeklyTranscripts {
+				weeks += week.Transcripts
+			}
+			for _, model := range models {
+				byModel += model.TranscriptCount
+			}
+			for _, person := range contributors {
+				byPerson += person.TranscriptCount
+			}
+			return []int{int(stats.TotalTranscripts), int(stats.ContributorCount), int(weeks), int(byModel), int(byPerson)}
+		}
+		want := slices.Repeat([]int{viewer.want}, 5)
+		if got := sum(flat.Stats, flat.Models, flat.Contributors); len(flat.Transcripts) != viewer.want || !slices.Equal(got, want) {
+			t.Errorf("%s is listed %d rows and counted %v (total, contributors, by week, by harness, by person); want %d of each", name, len(flat.Transcripts), got, viewer.want)
+		}
+		if got := sum(grouped.Stats, grouped.Models, grouped.Contributors); len(grouped.TranscriptList.Items) != viewer.want || !slices.Equal(got, want) {
+			t.Errorf("%s is listed %d grouped rows and counted %v (total, contributors, by week, by harness, by person); want %d of each", name, len(grouped.TranscriptList.Items), got, viewer.want)
 		}
 	}
 }
