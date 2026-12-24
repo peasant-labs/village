@@ -1,7 +1,7 @@
-# Digest of `village-api-0.53.0.json` as built and uploaded by the Schema v0.73.0
-# release (asset RA_kwDOS-6kYs43by-F, sha256:d5fb5f02…c6d65f4fd8). The
-# bytes are identical to the v0.73.0 module's embedded generated file.
+# Digest of `village-api-0.53.0.json` as built and uploaded by the Schema v0.74.0
+# release (asset RA_kwDOS-6kYs431rWj, sha256:d5fb5f02…c6d65f4fd8). The
+# bytes are identical to the v0.74.0 module's embedded generated file.
 name: published-village-api-0.53.0
-module: v0.73.0
+module: v0.74.0
 version: 0.53.0
 sha256: d5fb5f02dba19e6039a15b9bc2c99b916353d1d4bf5e50eb462f40c6d65f4fd8
