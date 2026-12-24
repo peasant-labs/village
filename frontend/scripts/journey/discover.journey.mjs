@@ -13,6 +13,7 @@ import { test, expect } from './lib/fixtures.mjs'
 import { setScenario } from './lib/scenario.mjs'
 import { scanAxe, seriousViolations, expectTheme, expectComputedTokens } from './lib/assertions.mjs'
 import { DISCOVER_COLLECTIVES, JOURNEY_COLLECTIVES } from './lib/collective-fixtures.mjs'
+import { joinedLine } from '../../src/lib/collectivePolicyCopy.ts'
 import { HttpMethod } from '../visual/httpMethod.mjs'
 import { VillageCollectiveAcceptanceMode, VillageCollectiveDataAccess } from '@peasant-labs/schema'
 import { CollectivePolicyLabel, ReadChoiceLabel } from '../../src/lib/collectivePolicyLabel.ts'
@@ -64,7 +65,7 @@ test.describe('discover and new collective', () => {
     expect((await joined).ok()).toBe(true)
     await expect(page.getByRole('link', { name: `open ${open.name}` })).toHaveAttribute('href', `/collectives/${open.id}`)
     // Joining lets a person publish; this collective's members alone read.
-    await expect(list.getByText('you joined. you can publish your sessions here. only members the owner picks can read what others publish.')).toBeVisible()
+    await expect(list.getByText(joinedLine(VillageCollectiveDataAccess.MembersOnly))).toBeVisible()
 
     await page.getByRole('button', { name: `join ${verified.name}` }).click()
     await expect(page.getByTestId('discover-page').getByRole('alert')).toContainText(`This collective requires membership of @${verified.org}`)
