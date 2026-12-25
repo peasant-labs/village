@@ -20,6 +20,7 @@
 .on-submissions-list { display: grid; grid-template-columns: minmax(0, 1fr); list-style: none; margin: 0; padding: 0; min-width: 0; }
 .on-submission-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding-block: var(--sp-3); border-top: var(--bd); min-width: 0; }
 .on-submission-row > a { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 767px) { .on-submission-row .btn { min-height: var(--target-comfortable); } }
 .on-submission-history { padding-block: var(--sp-3); min-width: 0; }
 .on-history-caption { font-family: var(--font-mono); font-size: var(--fs-label); color: var(--ink-3); margin: 0 0 var(--sp-2); }
 .on-history-events { display: grid; list-style: none; margin: 0; padding: 0; }

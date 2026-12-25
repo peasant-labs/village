@@ -6,7 +6,6 @@ import { History } from "lucide-react";
 import { DataState } from "@/lib/ft-ui";
 import { useMyCollectiveSubmissions } from "@/lib/queries/collectives";
 import { submissionPairChip } from "@/lib/shareEvents";
-import { cn } from "@/lib/utils";
 import { ProfileCollectivesLabel, ProfileCollectivesTestId } from "./profileCollectivesLabel";
 import ShareEventLog from "./ShareEventLog";
 
@@ -94,13 +93,9 @@ export default function CollectiveSubmissions({
                   onClick={() =>
                     setOpenTranscriptId(open ? null : pair.transcript_id)
                   }
-                  className={cn(
-                    "inline-flex items-center gap-1.5 h-8 px-2.5 shrink-0",
-                    "border border-rule bg-surface font-mono text-[length:var(--fs-label)] text-ink-3",
-                    "hover:bg-surface-hover hover:text-ink transition-colors focus-mono cursor-pointer",
-                  )}
+                  className="btn btn-secondary btn-sm shrink-0"
                 >
-                  <History className="size-3.5" />
+                  <History className="size-3.5" aria-hidden="true" />
                   {ProfileCollectivesLabel.History.wire}
                 </button>
               </div>

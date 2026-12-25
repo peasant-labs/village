@@ -33,7 +33,10 @@ async function serveLists(page) {
     const url = new URL(route.request().url())
     const path = apiPath(url)
     if (path === '/transcripts' && url.searchParams.get('owner') === HOME_VIEWER && !url.searchParams.has('view')) {
-      const response = await route.fetch()
+      // The mock holds one page of rows; every page here is built from its first row.
+      const firstPage = new URL(url)
+      firstPage.searchParams.set('page', '1')
+      const response = await route.fetch({ url: firstPage.href })
       const { transcripts: [sample], ...rest } = await response.json()
       const page = Number(url.searchParams.get('page') ?? 1)
       const size = Number(url.searchParams.get('per_page') ?? 25)
