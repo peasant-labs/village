@@ -51,7 +51,7 @@ type GraphCase = {
 };
 type SearchCase = { name: string; loadRest: boolean; expectContentReads: number; expectStatus?: string };
 type SourceCase = {
-  name: string; navigation?: SessionRelationshipNavigation[]; rows: { label: string; status?: string }[]; opens?: string;
+  name: string; navigation?: SessionRelationshipNavigation[]; rows: { label: string; link?: string; status?: string }[]; opens?: string;
 };
 type NoteCase = { name: string; text: string; entryIndex: number; button: string };
 /** One body the shared builder must refuse: which, the edit that breaks it, and the read that builds it on demand. */
@@ -86,7 +86,7 @@ type Fixture = {
   retryActions: string[];
   noFallback: NoFallbackCase[];
   landing: LandingCase[];
-  sources: { link: string; localId: string; cases: SourceCase[] };
+  sources: { localId: string; cases: SourceCase[] };
   downloads: { search: string; loadedSegments: string[]; staleReloadAction: string; stoppedLine: string; rows: DownloadRow[] };
   graphFailureTitle: string;
   graphRetry: string;
@@ -385,10 +385,10 @@ describe("sources", () => {
       await screen.findAllByText(opening);
       const shown = [...document.querySelectorAll(".txn-context-source")].map((source) => ({
         label: source.querySelector(".txn-context-row span")?.textContent,
-        ...(source.querySelector(".txn-context-link") ? {} : { status: source.querySelector(".txn-context-status")?.textContent }),
+        ...(source.querySelector(".txn-context-link") ? { link: source.querySelector(".txn-context-link")?.textContent } : { status: source.querySelector(".txn-context-status")?.textContent }),
       }));
       expect(shown).toEqual(row.rows);
-      const links = screen.queryAllByRole("button", { name: new RegExp(fixture.sources.link) });
+      const links = [...document.querySelectorAll(".txn-context-link")];
       expect(links).toHaveLength(row.opens ? 1 : 0);
       if (row.opens) {
         fireEvent.click(links[0]);

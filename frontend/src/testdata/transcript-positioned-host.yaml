@@ -61,16 +61,16 @@ landing:
 
 # Where the session came from, above its first turn. `navigation` is what the
 # metadata read serves this viewer, one entry per source: only a source they can
-# open carries its id. `rows` is what the page shows, and `opens` the address the
-# row's link leads to. `localId` is the source's id in the stored copy, which the
-# page does not read: a source the viewer cannot open must not show it.
+# open carries its id. `rows` is what the page shows, `link` being the link's own
+# words, and `opens` the address it leads to. `localId` is the source's id in the
+# stored copy, which the page does not read: a source the viewer cannot open must
+# not show it.
 sources:
-  link: open current session
   localId: c0c0c0c0-0000-4000-8000-000000000001
   cases:
     - name: source-linked
       navigation: [{kind: started_by, status: resolved, transcriptId: e0e0e0e0-0000-4000-8000-000000000011}]
-      rows: [{label: started by}]
+      rows: [{label: started by, link: open the parent session}]
       opens: /transcripts/e0e0e0e0-0000-4000-8000-000000000011
     - name: source-not-stored
       navigation: [{kind: started_by, status: known_unavailable}]
