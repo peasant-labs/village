@@ -733,6 +733,69 @@
     text-underline-offset: 3px;
   }
 }
+/* A short table that never scrolls sideways: once its own box is too narrow for
+   columns, each row becomes a block with its actions on a line of their own.
+   The markup carries explicit table roles, because a table drawn as blocks can
+   lose them. */
+.on-tbl.on-stack {
+  container: on-stack / inline-size;
+  overflow-x: visible;
+}
+.on-stack table {
+  min-width: 0;
+}
+.on-stack td {
+  overflow-wrap: anywhere;
+}
+.on-stack td:has(time),
+.on-stack .on-stack-actions {
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+/* the column's name, said in the row once the column headings are gone */
+.on-stack-word {
+  display: none;
+}
+@container on-stack (max-width: 34rem) {
+  .on-stack :is(table, tbody, tr, td) {
+    display: block;
+  }
+  .on-stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .on-stack tr {
+    padding-block: var(--sp-3);
+    border-bottom: 1px solid var(--rule);
+  }
+  .on-stack tbody tr:first-child {
+    border-top: 1px solid var(--rule);
+  }
+  .on-stack td {
+    padding: 0;
+    border-bottom: 0;
+    color: var(--ink-2);
+  }
+  .on-stack td:first-child {
+    color: var(--ink-strong);
+  }
+  .on-stack .on-stack-word {
+    display: inline;
+  }
+  .on-stack .on-stack-actions {
+    padding-top: var(--sp-2);
+  }
+  .on-stack .on-stack-actions .btn {
+    min-height: var(--target-comfortable);
+  }
+  /* a plain action on its own lines up with the text above it */
+  .on-stack .on-stack-actions > .btn-ghost {
+    margin-inline-start: calc(-1 * var(--sp-3));
+  }
+}
 .on-name {
   display: inline-flex;
   align-items: center;

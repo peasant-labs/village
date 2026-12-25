@@ -19,6 +19,7 @@
 import { useState, useEffect, useRef, useId } from "react";
 import Image from "next/image";
 import { Search, X } from "lucide-react";
+import { NO_USER_MATCHES, PeopleActionLabel, SEARCH_DID_NOT_ANSWER } from "@/lib/peopleActionLabel";
 import { cn } from "@/lib/utils";
 
 interface GitHubUser {
@@ -26,10 +27,20 @@ interface GitHubUser {
   avatar_url: string;
 }
 
+/** What the last search came back with, beyond the people it found. */
+interface Outcome {
+  query: string;
+  failed: boolean;
+}
+
 interface GitHubUserSearchProps {
   value: string;
+  /** Every change to the text, typed or picked. Typing is not choosing a person. */
   onChange: (value: string) => void;
+  /** One person was picked from the results; called after `onChange`. */
   onSelect: (username: string) => void;
+  /** The id of text that describes the field. */
+  describedBy?: string;
   placeholder?: string;
   className?: string;
 }
@@ -38,12 +49,13 @@ export default function GitHubUserSearch({
   value,
   onChange,
   onSelect,
-  placeholder = "github username",
+  describedBy,
+  placeholder = PeopleActionLabel.UserField.wire,
   className = "",
 }: GitHubUserSearchProps) {
   const [results, setResults] = useState<GitHubUser[]>([]);
   const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const itemRefs = useRef<(HTMLLIElement | null)[]>([]);
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -54,7 +66,9 @@ export default function GitHubUserSearch({
   const menuId = useId();
 
   // Debounced GitHub user search. Kept app-local (the design system has no
-  // GitHub-aware control); silently degrades on rate-limit / network error.
+  // GitHub-aware control). A search that found nobody, or that GitHub did not
+  // answer (it limits searches from one address), says so: without results
+  // nobody can be chosen.
   useEffect(() => {
     clearTimeout(debounceRef.current);
 
@@ -70,38 +84,38 @@ export default function GitHubUserSearch({
       // the effect body (avoids cascading renders); near-instant in practice.
       debounceRef.current = setTimeout(() => {
         setResults([]);
+        setOutcome(null);
         setOpen(false);
       });
       return () => clearTimeout(debounceRef.current);
     }
 
+    // An answer to text that has since changed is dropped, so an older search
+    // never replaces the results of a newer one.
+    let current = true;
     debounceRef.current = setTimeout(async () => {
+      let found: GitHubUser[] = [];
+      let failed = false;
       try {
         const res = await fetch(
           `https://api.github.com/search/users?q=${encodeURIComponent(value)}&per_page=5`
         );
-        if (!res.ok) return;
-        const data = await res.json();
-        setResults(data.items || []);
-        setOpen(true);
+        if (res.ok) found = (await res.json()).items || [];
+        else failed = true;
       } catch {
-        // silently fail on rate limit etc
+        failed = true;
       }
+      if (!current) return;
+      setResults(found);
+      setOutcome({ query: value, failed });
+      setOpen(true);
     }, 300);
 
-    return () => clearTimeout(debounceRef.current);
+    return () => {
+      current = false;
+      clearTimeout(debounceRef.current);
+    };
   }, [value]);
-
-  // Outside-click dismissal (Esc is handled on the menu so it can return focus).
-  useEffect(() => {
-    function handleClickOutside(e: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
 
   function focusItem(index: number) {
     const el = itemRefs.current[index];
@@ -118,13 +132,13 @@ export default function GitHubUserSearch({
     onChange(user.login);
     onSelect(user.login);
     setResults([]);
+    setOutcome(null);
     setOpen(false);
-    inputRef.current?.focus();
   }
 
   // From the input: Down/Up open the menu and move focus into it (the Menu
-  // specimen's trigger behavior); Esc closes. Enter is left to the surrounding
-  // form so a typed handle still submits.
+  // specimen's trigger behavior); Esc closes the results and only then, on a
+  // second press, the dialog around them.
   function handleInputKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
     if (!open || results.length === 0) {
       if (e.key === "Escape") setOpen(false);
@@ -138,6 +152,7 @@ export default function GitHubUserSearch({
       focusItem(results.length - 1);
     } else if (e.key === "Escape") {
       e.preventDefault();
+      e.stopPropagation();
       setOpen(false);
     }
   }
@@ -168,10 +183,8 @@ export default function GitHubUserSearch({
         break;
       case "Escape":
         e.preventDefault();
+        e.stopPropagation();
         closeAndReturnFocus();
-        break;
-      case "Tab":
-        setOpen(false);
         break;
     }
   }
@@ -179,7 +192,7 @@ export default function GitHubUserSearch({
   const showMenu = open && results.length > 0;
 
   return (
-    <div ref={containerRef} className={cn("relative", className)}>
+    <div className={cn("on-user-search", className)}>
       <div className="input-ico">
         <Search className="lucide" aria-hidden="true" />
         <input
@@ -187,10 +200,11 @@ export default function GitHubUserSearch({
           type="text"
           name="github-username"
           role="combobox"
-          aria-label="github username"
+          aria-label={PeopleActionLabel.UserField.wire}
           aria-expanded={showMenu}
           aria-controls={menuId}
           aria-autocomplete="list"
+          aria-describedby={describedBy}
           value={value}
           onChange={(e) => {
             skipSearchRef.current = false;
@@ -206,7 +220,6 @@ export default function GitHubUserSearch({
           data-bwignore
           data-form-type="other"
           className="input is-input"
-          style={{ paddingRight: "2.25rem" }}
           placeholder={placeholder}
         />
         {value.length > 0 && (
@@ -219,17 +232,16 @@ export default function GitHubUserSearch({
               inputRef.current?.focus();
             }}
             aria-label="clear search"
-            className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex size-5 items-center justify-center text-ink-4 transition-colors hover:text-ink cursor-pointer focus-mono"
+            className="on-user-search-clear text-ink-4 transition-colors hover:text-ink focus-mono"
           >
             <X className="size-3.5" />
           </button>
         )}
       </div>
       {showMenu && (
-        <div className="menu-pop menu-float right-0">
-          <p className="menu-cap">
-            github users — must have a platform account to invite
-          </p>
+        // In the flow, not floating: a floating list is cut off by the edge of
+        // the scrolling dialog it sits in.
+        <div className="menu-pop is-static">
           <ul
             id={menuId}
             role="menu"
@@ -262,6 +274,13 @@ export default function GitHubUserSearch({
           </ul>
         </div>
       )}
+      <p role="status" className="on-user-search-status">
+        {open && outcome && results.length === 0
+          ? outcome.failed
+            ? SEARCH_DID_NOT_ANSWER
+            : <>{NO_USER_MATCHES} <span className="normal-case">{outcome.query}</span>.</>
+          : null}
+      </p>
     </div>
   );
 }
