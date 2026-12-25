@@ -7,6 +7,7 @@ import type { ComponentType } from "react";
 import { DataState } from "@/lib/ft-ui";
 import { useShareEventHistory } from "@/lib/queries/collectives";
 import { shareEventLabel, shareEventTime } from "@/lib/shareEvents";
+import { ProfileCollectivesTestId } from "./profileCollectivesLabel";
 import {
   assertShareEventStatusExhaustive,
   type ShareEventStatus,
@@ -93,7 +94,7 @@ export default function ShareEventLog({
           return (
             <li
               key={event.event_num}
-              data-testid="share-event"
+              data-testid={ProfileCollectivesTestId.Event.wire}
               data-event-num={event.event_num}
               data-event-status={event.status}
               className="on-history-event"

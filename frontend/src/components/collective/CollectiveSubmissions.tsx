@@ -7,6 +7,7 @@ import { DataState } from "@/lib/ft-ui";
 import { useMyCollectiveSubmissions } from "@/lib/queries/collectives";
 import { submissionPairChip } from "@/lib/shareEvents";
 import { cn } from "@/lib/utils";
+import { ProfileCollectivesLabel, ProfileCollectivesTestId } from "./profileCollectivesLabel";
 import ShareEventLog from "./ShareEventLog";
 
 /**
@@ -68,7 +69,7 @@ export default function CollectiveSubmissions({
           return (
             <li
               key={pair.transcript_id}
-              data-testid="collective-submission"
+              data-testid={ProfileCollectivesTestId.Submission.wire}
               data-transcript-id={pair.transcript_id}
             >
               {/* The title is shown whole, on as many lines as it needs; on a
@@ -100,7 +101,7 @@ export default function CollectiveSubmissions({
                   )}
                 >
                   <History className="size-3.5" />
-                  history
+                  {ProfileCollectivesLabel.History.wire}
                 </button>
               </div>
               {open && (

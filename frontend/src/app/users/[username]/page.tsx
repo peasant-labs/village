@@ -23,6 +23,7 @@ import DocsLink from "@/components/online/DocsLink";
 import { DOCS_PUBLISH_URL } from "@/lib/appLinks";
 import ProfileCollectives from "@/components/collective/ProfileCollectives";
 import ProfileLibraryEnd from "@/components/profile/ProfileLibraryEnd";
+import { ProfileLibraryLabel } from "@/components/profile/profileLibraryLabel";
 import MalformedProjectNotice from "@/components/MalformedProjectNotice";
 import { groupByProject } from "@/lib/format";
 import { childSessionsByParentID, groupChildSessions } from "@/lib/childSessions";
@@ -386,9 +387,9 @@ export default function UserProfilePage({
       )}
 
       {data && !isLoading && (
-        <dl className="on-stats on-profile-stats" aria-label="published library in numbers">
-          <div className="on-stat"><dt>transcripts</dt><dd>{(libraryTotal + agentTotal).toLocaleString()}</dd></div>
-          {libraryIsWhole && <div className="on-stat"><dt>projects in the main library</dt><dd>{groups.length.toLocaleString()}</dd></div>}
+        <dl className="on-stats on-profile-stats" aria-label={ProfileLibraryLabel.Numbers.wire}>
+          <div className="on-stat"><dt>{ProfileLibraryLabel.Transcripts.wire}</dt><dd>{(libraryTotal + agentTotal).toLocaleString()}</dd></div>
+          {libraryIsWhole && <div className="on-stat"><dt>{ProfileLibraryLabel.Projects.wire}</dt><dd>{groups.length.toLocaleString()}</dd></div>}
         </dl>
       )}
 

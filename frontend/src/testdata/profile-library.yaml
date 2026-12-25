@@ -2,10 +2,9 @@
 # every transcript it counts.
 #
 # `total` transcripts are spread over `projects` projects in turn, most recent
-# first, and the page reads 100 at a time. `steps` are pressed in order: `more`
-# asks for the next transcripts, `more-fails` does so while the server refuses,
-# `retry` asks again after a failure. The expectations hold after the last step:
-# how many rows are drawn, what the library's end says and offers (null when it
+# first, and the page reads 100 at a time. Each of `presses` is one press of the
+# button at the library's end, and `refused` says whether the server refuses that
+# read. The expectations hold after the last press: how many rows are drawn, what the library's end says and offers (null when it
 # has none), what stands beside the first project, and how many projects the
 # page counts (null while it can't know).
 #
@@ -14,35 +13,35 @@ cases:
   - name: a-library-read-whole-says-nothing-at-its-end
     total: 26
     projects: 2
-    steps: []
+    presses: []
     expect: {rows: 26, says: null, button: null, first_project: 13 sessions, projects: 2}
   - name: a-library-of-exactly-one-read-says-nothing-at-its-end
     total: 100
     projects: 2
-    steps: []
+    presses: []
     expect: {rows: 100, says: null, button: null, first_project: 50 sessions, projects: 2}
   - name: a-longer-library-says-how-much-is-shown
     total: 137
     projects: 2
-    steps: []
+    presses: []
     expect: {rows: 100, says: 100 of 137 transcripts shown, button: show 37 more, first_project: 50 shown, projects: null}
   - name: the-rest-is-one-press-away
     total: 137
     projects: 2
-    steps: [more]
+    presses: [{refused: false}]
     expect: {rows: 137, says: all 137 transcripts shown, button: null, first_project: 69 sessions, projects: 2}
   - name: a-very-long-library-continues-one-read-at-a-time
     total: 230
     projects: 1
-    steps: [more]
+    presses: [{refused: false}]
     expect: {rows: 200, says: 200 of 230 transcripts shown, button: show 30 more, first_project: 200 shown, projects: null}
   - name: a-failed-continuation-keeps-the-rows-and-offers-it-again
     total: 137
     projects: 2
-    steps: [more-fails]
+    presses: [{refused: true}]
     expect: {rows: 100, says: the next transcripts could not load. the ones above are still here., button: try again, first_project: 50 shown, projects: null}
   - name: trying-again-reaches-the-rest
     total: 137
     projects: 2
-    steps: [more-fails, retry]
+    presses: [{refused: true}, {refused: false}]
     expect: {rows: 137, says: all 137 transcripts shown, button: null, first_project: 69 sessions, projects: 2}

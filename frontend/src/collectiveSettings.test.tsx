@@ -200,10 +200,10 @@ describe("the collective settings sections", () => {
 
     const [, row] = within(screen.getByRole("list", { name: PeopleActionLabel.Members.wire })).getAllByRole("listitem");
     const at = ownerHandle(
-      roleCase.profile === "hidden" ? anonymousOwner : profileOwner({ id: ROLE_CASE_MEMBER.id, github_username: ROLE_CASE_MEMBER.username }),
+      roleCase.hidden ? anonymousOwner : profileOwner({ id: ROLE_CASE_MEMBER.id, github_username: ROLE_CASE_MEMBER.username }),
     );
     expect(within(row).getByText(at)).toBeInTheDocument();
-    if (roleCase.expect === "select") {
+    if (roleCase.can_change) {
       expect(within(row).getByRole("combobox", { name: memberRoleLabel(at) }), roleCase.why).toHaveValue(roleCase.role);
       return;
     }

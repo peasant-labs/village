@@ -10,6 +10,7 @@ import { collectiveStanding, contributedCollectiveIds } from "@/lib/collectiveBa
 import { whoCanPublishShort } from "@/lib/collectivePolicyCopy";
 import { loginHref } from "@/lib/signIn";
 import { CollectiveSwatch, OnEmpty, OnHead, OnPage } from "@/components/online/Page";
+import { MembershipsLabel } from "@/components/collectives/membershipsLabel";
 import NewCollectiveDialog from "@/components/collectives/NewCollectiveDialog";
 import InvitationsBlock from "@/components/collectives/InvitationsBlock";
 import "../online-collectives.css";
@@ -21,7 +22,7 @@ function PublishCell({ policy }: { policy: string }) {
   if (policy === "") return null;
   return (
     <>
-      <span className="on-stack-word">who can publish: </span>
+      <span className="on-stack-word">{MembershipsLabel.Publish.wire}: </span>
       {policy}
     </>
   );
@@ -136,14 +137,14 @@ export default function CollectivesPage() {
           }
         />
       ) : (
-        <div className="on-tbl on-stack on-memberships" role="region" aria-label="collectives you belong to">
+        <div className="on-tbl on-stack on-memberships" role="region" aria-label={MembershipsLabel.Table.wire}>
           <table role="table">
-            <caption className="sr-only">collectives you belong to</caption>
+            <caption className="sr-only">{MembershipsLabel.Table.wire}</caption>
             <thead role="rowgroup">
               <tr role="row">
                 <th role="columnheader" scope="col">collective</th>
                 <th role="columnheader" scope="col">your role</th>
-                <th role="columnheader" scope="col">who can publish</th>
+                <th role="columnheader" scope="col">{MembershipsLabel.Publish.wire}</th>
                 <th role="columnheader" scope="col" className="is-n">
                   members
                 </th>

@@ -59,9 +59,9 @@ export interface SectionCase {
 export interface RoleCase {
   name: string;
   why: string;
-  profile: "shown" | "hidden";
+  hidden: boolean;
   role: WorldMember["role"];
-  expect: "label" | "select";
+  can_change: boolean;
 }
 
 export interface CollectiveSettingsFixtures {
@@ -222,10 +222,8 @@ export function loadCollectiveSettingsFixtures(): CollectiveSettingsFixtures {
   const roleCases = root.roleCases as RoleCase[];
   assertNamesMatch(roleCases.map((c) => c.name), REQUIRED_ROLE_CASES, "collective settings roles");
   for (const c of roleCases) {
-    assertExactKeys(c, ["name", "why", "profile", "role", "expect"], `role case ${c.name}`);
+    assertExactKeys(c, ["name", "why", "hidden", "role", "can_change"], `role case ${c.name}`);
     if (!c.why?.trim()) fail(`role case "${c.name}"`, "states no reason it exists");
-    if (!["shown", "hidden"].includes(c.profile)) fail(`role case "${c.name}"`, `states an unknown profile "${c.profile}"`);
-    if (!["label", "select"].includes(c.expect)) fail(`role case "${c.name}"`, `expects an unknown control "${c.expect}"`);
   }
 
   const sectionCases = root.sectionCases as SectionCase[];
@@ -263,7 +261,7 @@ export function loadCollectiveSettingsFixtures(): CollectiveSettingsFixtures {
       ...worldFor({ fail: null }),
       members: [
         ...members.filter((m) => m.username === viewer.username),
-        { id: ROLE_CASE_MEMBER.id, username: ROLE_CASE_MEMBER.username, name: null, role: c.role, hidden: c.profile === "hidden" },
+        { id: ROLE_CASE_MEMBER.id, username: ROLE_CASE_MEMBER.username, name: null, role: c.role, hidden: c.hidden },
       ],
     }),
     pathFor: (c, path) =>

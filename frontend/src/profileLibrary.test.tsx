@@ -4,7 +4,13 @@ import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { ProfileLibraryLabel, ProfileLibraryTestId } from "@/components/profile/profileLibraryLabel";
 import { assertExactKeys, assertNamesMatch } from "@/test/fixtureAssertions";
-import { installMountedProfileTeardown, installProfileRESTFixture, renderProfileRoute, type MountedProfileFixture } from "@/test/mountedProfileRoute";
+import {
+  installMountedProfileTeardown,
+  installProfileRESTFixture,
+  LIBRARY_PROJECT,
+  renderProfileRoute,
+  type MountedProfileFixture,
+} from "@/test/mountedProfileRoute";
 import { testdataPath } from "@/test/testdataPath";
 
 /**
@@ -16,7 +22,7 @@ interface LibraryCase {
   name: string;
   total: number;
   projects: number;
-  steps: Array<"more" | "more-fails" | "retry">;
+  presses: Array<{ refused: boolean }>;
   expect: { rows: number; says: string | null; button: string | null; first_project: string; projects: number | null };
 }
 
@@ -31,7 +37,7 @@ assertNamesMatch(cases.map((c) => c.name), [
   "trying-again-reaches-the-rest",
 ], "profile library");
 for (const c of cases) {
-  assertExactKeys(c, ["name", "total", "projects", "steps", "expect"], c.name);
+  assertExactKeys(c, ["name", "total", "projects", "presses", "expect"], c.name);
   assertExactKeys(c.expect, ["rows", "says", "button", "first_project", "projects"], `${c.name} expect`);
 }
 
@@ -53,15 +59,15 @@ describe("a person's published library", () => {
     await renderProfileRoute(PERSON);
     await waitFor(() => expect(rowLinks().length).toBeGreaterThan(0));
 
-    for (const step of c.steps) {
-      world.refusedPages = step === "more-fails" ? [2] : [];
+    for (const { refused } of c.presses) {
+      world.refusedPages = refused ? [2] : [];
       const button = within(screen.getByTestId(ProfileLibraryTestId.End.wire)).getByRole("button");
       button.focus();
       fireEvent.click(button);
       await waitFor(() => {
         const end = screen.getByTestId(ProfileLibraryTestId.End.wire);
         expect(within(end).queryByRole("button", { name: ProfileLibraryLabel.Loading.wire })).toBeNull();
-        if (step === "more-fails") expect(within(end).getByRole("alert")).toBeInTheDocument();
+        if (refused) expect(within(end).getByRole("alert")).toBeInTheDocument();
         else expect(within(end).queryByRole("alert")).toBeNull();
       });
     }
@@ -71,12 +77,12 @@ describe("a person's published library", () => {
     expect(end?.querySelector("p")?.textContent ?? null).toBe(c.expect.says);
     expect(end?.querySelector("button")?.textContent ?? null).toBe(c.expect.button);
     // Pressing the last `show more` doesn't leave a keyboard reader nowhere.
-    if (c.steps.length > 0) expect(end?.contains(document.activeElement)).toBe(true);
+    if (c.presses.length > 0) expect(end?.contains(document.activeElement)).toBe(true);
 
-    expect(screen.getAllByRole("link", { name: "village" })[0].parentElement).toHaveTextContent(`village${c.expect.first_project}`);
-    const numbers = screen.getByLabelText("published library in numbers");
-    expect(within(numbers).getByText("transcripts").nextElementSibling).toHaveTextContent(String(c.total));
-    expect(within(numbers).queryByText("projects in the main library")?.nextElementSibling?.textContent ?? null).toBe(
+    expect(screen.getAllByRole("link", { name: LIBRARY_PROJECT })[0].parentElement).toHaveTextContent(`${LIBRARY_PROJECT}${c.expect.first_project}`);
+    const numbers = screen.getByLabelText(ProfileLibraryLabel.Numbers.wire);
+    expect(within(numbers).getByText(ProfileLibraryLabel.Transcripts.wire).nextElementSibling).toHaveTextContent(String(c.total));
+    expect(within(numbers).queryByText(ProfileLibraryLabel.Projects.wire)?.nextElementSibling?.textContent ?? null).toBe(
       c.expect.projects === null ? null : String(c.expect.projects),
     );
   });

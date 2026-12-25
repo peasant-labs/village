@@ -1,11 +1,14 @@
 import { closed } from "@peasant-labs/fairtrade/closed-value";
 
 /**
- * The words at the end of a person's library. The component renders a member's
- * `wire`; the tests query by it. This module imports nothing from the app, so
+ * The names on a person's profile: its numbers, and the end of its library. The
+ * page renders a member's `wire`; the tests query by it. This module imports nothing from the app, so
  * the journey scripts import it directly under Node.
  */
 export const ProfileLibraryLabel = {
+  Numbers: closed("published library in numbers", "the name of the counts under the person"),
+  Transcripts: closed("transcripts", "the count of everything published"),
+  Projects: closed("projects in the main library", "the count of projects, once the library is read whole"),
   Loading: closed("loading", "the button while the next transcripts are on their way"),
   Failed: closed("the next transcripts could not load. the ones above are still here.", "a continuation that failed"),
   Retry: closed("try again", "the button that asks for the same transcripts again"),

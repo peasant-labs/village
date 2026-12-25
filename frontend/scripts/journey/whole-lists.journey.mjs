@@ -13,6 +13,8 @@ import { answerJson, apiPath, expectInReach, expectNoSidewaysScroll, hideDevelop
 import { FROZEN_EPOCH_MS } from './lib/determinism-constants.mjs'
 import { HOME_VIEWER } from './lib/home-fixtures.mjs'
 import { allShownLabel, ProfileLibraryTestId, showMoreLabel, shownOfLabel } from '../../src/components/profile/profileLibraryLabel.ts'
+import { MembershipsLabel } from '../../src/components/collectives/membershipsLabel.ts'
+import { ProfileCollectivesLabel, ProfileCollectivesTestId } from '../../src/components/collective/profileCollectivesLabel.ts'
 import { testdataPath } from '../../src/test/testdataPath.ts'
 
 const lists = parse(readFileSync(testdataPath('whole-lists.yaml'), 'utf8'))
@@ -30,7 +32,7 @@ async function serveLists(page) {
   await page.route((url) => apiPath(url) !== null, async (route) => {
     const url = new URL(route.request().url())
     const path = apiPath(url)
-    if (path === '/transcripts' && url.searchParams.get('owner') === HOME_VIEWER && url.searchParams.get('view') !== 'grouped') {
+    if (path === '/transcripts' && url.searchParams.get('owner') === HOME_VIEWER && !url.searchParams.has('view')) {
       const response = await route.fetch()
       const { transcripts: [sample], ...rest } = await response.json()
       const page = Number(url.searchParams.get('page') ?? 1)
@@ -111,11 +113,11 @@ for (const viewport of lists.viewports) {
     test('what was offered to a collective fits, with every title whole', async ({ page, theme }, testInfo) => {
       await page.goto(PROFILE)
       await expectTheme(page, theme)
-      const section = page.getByTestId('profile-collectives')
-      const open = section.getByRole('button', { name: 'submissions' })
+      const section = page.getByTestId(ProfileCollectivesTestId.Section.wire)
+      const open = section.getByRole('button', { name: ProfileCollectivesLabel.Submissions.wire })
       await expectInReach(open, viewport)
       await press(open)
-      const rows = section.getByTestId('collective-submission')
+      const rows = section.getByTestId(ProfileCollectivesTestId.Submission.wire)
       await expect(rows).toHaveCount(lists.submissions.length)
       await expectNoSidewaysScroll(page, LISTS)
       for (const [index, submission] of lists.submissions.entries()) {
@@ -123,10 +125,10 @@ for (const viewport of lists.viewports) {
         const title = row.getByRole('link', { name: submission.title, exact: true })
         await expectWhole(title)
         await expectInReach(title, { touch: false })
-        const history = row.getByRole('button', { name: 'history' })
+        const history = row.getByRole('button', { name: ProfileCollectivesLabel.History.wire })
         await expectInReach(history, viewport)
         await press(history)
-        await expect(row.getByTestId('share-event')).toHaveCount(1)
+        await expect(row.getByTestId(ProfileCollectivesTestId.Event.wire)).toHaveCount(1)
         await expectNoSidewaysScroll(page, LISTS)
       }
       await rows.first().scrollIntoViewIfNeeded()
@@ -137,7 +139,7 @@ for (const viewport of lists.viewports) {
     test('the collectives a person belongs to fit, with every fact named', async ({ page, theme }, testInfo) => {
       await page.goto('/collectives')
       await expectTheme(page, theme)
-      const table = page.getByRole('table', { name: 'collectives you belong to' })
+      const table = page.getByRole('table', { name: MembershipsLabel.Table.wire })
       for (const membership of lists.memberships) {
         const row = table.getByRole('row').filter({ has: page.getByRole('link', { name: membership.name, exact: true }) })
         const name = row.getByRole('link', { name: membership.name, exact: true })

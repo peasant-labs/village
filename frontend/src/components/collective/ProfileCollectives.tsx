@@ -12,6 +12,7 @@ import {
 import { cn } from "@/lib/utils";
 import type { ContributedCollective } from "@/lib/types";
 import CollectiveSubmissions from "./CollectiveSubmissions";
+import { ProfileCollectivesLabel, ProfileCollectivesTestId } from "./profileCollectivesLabel";
 
 /**
  * One counter: its label and its value.
@@ -103,7 +104,7 @@ function ContributedCollectiveRow({
             )}
           >
             <ChevronDown className={cn("size-3.5", open && "rotate-180")} />
-            submissions
+            {ProfileCollectivesLabel.Submissions.wire}
           </button>
         </div>
       </div>
@@ -150,7 +151,7 @@ function ProfileCollectivesBody({ isOwnProfile, initialCollectiveId }: { isOwnPr
   return (
     <section
       id="contributions"
-      data-testid="profile-collectives"
+      data-testid={ProfileCollectivesTestId.Section.wire}
       className="on-profile-collectives"
     >
       <div className="on-library-heading">

@@ -10,9 +10,8 @@
 # routes. `{id}`, `{member}` and `{invitation}` in a path stand for the
 # collective's, the named member's and the named invitation's ids.
 #
-# `roleCases` add one member, whose profile is `shown` or `hidden`, and say how
-# the roster states their role: `label` as text, `select` in a control that can
-# change it.
+# `roleCases` add one member, whose profile may be `hidden`, and say whether the
+# roster offers to change their role. It states the role either way.
 #
 # Deletion protection is the required-name manifest in
 # `src/test/collectiveSettingsFixtures.ts`.
@@ -332,34 +331,34 @@ cases:
 roleCases:
   - name: an-owner-is-labelled-owner
     why: nobody changes an owner's role here.
-    profile: shown
+    hidden: false
     role: owner
-    expect: label
+    can_change: false
   - name: a-contributor-can-be-changed
     why: the select holds the role the member has.
-    profile: shown
+    hidden: false
     role: contributor
-    expect: select
+    can_change: true
   - name: a-member-can-be-changed
     why: the select holds the role the member has.
-    profile: shown
+    hidden: false
     role: member
-    expect: select
+    can_change: true
   - name: an-owner-with-a-hidden-profile-is-labelled-owner
     why: the label is the role they have.
-    profile: hidden
+    hidden: true
     role: owner
-    expect: label
+    can_change: false
   - name: a-contributor-with-a-hidden-profile-is-labelled-contributor
     why: the label is the role they have.
-    profile: hidden
+    hidden: true
     role: contributor
-    expect: label
+    can_change: false
   - name: a-member-with-a-hidden-profile-is-labelled-member
     why: the label is the role they have.
-    profile: hidden
+    hidden: true
     role: member
-    expect: label
+    can_change: false
 
 sectionCases:
   - name: no-section-opens-general

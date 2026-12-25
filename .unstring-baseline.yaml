@@ -794,9 +794,9 @@ rules:
     frontend/src/app/users/[username]/page.tsx: 3
     frontend/src/app/users/[username]/projects/[projectHash]/page.tsx: 7
     frontend/src/app/welcome/page.tsx: 1
-    frontend/src/components/collective/CollectiveSubmissions.tsx: 4
-    frontend/src/components/collective/ProfileCollectives.tsx: 2
-    frontend/src/components/collective/ShareEventLog.tsx: 3
+    frontend/src/components/collective/CollectiveSubmissions.tsx: 3
+    frontend/src/components/collective/ProfileCollectives.tsx: 1
+    frontend/src/components/collective/ShareEventLog.tsx: 2
     frontend/src/components/collective/page/CollectiveMembers.tsx: 1
     frontend/src/components/collective/page/CollectiveRepositories.tsx: 1
     frontend/src/components/collective/page/CollectiveTranscriptsTable.tsx: 1

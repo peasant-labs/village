@@ -26,6 +26,9 @@ import { withResolvedParents } from "@/test/parentTranscriptFixture";
  * the component who the viewer was could not observe the app getting it wrong.
  */
 
+/** The name every project of the stubbed library is shown under. */
+export const LIBRARY_PROJECT = "village";
+
 export interface MountedProfileFixture {
   /** The profile being viewed. */
   profileUsername: string;
@@ -187,7 +190,7 @@ export function installProfileRESTFixture(fixture: MountedProfileFixture): strin
           title: id,
           project_hash: projectHash,
           project_name: "village",
-          project_display_name: "village",
+          project_display_name: LIBRARY_PROJECT,
         }),
         tags: [],
         owner: profileOwner(userFixture(fixture.profileUsername)),
