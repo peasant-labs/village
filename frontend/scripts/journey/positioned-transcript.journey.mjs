@@ -122,6 +122,44 @@ test.describe('positioned transcript reader', () => {
     expect(contentReads(log)).toHaveLength(1)
   })
 
+  test('journey-counts-the-turns-that-are-loading', async ({ page }) => {
+    // The far run is held, so the page has one run and is waiting for the other.
+    let release
+    const held = new Promise((resolve) => { release = resolve })
+    await page.route((url) => url.pathname.endsWith(`/segments/${segmentOf(MAIN.farTurn)}`), async (route) => {
+      await held
+      await route.continue()
+    })
+    await page.goto(page_(`?turn=${MAIN.farTurn}`))
+    const total = MAIN.rowsPerSegment * MAIN.segments
+    const bar = page.getByRole('progressbar', { name: POSITIONED.loadingBar, exact: true })
+    await expect(bar).toHaveAttribute('aria-valuetext', `${MAIN.rowsPerSegment} of ${total} turns`)
+    await expect(page.getByRole('status').filter({ hasText: `loading turns ${MAIN.rowsPerSegment} of ${total}` })).toBeVisible()
+    release()
+    await expect(stream(page).getByText(rowText(MAIN.farTurn))).toBeVisible()
+    await expect(bar).toHaveCount(0)
+    await expect(page.getByText(`${MAIN.rowsPerSegment * 2} of ${total} turns`, { exact: true })).toBeVisible()
+  })
+
+  test('journey-graph-lists-the-picked-turns', async ({ page }) => {
+    await page.goto(page_())
+    await expect(stream(page).getByText(rowText(0))).toBeVisible()
+    await page.getByRole('button', { name: POSITIONED.viewButtons.graphs, exact: true }).click()
+    await page.getByRole('tab', { name: POSITIONED.pickTab, exact: true }).click()
+    const drawing = page.getByRole('tabpanel', { name: POSITIONED.pickTab, exact: true })
+    await drawing.locator('[data-mark]').first().click()
+    const list = page.getByRole('region', { name: POSITIONED.pickedList, exact: true })
+    await expect(list.getByRole('listitem').first()).toBeVisible()
+    // The list and the reading switch each have their own place, so neither covers the drawing.
+    const apart = (a, b) => a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y
+    const [drawn, listed, zen] = await Promise.all([drawing, list, page.getByRole('button', { name: POSITIONED.zenSwitch, exact: true })].map((part) => part.boundingBox()))
+    expect(apart(drawn, listed), JSON.stringify({ drawn, listed })).toBe(true)
+    expect(apart(drawn, zen), JSON.stringify({ drawn, zen })).toBe(true)
+    // A turn in the list opens the transcript at that turn.
+    await list.getByRole('listitem').first().getByRole('button').click()
+    await expect(stream(page).locator('.txn-turn.txn-active')).toBeVisible()
+  })
+
   test('journey-v2-failure-no-content-request', async ({ page }) => {
     const log = recordRequests(page)
     await failRead(page, (url) => /\/segments\/\d+$/.test(url.pathname), { status: 500, json: { error: 'failed' } }, { once: false })
