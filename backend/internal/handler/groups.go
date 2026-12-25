@@ -1128,15 +1128,18 @@ func (h *Handler) removeGroupMemberLocked(w http.ResponseWriter, r *http.Request
 	// Resolve whether the departing user's transcripts should be retracted.
 	// Mandatory policy always wins; otherwise the client passes ?retract=true
 	// to opt in (from the leave-collective modal).
-	retract := false
-	if r.URL.Query().Get("retract") == "true" {
-		retract = true
+	// A collective that can't be read stops the removal: going on would leave
+	// the transcripts in a collective that promises to take them out.
+	group, err := h.queries.GetGroupByID(r.Context(), pgID)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		writeError(w, http.StatusNotFound, "Collective not found; nobody was removed.")
+		return
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, "Could not read what this collective does with a leaving member's transcripts; nobody was removed. Retry the request.")
+		return
 	}
-	if group, err := h.queries.GetGroupByID(r.Context(), pgID); err == nil {
-		if group.TranscriptDeletionPolicy == "mandatory" {
-			retract = true
-		}
-	}
+	retract := r.URL.Query().Get("retract") == "true" || group.TranscriptDeletionPolicy == "mandatory"
 
 	err = h.queries.RemoveGroupMember(r.Context(), sqlc.RemoveGroupMemberParams{
 		GroupID: pgID,
