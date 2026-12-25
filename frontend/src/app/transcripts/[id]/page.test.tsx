@@ -103,8 +103,8 @@ describe("the transcript route on the server", () => {
   it("keeps a public transcript's page out of search results", async () => {
     api("public");
     const metadata = await generateMetadata({ params: Promise.resolve({ id: ID }) });
-    // The card's own metadata, and still noindex: open to anyone with the link,
-    // never listed.
+    // The card's own metadata, and still noindex: anyone can find and read it
+    // here, and no search engine lists it.
     expect(metadata.title).toBe("rewrite billing retries");
     expect(metadata.robots).toEqual({ index: false, follow: false });
   });

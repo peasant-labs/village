@@ -80,11 +80,11 @@ cases:
     expectReadableBy: [Acme Platform, Acme Company]
     readsCollectives: true
 
-  - name: a-public-transcript-is-readable-by-anyone-with-the-link
+  - name: a-public-transcript-is-readable-by-anyone
     viewer: owner
     visibility: public
     expectEntries: [more, copy link, manage access, edit title, download markdown, download json, download jsonl]
-    expectReadableBy: [anyone with the link]
+    expectReadableBy: [anyone]
     readsCollectives: true
 
   - name: a-signed-in-reader-can-copy-and-download-only

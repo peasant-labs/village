@@ -25,7 +25,7 @@ continuation uses the server's reported total and original owner filter, one
 page per press; it does not automatically reopen expired helper expansions.
 The opaque member scope remains the authority for expanding returned groups.
 
-The audience column always names “anyone with the link” for public transcripts,
+The audience column always names “anyone” for public transcripts,
 alongside any approved collective names. Approved collective names identify
 member access only while the served visibility is `shared`; retained approved
 rows on a private transcript do not promise members access. No approved collective says “not shared

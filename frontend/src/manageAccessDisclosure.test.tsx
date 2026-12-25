@@ -116,6 +116,9 @@ for (const c of fixtures.cases) {
       case DisclosureCheck.NoAccessClaim:
         for (const phrase of fixtures.forbidden) expect(text).not.toContain(phrase);
         break;
+      case DisclosureCheck.SaysPublic:
+        expect(text).toContain(fixtures.publicLine);
+        break;
     }
   });
 }

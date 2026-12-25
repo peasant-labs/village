@@ -3,6 +3,7 @@
 import { useId } from "react";
 import { VillageTranscriptVisibility } from "@peasant-labs/schema";
 import { Eye } from "lucide-react";
+import { PublicAudience } from "@/lib/publicAudience";
 import { TranscriptReadersTestId } from "./transcriptHeaderActionsNames";
 import { CollectiveChip } from "./CollectiveChip";
 
@@ -12,8 +13,8 @@ const COLLECTIVES_SHOWN = 2;
 /**
  * Who can read the transcript now, for its owner, in the header's chip row: the
  * first collectives, each leading to its page, and a `+N` that opens `manage
- * access`, which lists them all. A public transcript is readable by anyone with
- * the link, whatever collectives also hold it. It draws nothing while the
+ * access`, which lists them all. Anyone can read a public transcript,
+ * whatever collectives also hold it. It draws nothing while the
  * collectives load, or when there are none: that nobody else can read it is not
  * something this list alone can promise.
  */
@@ -41,7 +42,7 @@ export default function TranscriptReaders({
       <ul className="on-chips">
         {open ? (
           <li>
-            <span className="chip">anyone with the link</span>
+            <span className="chip">{PublicAudience.Who.wire}</span>
           </li>
         ) : (
           collectives!.slice(0, COLLECTIVES_SHOWN).map((collective) => (

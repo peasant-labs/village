@@ -10,11 +10,23 @@ import { collectiveStanding, contributedCollectiveIds } from "@/lib/collectiveBa
 import { whoCanPublishShort } from "@/lib/collectivePolicyCopy";
 import { loginHref } from "@/lib/signIn";
 import { CollectiveSwatch, OnEmpty, OnHead, OnPage } from "@/components/online/Page";
+import { MembershipsLabel } from "@/components/collectives/membershipsLabel";
 import NewCollectiveDialog from "@/components/collectives/NewCollectiveDialog";
 import InvitationsBlock from "@/components/collectives/InvitationsBlock";
 import "../online-collectives.css";
 import { NewCollectiveLabel } from "@/components/collectives/newCollectiveLabel";
 
+
+/** Who can publish. An unknown policy says nothing, so its name stays out too. */
+function PublishCell({ policy }: { policy: string }) {
+  if (policy === "") return null;
+  return (
+    <>
+      <span className="on-stack-word">{MembershipsLabel.Publish.wire}: </span>
+      {policy}
+    </>
+  );
+}
 
 /**
  * The collectives the signed-in person belongs to.
@@ -125,26 +137,26 @@ export default function CollectivesPage() {
           }
         />
       ) : (
-        <div className="on-tbl" tabIndex={0} role="region" aria-label="collectives you belong to">
-          <table>
-            <caption className="sr-only">collectives you belong to</caption>
-            <thead>
-              <tr>
-                <th scope="col">collective</th>
-                <th scope="col">your role</th>
-                <th scope="col">who can publish</th>
-                <th scope="col" className="is-n">
+        <div className="on-tbl on-stack on-memberships" role="region" aria-label={MembershipsLabel.Table.wire}>
+          <table role="table">
+            <caption className="sr-only">{MembershipsLabel.Table.wire}</caption>
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader" scope="col">collective</th>
+                <th role="columnheader" scope="col">your role</th>
+                <th role="columnheader" scope="col">{MembershipsLabel.Publish.wire}</th>
+                <th role="columnheader" scope="col" className="is-n">
                   members
                 </th>
-                <th scope="col" className="is-n">
+                <th role="columnheader" scope="col" className="is-n">
                   transcripts
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {rows.map(({ group, standing }) => (
-                <tr key={group.id} data-collective-id={group.id}>
-                  <td>
+                <tr role="row" key={group.id} data-collective-id={group.id}>
+                  <td role="cell">
                     <span className="on-name">
                       <CollectiveSwatch id={group.id} />
                       <Link className="is-title" href={`/collectives/${group.id}`}>
@@ -152,16 +164,22 @@ export default function CollectivesPage() {
                       </Link>
                     </span>
                   </td>
-                  <td data-cell="standing">
+                  <td role="cell" data-cell="standing">
                     <span className="on-standing">
                       <span>{standing.memberRole}</span>
                     </span>
                   </td>
-                  <td className="is-policy">
-                    {whoCanPublishShort(group.acceptance_mode, group.linked_github_org, standing.memberRole === "owner")}
+                  <td role="cell" className="is-policy">
+                    <PublishCell policy={whoCanPublishShort(group.acceptance_mode, group.linked_github_org, standing.memberRole === "owner")} />
                   </td>
-                  <td className="is-n">{group.member_count.toLocaleString("en-US")}</td>
-                  <td className="is-n">{group.transcript_count.toLocaleString("en-US")}</td>
+                  <td role="cell" className="is-n">
+                    {group.member_count.toLocaleString("en-US")}
+                    <span className="on-stack-word"> {group.member_count === 1 ? "member" : "members"}</span>
+                  </td>
+                  <td role="cell" className="is-n">
+                    {group.transcript_count.toLocaleString("en-US")}
+                    <span className="on-stack-word"> {group.transcript_count === 1 ? "transcript" : "transcripts"}</span>
+                  </td>
                 </tr>
               ))}
             </tbody>

@@ -25,6 +25,7 @@ export const DisclosureCheck = {
   Link: closed("link", "the line links to the privacy notice"),
   NoMiddleDot: closed("no_middle_dot", "the copy has no middle dot"),
   NoAccessClaim: closed("no_access_claim", "the copy never claims nobody can read the transcript"),
+  SaysPublic: closed("says_public", "the surface says what public means"),
 } as const;
 export type DisclosureCheck = (typeof DisclosureCheck)[keyof typeof DisclosureCheck];
 
@@ -42,6 +43,7 @@ type RawDisclosureFixtures = {
   lineMany: string;
   linkLabel: string;
   href: string;
+  publicLine: string;
   forbidden: string[];
   cases: RawDisclosureCase[];
 };
@@ -66,12 +68,14 @@ const REQUIRED_DISCLOSURE = [
   "disclosure_on_make_public",
   "disclosure_on_share_choice",
   "disclosure_on_already_public",
+  "public_is_explained_in_manage_access",
+  "public_is_explained_in_the_edit_dialog",
 ] as const;
 
 export function loadDisclosureFixtures(): DisclosureFixtures {
   const path = resolve(__dirname, "../testdata/manage-access-disclosure.yaml");
   const raw = parse(readFileSync(path, "utf8")) as RawDisclosureFixtures;
-  assertExactKeys(raw, ["line", "lineMany", "linkLabel", "href", "forbidden", "cases"], "manage-access-disclosure.yaml");
+  assertExactKeys(raw, ["line", "lineMany", "linkLabel", "href", "publicLine", "forbidden", "cases"], "manage-access-disclosure.yaml");
   raw.cases.forEach((c, i) => assertExactKeys(c, ["name", "surface", "visibility", "check"], `cases[${i}]`));
   assertNamesMatch(raw.cases.map((c) => c.name), REQUIRED_DISCLOSURE, "manage-access-disclosure cases");
   return {

@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react
 import { useQueries, useQuery } from "@tanstack/react-query";
 import type { VillageUserCollectiveShare } from "@peasant-labs/schema";
 import ConfirmContributeDialog from "./ConfirmContributeDialog";
+import { PublicAudience } from "@/lib/publicAudience";
 import IntegrityDisclosure from "./IntegrityDisclosure";
 import { ManageAccessLabel } from "./transcriptHeaderActionsNames";
 import { AccessList, CollectivePicker, Dialog } from "@/lib/ft-ui";
@@ -242,7 +243,7 @@ export default function ManageAccessDialog({ open, onClose, transcriptId }: Mana
         <h4 className="pub-section-title" id="manage-access-readers">
           who can read it
         </h4>
-        {visibility === "public" && <p className="pub-line">anyone with the link can read it.</p>}
+        {visibility === "public" && <p className="pub-line">{PublicAudience.Can.wire}.</p>}
         {readFailed ? (
           <p className="pub-line pub-line-alert" role="alert">
             the collectives could not load.{" "}

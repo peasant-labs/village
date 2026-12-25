@@ -9,12 +9,14 @@
 # Cases are guarded by a required-NAME manifest in the loader, never by a count.
 # `surface` is one of manage_access, contribute_confirm, contribute_confirm_many,
 # make_public, share_choice, already_public; `check` is one of shown,
-# shown_many, link, no_middle_dot, no_access_claim.
+# shown_many, link, no_middle_dot, no_access_claim, says_public. `publicLine` is
+# what every surface says public means.
 
 line: "peasant online checks it for signs of editing, and keeps only the result and when the check ran."
 lineMany: "peasant online checks them for signs of editing, and keeps only the result and when the check ran."
 linkLabel: privacy
 href: /privacy#privacy-integrity
+publicLine: anyone can find and read it
 
 # Phrases the rendered text must never contain.
 forbidden:
@@ -64,3 +66,11 @@ cases:
     surface: already_public
     visibility: public
     check: shown
+  - name: public_is_explained_in_manage_access
+    surface: manage_access
+    visibility: public
+    check: says_public
+  - name: public_is_explained_in_the_edit_dialog
+    surface: already_public
+    visibility: public
+    check: says_public

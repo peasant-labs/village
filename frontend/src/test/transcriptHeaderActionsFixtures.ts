@@ -91,7 +91,7 @@ const VIEWERS: readonly HeaderViewer[] = ["owner", "reader", "signed-out", "prev
 
 const requiredCaseNames = [
   "the-owner-sees-every-entry",
-  "a-public-transcript-is-readable-by-anyone-with-the-link",
+  "a-public-transcript-is-readable-by-anyone",
   "a-signed-in-reader-can-copy-and-download-only",
   "a-signed-out-reader-can-copy-and-download-only",
   "the-preview-column-shows-no-header-entries",

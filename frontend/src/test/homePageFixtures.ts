@@ -296,7 +296,7 @@ const requiredHomeCaseNames = [
   "returning-to-page-one-restores-full-group-labels",
   "changing-the-page-size-resets-to-the-first-page",
   "recent-sessions-lead-and-projects-follow",
-  "public-link-access-is-named-alongside-approved-collectives",
+  "public-access-is-named-alongside-approved-collectives",
   "pending-private-submission-does-not-claim-author-only-access",
   "private-visibility-does-not-claim-retained-approved-members-can-read",
   "a-long-library-pages-without-dropping-transcripts",

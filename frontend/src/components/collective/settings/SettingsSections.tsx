@@ -176,7 +176,7 @@ export function MembersSection({
               </span>
               {/* A member the server did not name carries no id to act on. */}
               {member.role === VillageCollectiveRole.Owner || !profile ? (
-                <span className="on-chrome">owner</span>
+                <span className="on-chrome">{member.role}</span>
               ) : (
                 <span className="select-wrap">
                   <select

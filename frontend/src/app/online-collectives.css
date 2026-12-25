@@ -53,6 +53,13 @@
 .on-tbl td.is-policy {
   color: var(--ink-2);
 }
+/* on a narrow screen the two counts share the row's last line */
+@container on-stack (max-width: 34rem) {
+  .on-memberships td.is-n {
+    display: inline;
+    padding-inline-end: var(--sp-4);
+  }
+}
 
 /* ---------- discover cards ---------- */
 

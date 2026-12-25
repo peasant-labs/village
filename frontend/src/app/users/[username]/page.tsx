@@ -2,7 +2,7 @@
 
 import { use, useState } from "react";
 import Image from "next/image";
-import { useTranscripts } from "@/lib/queries/transcripts";
+import { TRANSCRIPT_PAGES_SIZE, useTranscriptPages } from "@/lib/queries/transcripts";
 import { useGroupedTranscriptsPaged } from "@/lib/queries/helperGroups";
 import {
   ScopedContextContainerList,
@@ -22,6 +22,8 @@ import {
 import DocsLink from "@/components/online/DocsLink";
 import { DOCS_PUBLISH_URL } from "@/lib/appLinks";
 import ProfileCollectives from "@/components/collective/ProfileCollectives";
+import ProfileLibraryEnd from "@/components/profile/ProfileLibraryEnd";
+import { ProfileLibraryLabel } from "@/components/profile/profileLibraryLabel";
 import MalformedProjectNotice from "@/components/MalformedProjectNotice";
 import { groupByProject } from "@/lib/format";
 import { childSessionsByParentID, groupChildSessions } from "@/lib/childSessions";
@@ -63,8 +65,11 @@ export default function UserProfilePage({
   // visible ones, and answers the same way for an owner and a visitor.
   const { data: linkedOrgs } = usePublicOrgs(username);
   const publicOrgs = linkedOrgs ?? [];
-  const libraryRead = useTranscripts({ owner: username });
-  const { data, isLoading } = libraryRead;
+  const libraryRead = useTranscriptPages({ owner: username });
+  const { data, isLoading, items: libraryItems, total: libraryTotal, agentTotal } = libraryRead;
+  // While transcripts are still to come, a project's rows are the ones shown so
+  // far, so nothing counts them as the whole.
+  const libraryIsWhole = !libraryRead.hasNextPage;
   // The server's own helper-group fold for this person's library. Independent
   // of the flat list above: the rows, the ordinary child chip and the project
   // bucketing are unchanged, and a grouped read that fails contributes nothing.
@@ -79,10 +84,7 @@ export default function UserProfilePage({
     !!user && user.github_username.toLowerCase() === username.toLowerCase();
   // The attachment preference is served by /users/me/settings, not /auth/me, so
   // it is read only for the caller's own profile and never for a visitor.
-  const { groups, malformed: malformedProjectItems } = data?.transcripts
-    ? groupByProject(data.transcripts)
-    : { groups: [], malformed: [] };
-  const agentTotal = data?.agent_total ?? 0;
+  const { groups, malformed: malformedProjectItems } = groupByProject(libraryItems);
 
   // Fall back to the session user for one's own profile so the owner is never
   // locked out of their settings even if the public profile fetch fails.
@@ -220,7 +222,8 @@ export default function UserProfilePage({
               //
               // The project's own count still counts every transcript in it,
               // including the ones inside a chip. It answers how much the
-              // project holds, which is not changed by where a row is drawn.
+              // project holds, which is not changed by where a row is drawn;
+              // until the whole library is read it says "shown" instead.
               const grouping = groupChildSessions(group.items);
               const childSessions = childSessionsByParentID(grouping);
               return (
@@ -245,8 +248,8 @@ export default function UserProfilePage({
                     </h2>
                   </Link>
                   <span className="font-mono text-[length:var(--fs-label)] text-ink-3 tabular-nums shrink-0">
-                    {group.items.length} session
-                    {group.items.length !== 1 ? "s" : ""}
+                    {group.items.length}{" "}
+                    {!libraryIsWhole ? "shown" : group.items.length === 1 ? "session" : "sessions"}
                   </span>
                   <div className="flex-1" />
                 </div>
@@ -267,6 +270,16 @@ export default function UserProfilePage({
               </div>
               );
             })}
+            <ProfileLibraryEnd
+              shown={libraryItems.length}
+              total={libraryTotal}
+              pageSize={TRANSCRIPT_PAGES_SIZE}
+              pagesRead={data?.pages.length ?? 0}
+              hasMore={libraryRead.hasNextPage}
+              busy={libraryRead.isFetchingNextPage}
+              failed={libraryRead.isFetchNextPageError}
+              onMore={() => void libraryRead.fetchNextPage()}
+            />
             {/* Helper-only containers carry no owner row, so they sit after
                 every project group rather than inside one. */}
             <ScopedContextContainerList
@@ -374,9 +387,9 @@ export default function UserProfilePage({
       )}
 
       {data && !isLoading && (
-        <dl className="on-stats on-profile-stats" aria-label="published library in numbers">
-          <div className="on-stat"><dt>transcripts</dt><dd>{(data.total + agentTotal).toLocaleString()}</dd></div>
-          <div className="on-stat"><dt>projects in the main library</dt><dd>{groups.length.toLocaleString()}</dd></div>
+        <dl className="on-stats on-profile-stats" aria-label={ProfileLibraryLabel.Numbers.wire}>
+          <div className="on-stat"><dt>{ProfileLibraryLabel.Transcripts.wire}</dt><dd>{(libraryTotal + agentTotal).toLocaleString()}</dd></div>
+          {libraryIsWhole && <div className="on-stat"><dt>{ProfileLibraryLabel.Projects.wire}</dt><dd>{groups.length.toLocaleString()}</dd></div>}
         </dl>
       )}
 

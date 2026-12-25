@@ -26,6 +26,9 @@ import { withResolvedParents } from "@/test/parentTranscriptFixture";
  * the component who the viewer was could not observe the app getting it wrong.
  */
 
+/** The name every project of the stubbed library is shown under. */
+export const LIBRARY_PROJECT = "village";
+
 export interface MountedProfileFixture {
   /** The profile being viewed. */
   profileUsername: string;
@@ -53,6 +56,8 @@ export interface MountedProfileFixture {
    * is a required identity column, so a row without one cannot be grouped.
    */
   library?: Array<[string, string]>;
+  /** Pages of that list the server refuses for now. */
+  refusedPages?: number[];
   /**
    * Rows for the same endpoint, stated with the identity the library's fold
    * reads: the id the recording harness used and the harness id of the session
@@ -185,7 +190,7 @@ export function installProfileRESTFixture(fixture: MountedProfileFixture): strin
           title: id,
           project_hash: projectHash,
           project_name: "village",
-          project_display_name: "village",
+          project_display_name: LIBRARY_PROJECT,
         }),
         tags: [],
         owner: profileOwner(userFixture(fixture.profileUsername)),
@@ -195,13 +200,18 @@ export function installProfileRESTFixture(fixture: MountedProfileFixture): strin
       const rows = listed.map((item, index) =>
         asTranscriptListRow({ ...item, transcript: resolved[index] }),
       );
+      const query = new URLSearchParams(path.slice(path.indexOf("?") + 1));
+      const page = Number(query.get("page") ?? 1);
+      const perPage = Number(query.get("per_page") ?? 25);
+      if (fixture.refusedPages?.includes(page)) return json({ error: "refused" }, 500);
+      const next = rows.slice(page * perPage, (page + 1) * perPage);
       return json({
-        transcripts: rows,
+        transcripts: rows.slice((page - 1) * perPage, page * perPage),
         total: rows.length,
         agent_total: 0,
-        per_page: 25,
-        next_items: [],
-        page: 1,
+        per_page: perPage,
+        next_items: next.map((row) => ({ project_hash: row.transcript.project_hash })),
+        page,
       });
     }
     if (path.startsWith("/users/")) {

@@ -357,6 +357,13 @@ export interface TableRow {
   transcripts: string;
 }
 
+/** A cell as it reads in columns, without the words shown only once its row is stacked. */
+function columnText(cell: Element | undefined): string {
+  const whole = cell?.cloneNode(true) as Element | undefined;
+  whole?.querySelectorAll(".on-stack-word").forEach((word) => word.remove());
+  return textOf(whole);
+}
+
 /** The collectives table's rows, in the order they are drawn. */
 export function tableRows(): TableRow[] {
   const table = screen.getByRole("table", { name: "collectives you belong to" });
@@ -372,9 +379,9 @@ export function tableRows(): TableRow[] {
         href: link?.getAttribute("href") ?? null,
         role: textOf(standing?.querySelector(".on-standing > span:first-child")),
         contributed: [...(standing?.querySelectorAll(".on-tag") ?? [])].some((tag) => textOf(tag) === "contributed"),
-        publish: textOf(cells[2]),
-        members: textOf(cells[3]),
-        transcripts: textOf(cells[4]),
+        publish: columnText(cells[2]),
+        members: columnText(cells[3]),
+        transcripts: columnText(cells[4]),
       };
     });
 }
