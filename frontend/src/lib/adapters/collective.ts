@@ -10,6 +10,7 @@
  */
 import type { ComponentProps } from "react";
 import { ReadChoiceLabel } from "@/lib/collectivePolicyLabel";
+import { MemberLeavesCopy } from "@/lib/leavingCopy";
 import {
   zVillageUpdateGroupRequest,
   type VillageAvailableRepository,
@@ -550,11 +551,11 @@ export function whoCanReadChoices(): PolicyCard[] {
 /**
  * What happens to a leaving member's transcripts, on the wire's deletion-policy
  * values: the row asks "what happens to the transcripts they published here",
- * and each choice answers it in a few words, short enough for a phone.
+ * and each choice answers it (`leavingCopy.ts` holds the words).
  */
 export const MEMBER_LEAVES_CHOICES: PolicyChoice[] = [
-  { value: "user_choice", label: "the member decides" },
-  { value: "mandatory", label: "removed when they leave" },
+  { value: "user_choice", label: MemberLeavesCopy.stay },
+  { value: "mandatory", label: MemberLeavesCopy.comeOut },
 ];
 
 /** A member as the settings list shows it: `@handle`, their name, their role. */

@@ -154,7 +154,7 @@ cases:
     why: the leave policy is a select that writes the deletion policy the moment it changes.
     search: "?section=members"
     fail: null
-    action: { kind: select, label: when a member leaves, value: mandatory }
+    action: { kind: select, label: when a member leaves or is removed, value: mandatory }
     expect:
       writes:
         - { method: PATCH, path: "/collectives/{id}", body: { transcript_deletion_policy: mandatory } }

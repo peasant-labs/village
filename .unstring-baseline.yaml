@@ -103,7 +103,6 @@ rules:
     frontend/src/components/contribute/TranscriptPreview.test.tsx: 2
     frontend/src/components/dev/DevAnnotateOverlay.tsx: 6
     frontend/src/components/group/CollectiveTranscriptLibrary.tsx: 3
-    frontend/src/components/group/LeaveCollectiveDialog.tsx: 2
     frontend/src/components/online/ViewMenu.tsx: 2
     frontend/src/components/session-detail/v2/SessionDetailV2.tsx: 2
     frontend/src/components/session-detail/v2/transcriptChrome.ts: 2

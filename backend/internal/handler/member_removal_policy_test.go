@@ -80,7 +80,7 @@ func TestRemovingAMemberFollowsTheCollectivesChoice(t *testing.T) {
 						return sqlc.Group{ID: id, TranscriptDeletionPolicy: c.Policy}, nil
 					case "fails":
 						return sqlc.Group{}, errors.New("the read failed")
-					case "missing":
+					case "no-such-row":
 						return sqlc.Group{}, pgx.ErrNoRows
 					}
 					t.Fatalf("unknown read %q", c.Read)

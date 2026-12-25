@@ -2,7 +2,7 @@
 # a member, or leaving, does with their transcripts.
 #
 # `policy` is the collective's `transcript_deletion_policy`; `read` says how the
-# read of the collective ends: `ok`, `fails`, or `missing` (no such row).
+# read of the collective ends: `ok`, `fails`, or `no-such-row`.
 # `retract` is what the request asks for. `want.removed` and `want.retracted`
 # say which writes were made. Deletion protection is the required-name manifest
 # in the test.
@@ -28,6 +28,6 @@
   want: {status: 500, removed: false, retracted: false}
 - name: a-missing-collective-removes-nobody
   policy: mandatory
-  read: missing
+  read: no-such-row
   retract: false
   want: {status: 404, removed: false, retracted: false}
