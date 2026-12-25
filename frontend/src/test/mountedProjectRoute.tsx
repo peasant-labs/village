@@ -261,7 +261,7 @@ export function installProfileRouteREST(
         })),
         total: projects.length,
         agent_total: 0,
-        per_page: 25,
+        per_page: Number(new URL(url, "http://localhost").searchParams.get("per_page") ?? 25),
         next_items: [],
         page: 1,
       });

@@ -27,6 +27,9 @@ const PROFILE = `/users/${HOME_VIEWER}`
 const LISTS = '.on-tbl, .on-contribution-list, .on-submissions-list, .on-history-events, .on-library-end'
 const when = new Date(FROZEN_EPOCH_MS - 60 * 60 * 1000).toISOString()
 
+/** The nth transcript's title in the served library. */
+const libraryTitle = (n) => `library row ${n}`
+
 /** Answer the list reads from the fixture; everything else stays the mock's. */
 async function serveLists(page) {
   await page.route((url) => apiPath(url) !== null, async (route) => {
@@ -42,7 +45,7 @@ async function serveLists(page) {
       const size = Number(url.searchParams.get('per_page') ?? 25)
       const rows = Array.from({ length: lists.library.total }, (_, index) => ({
         ...sample,
-        transcript: { ...sample.transcript, id: `row-${index}`, local_id: `row-${index}`, parent_session_id: null, title: `transcript ${index + 1}` },
+        transcript: { ...sample.transcript, id: `row-${index}`, local_id: `row-${index}`, parent_session_id: null, title: libraryTitle(index + 1) },
       }))
       const from = (page - 1) * size
       return route.fulfill({ response, json: { ...rest, page, per_page: size, total: rows.length, transcripts: rows.slice(from, from + size), next_items: rows.slice(from + size, from + 2 * size) } })
@@ -96,11 +99,12 @@ for (const viewport of lists.viewports) {
 
     test('a profile reaches every transcript it counts', async ({ page, theme }, testInfo) => {
       const { first, total } = lists.library
+      const lastTitle = libraryTitle(total)
       await page.goto(PROFILE)
       await expectTheme(page, theme)
       const end = page.getByTestId(ProfileLibraryTestId.End.wire)
       await expect(end).toContainText(shownOfLabel(first, total))
-      await expect(page.getByRole('link', { name: `transcript ${total}`, exact: true })).toHaveCount(0)
+      await expect(page.getByRole('link', { name: `open transcript ${lastTitle}`, exact: true })).toHaveCount(0)
       const more = end.getByRole('button', { name: showMoreLabel(total - first), exact: true })
       await expectInReach(more, viewport)
       await expectNoSidewaysScroll(page, LISTS)
@@ -108,7 +112,7 @@ for (const viewport of lists.viewports) {
       await press(more)
       await expect(end).toContainText(allShownLabel(total))
       await expect(end.getByText(allShownLabel(total))).toBeFocused()
-      await expect(page.getByRole('link', { name: `transcript ${total}`, exact: true })).toHaveCount(1)
+      await expect(page.getByRole('link', { name: `open transcript ${lastTitle}`, exact: true })).toHaveCount(1)
       await expectNoSidewaysScroll(page, LISTS)
       await axe(page)
     })
