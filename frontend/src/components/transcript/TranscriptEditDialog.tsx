@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/lib/ft-ui";
 import { useUpdateTranscript } from "@/lib/queries/transcripts";
 import { ApiError } from "@/lib/api";
+import { PublicAudience } from "@/lib/publicAudience";
 import IntegrityDisclosure from "./IntegrityDisclosure";
 
 type Visibility = "private" | "public" | "shared";
@@ -126,7 +127,7 @@ function DialogBody({
                 onClick={() => setVisibility("public")}
                 icon={<Globe size={12} strokeWidth={1.75} />}
                 label="public"
-                desc="anyone with the link"
+                desc={PublicAudience.Can.wire}
               />
             </div>
             {visibility !== "private" && <IntegrityDisclosure />}

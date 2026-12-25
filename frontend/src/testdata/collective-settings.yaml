@@ -10,6 +10,10 @@
 # routes. `{id}`, `{member}` and `{invitation}` in a path stand for the
 # collective's, the named member's and the named invitation's ids.
 #
+# `roleCases` add one member, whose profile is `shown` or `hidden`, and say how
+# the roster states their role: `label` as text, `select` in a control that can
+# change it.
+#
 # Deletion protection is the required-name manifest in
 # `src/test/collectiveSettingsFixtures.ts`.
 
@@ -325,6 +329,38 @@ cases:
 
 # Which section an address opens: its title, its one line, the section list's
 # current entry, and the body drawn. `{count}` is the number of members.
+roleCases:
+  - name: an-owner-is-labelled-owner
+    why: nobody changes an owner's role here.
+    profile: shown
+    role: owner
+    expect: label
+  - name: a-contributor-can-be-changed
+    why: the select holds the role the member has.
+    profile: shown
+    role: contributor
+    expect: select
+  - name: a-member-can-be-changed
+    why: the select holds the role the member has.
+    profile: shown
+    role: member
+    expect: select
+  - name: an-owner-with-a-hidden-profile-is-labelled-owner
+    why: the label is the role they have.
+    profile: hidden
+    role: owner
+    expect: label
+  - name: a-contributor-with-a-hidden-profile-is-labelled-contributor
+    why: the label is the role they have.
+    profile: hidden
+    role: contributor
+    expect: label
+  - name: a-member-with-a-hidden-profile-is-labelled-member
+    why: the label is the role they have.
+    profile: hidden
+    role: member
+    expect: label
+
 sectionCases:
   - name: no-section-opens-general
     why: the settings page opens on the name and description.

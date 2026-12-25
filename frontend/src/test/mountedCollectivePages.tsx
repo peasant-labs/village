@@ -12,7 +12,7 @@ import GroupSettingsPage from "@/app/collectives/[id]/settings/page";
 import { resetNextNavigation } from "@/test/nextNavigationMock";
 import { makeTranscriptFixture } from "@/test/transcriptRowFixture";
 import type { Group, GroupContributor, GroupMember, GroupModelBreakdown, GroupTranscript, GroupTranscriptStats, User, VisibleGroup } from "@/lib/types";
-import { profileOwner } from "@/test/publicOwnerFixture";
+import { anonymousOwner, profileOwner } from "@/test/publicOwnerFixture";
 
 /**
  * Mount support for the collective pages: the collectives list, a collective,
@@ -28,6 +28,8 @@ export interface WorldMember {
   username: string;
   name: string | null;
   role: GroupMember["role"];
+  /** The person hides their profile, so the server names nobody. */
+  hidden?: boolean;
 }
 
 export interface WorldTranscript {
@@ -132,7 +134,7 @@ export function makeGroup(overrides: Partial<Group> & Pick<Group, "id" | "name">
 
 function groupMember(member: WorldMember): GroupMember {
   return {
-    member: profileOwner({ id: member.id, github_username: member.username, display_name: member.name }),
+    member: member.hidden ? anonymousOwner : profileOwner({ id: member.id, github_username: member.username, display_name: member.name }),
     github_orgs: [],
     joined_at: "2026-01-02T00:00:00Z",
     role: member.role,

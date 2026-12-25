@@ -2,6 +2,7 @@ import { PageSize, isPageSize } from "@peasant-labs/schema";
 import { HIDDEN_PROJECT_LABEL } from "@/lib/format";
 import { providerDisplayName } from "@/lib/ft-ui";
 import { isHarness } from "@/lib/harness";
+import { PublicAudience } from "@/lib/publicAudience";
 import type { TranscriptListItem } from "@/lib/types";
 import {
   ALL_GROUP_BYS,
@@ -256,7 +257,7 @@ export function projectOptions(rows: TranscriptListItem[]): ProjectOption[] {
 /** The collectives that may read a row, as the list row states them. */
 export function readersOf(item: TranscriptListItem): string[] {
   const names = [...new Set((item.shares ?? []).map((share) => share.group_name))];
-  if (item.transcript.visibility === "public") return ["anyone with the link", ...names];
+  if (item.transcript.visibility === "public") return [PublicAudience.Who.wire, ...names];
   if (item.transcript.visibility === "shared") return names;
   return [];
 }

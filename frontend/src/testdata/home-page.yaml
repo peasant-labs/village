@@ -301,11 +301,11 @@ homeCases:
       - title: publish wizard rebuild
         text: [Acme Platform, Acme Company]
       - title: license menu
-        text: [anyone with the link]
+        text: [anyone]
       - title: first steps
         text: [not shared with collective members]
 
-  - name: public-link-access-is-named-alongside-approved-collectives
+  - name: public-access-is-named-alongside-approved-collectives
     viewerUsername: alice-dev
     transcripts:
       - { id: public-approved, title: Public approved session, projectHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", projectDisplayName: village, publishedAt: "2026-08-21T10:00:00Z", visibility: public, sharedWith: [Acme Platform] }
@@ -315,7 +315,7 @@ homeCases:
     expectRowTitles: [Public approved session]
     expectProjectLinks: []
     expectSharedWithCells:
-      - { title: Public approved session, text: [anyone with the link, Acme Platform] }
+      - { title: Public approved session, text: [anyone, Acme Platform] }
 
   - name: pending-private-submission-does-not-claim-author-only-access
     viewerUsername: alice-dev

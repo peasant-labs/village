@@ -1,11 +1,13 @@
+import { useMemo } from "react";
 import {
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { readContentHashHeader } from "@/lib/contentHashHeader";
 import { ApiError, api, API_URL_BASE, getAuthHeaders } from "../api";
-import type { VillageTranscriptShare } from "@peasant-labs/schema";
+import { PageSize, type VillageTranscriptShare } from "@peasant-labs/schema";
 import type {
   ResolvedProject,
   TranscriptDetailResponse,
@@ -128,6 +130,40 @@ export function useTranscripts(
     enabled: options?.enabled ?? true,
     ...(options?.staleTime === undefined ? {} : { staleTime: options.staleTime }),
   });
+}
+
+/** How many rows each read of {@link useTranscriptPages} asks for. */
+export const TRANSCRIPT_PAGES_SIZE = PageSize.P100;
+
+/**
+ * The same list, read from its start and continued one page per `fetchNextPage`,
+ * for a page that keeps every row it has shown.
+ *
+ * Each answer is held to the page it was asked for before it can be cached, and
+ * whether another page exists is the server's answer. A row published between
+ * two reads moves the later ones along by one, so a row already shown is not
+ * shown twice.
+ */
+export function useTranscriptPages(params: Record<string, string>) {
+  const query = useInfiniteQuery({
+    queryKey: ["transcripts", "pages", params],
+    queryFn: async ({ pageParam, signal }) => {
+      const asked = { ...params, page: String(pageParam), per_page: String(TRANSCRIPT_PAGES_SIZE) };
+      const response = await api<TranscriptListResponse>(`/transcripts?${new URLSearchParams(asked)}`, { signal });
+      const paging = adaptTranscriptPaging(response);
+      assertTranscriptListResponseMatchesRequest(asked, response);
+      return { ...response, paging };
+    },
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.paging.hasMore ? last.paging.page + 1 : undefined),
+  });
+  const pages = query.data?.pages;
+  const items = useMemo(() => {
+    const byID = new Map((pages ?? []).flatMap((page) => page.transcripts).map((item) => [item.transcript.id, item]));
+    return [...byID.values()];
+  }, [pages]);
+  const latest = pages?.at(-1);
+  return { ...query, items, total: latest?.paging.total ?? 0, agentTotal: latest?.agent_total ?? 0 };
 }
 
 /**

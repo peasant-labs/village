@@ -71,18 +71,12 @@ export default function CollectiveSubmissions({
               data-testid="collective-submission"
               data-transcript-id={pair.transcript_id}
             >
-              {/* flex-wrap + the title's min-w (added at a ~390px
-                  narrow-viewport pass): with a bare shrink target, the title
-                  truncated to almost nothing once the status chip and the
-                  history button needed room too. Giving the title a
-                  guaranteed minimum before it shrinks further, and letting
-                  the chip+button wrap onto their own line when they don't
-                  fit beside it, is the same pattern already used for the
-                  collective name column and the counters cluster above. */}
+              {/* The title is shown whole, on as many lines as it needs; on a
+                  narrow screen its status and history take the line under it. */}
               <div className="on-submission-row">
                 <Link
                   href={`/transcripts/${pair.transcript_id}`}
-                  className="min-w-[8rem] flex-1 truncate text-[length:var(--fs-body)] text-ink hover:text-ink-2 transition-colors focus-mono cursor-pointer"
+                  className="text-[length:var(--fs-body)] text-ink hover:text-ink-2 transition-colors focus-mono cursor-pointer"
                 >
                   {pair.title ?? pair.transcript_id.slice(0, 8)}
                 </Link>

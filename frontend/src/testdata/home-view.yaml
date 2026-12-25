@@ -57,13 +57,13 @@ cases:
   - name: the-group-picker-regroups-and-the-url-carries-it
     why: >-
       a row two collectives read sits under both; a public row sits under
-      anyone with the link; a row no collective reads says so in the same words
+      anyone; a row no collective reads says so in the same words
       its readers cell uses. The grouping enters the URL, not this device.
     stored: null
     steps:
       - { groupBy: collective }
     expect:
-      groups: [Acme Platform, Acme Company, anyone with the link, not shared with collective members]
+      groups: [Acme Platform, Acme Company, anyone, not shared with collective members]
       rows: [Fix flaky ingest test, Paginate the collectives list, Fix flaky ingest test, Guard empty turns, Reproduce the benchmark]
       columns: [transcript, project, who can read, harness, when]
       stored: { hiddenColumns: [pullRequests, turns], collapsedGroups: 0 }

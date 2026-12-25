@@ -1,8 +1,10 @@
 /* Library composition: quiet separators and a shared page inset, without nested cards. */
 .on-profile-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.on-library-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-4) var(--sp-5); }
+.on-library-end p { margin: 0; font-family: var(--font-mono); font-size: var(--fs-sm); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .on-profile-collectives { width: 100%; min-width: 0; }
 .on-library-heading { display: flex; align-items: center; gap: var(--sp-2); padding-block: var(--sp-3); }
-.on-contribution-list { display: grid; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.on-contribution-list { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; min-width: 0; }
 .on-contribution-row { border-top: var(--bd); min-width: 0; }
 .on-contribution-summary { display: grid; gap: var(--sp-4); padding-block: var(--sp-5); }
 .on-contribution-name { display: grid; gap: var(--sp-1); min-width: 0; }
@@ -15,9 +17,9 @@
 .on-contribution-counter dd { order: -1; margin: 0; font-weight: 600; font-size: var(--fs-body); color: var(--ink-strong); font-variant-numeric: tabular-nums; }
 .on-contribution-toggle { flex: none; }
 .on-contribution-submissions { padding-block-end: var(--sp-5); min-width: 0; }
-.on-submissions-list { display: grid; list-style: none; margin: 0; padding: 0; min-width: 0; }
+.on-submissions-list { display: grid; grid-template-columns: minmax(0, 1fr); list-style: none; margin: 0; padding: 0; min-width: 0; }
 .on-submission-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding-block: var(--sp-3); border-top: var(--bd); min-width: 0; }
-.on-submission-row > a { min-width: 0; flex-basis: 50%; }
+.on-submission-row > a { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
 .on-submission-history { padding-block: var(--sp-3); min-width: 0; }
 .on-history-caption { font-family: var(--font-mono); font-size: var(--fs-label); color: var(--ink-3); margin: 0 0 var(--sp-2); }
 .on-history-events { display: grid; list-style: none; margin: 0; padding: 0; }

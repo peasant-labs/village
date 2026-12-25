@@ -55,8 +55,20 @@ export interface SectionCase {
   expectTitle: string;
 }
 
+/** How the roster states one member's role. */
+export interface RoleCase {
+  name: string;
+  why: string;
+  profile: "shown" | "hidden";
+  role: WorldMember["role"];
+  expect: "label" | "select";
+}
+
 export interface CollectiveSettingsFixtures {
   cases: SettingsCase[];
+  roleCases: RoleCase[];
+  /** A fresh world whose roster holds the viewer and the case's member. */
+  worldForRole(roleCase: RoleCase): CollectiveWorld;
   sectionCases: SectionCase[];
   /** A fresh world for one case, and the ids `{id}` and `{member}` stand for. */
   worldFor(settingsCase: SettingsCase): CollectiveWorld;
@@ -81,6 +93,15 @@ const REQUIRED_CASES = [
   "the-github-section-counts-the-linked-repositories",
   "github-installed-says-so-and-clears-the-parameter",
   "delete-asks-for-consent-then-deletes-the-collective",
+];
+
+const REQUIRED_ROLE_CASES = [
+  "an-owner-is-labelled-owner",
+  "a-contributor-can-be-changed",
+  "a-member-can-be-changed",
+  "an-owner-with-a-hidden-profile-is-labelled-owner",
+  "a-contributor-with-a-hidden-profile-is-labelled-contributor",
+  "a-member-with-a-hidden-profile-is-labelled-member",
 ];
 
 const REQUIRED_SECTION_CASES = [
@@ -121,6 +142,9 @@ const ACTION_FIELDS: Record<SettingsAction["kind"], string[]> = {
   none: ["kind"],
 };
 
+/** The one member a role case adds to the roster. */
+export const ROLE_CASE_MEMBER = { id: "5b0c9a1e-0000-4000-8000-0000000000f6", username: "kit" };
+
 /** The section an address opens, as the page reads it. */
 function sectionOf(search: string): string {
   const params = new URLSearchParams(search);
@@ -159,7 +183,7 @@ export function loadCollectiveSettingsFixtures(): CollectiveSettingsFixtures {
     readFileSync(resolve(process.cwd(), "src/testdata/collective-settings.yaml"), "utf8"),
     { strict: true },
   ) as Record<string, never>;
-  assertExactKeys(root, ["collective", "viewer", "invitations", "members", "cases", "sectionCases"], "collective-settings root");
+  assertExactKeys(root, ["collective", "viewer", "invitations", "members", "cases", "roleCases", "sectionCases"], "collective-settings root");
   const collective = root.collective as Partial<Group> & { id: string; name: string };
   const viewer = root.viewer as { id: string; username: string };
   const members = root.members as WorldMember[];
@@ -195,6 +219,15 @@ export function loadCollectiveSettingsFixtures(): CollectiveSettingsFixtures {
     if (c.expect.switchOn !== null && sectionOf(c.search) !== "pull-requests") fail(`case "${c.name}"`, "expects the switch outside the pull requests section");
   }
 
+  const roleCases = root.roleCases as RoleCase[];
+  assertNamesMatch(roleCases.map((c) => c.name), REQUIRED_ROLE_CASES, "collective settings roles");
+  for (const c of roleCases) {
+    assertExactKeys(c, ["name", "why", "profile", "role", "expect"], `role case ${c.name}`);
+    if (!c.why?.trim()) fail(`role case "${c.name}"`, "states no reason it exists");
+    if (!["shown", "hidden"].includes(c.profile)) fail(`role case "${c.name}"`, `states an unknown profile "${c.profile}"`);
+    if (!["label", "select"].includes(c.expect)) fail(`role case "${c.name}"`, `expects an unknown control "${c.expect}"`);
+  }
+
   const sectionCases = root.sectionCases as SectionCase[];
   assertNamesMatch(sectionCases.map((c) => c.name), REQUIRED_SECTION_CASES, "collective settings sections");
   for (const c of sectionCases) {
@@ -208,20 +241,30 @@ export function loadCollectiveSettingsFixtures(): CollectiveSettingsFixtures {
   const memberId = (c: SettingsCase) =>
     "member" in c.action ? members.find((m) => m.username === (c.action as { member: string }).member)?.id ?? "" : "";
 
+  const worldFor = (c: Pick<SettingsCase, "fail">): CollectiveWorld => ({
+    viewer,
+    group: makeGroup(collective),
+    role: "owner",
+    canRead: true,
+    members: members.map((m) => ({ ...m })),
+    invitations: invitations.map((invitation) => sentInvitation(invitation, members)),
+    transcripts: [],
+    linked: ["acme/ingest-api"],
+    available: [{ repo: "acme/ingest-api", private: true, publishers: 1 }],
+    failures: c.fail ? [{ method: c.fail.method, path: c.fail.path.replace("{id}", collective.id), status: c.fail.status, error: c.fail.error }] : [],
+  });
+
   return {
     cases,
+    roleCases,
     sectionCases,
-    worldFor: (c) => ({
-      viewer,
-      group: makeGroup(collective),
-      role: "owner",
-      canRead: true,
-      members: members.map((m) => ({ ...m })),
-      invitations: invitations.map((invitation) => sentInvitation(invitation, members)),
-      transcripts: [],
-      linked: ["acme/ingest-api"],
-      available: [{ repo: "acme/ingest-api", private: true, publishers: 1 }],
-      failures: c.fail ? [{ method: c.fail.method, path: c.fail.path.replace("{id}", collective.id), status: c.fail.status, error: c.fail.error }] : [],
+    worldFor,
+    worldForRole: (c) => ({
+      ...worldFor({ fail: null }),
+      members: [
+        ...members.filter((m) => m.username === viewer.username),
+        { id: ROLE_CASE_MEMBER.id, username: ROLE_CASE_MEMBER.username, name: null, role: c.role, hidden: c.profile === "hidden" },
+      ],
     }),
     pathFor: (c, path) =>
       path
