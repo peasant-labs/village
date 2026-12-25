@@ -59,6 +59,28 @@ landing:
     expectSegments: ['0']
     expectSnapped: "?turn=99 is not in this transcript's served view, so the viewer opened the nearest available turn."
 
+# Where the session came from, above its first turn. `navigation` is what the
+# metadata read serves this viewer, one entry per source: only a source they can
+# open carries its id. `rows` is what the page shows, and `opens` the address the
+# row's link leads to. `localId` is the source's id in the stored copy, which the
+# page does not read: a source the viewer cannot open must not show it.
+sources:
+  link: open current session
+  localId: c0c0c0c0-0000-4000-8000-000000000001
+  cases:
+    - name: source-linked
+      navigation: [{kind: started_by, status: resolved, transcriptId: e0e0e0e0-0000-4000-8000-000000000011}]
+      rows: [{label: started by}]
+      opens: /transcripts/e0e0e0e0-0000-4000-8000-000000000011
+    - name: source-not-stored
+      navigation: [{kind: started_by, status: known_unavailable}]
+      rows: [{label: started by, status: source unavailable}]
+    - name: source-not-readable-is-never-named-or-linked
+      navigation: [{kind: started_by, status: inaccessible}, {kind: context_from, status: inaccessible}]
+      rows: [{label: context inherited from, status: source inaccessible}, {label: started by, status: source inaccessible}]
+    - name: source-none-shows-no-row
+      rows: []
+
 # Downloads read the whole stored copy once per action, while two of the
 # three segments are loaded. The files are compared byte for byte.
 downloads:

@@ -12,7 +12,7 @@ import { setScenario } from './lib/scenario.mjs'
 import { POSITIONED } from './lib/positioned-transcript-fixtures.mjs'
 import { JOURNEY_COLLECTIVES } from './lib/collective-fixtures.mjs'
 import { OWNED_TRANSCRIPT } from './lib/transcript-fixtures.mjs'
-import { TranscriptSegmentPartitionKind } from '@peasant-labs/schema'
+import { RelationshipNavigationStatus, SessionRelationshipKind, TranscriptSegmentPartitionKind } from '@peasant-labs/schema'
 import { SessionDetailV2TestId } from '../../src/components/session-detail/v2/readModeTestIds.ts'
 import { TranscriptHeaderActionsLabel, TranscriptHeaderActionsTestId } from '../../src/components/transcript/transcriptHeaderActionsNames.ts'
 
@@ -173,6 +173,25 @@ test.describe('positioned transcript reader', () => {
     const opened = stream(page).locator('.txn-turn', { hasText: `${SNAPPED.prompts[0]} [step 1]` })
     await expect(opened).toHaveClass(/txn-active/)
     await expect(opened.locator('.txn-turnnum')).toHaveText(SNAPPED.openedLabel)
+  })
+
+  test('journey-opens-at-the-top-with-its-source', async ({ page }) => {
+    // Another session started this one, and this viewer cannot open it: the server says so without
+    // naming it. The row sits above the first turn, so the page has to open at its top.
+    await page.route((url) => url.port === MOCK_PORT && url.pathname.endsWith(page_()), async (route) => {
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...(await response.json()), relationshipNavigation: [{ kind: SessionRelationshipKind.StartedBy, status: RelationshipNavigationStatus.Inaccessible }] } })
+    })
+    await page.goto(page_())
+    const source = stream(page).locator('.txn-context-source')
+    await expect(source).toHaveCount(1)
+    await expect(stream(page).getByText(rowText(0))).toBeVisible()
+    await expect(source).toBeInViewport({ ratio: 1 })
+    expect(await stream(page).evaluate((element) => element.scrollTop)).toBe(0)
+    // A link to a turn still opens on that turn.
+    await page.goto(page_(`?turn=${MAIN.farTurn}`))
+    await expect(stream(page).locator('.txn-turn', { hasText: rowText(MAIN.farTurn) })).toHaveClass(/txn-active/)
+    await expect(source).not.toBeInViewport()
   })
 
   test('journey-restore-reading-position', async ({ page }) => {
