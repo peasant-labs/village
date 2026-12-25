@@ -20,6 +20,13 @@ viewButtons: {list: list, graphs: graphs}
 # The tab of the graphs that holds village's own trajectory graph.
 flowTab: flow
 
+# What a reader meets while turns are on their way, and in a graph: the bar that counts the turns
+# that are here, the reading switch, a graph that has marks to pick, and the list a pick opens.
+loadingBar: loaded turns
+zenSwitch: zen mode
+pickTab: words
+pickedList: turns of the pick
+
 main:
   transcriptId: 5e9d1c3a-7b2f-4d8e-9a61-0c4b7e2f1d93
   title: read a long session through the positioned reader

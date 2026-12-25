@@ -21,7 +21,8 @@ import { openFlowGraph, pickTranscriptView, TranscriptView } from "@/test/transc
 import { TranscriptReadMode } from "@/lib/queries/segmentedReadCapability";
 import { emptyTranscriptReadState, readTranscriptReadState, writeTranscriptReadState } from "@/lib/transcriptReadState";
 import { NOTE_TYPE_ID } from "@peasant-labs/fairtrade/ui";
-import { TranscriptSegmentPartitionKind } from "@peasant-labs/schema";
+import { EvidenceKind, RelationshipTargetState, TranscriptSegmentPartitionKind, type SessionRelationshipNavigation } from "@peasant-labs/schema";
+import { pushedRoutes, resetNextNavigation } from "@/test/nextNavigationMock";
 
 // The transcript page over the positioned reader. The real route mounts
 // (TranscriptDetailPage -> SessionDetailV2 -> fairtrade's reader and viewer);
@@ -49,6 +50,9 @@ type GraphCase = {
   expect: (typeof GraphOutcome)[keyof typeof GraphOutcome];
 };
 type SearchCase = { name: string; loadRest: boolean; expectContentReads: number; expectStatus?: string };
+type SourceCase = {
+  name: string; navigation?: SessionRelationshipNavigation[]; rows: { label: string; link?: string; status?: string }[]; opens?: string;
+};
 type NoteCase = { name: string; text: string; entryIndex: number; button: string };
 /** One body the shared builder must refuse: which, the edit that breaks it, and the read that builds it on demand. */
 type BuilderRefusal = {
@@ -82,6 +86,7 @@ type Fixture = {
   retryActions: string[];
   noFallback: NoFallbackCase[];
   landing: LandingCase[];
+  sources: { localId: string; cases: SourceCase[] };
   downloads: { search: string; loadedSegments: string[]; staleReloadAction: string; stoppedLine: string; rows: DownloadRow[] };
   graphFailureTitle: string;
   graphRetry: string;
@@ -106,6 +111,7 @@ const requiredFixtureNames = [
   "v2-failure-409-stale", "v2-failure-503-busy", "v2-failure-410-unavailable", "v2-failure-404-denied",
   "v2-failure-network", "v2-failure-malformed",
   "turn-param-lands-requested-position", "turn-param-snapped-status-copy", "turn-param-snapped-unnumbered-row",
+  "source-linked", "source-not-stored", "source-not-readable-is-never-named-or-linked", "source-none-shows-no-row",
   "download-json-bytes-partial-load", "download-jsonl-bytes-partial-load", "download-markdown-bytes-partial-load",
   "graph-open-reads-content-once", "list-mode-never-reads-content", "graph-content-failure-keeps-list", "graph-retry-reads-content-again",
   "graph-with-every-part-held-reads-content-once", "graph-with-every-part-held-retries", "graph-with-every-part-held-failure-is-not-retried-alone",
@@ -131,7 +137,7 @@ const requiredFixtureNames = [
 
 it("retains every named positioned-host case", () => {
   const names = [
-    ...fixture.noFallback, ...fixture.landing, ...fixture.downloads.rows, ...fixture.graph, fixture.graphRevisionChange,
+    ...fixture.noFallback, ...fixture.landing, ...fixture.sources.cases, ...fixture.downloads.rows, ...fixture.graph, fixture.graphRevisionChange,
     ...fixture.search.cases, ...fixture.notes.cases,
     ...fixture.builderRefusals, ...fixture.requestRefusals, ...fixture.restore, fixture.scrollSave,
     ...fixture.restoreGuards, fixture.restoreBudget,
@@ -210,7 +216,7 @@ function positionedRoutes(
   };
 }
 
-function metadata(contentHash = "hash-current") {
+function metadata(contentHash = "hash-current", relationshipNavigation?: SessionRelationshipNavigation[]) {
   return {
     transcript: {
       id, local_id: "local-positioned", model_provider: "claude-code" as const, visibility: "public",
@@ -218,15 +224,16 @@ function metadata(contentHash = "hash-current") {
     },
     owner: { id: "owner-1" },
     enriched_shares: [],
+    ...(relationshipNavigation ? { relationshipNavigation } : {}),
   };
 }
 
 async function mountPositioned(
   bodies: Bodies,
   search = "",
-  options: Parameters<typeof positionedRoutes>[1] & { contentHash?: string } = {},
+  options: Parameters<typeof positionedRoutes>[1] & { contentHash?: string; relationshipNavigation?: SessionRelationshipNavigation[] } = {},
 ) {
-  const fetchMock = installRESTFixture(id, metadata(options.contentHash), bodies.content, "positioned host", undefined, positionedRoutes(bodies, options));
+  const fetchMock = installRESTFixture(id, metadata(options.contentHash, options.relationshipNavigation), bodies.content, "positioned host", undefined, positionedRoutes(bodies, options));
   await renderProductionRoute(id, search);
   await waitFor(() => expect(screen.getByTestId(SessionDetailV2TestId.ModePositioned.wire)).toBeInTheDocument());
   return fetchMock;
@@ -359,6 +366,35 @@ describe("landing", () => {
         }
       } else {
         expect(screen.queryByTestId(SessionDetailV2TestId.SnappedTurn.wire)).toBeNull();
+      }
+      expect(contentReads(fetchMock)).toEqual([]);
+    });
+  }
+});
+
+describe("sources", () => {
+  afterEach(resetNextNavigation);
+
+  for (const row of fixture.sources.cases) {
+    it(row.name, async () => {
+      const bodies = buildPositionedBodies(spec);
+      const relationships = (row.navigation ?? []).map(({ kind }) => ({
+        kind, targetState: RelationshipTargetState.Known, targetLocalId: fixture.sources.localId, evidence: EvidenceKind.NativeTyped,
+      }));
+      const fetchMock = await mountPositioned({ ...bodies, content: { ...bodies.content, relationships } }, "", { relationshipNavigation: row.navigation });
+      await screen.findAllByText(opening);
+      const shown = [...document.querySelectorAll(".txn-context-source")].map((source) => ({
+        label: source.querySelector(".txn-context-row span")?.textContent,
+        ...(source.querySelector(".txn-context-link") ? { link: source.querySelector(".txn-context-link")?.textContent } : { status: source.querySelector(".txn-context-status")?.textContent }),
+      }));
+      expect(shown).toEqual(row.rows);
+      const links = [...document.querySelectorAll(".txn-context-link")];
+      expect(links).toHaveLength(row.opens ? 1 : 0);
+      if (row.opens) {
+        fireEvent.click(links[0]);
+        await waitFor(() => expect(pushedRoutes).toEqual([row.opens]));
+      } else {
+        expect(document.documentElement.outerHTML).not.toContain(fixture.sources.localId);
       }
       expect(contentReads(fetchMock)).toEqual([]);
     });

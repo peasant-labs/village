@@ -158,7 +158,7 @@ export { SessionDetailV2TestId };
 
 /** Where a positioned read's target turn came from: the address's `?turn=N`, or the reading
  *  position a previous visit saved. It names the target in the snapped-turn line. Closed. */
-export const PositionedOpening = Object.freeze({ DeepLink: 'deep-link', SavedPosition: 'saved-position' } as const);
+export const PositionedOpening = Object.freeze({ Start: 'start', DeepLink: 'deep-link', SavedPosition: 'saved-position' } as const);
 export type PositionedOpening = (typeof PositionedOpening)[keyof typeof PositionedOpening];
 
 type ContentProps = SessionDetailV2Props & { positioned?: PositionedTranscript; opening?: PositionedOpening };
@@ -194,7 +194,7 @@ export function SessionDetailV2(props: SessionDetailV2Props) {
  * when the transcript no longer serves it.
  */
 function PositionedSessionDetailV2(props: SessionDetailV2Props) {
-  const { transcriptId, transcriptTitle, transcriptContentHash, variant, onReadNotFound } = props;
+  const { transcriptId, transcriptTitle, transcriptContentHash, relationshipNavigation, variant, onReadNotFound } = props;
   const transport = useMemo(
     () => villagePositionedTransport(transcriptId, Date.now, onReadNotFound),
     [transcriptId, onReadNotFound],
@@ -205,12 +205,13 @@ function PositionedSessionDetailV2(props: SessionDetailV2Props) {
     const preview = variant === SessionDetailVariant.Preview || typeof window === 'undefined';
     const deepLink = positionedReadTarget(transcriptId, preview ? '' : window.location.search, transcriptContentHash);
     const saved = preview ? null : readTranscriptReadState(transcriptId).activeTurn;
-    return deepLink.turn === undefined && deepLink.entry === undefined && saved !== null
+    if (deepLink.turn !== undefined || deepLink.entry !== undefined) return { target: deepLink, opening: PositionedOpening.DeepLink };
+    return saved !== null
       ? { target: { ...deepLink, turn: saved }, opening: PositionedOpening.SavedPosition }
-      : { target: deepLink, opening: PositionedOpening.DeepLink };
+      : { target: deepLink, opening: PositionedOpening.Start };
   });
   const session = useMemo(() => ({ title: shownTranscriptTitle(transcriptTitle) }), [transcriptTitle]);
-  const positioned = usePositionedTranscript({ transport, target, landing: PositionedLanding.Exact, session });
+  const positioned = usePositionedTranscript({ transport, target, landing: PositionedLanding.Exact, session, relationshipNavigation });
   return <SessionDetailV2Content {...props} positioned={positioned} opening={opening} />;
 }
 
@@ -763,6 +764,10 @@ function SessionDetailV2Content({
         viewModel: positionedProps.viewModel!,
         initialPosition: sourcePosition != null
           ? { kind: 'tool-call' as const, ...sourcePosition, requestKey: String(sourcePosition.requestKey) }
+          // Nobody asked for a turn, so the page opens at its top: the first turn can have rows
+          // above it that say where the session came from.
+          : opening === PositionedOpening.Start
+          ? { kind: 'top' as const }
           : positionedProps.initialPosition,
         onActiveTurnChange: (turn: number) => {
           setActiveTurn(turn);

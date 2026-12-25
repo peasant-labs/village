@@ -201,10 +201,18 @@ mutations:
   - name: saved-turn-not-targeted
     why: a return to the positioned page that opens at the start instead of the saved reading position
     file: ../../src/components/session-detail/v2/SessionDetailV2.tsx
-    original: "deepLink.entry === undefined && saved !== null"
-    replacement: "deepLink.entry === undefined && saved !== null && false"
+    original: "return saved !== null"
+    replacement: "return saved !== null && false"
     killers:
       - {kind: vitest, file: src/transcriptPositionedHost.test.tsx, name: restore-positioned-lands-saved-turn}
+
+  - name: source-rows-not-handed-over
+    why: a page read part by part that never says which session it came from
+    file: ../../src/components/session-detail/v2/SessionDetailV2.tsx
+    original: "landing: PositionedLanding.Exact, session, relationshipNavigation }"
+    replacement: "landing: PositionedLanding.Exact, session }"
+    killers:
+      - {kind: vitest, file: src/transcriptPositionedHost.test.tsx, name: source-linked}
 
   - name: saved-history-not-reopened
     why: a return to the positioned page that leaves the earlier history it had open closed

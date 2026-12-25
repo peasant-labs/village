@@ -49,6 +49,7 @@ const requiredNames = [
   "download-epoch-never-ends",
   "saved-turn-by-position",
   "saved-turn-not-targeted",
+  "source-rows-not-handed-over",
   "saved-history-not-reopened",
   "stopped-download-silent",
   "restored-offset-dropped",
