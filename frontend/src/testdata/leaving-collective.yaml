@@ -7,7 +7,7 @@
 # and the consent line. `ask` presses the "also take my transcripts out" box.
 # `button` is the confirm button at the end, and `retract` what it sends.
 #
-# `remove` mounts the settings page and opens the remove dialog; `body` is its
+# `setting` is the row on the settings page. `remove` mounts the settings page and opens the remove dialog; `body` is its
 # whole sentence.
 #
 # Cases are guarded by a required-NAME manifest in the test, never by a count.
@@ -15,6 +15,15 @@
 collective: AI Research
 consent: i understand i stop being a member
 member: "@bob-ai"
+
+# The settings row that decides it. The choices sit in a select, so each is
+# short enough to show whole at 320px.
+setting:
+  label: when a member leaves or is removed
+  help: >-
+    what happens to the transcripts they published here. the transcripts stay theirs,
+    and they can take back any that stay.
+  choices: [they stay, they come out]
 
 leave:
   - name: an-open-collective-with-nothing-of-theirs

@@ -10,12 +10,16 @@ import { VillageCollectiveAcceptanceMode } from "@peasant-labs/schema";
 /** The deletion policy that takes a leaving member's transcripts out. */
 export const TAKES_THEM_OUT = "mandatory";
 
-/** The settings row: its name, its help line, and its two choices. */
+/**
+ * The settings row: its name, its help line, and its two choices. The choices
+ * sit in a select, which cuts what doesn't fit, so they are short enough for a
+ * 320px screen and the help line carries the rest.
+ */
 export const MemberLeavesCopy = Object.freeze({
   label: "when a member leaves or is removed",
-  help: "what happens to the transcripts they published here. the transcripts stay theirs.",
-  stay: "they stay, unless the member takes them back",
-  comeOut: "they come out of the collective",
+  help: "what happens to the transcripts they published here. the transcripts stay theirs, and they can take back any that stay.",
+  stay: "they stay",
+  comeOut: "they come out",
 });
 
 /** What removing a member does with their transcripts, for the owner. */

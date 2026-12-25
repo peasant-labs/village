@@ -54,10 +54,11 @@ const corpus = parse(readFileSync(testdataPath("leaving-collective.yaml"), "utf8
   collective: string;
   consent: string;
   member: string;
+  setting: { label: string; help: string; choices: string[] };
   leave: LeaveCase[];
   remove: RemoveCase[];
 };
-assertExactKeys(corpus, ["collective", "consent", "member", "leave", "remove"], "leaving-collective.yaml");
+assertExactKeys(corpus, ["collective", "consent", "member", "setting", "leave", "remove"], "leaving-collective.yaml");
 assertNamesMatch(corpus.leave.map((c) => c.name), REQUIRED_LEAVE, "leaving-collective.yaml leave");
 assertNamesMatch(corpus.remove.map((c) => c.name), REQUIRED_REMOVE, "leaving-collective.yaml remove");
 
@@ -100,6 +101,16 @@ describe("leaving a collective", () => {
 
 describe("removing a member", () => {
   const settings = loadCollectiveSettingsFixtures();
+
+  it("the setting names both cases and offers both choices", async () => {
+    const world = settings.worldFor(settings.cases[0]);
+    window.history.replaceState(null, "", `/collectives/${world.group.id}/settings?section=members`);
+    installCollectiveREST(world);
+    await renderCollectiveSettings(world);
+    const choice = screen.getByRole("combobox", { name: corpus.setting.label });
+    expect(within(choice).getAllByRole("option").map((option) => option.textContent)).toEqual(corpus.setting.choices);
+    expect(screen.getByText(corpus.setting.help)).toBeInTheDocument();
+  });
 
   it.each(corpus.remove.map((c) => [c.name, c] as const))("%s", async (_name, c) => {
     const world = settings.worldFor(settings.cases[0]);
