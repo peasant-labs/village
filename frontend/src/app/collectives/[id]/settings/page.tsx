@@ -47,6 +47,7 @@ import {
   PullRequestsSection,
 } from "@/components/collective/settings/SettingsSections";
 import { ownerHandle } from "@/lib/format";
+import { removalOutcome } from "@/lib/leavingCopy";
 import { PeopleActionLabel } from "@/lib/peopleActionLabel";
 import { publicProfile } from "@/lib/publicOwner";
 import type { GroupMember } from "@/lib/types";
@@ -382,8 +383,8 @@ export default function GroupSettingsPage({
         }
         intro={
           <p>
-            they stop being a member of <span className="cns-name">{group.name}</span>. what happens to the
-            transcripts they published here follows when a member leaves.
+            they stop being a member of <span className="cns-name">{group.name}</span>.{" "}
+            {removalOutcome(group.transcript_deletion_policy)}
           </p>
         }
         requireConsent={false}

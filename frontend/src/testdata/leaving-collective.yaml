@@ -1,0 +1,107 @@
+# Cases behind src/leavingCollective.test.tsx: what leaving a collective, and
+# removing a member from one, say about the member's transcripts.
+#
+# `leave` mounts the leave dialog. `mode`, `org` and `policy` are the
+# collective's; `count` is how many of the leaver's transcripts it holds, null
+# while that can't be read. `body` is the dialog's whole text between its title
+# and the consent line. `ask` presses the "also take my transcripts out" box.
+# `button` is the confirm button at the end, and `retract` what it sends.
+#
+# `setting` is the row on the settings page. `remove` mounts the settings page and opens the remove dialog; `body` is its
+# whole sentence.
+#
+# Cases are guarded by a required-NAME manifest in the test, never by a count.
+
+collective: AI Research
+consent: i understand i stop being a member
+member: "@bob-ai"
+
+# The settings row that decides it. The choices sit in a select, so each is
+# short enough to show whole at 320px.
+setting:
+  label: when a member leaves or is removed
+  help: >-
+    what happens to the transcripts they published here. the transcripts stay theirs,
+    and they can take back any that stay.
+  choices: [they stay, they come out]
+
+leave:
+  - name: an-open-collective-with-nothing-of-theirs
+    mode: open
+    org: null
+    policy: user_choice
+    count: 0
+    body: you stop being a member of AI Research. you can join again later.
+    offers_choice: false
+    ask: false
+    button: leave collective
+    retract: false
+  - name: an-open-collective-that-keeps-their-transcripts
+    mode: open
+    org: null
+    policy: user_choice
+    count: 3
+    body: >-
+      you stop being a member of AI Research. you can join again later.
+      3 of your transcripts are published here or waiting for approval.
+      also take my transcripts out of AI Research. you keep them.
+      if you leave them, they stay in AI Research. you can take each one back later from its manage access.
+      public ones stay public.
+    offers_choice: true
+    ask: false
+    button: leave collective
+    retract: false
+  - name: a-person-who-takes-their-transcripts-out
+    mode: curated
+    org: null
+    policy: user_choice
+    count: 1
+    body: >-
+      you stop being a member of AI Research. to come back, you need a new invitation.
+      1 of your transcripts is published here or waiting for approval.
+      also take my transcripts out of AI Research. you keep them.
+      if you leave them, they stay in AI Research. you can take each one back later from its manage access.
+      public ones stay public.
+    offers_choice: true
+    ask: true
+    button: leave and take them out
+    retract: true
+  - name: a-collective-that-takes-them-out
+    mode: verified_only
+    org: acme
+    policy: mandatory
+    count: 2
+    body: >-
+      you stop being a member of AI Research. you can join again while you're in the acme github org.
+      2 of your transcripts are published here or waiting for approval.
+      they come out of AI Research when you leave. you keep them. public ones stay public.
+    offers_choice: false
+    ask: false
+    button: leave and take them out
+    retract: true
+  - name: a-count-that-can-not-be-read-still-offers-the-choice
+    mode: verified_only
+    org: null
+    policy: user_choice
+    count: null
+    body: >-
+      you stop being a member of AI Research. you can join again while you're in a github org.
+      also take my transcripts out of AI Research. you keep them.
+      if you leave them, they stay in AI Research. you can take each one back later from its manage access.
+      public ones stay public.
+    offers_choice: true
+    ask: true
+    button: leave and take them out
+    retract: true
+
+remove:
+  - name: the-transcripts-stay
+    policy: user_choice
+    body: >-
+      they stop being a member of Acme Platform. the transcripts they published here stay.
+      they can still take them back.
+  - name: the-transcripts-come-out
+    policy: mandatory
+    body: >-
+      they stop being a member of Acme Platform. the transcripts they published here come out of the collective,
+      and so does anything waiting for approval. the transcripts stay theirs.

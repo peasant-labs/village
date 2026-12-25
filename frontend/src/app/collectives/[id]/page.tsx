@@ -452,7 +452,9 @@ export default function GroupDetailPage({
           }
           collectiveName={group.name}
           policy={group.transcript_deletion_policy ?? "user_choice"}
-          shareCount={myShares?.length ?? 0}
+          acceptanceMode={group.acceptance_mode}
+          linkedOrg={group.linked_github_org ?? null}
+          shareCount={myShares ? myShares.length : null}
           isSubmitting={removeMember.isPending}
         />
       )}

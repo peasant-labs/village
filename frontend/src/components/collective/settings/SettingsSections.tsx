@@ -28,6 +28,7 @@ import {
 import type { VillageCollectiveInvitationSent } from "@peasant-labs/schema";
 import { formatExpiresIn, ownerHandle } from "@/lib/format";
 import { invitedByLabel } from "@/lib/invitationCopy";
+import { MemberLeavesCopy } from "@/lib/leavingCopy";
 import { InvitationTestId, memberRoleLabel, PeopleActionLabel, removeMemberLabel, revokeInvitationLabel } from "@/lib/peopleActionLabel";
 import { publicProfile } from "@/lib/publicOwner";
 import type { Group, GroupMember } from "@/lib/types";
@@ -212,8 +213,8 @@ export function MembersSection({
       <InvitedList invitations={invitations} revokingId={revokingId} onRevoke={onRevoke} />
 
       <SettingRow
-        label="when a member leaves"
-        help="what happens to the transcripts they published here."
+        label={MemberLeavesCopy.label}
+        help={MemberLeavesCopy.help}
         control="select"
         value={MEMBER_LEAVES_CHOICES.some((c) => c.value === group.transcript_deletion_policy) ? group.transcript_deletion_policy : ""}
         options={

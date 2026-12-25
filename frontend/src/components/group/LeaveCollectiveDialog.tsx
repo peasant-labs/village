@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { LogOut, Archive } from "lucide-react";
+import { LogOut } from "lucide-react";
 import { ConsentDialog } from "@/lib/ft-ui";
+import { LeaveLabel, PUBLIC_STAYS_PUBLIC, TAKES_THEM_OUT, ownTranscriptsHere, wayBack } from "@/lib/leavingCopy";
 
 interface LeaveCollectiveDialogProps {
   open: boolean;
@@ -10,7 +11,10 @@ interface LeaveCollectiveDialogProps {
   onConfirm: (retract: boolean) => void | Promise<void>;
   collectiveName: string;
   policy: "user_choice" | "mandatory";
-  shareCount: number;
+  acceptanceMode: string;
+  linkedOrg: string | null;
+  /** The viewer's own transcripts here; null while the count can't be read. */
+  shareCount: number | null;
   isSubmitting?: boolean;
 }
 
@@ -27,87 +31,61 @@ function OpenLeaveCollectiveDialog({
   onConfirm,
   collectiveName,
   policy,
+  acceptanceMode,
+  linkedOrg,
   shareCount,
   isSubmitting = false,
 }: Omit<LeaveCollectiveDialogProps, "open">) {
-  const [retract, setRetract] = useState(policy === "mandatory");
-
-  const mandatory = policy === "mandatory";
+  const mandatory = policy === TAKES_THEM_OUT;
+  const [retract, setRetract] = useState(mandatory);
+  const name = <span className="cns-name">{collectiveName}</span>;
 
   return (
     <ConsentDialog
       open
       labelId="cns-leave"
       tone="danger"
-      title={
+      title={<>leave {name}?</>}
+      intro={
         <>
-          leave <span className="cns-name">{collectiveName}</span>?
+          <p>
+            you stop being a member of {name}. {wayBack(acceptanceMode, linkedOrg)}
+          </p>
+          {shareCount !== null && shareCount > 0 && <p>{ownTranscriptsHere(shareCount)}</p>}
+          {shareCount !== 0 && mandatory && (
+            <p>
+              they come out of {name} when you leave. you keep them. {PUBLIC_STAYS_PUBLIC}
+            </p>
+          )}
         </>
       }
-      intro={
-        <p>
-          you&apos;ll lose member access to{" "}
-          <span className="cns-name">{collectiveName}</span>. you can rejoin later if the
-          collective is open.
-        </p>
-      }
-      axes={[
-        {
-          icon: LogOut,
-          tone: "restricted",
-          key: "access",
-          value: "member access is removed",
-          scope: "rejoin later if the collective stays open",
-        },
-        {
-          icon: Archive,
-          key: "retention",
-          value: mandatory
-            ? "mandatory: auto-retracted on leave"
-            : "each leaving member decides",
-          scope: mandatory ? "set by the collective" : "your call below",
-        },
-      ]}
-      summaryCaption="what crosses the boundary"
-      consentLabel="i understand i will lose member access"
-      confirmLabel={retract && shareCount > 0 ? "leave & retract" : "leave collective"}
+      consentLabel={LeaveLabel.consent}
+      confirmLabel={retract && shareCount !== 0 ? LeaveLabel.leaveAndTakeOut : LeaveLabel.leave}
       confirmIcon={LogOut}
       busy={isSubmitting}
       onCancel={onClose}
       onConfirm={() => void onConfirm(retract)}
     >
-      {shareCount > 0 && (
-        <>
-          <div className="cns-list">
-            <p className="cns-list-cap">your contributions</p>
-            <ul>
-              <li>
-                <span className="cns-list-name">
-                  you&apos;ve contributed{" "}
-                  <span className="cns-mono" style={{ color: "var(--ink)" }}>
-                    {shareCount}
-                  </span>{" "}
-                  transcript{shareCount !== 1 ? "s" : ""} to this collective
-                </span>
-              </li>
-            </ul>
-          </div>
-          {!mandatory && (
-            <label className="cns-consent">
-              <input
-                type="checkbox"
-                className="cns-consent-box"
-                checked={retract}
-                disabled={isSubmitting}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setRetract(e.target.checked)}
-              />
-              <span className="cns-consent-label">
-                also retract my transcripts. they stay in your library, just unshared from{" "}
-                <span className="cns-name">{collectiveName}</span>
-              </span>
-            </label>
-          )}
-        </>
+      {shareCount !== 0 && !mandatory && (
+        <div className="cns-intro flex flex-col gap-[var(--sp-2)]">
+          <label className="cns-consent">
+            <input
+              type="checkbox"
+              className="cns-consent-box"
+              checked={retract}
+              disabled={isSubmitting}
+              aria-describedby="cns-leave-stay"
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setRetract(e.target.checked)}
+            />
+            <span className="cns-consent-label">
+              also take my transcripts out of {name}. you keep them.
+            </span>
+          </label>
+          <p id="cns-leave-stay">
+            if you leave them, they stay in {name}. you can take each one back later from its manage access.{" "}
+            {PUBLIC_STAYS_PUBLIC}
+          </p>
+        </div>
       )}
     </ConsentDialog>
   );
