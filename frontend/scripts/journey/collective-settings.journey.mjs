@@ -205,7 +205,7 @@ test.describe('collective settings', () => {
     await page.goto(`${SETTINGS}?section=members`)
     await expectTheme(page, theme)
     await page.getByRole('button', { name: 'find a github user to invite' }).click()
-    const dialog = page.getByRole('dialog', { name: 'invite by username' })
+    const dialog = page.getByRole('dialog', { name: 'invite someone' })
     await dialog.getByRole('combobox', { name: 'github username' }).fill(entry.query)
     const choice = dialog.getByRole('menuitem', { name: entry.handle })
     await expect(choice).toBeVisible()

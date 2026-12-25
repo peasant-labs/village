@@ -165,20 +165,17 @@ section.on-choices {
 .on-mem .on-handle {
   display: flex;
   align-items: baseline;
+  flex-wrap: wrap;
   gap: 0 var(--sp-3);
   min-width: 0;
-  overflow: hidden;
 }
+/* a handle is never cut: two long ones can differ only in their last letters */
 .on-mem-login,
 .on-mem-name {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .on-mem-login {
-  flex: none;
-  max-width: 100%;
   font-family: var(--font-mono);
   font-size: var(--fs-body);
   letter-spacing: 0;
@@ -195,8 +192,8 @@ section.on-choices {
 .on-mem .select-wrap {
   min-width: 9rem;
 }
-/* on a phone the row stays one line: avatar, handle, role, then the remove
-   action as an icon the height of the row; the display name gives way */
+/* on a phone the display name gives way, and an owner's controls take a line of
+   their own under the handle, so the handle and the word on the button both fit */
 @media (max-width: 559px) {
   .on-mem {
     gap: var(--sp-2);
@@ -204,23 +201,22 @@ section.on-choices {
   .on-mem-name {
     display: none;
   }
-  .on-mem .select-wrap {
+  .on-mem:has(.on-mem-remove) .on-handle {
+    grid-column: 2 / -1;
+  }
+  .on-mem:has(.on-mem-remove) .select-wrap {
+    grid-column: 2 / 4;
     min-width: 0;
   }
   .on-mem .select { min-height: var(--target-comfortable); }
   .on-mem-remove {
-    width: var(--target-comfortable);
     min-height: var(--target-comfortable);
-    justify-content: center;
-    padding: 0;
   }
-  .on-mem-remove-word {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+}
+/* the narrowest phones: the role starts under the avatar, so its name fits */
+@media (max-width: 359px) {
+  .on-mem:has(.on-mem-remove) .select-wrap {
+    grid-column: 1 / 4;
   }
 }
 
@@ -388,6 +384,48 @@ section.on-choices {
   min-height: var(--control-h);
 }
 
+/* ---------- finding a github user to invite ----------
+   The dialog grows as results arrive. Held by its top edge, the field stays
+   where the person is typing; on a phone it sits close to the top of the
+   screen, so the results stay above an open keyboard. */
+.on-invite-dialog {
+  align-self: flex-start;
+  margin-top: max(0px, calc(50dvh - 18rem));
+}
+@media (max-width: 559px) {
+  .on-invite-dialog {
+    margin-top: calc(-1 * var(--sp-3));
+  }
+}
+.on-user-search .input {
+  padding-right: var(--target-comfortable);
+}
+.on-user-search-clear {
+  position: absolute;
+  inset-block: 0;
+  right: 0;
+  width: var(--target-comfortable);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.on-user-search .menu-pop {
+  min-width: 0;
+}
+.on-user-search .menu-item {
+  min-height: var(--target-comfortable);
+}
+.on-user-search .menu-text {
+  overflow-wrap: anywhere;
+}
+.on-user-search-status {
+  margin: 0;
+}
+.on-user-search-status:not(:empty) {
+  margin-top: var(--sp-2);
+}
+
 /* ---------- a collective's settings ----------
    Each section is one fairtrade setting group card (`srow-group`), open and
    without a summary of its own: the page title names the section. A part of
@@ -408,9 +446,6 @@ section.on-choices {
 .on-settings-panel .on-invited {
   padding: var(--sp-4) var(--card-pad);
   border-top: var(--bd);
-}
-.on-settings-panel .on-invited table {
-  min-width: 28rem;
 }
 /* visible, unlike the table captions above that only name a table to a
    screen reader: the two-class selector outranks .on-tbl caption */

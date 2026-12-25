@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect, useRef, useState } from "react";
+import { use, useEffect, useId, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -47,6 +47,7 @@ import {
   PullRequestsSection,
 } from "@/components/collective/settings/SettingsSections";
 import { ownerHandle } from "@/lib/format";
+import { PeopleActionLabel } from "@/lib/peopleActionLabel";
 import { publicProfile } from "@/lib/publicOwner";
 import type { GroupMember } from "@/lib/types";
 import type { VillageCollectiveInvitationSent } from "@peasant-labs/schema";
@@ -98,6 +99,10 @@ export default function GroupSettingsPage({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteHandle, setInviteHandle] = useState("");
+  // The text above is a person only once they are picked from the results.
+  const [inviteChosen, setInviteChosen] = useState(false);
+  const inviteHintId = useId();
+  const inviteButton = useRef<HTMLButtonElement>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [removing, setRemoving] = useState<GroupMember | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -123,6 +128,12 @@ export default function GroupSettingsPage({
     void qc.invalidateQueries({ queryKey: ["group-repositories-available", id] });
     router.replace(settingsSectionHref(id, "github"));
   }, [installed, id, qc, router]);
+
+  // Picking a person closes the results they were picked from; the next step is
+  // the button that invites them.
+  useEffect(() => {
+    if (inviteChosen) inviteButton.current?.focus();
+  }, [inviteChosen]);
 
   // Pending covers the wait for the session too: the read is not sent until the
   // viewer is known, and "not found" must never show before it has answered.
@@ -250,6 +261,7 @@ export default function GroupSettingsPage({
           onRevoke={handleRevoke}
           onOpenSearch={() => {
             setInviteHandle("");
+            setInviteChosen(false);
             invite.reset();
             setInviteOpen(true);
           }}
@@ -321,23 +333,37 @@ export default function GroupSettingsPage({
       <Dialog
         open={inviteOpen}
         onClose={() => setInviteOpen(false)}
-        title="invite by username"
+        title={PeopleActionLabel.InviteDialog.wire}
         dismissible={!invite.isPending}
+        className="on-invite-dialog"
         footer={
           <button
+            ref={inviteButton}
             type="button"
             className="btn btn-secondary btn-sm"
-            disabled={!inviteHandle.trim() || invite.isPending}
+            disabled={!inviteChosen || invite.isPending}
             onClick={() => void handleInvite(inviteHandle)}
           >
-            {invite.isPending ? "inviting" : "invite"}
+            {invite.isPending ? "inviting" : PeopleActionLabel.Invite.wire}
           </button>
         }
       >
-        <p className="text-[length:var(--fs-body)] text-ink-2">
-          find their handle, then invite them. they join only if they accept.
+        <GitHubUserSearch
+          value={inviteHandle}
+          describedBy={inviteHintId}
+          onChange={(text) => {
+            setInviteHandle(text);
+            setInviteChosen(false);
+          }}
+          onSelect={(username) => {
+            setInviteHandle(username);
+            setInviteChosen(true);
+          }}
+        />
+        <p id={inviteHintId} className="text-[length:var(--fs-body)] text-ink-2">
+          they see the invitation if they have already signed in to peasant online. if they sign up later, invite
+          them again. they join only if they accept.
         </p>
-        <GitHubUserSearch value={inviteHandle} onChange={setInviteHandle} onSelect={setInviteHandle} />
         {invite.isError && (
           <p role="alert" className="text-[length:var(--fs-body)] text-danger">
             {inviteRefusal(inviteHandle.trim().replace(/^@/, ""), invite.error)}
@@ -361,7 +387,7 @@ export default function GroupSettingsPage({
           </p>
         }
         requireConsent={false}
-        confirmLabel="remove"
+        confirmLabel={PeopleActionLabel.Remove.wire}
         confirmIcon={UserMinus}
         busy={removeMember.isPending}
         onCancel={() => setRemoving(null)}

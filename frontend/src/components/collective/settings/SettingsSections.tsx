@@ -28,6 +28,7 @@ import {
 import type { VillageCollectiveInvitationSent } from "@peasant-labs/schema";
 import { formatExpiresIn, ownerHandle } from "@/lib/format";
 import { invitedByLabel } from "@/lib/invitationCopy";
+import { InvitationTestId, memberRoleLabel, PeopleActionLabel, removeMemberLabel, revokeInvitationLabel } from "@/lib/peopleActionLabel";
 import { publicProfile } from "@/lib/publicOwner";
 import type { Group, GroupMember } from "@/lib/types";
 import type { CollectiveGithub } from "@/components/collective/page/useCollectiveGithub";
@@ -156,11 +157,11 @@ export function MembersSection({
           <UserPlus size={16} aria-hidden="true" /> {inviting ? "inviting" : "invite"}
         </button>
         <button type="button" className="btn btn-ghost" onClick={onOpenSearch}>
-          <Search size={16} aria-hidden="true" /> find a github user to invite
+          <Search size={16} aria-hidden="true" /> {PeopleActionLabel.FindUser.wire}
         </button>
       </form>
 
-      <ul className="on-mem-list" aria-label="members">
+      <ul className="on-mem-list" aria-label={PeopleActionLabel.Members.wire}>
         {members.map((member, index) => {
           const profile = publicProfile(member.member);
           const at = ownerHandle(member.member);
@@ -180,7 +181,7 @@ export function MembersSection({
                 <span className="select-wrap">
                   <select
                     className="select"
-                    aria-label={`role for ${at}`}
+                    aria-label={memberRoleLabel(at)}
                     defaultValue={member.role}
                     onChange={(event) => onRoleChange(member, event.target.value)}
                   >
@@ -195,12 +196,12 @@ export function MembersSection({
                 <button
                   type="button"
                   className="btn btn-secondary on-mem-remove"
-                  aria-label={`remove ${at}`}
-                  title={`remove ${at}`}
+                  aria-label={removeMemberLabel(at)}
+                  title={removeMemberLabel(at)}
                   onClick={() => onRemove(member)}
                 >
                   <UserMinus size={16} aria-hidden="true" />
-                  <span className="on-mem-remove-word">remove</span>
+                  {PeopleActionLabel.Remove.wire}
                 </button>
               )}
             </li>
@@ -243,36 +244,39 @@ function InvitedList({
 }) {
   if (invitations.length === 0) return null;
   return (
-    <div className="on-tbl on-invited" data-testid="settings-invited" role="region" aria-label="invited" tabIndex={0}>
-      <table>
+    <div className="on-tbl on-stack on-invited" data-testid={InvitationTestId.Sent.wire} role="region" aria-label="invited">
+      <table role="table">
         <caption className="on-invited-caption">invited</caption>
-        <thead>
-          <tr>
-            <th scope="col">username</th>
-            <th scope="col">invited by</th>
-            <th scope="col">expires</th>
-            <th scope="col">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader" scope="col">username</th>
+            <th role="columnheader" scope="col">invited by</th>
+            <th role="columnheader" scope="col">expires</th>
+            <th role="columnheader" scope="col">
               <span className="sr-only">actions</span>
             </th>
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {invitations.map((invitation) => {
             const at = `@${invitation.invited_username}`;
             const by = invitedByLabel(invitation.invited_by);
             const revoking = revokingId === invitation.id;
             return (
-              <tr key={invitation.id} data-invitation-id={invitation.id}>
-                <td className="normal-case">{at}</td>
-                <td className="normal-case">{by}</td>
-                <td className="tnum">
+              <tr role="row" key={invitation.id} data-invitation-id={invitation.id}>
+                <td role="cell" className="normal-case">{at}</td>
+                <td role="cell" className="normal-case">
+                  <span className="on-stack-word">invited by </span>
+                  {by}
+                </td>
+                <td role="cell" className="tnum">
                   <time dateTime={invitation.expires_at}>{formatExpiresIn(invitation.expires_at)}</time>
                 </td>
-                <td>
+                <td role="cell" className="on-stack-actions">
                   <button
                     type="button"
                     className="btn btn-ghost btn-sm"
-                    aria-label={`revoke the invitation to ${at}`}
+                    aria-label={revokeInvitationLabel(at)}
                     disabled={revoking}
                     aria-busy={revoking || undefined}
                     onClick={() => onRevoke(invitation)}

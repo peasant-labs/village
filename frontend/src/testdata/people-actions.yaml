@@ -1,0 +1,48 @@
+# The people a collective's owner acts on, and the invitations a person answers,
+# with names long enough to push an action off a narrow screen.
+#
+# `keyboard` is how much of the screen an open phone keyboard covers, and
+# `results_above_keyboard` how many search results must still be in view then.
+# Deletion protection is the required-name list in `people-actions.journey.mjs`.
+viewports:
+  - {name: desktop, width: 1440, height: 900, touch: false, keyboard: 0, results_above_keyboard: 5}
+  - {name: phone-390, width: 390, height: 844, touch: true, keyboard: 336, results_above_keyboard: 5}
+  - {name: phone-360, width: 360, height: 740, touch: true, keyboard: 300, results_above_keyboard: 4}
+  - {name: phone-320, width: 320, height: 568, touch: true, keyboard: 253, results_above_keyboard: 2}
+
+search:
+  query: maximiliana
+  results:
+    - maximiliana-featherstonehaugh-worthing1
+    - maximiliana-featherstonehaugh-worthing2
+    - maximiliana-f
+    - maximiliana-ops
+    - maximiliana
+  # The last one: the first a cut-off list hides.
+  choose: maximiliana
+
+# Two handles that differ only in their last character.
+members:
+  - {id: user-long-1, handle: maximiliana-featherstonehaugh-worthing1, name: Maximiliana Featherstonehaugh-Worthington, role: member}
+  - {id: user-long-2, handle: maximiliana-featherstonehaugh-worthing2, name: Maximiliana Featherstonehaugh-Worthington, role: contributor}
+  - {id: user-short, handle: kit, name: null, role: member}
+remove: user-long-2
+
+sent:
+  - {id: 2e000000-0000-4000-8000-0000000000e1, handle: maximiliana-featherstonehaugh-worthing1, days: 30}
+  - {id: 2e000000-0000-4000-8000-0000000000e2, handle: kit, days: 1}
+revoke: 2e000000-0000-4000-8000-0000000000e1
+
+received:
+  - id: 1e000000-0000-4000-8000-0000000000e1
+    collective: Distributed Systems Reading Group and Transcript Exchange, Spring Cohort
+    mode: curated
+    by: maximiliana-featherstonehaugh-worthing1
+    days: 6
+  - id: 1e000000-0000-4000-8000-0000000000e2
+    collective: Night Shift
+    mode: open
+    by: kit
+    days: 1
+accept: 1e000000-0000-4000-8000-0000000000e1
+decline: 1e000000-0000-4000-8000-0000000000e2
