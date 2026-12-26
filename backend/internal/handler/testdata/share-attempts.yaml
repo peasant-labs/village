@@ -228,6 +228,21 @@
   approved_attempts: 1
   rejected_attempts: 0
 
+- name: leaving_the_collective_retracts_a_pending_submission
+  why: what a member submitted and nobody decided yet leaves with them too, so an owner is never asked to approve the transcript of somebody who left
+  acceptance: curated
+  steps:
+    - {do: submit, expect: ok}
+    - {do: leave_collective, expect: ok}
+  attempts: [retracted]
+  derived: absent
+  visibility: shared
+  visibility_events: []
+  approved_transcripts: 0
+  pending_transcripts: 0
+  approved_attempts: 0
+  rejected_attempts: 0
+
 - name: terminal_attempt_update_refused
   why: decided history is the record of what was decided, so a changed decision is a new attempt rather than an edited one
   acceptance: open
