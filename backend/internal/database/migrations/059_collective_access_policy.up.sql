@@ -52,20 +52,20 @@
 
 -- 1. Facts.
 
--- subject_owns_collective: the subject is a member with the owner role.
+-- principal_owns_collective: the principal is a member with the owner role.
 -- member_role is the viewer's own group_members.role, NULL when the viewer has
 -- no row or no session.
-CREATE FUNCTION subject_owns_collective(member_role pg_catalog.text)
+CREATE FUNCTION principal_owns_collective(member_role pg_catalog.text)
 RETURNS pg_catalog.bool
 LANGUAGE sql IMMUTABLE PARALLEL SAFE
 AS $$
   SELECT CASE WHEN member_role OPERATOR(pg_catalog.=) 'owner'::pg_catalog.text THEN true ELSE false END
 $$;
 
--- subject_is_member: the subject is an accepted member (member, contributor
+-- principal_is_member: the principal is an accepted member (member, contributor
 -- or owner). A join request ('pending') and a role outside the set are not.
 -- It reads no setting.
-CREATE FUNCTION subject_is_member(member_role pg_catalog.text)
+CREATE FUNCTION principal_is_member(member_role pg_catalog.text)
 RETURNS pg_catalog.bool
 LANGUAGE sql IMMUTABLE PARALLEL SAFE
 AS $$
@@ -132,9 +132,9 @@ RETURNS pg_catalog.bool
 LANGUAGE sql IMMUTABLE PARALLEL SAFE
 AS $$
   SELECT CASE
-    WHEN public.subject_owns_collective(member_role)
+    WHEN public.principal_owns_collective(member_role)
          AND public.transcript_is_shared_or_public(transcript_visibility) THEN true
-    WHEN public.subject_is_member(member_role)
+    WHEN public.principal_is_member(member_role)
          AND public.collective_read_setting_is_known(read_setting)
          AND public.transcript_is_shared_or_public(transcript_visibility) THEN true
     WHEN public.collective_is_public(read_setting)
@@ -153,9 +153,9 @@ RETURNS pg_catalog.bool
 LANGUAGE sql IMMUTABLE PARALLEL SAFE
 AS $$
   SELECT CASE
-    WHEN public.subject_owns_collective(member_role)
+    WHEN public.principal_owns_collective(member_role)
          AND public.transcript_is_shared(transcript_visibility) THEN true
-    WHEN public.subject_is_member(member_role)
+    WHEN public.principal_is_member(member_role)
          AND public.collective_read_setting_is_known(read_setting)
          AND public.transcript_is_shared(transcript_visibility) THEN true
     ELSE false
@@ -163,7 +163,7 @@ AS $$
 $$;
 
 -- The list_transcript_globally row: whether this collective puts a transcript
--- in the subject's global lists. The same alternatives as the pull_transcript
+-- in the principal's global lists. The same alternatives as the pull_transcript
 -- row today.
 CREATE FUNCTION collective_allows_list_transcript_globally(read_setting pg_catalog.text, member_role pg_catalog.text,
                                                            transcript_visibility pg_catalog.text)
@@ -171,9 +171,9 @@ RETURNS pg_catalog.bool
 LANGUAGE sql IMMUTABLE PARALLEL SAFE
 AS $$
   SELECT CASE
-    WHEN public.subject_owns_collective(member_role)
+    WHEN public.principal_owns_collective(member_role)
          AND public.transcript_is_shared(transcript_visibility) THEN true
-    WHEN public.subject_is_member(member_role)
+    WHEN public.principal_is_member(member_role)
          AND public.collective_read_setting_is_known(read_setting)
          AND public.transcript_is_shared(transcript_visibility) THEN true
     ELSE false

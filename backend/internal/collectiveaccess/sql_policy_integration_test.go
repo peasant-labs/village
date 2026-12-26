@@ -103,8 +103,8 @@ const (
 // sqlFacts is each fact that SQL reads, with the value its function takes.
 // The name of the function is the String of the fact.
 var sqlFacts = map[Fact]sqlFactArgument{
-	FactSubjectIsMember:              sqlFactRole,
-	FactSubjectOwnsCollective:        sqlFactRole,
+	FactPrincipalIsMember:            sqlFactRole,
+	FactPrincipalOwnsCollective:      sqlFactRole,
 	FactCollectiveReadSettingIsKnown: sqlFactReadSetting,
 	FactCollectiveIsPublic:           sqlFactReadSetting,
 	FactTranscriptIsShared:           sqlFactVisibility,
@@ -171,7 +171,7 @@ func sqlRow(t *testing.T, pool *pgxpool.Pool, a Action, readSetting string, role
 	return allowed
 }
 
-// sqlRole is the role SQL sees: a signed-out subject has no row.
+// sqlRole is the role SQL sees: a signed-out principal has no row.
 func sqlRole(signedIn bool, role *string) *string {
 	if !signedIn {
 		return nil
@@ -205,7 +205,7 @@ func TestFactsSQLAgreeWithFixture(t *testing.T) {
 
 // TestShareMatrixSQLAgreesWithFixture evaluates the read_transcript row
 // function for every share cell, the null cells included. A signed-out
-// subject and a subject with no row both pass a NULL role.
+// principal and a principal with no row both pass a NULL role.
 func TestShareMatrixSQLAgreesWithFixture(t *testing.T) {
 	pool := newMigratedScratchDatabase(t)
 	for _, c := range loadReadMatrix(t).ShareCells {
@@ -260,12 +260,12 @@ func TestSQLPolicyAgreesWithAllowsOverTheContractSets(t *testing.T) {
 			if role != nil {
 				label = "role " + *role
 			}
-			subject := subjectOf(true, role)
+			principal := principalOf(true, role)
 			collective := collectiveOf(readSetting)
 			for _, visibility := range shareVisibilities() {
 				transcript := transcriptOf(visibility)
 				for _, consent := range []bool{false, true} {
-					req := ReadTranscript(subject, collective, transcript, Share{HasPublicReadingConsent: consent})
+					req := ReadTranscript(principal, collective, transcript, Share{HasPublicReadingConsent: consent})
 					held := heldFacts(req)
 					for f := range sqlFacts {
 						if got := sqlFact(t, pool, f, role, readSetting, visibility); got != held.Has(f) {
@@ -277,8 +277,8 @@ func TestSQLPolicyAgreesWithAllowsOverTheContractSets(t *testing.T) {
 					}
 				}
 				for a, req := range map[Action]Request{
-					ActionPullTranscript:         PullTranscript(subject, collective, transcript),
-					ActionListTranscriptGlobally: ListTranscriptGlobally(subject, collective, transcript),
+					ActionPullTranscript:         PullTranscript(principal, collective, transcript),
+					ActionListTranscriptGlobally: ListTranscriptGlobally(principal, collective, transcript),
 				} {
 					if goAnswer, sqlAnswer := Allows(req).Allowed, sqlRow(t, pool, a, readSetting, role, visibility, nil); goAnswer != sqlAnswer {
 						t.Errorf("%s, read setting %q, visibility %q: %s differs: Go %v, SQL %v", label, readSetting, visibility, a, goAnswer, sqlAnswer)

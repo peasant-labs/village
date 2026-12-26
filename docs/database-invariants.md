@@ -450,7 +450,7 @@ boundary are documented in
   again.
 - **059 states the collective policy once in SQL, as facts and row functions.**
   It adds no table, column, index or row. Seven fact functions, each named as
-  its Go fact: `subject_owns_collective(role)`, `subject_is_member(role)`,
+  its Go fact: `principal_owns_collective(role)`, `principal_is_member(role)`,
   `collective_read_setting_is_known(read_setting)`,
   `collective_is_public(read_setting)`, `transcript_is_shared(visibility)`,
   `transcript_is_public(visibility)` and
@@ -1801,14 +1801,14 @@ authenticating. Both are custom Postgres parameters read via
   `pull_transcript` has no alternative with `collective_is_public`.
 - **What one collective allows: actions, facts and one policy table.** Package
   `collectiveaccess`, the collective access policy, says which actions a
-  subject may do through one collective. An
+  principal may do through one collective. An
   ACTION names an operation (`view_collective_page`, `read_transcript`,
   `pull_transcript`, `list_transcript_globally`, `read_repositories`,
   `see_retracted_notice`); a FACT is a named predicate over one attribute,
-  prefixed by the attribute's owner (`subject_`, `collective_`, `transcript_`,
+  prefixed by the attribute's owner (`principal_`, `collective_`, `transcript_`,
   `share_`); one table gives, for each action, its alternatives (each a
   conjunction of facts, joined with `+`) and its refusal entries in order.
-  `subject_agreed_to_collective_terms` is a stub fact: it is never held and no
+  `principal_agreed_to_collective_terms` is a stub fact: it is never held and no
   row names it; it is for the gated pull, which is not designed. Only members
   pull today, and that is the `pull_transcript` row, not a property of the
   operation. `share_has_public_reading_consent` is the answer of 058's
@@ -1819,12 +1819,12 @@ authenticating. Both are custom Postgres parameters read via
 
   ```text
   BEGIN POLICY TABLE
-  view_collective_page allows: subject_owns_collective | subject_is_member + collective_read_setting_is_known | collective_is_public; refuses: lacks collective_read_setting_is_known: unknown_setting; lacks subject_is_signed_in: not_signed_in; holds subject_has_join_request: join_request; else not_a_member
-  read_transcript allows: subject_owns_collective + transcript_is_shared_or_public | subject_is_member + collective_read_setting_is_known + transcript_is_shared_or_public | collective_is_public + transcript_is_public | collective_is_public + transcript_is_shared + share_has_public_reading_consent; refuses: lacks transcript_is_shared_or_public: not_shared; holds subject_is_member, lacks collective_read_setting_is_known: unknown_setting; lacks subject_is_signed_in: not_signed_in; holds subject_has_join_request: join_request; else not_a_member
-  pull_transcript allows: subject_owns_collective + transcript_is_shared | subject_is_member + collective_read_setting_is_known + transcript_is_shared; refuses: lacks transcript_is_shared: not_shared; holds subject_is_member, lacks collective_read_setting_is_known: unknown_setting; lacks subject_is_signed_in: not_signed_in; holds subject_has_join_request: join_request; else not_a_member
-  list_transcript_globally allows: subject_owns_collective + transcript_is_shared | subject_is_member + collective_read_setting_is_known + transcript_is_shared; refuses: lacks transcript_is_shared: not_shared; holds subject_is_member, lacks collective_read_setting_is_known: unknown_setting; lacks subject_is_signed_in: not_signed_in; holds subject_has_join_request: join_request; else not_a_member
-  read_repositories allows: subject_owns_collective | subject_is_member + collective_read_setting_is_known; refuses: holds subject_is_member, lacks collective_read_setting_is_known: unknown_setting; lacks subject_is_signed_in: not_signed_in; holds subject_has_join_request: join_request; else not_a_member
-  see_retracted_notice allows: subject_owns_collective | subject_is_member + collective_read_setting_is_known; refuses: holds subject_is_member, lacks collective_read_setting_is_known: unknown_setting; lacks subject_is_signed_in: not_signed_in; holds subject_has_join_request: join_request; else not_a_member
+  view_collective_page allows: principal_owns_collective | principal_is_member + collective_read_setting_is_known | collective_is_public; refuses: lacks collective_read_setting_is_known: unknown_setting; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
+  read_transcript allows: principal_owns_collective + transcript_is_shared_or_public | principal_is_member + collective_read_setting_is_known + transcript_is_shared_or_public | collective_is_public + transcript_is_public | collective_is_public + transcript_is_shared + share_has_public_reading_consent; refuses: lacks transcript_is_shared_or_public: not_shared; holds principal_is_member, lacks collective_read_setting_is_known: unknown_setting; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
+  pull_transcript allows: principal_owns_collective + transcript_is_shared | principal_is_member + collective_read_setting_is_known + transcript_is_shared; refuses: lacks transcript_is_shared: not_shared; holds principal_is_member, lacks collective_read_setting_is_known: unknown_setting; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
+  list_transcript_globally allows: principal_owns_collective + transcript_is_shared | principal_is_member + collective_read_setting_is_known + transcript_is_shared; refuses: lacks transcript_is_shared: not_shared; holds principal_is_member, lacks collective_read_setting_is_known: unknown_setting; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
+  read_repositories allows: principal_owns_collective | principal_is_member + collective_read_setting_is_known; refuses: holds principal_is_member, lacks collective_read_setting_is_known: unknown_setting; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
+  see_retracted_notice allows: principal_owns_collective | principal_is_member + collective_read_setting_is_known; refuses: holds principal_is_member, lacks collective_read_setting_is_known: unknown_setting; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
   END POLICY TABLE
   ```
 

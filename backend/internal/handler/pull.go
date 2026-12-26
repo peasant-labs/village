@@ -61,7 +61,7 @@ func (h *Handler) canPullTranscript(ctx context.Context, user *AuthUser, t sqlc.
 	// (TestPullAskedWithTheTranscriptAloneRefusesNotShared holds it). PUBLIC
 	// and collective-owner preview are DELIBERATELY excluded.
 	transcript := transcriptOf(t.Visibility)
-	alone := collectiveaccess.PullTranscript(collectiveaccess.Subject{}, collectiveaccess.Collective{}, transcript)
+	alone := collectiveaccess.PullTranscript(collectiveaccess.Principal{}, collectiveaccess.Collective{}, transcript)
 	if collectiveaccess.Allows(alone).Refusal == collectiveaccess.RefusalNotShared {
 		return false
 	}
@@ -83,7 +83,7 @@ func (h *Handler) canPullTranscript(ctx context.Context, user *AuthUser, t sqlc.
 		return false
 	}
 	for _, fact := range facts {
-		req := collectiveaccess.PullTranscript(collectiveSubject(true, fact.Role), collectiveOf(fact.DataAccess), transcript)
+		req := collectiveaccess.PullTranscript(collectivePrincipal(true, fact.Role), collectiveOf(fact.DataAccess), transcript)
 		if collectiveaccess.Allows(req).Allowed {
 			return true
 		}

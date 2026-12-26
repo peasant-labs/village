@@ -261,7 +261,7 @@ func (h *Handler) admitRepositoryReader(w http.ResponseWriter, r *http.Request, 
 		writeError(w, http.StatusInternalServerError, "Failed to read the collective's read setting; nothing was listed. Retry the request.")
 		return false
 	}
-	decision := collectiveaccess.Allows(collectiveaccess.ReadRepositories(collectiveSubjectOf(user, &member), collectiveOf(group.DataAccess)))
+	decision := collectiveaccess.Allows(collectiveaccess.ReadRepositories(collectivePrincipalOf(user, &member), collectiveOf(group.DataAccess)))
 	if decision.Allowed {
 		return true
 	}

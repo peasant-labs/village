@@ -78,7 +78,7 @@ func (h *Handler) memberOfRetractionAudience(ctx context.Context, user *AuthUser
 		if !ok {
 			continue // deleted between the two reads: allows nothing
 		}
-		if collectiveaccess.Allows(collectiveaccess.SeeRetractedNotice(collectiveSubject(true, role), collectiveOf(read))).Allowed {
+		if collectiveaccess.Allows(collectiveaccess.SeeRetractedNotice(collectivePrincipal(true, role), collectiveOf(read))).Allowed {
 			return true, nil
 		}
 	}

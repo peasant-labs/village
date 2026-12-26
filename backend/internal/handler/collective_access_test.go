@@ -118,7 +118,7 @@ func TestCollectiveReadRequestBuildsThePolicyQuestion(t *testing.T) {
 			if c.Role != nil {
 				member = &sqlc.GroupMember{Role: *c.Role}
 			}
-			wantSubject := collectiveaccess.Subject{SignedIn: c.Want.SignedIn, Standing: standing, Authority: authority}
+			wantPrincipal := collectiveaccess.Principal{SignedIn: c.Want.SignedIn, Standing: standing, Authority: authority}
 			wantCollective := collectiveaccess.Collective{Read: schema.VillageCollectiveDataAccess(c.Want.Read)}
 			var got, want collectiveaccess.Request
 			switch action {
@@ -127,15 +127,15 @@ func TestCollectiveReadRequestBuildsThePolicyQuestion(t *testing.T) {
 				if c.Role != nil {
 					role = *c.Role
 				}
-				got = collectiveaccess.ReadTranscript(collectiveSubject(c.SignedIn, role), collectiveOf(c.ReadSetting), transcriptOf(c.Visibility), shareOf(c.Consent))
-				want = collectiveaccess.ReadTranscript(wantSubject, wantCollective,
+				got = collectiveaccess.ReadTranscript(collectivePrincipal(c.SignedIn, role), collectiveOf(c.ReadSetting), transcriptOf(c.Visibility), shareOf(c.Consent))
+				want = collectiveaccess.ReadTranscript(wantPrincipal, wantCollective,
 					collectiveaccess.Transcript{Visibility: visibility}, collectiveaccess.Share{HasPublicReadingConsent: c.Want.Consent})
 			case collectiveaccess.ActionReadRepositories:
-				got = collectiveaccess.ReadRepositories(collectiveSubjectOf(user, member), collectiveOf(c.ReadSetting))
-				want = collectiveaccess.ReadRepositories(wantSubject, wantCollective)
+				got = collectiveaccess.ReadRepositories(collectivePrincipalOf(user, member), collectiveOf(c.ReadSetting))
+				want = collectiveaccess.ReadRepositories(wantPrincipal, wantCollective)
 			default:
-				got = collectiveaccess.ViewCollectivePage(collectiveSubjectOf(user, member), collectiveOf(c.ReadSetting))
-				want = collectiveaccess.ViewCollectivePage(wantSubject, wantCollective)
+				got = collectiveaccess.ViewCollectivePage(collectivePrincipalOf(user, member), collectiveOf(c.ReadSetting))
+				want = collectiveaccess.ViewCollectivePage(wantPrincipal, wantCollective)
 			}
 			if got != want {
 				t.Fatalf("the builders built %+v, want %+v", got, want)

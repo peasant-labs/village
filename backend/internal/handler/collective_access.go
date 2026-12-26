@@ -12,27 +12,27 @@ import (
 // and read no database; the policy says what a value outside its set means.
 // Each caller passes them to the constructor of its one action.
 
-// collectiveSubject builds the subject from whether the viewer is signed in
+// collectivePrincipal builds the principal from whether the viewer is signed in
 // and the viewer's stored role in the collective ("" when the viewer has no
 // row; FromRole maps it to no standing). A role given for a signed-out viewer
 // is ignored: without a session there is no member.
-func collectiveSubject(signedIn bool, role string) collectiveaccess.Subject {
-	subject := collectiveaccess.Subject{SignedIn: signedIn}
+func collectivePrincipal(signedIn bool, role string) collectiveaccess.Principal {
+	principal := collectiveaccess.Principal{SignedIn: signedIn}
 	if signedIn {
-		subject.Standing, subject.Authority = collectiveaccess.FromRole(schema.VillageCollectiveRole(role))
+		principal.Standing, principal.Authority = collectiveaccess.FromRole(schema.VillageCollectiveRole(role))
 	}
-	return subject
+	return principal
 }
 
-// collectiveSubjectOf builds the subject from the rows a handler already read.
+// collectivePrincipalOf builds the principal from the rows a handler already read.
 // user is nil when the viewer is signed out; member is nil when the viewer has
 // no membership row.
-func collectiveSubjectOf(user *AuthUser, member *sqlc.GroupMember) collectiveaccess.Subject {
+func collectivePrincipalOf(user *AuthUser, member *sqlc.GroupMember) collectiveaccess.Principal {
 	role := ""
 	if member != nil {
 		role = member.Role
 	}
-	return collectiveSubject(user != nil, role)
+	return collectivePrincipal(user != nil, role)
 }
 
 // collectiveOf builds the collective from its stored read setting
@@ -54,8 +54,8 @@ func shareOf(hasPublicReadingConsent bool) collectiveaccess.Share {
 
 // collectivePageDecision is the view_collective_page decision for one viewer:
 // can_read is its answer, and OnlyThroughCollectiveIsPublic says that the page
-// lists and counts only the transcripts that read_transcript allows a subject
+// lists and counts only the transcripts that read_transcript allows a principal
 // with no role to read. It reads no database.
 func collectivePageDecision(signedIn bool, group sqlc.Group, role string) collectiveaccess.Decision {
-	return collectiveaccess.Allows(collectiveaccess.ViewCollectivePage(collectiveSubject(signedIn, role), collectiveOf(group.DataAccess)))
+	return collectiveaccess.Allows(collectiveaccess.ViewCollectivePage(collectivePrincipal(signedIn, role), collectiveOf(group.DataAccess)))
 }

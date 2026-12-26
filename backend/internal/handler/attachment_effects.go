@@ -237,7 +237,7 @@ func (h *Handler) readableBeyondItsAuthor(ctx context.Context, transcript sqlc.T
 			if member.ID == transcript.OwnerID {
 				continue
 			}
-			req := collectiveaccess.ReadTranscript(collectiveSubject(true, member.Role), collectiveOf(fact.DataAccess), transcriptOf(transcript.Visibility), shareOf(fact.ShareHasPublicReadingConsent))
+			req := collectiveaccess.ReadTranscript(collectivePrincipal(true, member.Role), collectiveOf(fact.DataAccess), transcriptOf(transcript.Visibility), shareOf(fact.ShareHasPublicReadingConsent))
 			if collectiveaccess.Allows(req).Allowed {
 				return true, nil
 			}

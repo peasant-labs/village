@@ -10,5 +10,5 @@ DROP FUNCTION IF EXISTS transcript_is_public(pg_catalog.text);
 DROP FUNCTION IF EXISTS transcript_is_shared(pg_catalog.text);
 DROP FUNCTION IF EXISTS collective_is_public(pg_catalog.text);
 DROP FUNCTION IF EXISTS collective_read_setting_is_known(pg_catalog.text);
-DROP FUNCTION IF EXISTS subject_is_member(pg_catalog.text);
-DROP FUNCTION IF EXISTS subject_owns_collective(pg_catalog.text);
+DROP FUNCTION IF EXISTS principal_is_member(pg_catalog.text);
+DROP FUNCTION IF EXISTS principal_owns_collective(pg_catalog.text);

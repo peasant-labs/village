@@ -12,8 +12,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func subjectOf(signedIn bool, role *string) Subject {
-	s := Subject{SignedIn: signedIn}
+func principalOf(signedIn bool, role *string) Principal {
+	s := Principal{SignedIn: signedIn}
 	if signedIn && role != nil {
 		s.Standing, s.Authority = FromRole(schema.VillageCollectiveRole(*role))
 	}
@@ -41,7 +41,7 @@ func checkAnswer(t *testing.T, cell string, action Action, got Decision, want ma
 func TestReadMatrixGoAgreesWithFixture(t *testing.T) {
 	for _, c := range loadReadMatrix(t).Cells {
 		t.Run(c.Name, func(t *testing.T) {
-			s, col := subjectOf(c.SignedIn, c.Role), collectiveOf(c.ReadSetting)
+			s, col := principalOf(c.SignedIn, c.Role), collectiveOf(c.ReadSetting)
 			checkAnswer(t, c.Name, ActionViewCollectivePage, Allows(ViewCollectivePage(s, col)), c.ViewCollectivePage)
 			checkAnswer(t, c.Name, ActionReadRepositories, Allows(ReadRepositories(s, col)), c.ReadRepositories)
 			checkAnswer(t, c.Name, ActionSeeRetractedNotice, Allows(SeeRetractedNotice(s, col)), c.SeeRetractedNotice)
@@ -63,7 +63,7 @@ func goShareCells(m readMatrix) []shareCell {
 
 // shareRequestOf builds the read_transcript question of one share cell.
 func shareRequestOf(c shareCell) Request {
-	return ReadTranscript(subjectOf(c.SignedIn, c.Role), collectiveOf(c.ReadSetting), transcriptOf(c.Visibility),
+	return ReadTranscript(principalOf(c.SignedIn, c.Role), collectiveOf(c.ReadSetting), transcriptOf(c.Visibility),
 		Share{HasPublicReadingConsent: c.Fact == shareFactOpens})
 }
 
@@ -82,7 +82,7 @@ func TestShareMatrixGoAgreesWithFixture(t *testing.T) {
 func TestTranscriptMatrixGoAgreesWithFixture(t *testing.T) {
 	for _, c := range loadReadMatrix(t).TranscriptCells {
 		t.Run(c.Name, func(t *testing.T) {
-			s, col, tr := subjectOf(c.SignedIn, c.Role), collectiveOf(c.ReadSetting), transcriptOf(c.Visibility)
+			s, col, tr := principalOf(c.SignedIn, c.Role), collectiveOf(c.ReadSetting), transcriptOf(c.Visibility)
 			checkAnswer(t, c.Name, ActionPullTranscript, Allows(PullTranscript(s, col, tr)), c.PullTranscript)
 			checkAnswer(t, c.Name, ActionListTranscriptGlobally, Allows(ListTranscriptGlobally(s, col, tr)), c.ListTranscriptGlobally)
 		})
@@ -93,14 +93,14 @@ func TestTranscriptMatrixGoAgreesWithFixture(t *testing.T) {
 func allMatrixRequests(m readMatrix) []Request {
 	var out []Request
 	for _, c := range m.Cells {
-		s, col := subjectOf(c.SignedIn, c.Role), collectiveOf(c.ReadSetting)
+		s, col := principalOf(c.SignedIn, c.Role), collectiveOf(c.ReadSetting)
 		out = append(out, ViewCollectivePage(s, col), ReadRepositories(s, col), SeeRetractedNotice(s, col))
 	}
 	for _, c := range goShareCells(m) {
 		out = append(out, shareRequestOf(c))
 	}
 	for _, c := range m.TranscriptCells {
-		s, col, tr := subjectOf(c.SignedIn, c.Role), collectiveOf(c.ReadSetting), transcriptOf(c.Visibility)
+		s, col, tr := principalOf(c.SignedIn, c.Role), collectiveOf(c.ReadSetting), transcriptOf(c.Visibility)
 		out = append(out, PullTranscript(s, col, tr), ListTranscriptGlobally(s, col, tr))
 	}
 	return out
@@ -128,7 +128,7 @@ func TestEveryDecisionHasAnAnswer(t *testing.T) {
 // collective_is_public included).
 func TestOnlyThroughCollectiveIsPublicIsExact(t *testing.T) {
 	for _, c := range loadReadMatrix(t).Cells {
-		d := Allows(ViewCollectivePage(subjectOf(c.SignedIn, c.Role), collectiveOf(c.ReadSetting)))
+		d := Allows(ViewCollectivePage(principalOf(c.SignedIn, c.Role), collectiveOf(c.ReadSetting)))
 		want := c.ViewCollectivePage.Allowed && slices.Equal([]Fact(c.ViewCollectivePage.Through), []Fact{FactCollectiveIsPublic})
 		if got := d.OnlyThroughCollectiveIsPublic(); got != want {
 			t.Errorf("cell %q: OnlyThroughCollectiveIsPublic = %v for decision %+v, want %v", c.Name, got, d, want)
@@ -158,7 +158,7 @@ func TestZeroRequestIsNotModelled(t *testing.T) {
 	if d := Allows(Request{}); d != (Decision{Refusal: RefusalNotModelled}) {
 		t.Errorf("Allows(Request{}) = %+v, want a refusal with not_modelled", d)
 	}
-	owner := Subject{SignedIn: true, Standing: StandingMember, Authority: AuthorityOwner}
+	owner := Principal{SignedIn: true, Standing: StandingMember, Authority: AuthorityOwner}
 	req := ViewCollectivePage(owner, Collective{Read: schema.VillageCollectiveDataAccessPublic})
 	req.action = AllActions[len(AllActions)-1] + 1
 	if d := Allows(req); d != (Decision{Refusal: RefusalNotModelled}) {
@@ -174,7 +174,7 @@ func TestZeroRequestIsNotModelled(t *testing.T) {
 // alone holds no fact; only collective_is_public can admit it.
 func TestOwnerAuthorityWithoutMemberStandingIsNotAnOwner(t *testing.T) {
 	for _, standing := range []Standing{StandingNone, StandingJoinRequest} {
-		s := Subject{SignedIn: true, Standing: standing, Authority: AuthorityOwner}
+		s := Principal{SignedIn: true, Standing: standing, Authority: AuthorityOwner}
 		shared := Transcript{Visibility: VisibilityShared}
 		for _, read := range []schema.VillageCollectiveDataAccess{schema.VillageCollectiveDataAccessMembersOnly, "owners_only"} {
 			c := Collective{Read: read}
@@ -182,7 +182,7 @@ func TestOwnerAuthorityWithoutMemberStandingIsNotAnOwner(t *testing.T) {
 				ViewCollectivePage(s, c), ReadTranscript(s, c, shared, Share{}), PullTranscript(s, c, shared),
 				ListTranscriptGlobally(s, c, shared), ReadRepositories(s, c), SeeRetractedNotice(s, c),
 			} {
-				if d := Allows(req); d.Allowed || d.Through.Has(FactSubjectOwnsCollective) {
+				if d := Allows(req); d.Allowed || d.Through.Has(FactPrincipalOwnsCollective) {
 					t.Errorf("standing %d with owner authority, %s on %q: Allows = %+v, want a refusal", standing, req.action, read, d)
 				}
 			}
@@ -278,19 +278,19 @@ func TestRowOfReturnsACopy(t *testing.T) {
 	if !ok {
 		t.Fatal("rowOf has no row for pull_transcript")
 	}
-	r.Alternatives[0] = Facts(FactSubjectIsSignedIn)
+	r.Alternatives[0] = Facts(FactPrincipalIsSignedIn)
 	r.Refusals[0].Refusal = RefusalNotModelled
 	again, _ := rowOf(ActionPullTranscript)
-	if again.Alternatives[0] == Facts(FactSubjectIsSignedIn) || again.Refusals[0].Refusal == RefusalNotModelled {
+	if again.Alternatives[0] == Facts(FactPrincipalIsSignedIn) || again.Refusals[0].Refusal == RefusalNotModelled {
 		t.Fatal("a change to the row that rowOf returned changed the policy table")
 	}
 }
 
-// TestStubFactIsNeverHeldOrNamed holds the stub subject_agreed_to_collective_terms:
+// TestStubFactIsNeverHeldOrNamed holds the stub principal_agreed_to_collective_terms:
 // no alternative and no refusal entry names it, and no request of the matrix
 // holds it.
 func TestStubFactIsNeverHeldOrNamed(t *testing.T) {
-	stub := FactSubjectAgreedToCollectiveTerms
+	stub := FactPrincipalAgreedToCollectiveTerms
 	for _, r := range policy {
 		for _, alt := range r.Alternatives {
 			if alt.Has(stub) {
@@ -336,13 +336,13 @@ func TestNotSharedIfAndOnlyIfNoAlternativeHasTheTranscriptFacts(t *testing.T) {
 
 // TestPullAskedWithTheTranscriptAloneRefusesNotShared holds the question that
 // pull.go asks before it reads any share: pull_transcript with the transcript
-// alone (an empty subject and collective). The answer is not_shared exactly
+// alone (an empty principal and collective). The answer is not_shared exactly
 // when the transcript is not shared. It depends on the order of the refusal
 // entries of the pull_transcript row (not_shared before the entries of the
-// subject), so a change of that order fails here.
+// principal), so a change of that order fails here.
 func TestPullAskedWithTheTranscriptAloneRefusesNotShared(t *testing.T) {
 	for _, v := range []Visibility{visibilityUnset, VisibilityPrivate, VisibilityShared, VisibilityPublic} {
-		d := Allows(PullTranscript(Subject{}, Collective{}, Transcript{Visibility: v}))
+		d := Allows(PullTranscript(Principal{}, Collective{}, Transcript{Visibility: v}))
 		if got := d.Refusal == RefusalNotShared; got != (v != VisibilityShared) {
 			t.Errorf("pull_transcript asked with the visibility %d alone: %+v; want not_shared exactly when the transcript is not shared", v, d)
 		}
@@ -482,7 +482,7 @@ type factCase struct {
 // request is the read_transcript request of the case: it carries every
 // attribute that a fact reads.
 func (c factCase) request() Request {
-	return ReadTranscript(subjectOf(c.SignedIn, c.Role), collectiveOf(c.ReadSetting), transcriptOf(c.Visibility),
+	return ReadTranscript(principalOf(c.SignedIn, c.Role), collectiveOf(c.ReadSetting), transcriptOf(c.Visibility),
 		Share{HasPublicReadingConsent: c.Consent})
 }
 
@@ -515,7 +515,7 @@ func loadFactCases(t *testing.T) []factCase {
 		t.Fatalf("%s has cases %v, its required list names exactly %v; add, restore or remove a case in both places on purpose", factsFile, names, want)
 	}
 	for _, f := range AllFacts {
-		if f == FactSubjectAgreedToCollectiveTerms {
+		if f == FactPrincipalAgreedToCollectiveTerms {
 			continue
 		}
 		if !lacks.Has(f) {

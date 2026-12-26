@@ -256,7 +256,7 @@ func loadReadMatrix(t *testing.T) readMatrix {
 		}
 		seen[n] = true
 		if !signedIn && role != nil {
-			t.Fatalf("%s cell %q is signed out but has a role; a signed-out subject has no membership row", readMatrixFile, n)
+			t.Fatalf("%s cell %q is signed out but has a role; a signed-out principal has no membership row", readMatrixFile, n)
 		}
 		if n != want {
 			t.Fatalf("%s cell %q has content that names it %q; a cell must not keep its name and change its content, so rename it or restore its content", readMatrixFile, n, want)
@@ -292,7 +292,7 @@ func loadReadMatrix(t *testing.T) readMatrix {
 }
 
 // TestReadMatrixCoversTheContractSets requires, for every read value of the
-// contract and every subject kind (signed out, no row, each role of the
+// contract and every principal kind (signed out, no row, each role of the
 // contract): a cell; a share cell for every visibility of the contract with
 // opens and with closed; and a transcript cell for every visibility of the
 // contract. A value added to the contract fails here until the fixture has
@@ -313,15 +313,15 @@ func TestReadMatrixCoversTheContractSets(t *testing.T) {
 		signedIn bool
 		role     *string
 	}
-	subjects := []who{{false, nil}, {true, nil}}
+	principals := []who{{false, nil}, {true, nil}}
 	for _, role := range schema.AllVillageCollectiveRoles {
 		value := string(role)
-		subjects = append(subjects, who{true, &value})
+		principals = append(principals, who{true, &value})
 	}
 	for _, read := range schema.AllVillageCollectiveDataAccessPolicies {
 		r := string(read)
 		var want []string
-		for _, s := range subjects {
+		for _, s := range principals {
 			want = append(want, matrixCellName(s.signedIn, s.role, r))
 			for _, v := range schema.AllVillageTranscriptVisibilities {
 				want = append(want, transcriptCellName(s.signedIn, s.role, r, string(v)))

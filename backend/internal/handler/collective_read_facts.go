@@ -33,7 +33,7 @@ func (h *Handler) transcriptShareReadFacts(ctx context.Context, transcriptID pgt
 // refusal.
 func shareFactsOpenWithoutMembership(signedIn bool, visibility string, facts []sqlc.ListTranscriptShareReadFactsRow) bool {
 	for _, fact := range facts {
-		req := collectiveaccess.ReadTranscript(collectiveSubject(signedIn, ""), collectiveOf(fact.DataAccess), transcriptOf(visibility), shareOf(fact.ShareHasPublicReadingConsent))
+		req := collectiveaccess.ReadTranscript(collectivePrincipal(signedIn, ""), collectiveOf(fact.DataAccess), transcriptOf(visibility), shareOf(fact.ShareHasPublicReadingConsent))
 		if collectiveaccess.Allows(req).Allowed {
 			return true
 		}
@@ -52,7 +52,7 @@ func shareFactsOpenForRoles(visibility string, facts []sqlc.ListTranscriptShareR
 		if !ok {
 			continue
 		}
-		req := collectiveaccess.ReadTranscript(collectiveSubject(true, role), collectiveOf(fact.DataAccess), transcriptOf(visibility), shareOf(fact.ShareHasPublicReadingConsent))
+		req := collectiveaccess.ReadTranscript(collectivePrincipal(true, role), collectiveOf(fact.DataAccess), transcriptOf(visibility), shareOf(fact.ShareHasPublicReadingConsent))
 		if collectiveaccess.Allows(req).Allowed {
 			return true
 		}

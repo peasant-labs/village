@@ -7,9 +7,9 @@
 #   - SQL: the fact function of the same name in migration 059, with the one
 #     stored value it reads (TestFactsSQLAgreeWithFixture, integration build
 #     tag). SQL has a function for the seven facts that a row function reads:
-#     a subject fact takes the role (NULL when role is absent or the subject is
+#     a principal fact takes the role (NULL when role is absent or the principal is
 #     signed out), a collective fact the read setting, a transcript fact the
-#     visibility. subject_is_signed_in, subject_has_join_request and
+#     visibility. principal_is_signed_in, principal_has_join_request and
 #     share_has_public_reading_consent are Go only.
 #
 # For each fact a case that holds and cases that do not, on both sides of its
@@ -59,24 +59,24 @@ required:
   - consent-is-consent
   - no-consent-is-not-consent
 cases:
-  - {name: signed-in-is-signed-in, fact: subject_is_signed_in, signed_in: true, holds: true}
-  - {name: signed-out-is-not-signed-in, fact: subject_is_signed_in, signed_in: false, holds: false}
-  - {name: join-request-has-join-request, fact: subject_has_join_request, signed_in: true, role: pending, holds: true}
-  - {name: member-has-no-join-request, fact: subject_has_join_request, signed_in: true, role: member, holds: false}
-  - {name: no-row-has-no-join-request, fact: subject_has_join_request, signed_in: true, holds: false}
-  - {name: signed-out-join-request-is-not-held, fact: subject_has_join_request, signed_in: false, role: pending, holds: false}
-  - {name: member-is-member, fact: subject_is_member, signed_in: true, role: member, read_setting: members_only, holds: true}
-  - {name: contributor-is-member, fact: subject_is_member, signed_in: true, role: contributor, read_setting: members_only, holds: true}
-  - {name: owner-is-member, fact: subject_is_member, signed_in: true, role: owner, read_setting: members_only, holds: true}
-  - {name: member-under-unknown-setting-is-member, fact: subject_is_member, signed_in: true, role: member, read_setting: owners_only, holds: true}
-  - {name: join-request-is-not-member, fact: subject_is_member, signed_in: true, role: pending, read_setting: members_only, holds: false}
-  - {name: stray-role-is-not-member, fact: subject_is_member, signed_in: true, role: steward, read_setting: members_only, holds: false}
-  - {name: no-row-is-not-member, fact: subject_is_member, signed_in: true, read_setting: public, holds: false}
-  - {name: signed-out-member-is-not-member, fact: subject_is_member, signed_in: false, role: member, read_setting: members_only, holds: false}
-  - {name: owner-owns, fact: subject_owns_collective, signed_in: true, role: owner, read_setting: owners_only, holds: true}
-  - {name: member-does-not-own, fact: subject_owns_collective, signed_in: true, role: member, read_setting: members_only, holds: false}
-  - {name: wrong-case-owner-does-not-own, fact: subject_owns_collective, signed_in: true, role: Owner, read_setting: members_only, holds: false}
-  - {name: signed-out-owner-does-not-own, fact: subject_owns_collective, signed_in: false, role: owner, read_setting: members_only, holds: false}
+  - {name: signed-in-is-signed-in, fact: principal_is_signed_in, signed_in: true, holds: true}
+  - {name: signed-out-is-not-signed-in, fact: principal_is_signed_in, signed_in: false, holds: false}
+  - {name: join-request-has-join-request, fact: principal_has_join_request, signed_in: true, role: pending, holds: true}
+  - {name: member-has-no-join-request, fact: principal_has_join_request, signed_in: true, role: member, holds: false}
+  - {name: no-row-has-no-join-request, fact: principal_has_join_request, signed_in: true, holds: false}
+  - {name: signed-out-join-request-is-not-held, fact: principal_has_join_request, signed_in: false, role: pending, holds: false}
+  - {name: member-is-member, fact: principal_is_member, signed_in: true, role: member, read_setting: members_only, holds: true}
+  - {name: contributor-is-member, fact: principal_is_member, signed_in: true, role: contributor, read_setting: members_only, holds: true}
+  - {name: owner-is-member, fact: principal_is_member, signed_in: true, role: owner, read_setting: members_only, holds: true}
+  - {name: member-under-unknown-setting-is-member, fact: principal_is_member, signed_in: true, role: member, read_setting: owners_only, holds: true}
+  - {name: join-request-is-not-member, fact: principal_is_member, signed_in: true, role: pending, read_setting: members_only, holds: false}
+  - {name: stray-role-is-not-member, fact: principal_is_member, signed_in: true, role: steward, read_setting: members_only, holds: false}
+  - {name: no-row-is-not-member, fact: principal_is_member, signed_in: true, read_setting: public, holds: false}
+  - {name: signed-out-member-is-not-member, fact: principal_is_member, signed_in: false, role: member, read_setting: members_only, holds: false}
+  - {name: owner-owns, fact: principal_owns_collective, signed_in: true, role: owner, read_setting: owners_only, holds: true}
+  - {name: member-does-not-own, fact: principal_owns_collective, signed_in: true, role: member, read_setting: members_only, holds: false}
+  - {name: wrong-case-owner-does-not-own, fact: principal_owns_collective, signed_in: true, role: Owner, read_setting: members_only, holds: false}
+  - {name: signed-out-owner-does-not-own, fact: principal_owns_collective, signed_in: false, role: owner, read_setting: members_only, holds: false}
   - {name: members-only-is-known, fact: collective_read_setting_is_known, read_setting: members_only, holds: true}
   - {name: contributors-is-known, fact: collective_read_setting_is_known, read_setting: contributors, holds: true}
   - {name: public-is-known, fact: collective_read_setting_is_known, read_setting: public, holds: true}

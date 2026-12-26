@@ -39,8 +39,8 @@ const (
 // collectiveAccessPolicyFunctions is each function of migration 059, by its
 // catalog signature.
 var collectiveAccessPolicyFunctions = []string{
-	"public.subject_owns_collective(text)",
-	"public.subject_is_member(text)",
+	"public.principal_owns_collective(text)",
+	"public.principal_is_member(text)",
 	"public.collective_read_setting_is_known(text)",
 	"public.collective_is_public(text)",
 	"public.transcript_is_shared(text)",
