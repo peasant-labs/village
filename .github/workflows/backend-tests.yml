@@ -125,9 +125,13 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      RUSTFS_IMAGE: ghcr.io/rustfs/rustfs@sha256:8cc9801755448b71a786705ce76692c77e14936cccd87cf2fc31842e58f4d1ff
+      # The pull step sets RUSTFS_IMAGE and AWS_CLI_IMAGE: one of these
+      # registries, at this digest.
+      RUSTFS_DIGEST: sha256:8cc9801755448b71a786705ce76692c77e14936cccd87cf2fc31842e58f4d1ff
+      RUSTFS_REPOSITORIES: ghcr.io/rustfs/rustfs docker.io/rustfs/rustfs
       RUSTFS_CONTAINER: rustfs-${{ github.run_id }}-${{ github.run_attempt }}
-      AWS_CLI_IMAGE: public.ecr.aws/aws-cli/aws-cli@sha256:fdd8d1fcbea9c371678dee5a40df8b178c7a781b4586605756ee28114c97ead6
+      AWS_CLI_DIGEST: sha256:fdd8d1fcbea9c371678dee5a40df8b178c7a781b4586605756ee28114c97ead6
+      AWS_CLI_REPOSITORIES: public.ecr.aws/aws-cli/aws-cli docker.io/amazon/aws-cli
       TEST_S3_BUCKET: peasant-transcripts
       TEST_S3_ACCESS_KEY: minioadmin
       TEST_S3_SECRET_KEY: minioadmin
@@ -142,28 +146,38 @@ jobs:
           fetch-depth: 1
 
       # A registry can refuse a pull for a moment (a rate limit, a dropped
-      # connection). Pull what the steps below run before they need it, and wait
-      # longer after each refusal. The runner pulls the PostgreSQL service itself.
+      # connection). Pull what the steps below run before they need it: ask each
+      # registry that publishes the image, then wait longer after each round. The
+      # digest names the exact content, so it is the same image from any of them.
+      # The runner pulls the PostgreSQL service itself.
       - name: Pull the pinned RustFS and AWS CLI images
         shell: bash
         run: |
           set -euo pipefail
           pull() {
-            local image="$1" wait
-            # The digest names the exact image, so a copy already here is the same one.
-            if docker image inspect "$image" >/dev/null 2>&1; then return 0; fi
+            local variable="$1" digest="$2" repository image wait
+            shift 2
             for wait in 10 30 60 last; do
-              if docker pull --quiet "$image"; then return 0; fi
+              for repository in "$@"; do
+                image="${repository}@${digest}"
+                # A copy already here is the same image.
+                if docker image inspect "$image" >/dev/null 2>&1 || docker pull --quiet "$image"; then
+                  echo "${variable}=${image}" >> "$GITHUB_ENV"
+                  return 0
+                fi
+                echo "Could not pull ${image}." >&2
+              done
               if [[ "$wait" != last ]]; then
-                echo "Could not pull ${image}; trying again in ${wait}s." >&2
+                echo "No registry gave ${digest}; trying again in ${wait}s." >&2
                 sleep "$wait"
               fi
             done
-            echo "::error::Could not pull ${image} after 4 tries."
+            echo "::error::Could not pull ${digest} in 4 rounds from any of: $*"
             return 1
           }
-          pull "$RUSTFS_IMAGE"
-          pull "$AWS_CLI_IMAGE"
+          # Unquoted on purpose: each word is one repository.
+          pull RUSTFS_IMAGE "$RUSTFS_DIGEST" $RUSTFS_REPOSITORIES
+          pull AWS_CLI_IMAGE "$AWS_CLI_DIGEST" $AWS_CLI_REPOSITORIES
 
       - name: Start RustFS and create test bucket
         shell: bash
