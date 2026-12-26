@@ -18,6 +18,7 @@ import { expectFairtradeDisabledButton } from './lib/disabled-button.mjs'
 import { HttpMethod } from '../visual/httpMethod.mjs'
 import { CollectivePolicyLabel } from '../../src/lib/collectivePolicyLabel.ts'
 import { CollectivePageTestId } from '../../src/components/collective/page/collectiveHeadLabel.ts'
+import { WithdrawLabel } from '../../src/components/collective/page/withdrawLabel.ts'
 import { CollectiveStatsLabel, collectiveTotalsLabel } from '../../src/components/collective/page/collectiveStatsLabel.ts'
 import { JOURNEY_COLLECTIVES, JOURNEY_PENDING, RETAINED_CONTRIBUTIONS, RETAINED_GROUPED } from './lib/collective-fixtures.mjs'
 
@@ -247,10 +248,16 @@ test.describe('collectives', () => {
       if (route.request().method() !== HttpMethod.Delete) return route.fallback()
       pendingWithdrawal = route
     })
-    const withdraw = contribution.getByTestId('child-session-disclosure-rows').getByRole('button', { name: `withdraw ${RETAINED_CONTRIBUTIONS[1].title}` })
-    await withdraw.click()
+    const started = contribution.getByTestId('child-session-disclosure-rows')
+    await started.getByRole('button', { name: `withdraw ${RETAINED_CONTRIBUTIONS[1].title}` }).click()
+    // The first click only asks.
+    const question = started.getByRole('group', { name: WithdrawLabel.Question.wire })
+    await expect(question).toBeVisible()
+    expect(pendingWithdrawal).toBeUndefined()
+    await still(page, testInfo, 'collective-withdraw-question')
+    await question.getByRole('button', { name: WithdrawLabel.Yes.wire }).click()
     await expect.poll(() => pendingWithdrawal !== undefined).toBe(true)
-    await expectFairtradeDisabledButton(withdraw)
+    await expect(question.getByRole('button', { name: WithdrawLabel.Pending.wire })).toBeDisabled()
     const request = page.waitForResponse((response) => response.request().method() === HttpMethod.Delete && response.url().endsWith(`/transcripts/${RETAINED_CONTRIBUTIONS[1].id}/share/${OWNER.id}`))
     await pendingWithdrawal.fallback()
     expect((await request).ok()).toBe(true)

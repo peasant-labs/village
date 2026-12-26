@@ -3,7 +3,8 @@
 import { VillageShareStatus, type HelperGroupSummary } from "@peasant-labs/schema";
 import { useState } from "react";
 import Link from "next/link";
-import { Button, SessionGroupDisclosure } from "@/lib/ft-ui";
+import { ConfirmInline, SessionGroupDisclosure } from "@/lib/ft-ui";
+import { WithdrawLabel } from "./withdrawLabel";
 import { useUnshareTranscript } from "@/lib/queries/transcripts";
 import { formatRelativeTime } from "@/lib/format";
 import { type SessionIdentity, childSessionGroupLabel, childSessionsByRowID, groupSessionRows } from "@/lib/childSessions";
@@ -20,8 +21,10 @@ import type { CollectiveYoursRead } from "./useCollectiveYours";
 interface YoursList {
   groupID: string;
   now: number;
-  withdrawing: boolean;
-  onWithdraw: (transcriptID: string) => void;
+  /** The transcript being withdrawn; one at a time. */
+  withdrawing: string | undefined;
+  /** Resolves when the server has answered, whatever it answered. */
+  onWithdraw: (transcriptID: string) => Promise<void>;
   helperGroups: ReadonlyMap<string, HelperGroupSummary[]>;
   onRefreshOrigin: () => void;
 }
@@ -39,9 +42,16 @@ function YoursRow({ share, list }: { share: UserGroupShare; list: YoursList }) {
             {share.status === VillageShareStatus.Pending && <span>waits for approval</span>}
           </span>
         </div>
-        <Button type="button" variant="ghost" size="sm" disabled={list.withdrawing} aria-label={`withdraw ${title}`} onClick={() => list.onWithdraw(share.id)}>
-          withdraw
-        </Button>
+        {/* The question reads only "withdraw?", so the group says of which transcript. */}
+        <span role="group" aria-label={title} className="on-yours-act">
+          <ConfirmInline
+            label={WithdrawLabel.Action.wire}
+            aria-label={`${WithdrawLabel.Action.wire} ${title}`}
+            busy={list.withdrawing === share.id}
+            disabled={list.withdrawing !== undefined}
+            onConfirm={() => list.onWithdraw(share.id)}
+          />
+        </span>
       </div>
       <ScopedOwnerHelperGroups groups={list.helperGroups.get(share.id)} onRefreshOrigin={list.onRefreshOrigin} />
     </div>
@@ -95,8 +105,8 @@ export default function CollectiveYours({ groupID, yours }: { groupID: string; y
   const list: YoursList = {
     groupID,
     now,
-    withdrawing: withdraw.isPending,
-    onWithdraw: (transcriptId) => withdraw.mutate({ transcriptId, groupId: groupID }),
+    withdrawing: withdraw.isPending ? withdraw.variables.transcriptId : undefined,
+    onWithdraw: (transcriptId) => new Promise((resolve) => withdraw.mutate({ transcriptId, groupId: groupID }, { onSettled: () => resolve() })),
     helperGroups: helperGroupsByTranscript(grouped.items),
     onRefreshOrigin: grouped.refreshOrigin,
   };

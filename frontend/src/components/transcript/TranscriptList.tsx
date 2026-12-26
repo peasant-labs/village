@@ -241,12 +241,11 @@ function factNode(fact: TranscriptRowFact, t: Transcript): React.ReactNode {
       ) : (
         <Tag>{t.model_provider}</Tag>
       );
-    case "model": {
-      const name = formatModelName(t.model_name, t.model_provider);
-      return name === "" ? null : (
-        <span className="font-mono">{name}</span>
-      );
-    }
+    // A session that names no model is named by its harness, as other lists name it.
+    case "model":
+      return t.model_name ? (
+        <span className="font-mono">{formatModelName(t.model_name, t.model_provider)}</span>
+      ) : t.model_provider ? factNode("provider", t) : null;
     case "date":
       return (
         <span className="font-mono tabular-nums">

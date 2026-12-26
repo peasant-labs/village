@@ -475,12 +475,15 @@ section.on-choices {
   .on-head:has(.is-beside-title) .on-lede { grid-column: 1 / -1; }
 }
 .on-about { display: grid; gap: var(--sp-3); min-width: 0; }
-.on-access { margin: 0; padding: 0; list-style: none; font-size: var(--fs-body); color: var(--ink-3); }
+.on-access { margin: 0; padding: 0; list-style: none; }
+/* how it works, and what waits: two sentences in one size and spacing */
+.on-access, .on-waits { font-family: var(--font-body); font-size: var(--fs-body); line-height: var(--lh-body); letter-spacing: var(--tracking-prose); word-spacing: var(--word-spacing-prose); color: var(--ink-2); }
 .on-access > li { display: inline; }
-.on-waits { margin: 0; max-width: none; font-size: var(--fs-body); color: var(--ink-2); }
+.on-waits { margin: 0; max-width: none; }
 .on-waits-show { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
 @media (pointer: coarse) {
-  .on-waits > :is(a, button) { padding-block: var(--sp-1); }
+  /* a taller target, in a line of the same height */
+  .on-waits > :is(a, button) { padding-block: var(--sp-1); margin-block: calc(-1 * var(--sp-1)); }
 }
 
 /* ---------- the one list ---------- */
@@ -495,7 +498,7 @@ section.on-choices {
   .on-one-list-tools {
     width: fit-content;
     margin-inline-start: auto;
-    margin-block: calc(-1 * (var(--sp-5) + var(--control-h) + var(--sp-3))) var(--sp-4);
+    margin-block: calc(-1 * (var(--sp-5) + var(--control-h) + var(--sp-5))) calc(var(--sp-5) + var(--sp-4) - var(--sp-3));
   }
 }
 .on-ctable-pick { display: inline-flex; align-items: baseline; gap: var(--sp-3); }
@@ -518,7 +521,12 @@ section.on-choices {
 .on-yours { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
 .on-yours-item { border-bottom: var(--bd); padding-block: var(--sp-3); min-width: 0; }
 .on-yours-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); min-width: 0; }
-.on-yours-row > .btn { flex: none; }
+.on-yours-act { flex: none; }
+/* on a phone the question takes its own line, so the title keeps its width */
+@media (max-width: 767px) {
+  .on-yours-row:has(> .on-yours-act .rr-confirm--open) { flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); }
+  .on-yours-row:has(> .on-yours-act .rr-confirm--open) > * { flex-basis: 100%; }
+}
 .on-yours-text > .on-title-link { font-weight: 700; color: var(--ink-strong); text-decoration: none; }
 .on-yours-item > [data-parent-transcript-id] { margin-block-start: var(--sp-2); }
 .on-yours-text { display: grid; gap: var(--sp-1); min-width: 0; }

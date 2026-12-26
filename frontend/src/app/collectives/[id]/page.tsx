@@ -413,6 +413,9 @@ export default function GroupDetailPage({
 
       {github.canManage ? (
         <RepoPicker
+          // The picker takes the linked list when it mounts. A list that changed while it is
+          // open mounts it again, or saving would unlink what somebody else just linked.
+          key={github.linkedIds.join("\n")}
           open={showRepos}
           onClose={closeRepos}
           owners={github.owners}

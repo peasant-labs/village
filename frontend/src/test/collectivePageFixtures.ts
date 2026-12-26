@@ -377,7 +377,9 @@ export type PickerStep =
   | { untick: string }
   | { selectAll: true }
   | { clear: true }
-  | { search: string };
+  | { search: string }
+  /** Somebody else links a repository while the picker is open. */
+  | { linkedMeanwhile: string };
 
 export interface PickerCase {
   name: string;
@@ -407,9 +409,10 @@ const REQUIRED_PICKER_CASES = [
   "clear",
   "search",
   "an-error-on-the-second-call",
+  "linked-while-the-picker-is-open",
 ];
 
-const STEP_KINDS = new Set(["tick", "untick", "selectAll", "clear", "search"]);
+const STEP_KINDS = new Set(["tick", "untick", "selectAll", "clear", "search", "linkedMeanwhile"]);
 
 export function loadRepoPickerFixtures(): RepoPickerFixtures {
   const root = readYAML("repo-picker.yaml") as Record<string, never>;

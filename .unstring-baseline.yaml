@@ -239,7 +239,7 @@ rules:
     frontend/src/lowercaseChrome.test.tsx: 26
     frontend/src/manageAccessAccount.test.tsx: 6
     frontend/src/manageAccessDisclosure.test.tsx: 4
-    frontend/src/mountedChildSessionGroupingCollective.test.tsx: 14
+    frontend/src/mountedChildSessionGroupingCollective.test.tsx: 13
     frontend/src/mountedCollectiveGroupedActions.test.tsx: 3
     frontend/src/mountedCollectiveGroupedFallback.test.tsx: 2
     frontend/src/mountedCollectiveGroupedMyShares.test.tsx: 4
@@ -252,7 +252,7 @@ rules:
     frontend/src/projectPage.test.tsx: 3
     frontend/src/pullRequestPage.test.tsx: 5
     frontend/src/pullsIndex.test.tsx: 1
-    frontend/src/repoPicker.test.tsx: 9
+    frontend/src/repoPicker.test.tsx: 6
     frontend/src/sidebar.test.tsx: 16
     frontend/src/signInPage.test.tsx: 2
     frontend/src/signedOutTranscript.test.tsx: 7

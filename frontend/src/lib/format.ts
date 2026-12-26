@@ -272,6 +272,16 @@ export function transcriptTokens(t: {
   return transcriptTokenTotal(t) ?? 0;
 }
 
+/** What the contract's repository label ("host:owner/repo") starts with for a
+ *  repository on GitHub, the host whose name goes without saying. */
+const GITHUB_LABEL_PREFIX = "github.com:";
+
+/** The contract's repository label as people write it: "acme/ingest-api" on
+ *  GitHub, "gitlab.example.corp/acme/ingest-api" anywhere else. */
+function repositoryName(label: string): string {
+  return label.startsWith(GITHUB_LABEL_PREFIX) ? label.slice(GITHUB_LABEL_PREFIX.length) : label.replace(":", "/");
+}
+
 /**
  * Group a collective's transcripts by repository.
  *
@@ -346,7 +356,7 @@ export function groupByRepo<
       // rare case a legacy/malformed remote parses to no label at all.
       const name = unattributed
         ? "Unattributed"
-        : groupItems[0].project_remote_label || remote || "Unattributed";
+        : repositoryName(groupItems[0].project_remote_label ?? "") || remote || "Unattributed";
 
       return {
         key,

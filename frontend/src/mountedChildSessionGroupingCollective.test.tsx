@@ -26,6 +26,7 @@ import {
 import { profileOwner } from "@/test/publicOwnerFixture";
 import { resolvedParentTranscriptIDs } from "@/test/parentTranscriptFixture";
 import { CollectiveHeadLabel, CollectivePageTestId } from "@/components/collective/page/collectiveHeadLabel";
+import { WithdrawLabel } from "@/components/collective/page/withdrawLabel";
 
 /**
  * Mounted evidence for a session that another session started, on the REAL
@@ -78,6 +79,10 @@ function deletedPaths(requests: RecordedGroupRequest[]): string[] {
 }
 
 /** Where one of the viewer's own transcripts is taken back from the collective. */
+function button(inside: HTMLElement, name: string): HTMLElement {
+  return within(inside).getByRole("button", { name });
+}
+
 function withdrawalPath(transcriptID: string): string {
   return `/api/v1/transcripts/${transcriptID}/share/${GROUP_ID}`;
 }
@@ -516,6 +521,7 @@ describe("your contributions read a started contribution under the one that star
       "a revealed contribution can still be taken back",
     ).toHaveLength(group.children.length);
     await userEvent.click(within(revealed).getAllByRole("button", { name: /^withdraw / })[0]);
+    await userEvent.click(button(revealed, WithdrawLabel.Yes.wire));
     await waitFor(() => expect(deletedPaths(requests)).toEqual([withdrawalPath(group.children[0])]));
     await waitFor(() => expect(linkedIDs(yours())).not.toContain(group.children[0]));
   });
@@ -551,7 +557,17 @@ describe("the collective list's one menu", () => {
     expect(screen.queryByRole("table")).toBeNull();
     expect(linkedIDs(yours())).toEqual(["of-ada", "waits"]);
     expect(within(yours()).getAllByText("waits for approval")).toHaveLength(1);
-    await userEvent.click(within(yours()).getByRole("button", { name: "withdraw Session waits" }));
+    const title = "Session waits";
+    const waits = within(yours()).getByRole("group", { name: title });
+    const withdraw = () => button(waits, `${WithdrawLabel.Action.wire} ${title}`);
+    // One click asks; nothing is sent, and `cancel` leaves everything as it was.
+    await userEvent.click(withdraw());
+    await flush();
+    expect(deletedPaths(requests)).toEqual([]);
+    await userEvent.click(button(waits, WithdrawLabel.Cancel.wire));
+    expect(deletedPaths(requests)).toEqual([]);
+    await userEvent.click(withdraw());
+    await userEvent.click(button(waits, WithdrawLabel.Yes.wire));
     await waitFor(() => expect(deletedPaths(requests)).toEqual([withdrawalPath("waits")]));
   });
 

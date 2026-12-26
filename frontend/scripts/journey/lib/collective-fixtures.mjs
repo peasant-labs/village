@@ -102,6 +102,7 @@ const transcript = (id, title, provider, turns, author, prs, minutes) => ({
   project_display_name: prs.recent[0]?.name ?? "worker",
   project_name_source: "remote",
   git_remote: prs.recent[0] ? `https://github.com/${prs.recent[0].owner}/${prs.recent[0].name}` : null,
+  project_remote_label: prs.recent[0] ? `github.com:${prs.recent[0].owner}/${prs.recent[0].name}` : '',
   git_branch: "main",
   model_name: null,
   published_at: ago(minutes),
