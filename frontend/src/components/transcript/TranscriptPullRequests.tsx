@@ -65,9 +65,10 @@ export default function TranscriptPullRequests({
         <>
           {/* The words are the alert; the control is not, so its changing label
               does not announce the failure again. */}
-          <p role="alert" className="on-chiprow-note" id={titleId}>
-            <span className="on-chiprow-lead">{lead}</span> could not be loaded
-          </p>
+          <div role="alert" className="on-chiprow on-chiprow-failed" id={titleId}>
+            <span className="on-chiprow-lead">{lead}</span>{" "}
+            <p className="on-chiprow-note">could not be loaded</p>
+          </div>
           <RetryButton
             label={(failure.retrying ? RequestFailureLabel.Retrying : RequestFailureLabel.Retry).wire}
             busy={failure.retrying}
