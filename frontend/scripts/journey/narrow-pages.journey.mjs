@@ -121,6 +121,11 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       const title = row.getByRole('link', { name: cases.longTitle, exact: true })
       const lines = () => title.evaluate((element) => Math.round(element.clientHeight / parseFloat(getComputedStyle(element).lineHeight)))
       expect(await lines()).toBe(2)
+      // and leaves every other row its one line, or a title and one line of facts on a phone
+      const others = page.locator('[data-row-kind="row"]').filter({ hasNot: page.getByRole('link', { name: cases.longTitle, exact: true }) })
+      const heights = await others.evaluateAll((rows) => rows.map((element) => element.getBoundingClientRect().height))
+      expect(heights.length).toBeGreaterThan(1)
+      expect(Math.max(...heights)).toBeLessThan(touch ? 88 : 56)
       const more = row.getByRole('button', { name: TitleLinkLabel.Open.wire })
       await expect(more).toHaveCount(1)
       await expect(page.getByRole('button', { name: TitleLinkLabel.Open.wire })).toHaveCount(1)

@@ -128,7 +128,7 @@ function tableRows(): HTMLTableRowElement[] {
 
 /** The title a table row leads with. */
 function rowTitle(tr: Element): string {
-  return tr.querySelector('[data-testid="home-transcript-row"] > a')?.textContent ?? "";
+  return tr.querySelector('[data-testid="home-transcript-row"] a')?.textContent ?? "";
 }
 
 /** The numbered pager's own words: "page N of M". */
@@ -158,7 +158,7 @@ function assertContinuation(expected: boolean | undefined): void {
 /** Opens the table's column picker, toggles one column, and closes it. */
 async function toggleColumn(column: string): Promise<void> {
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: /^columns: / }));
+    fireEvent.click(screen.getByRole("button", { name: /^view/ }));
   });
   await act(async () => {
     fireEvent.click(screen.getByRole("checkbox", { name: column }));
@@ -183,7 +183,7 @@ function text(el: Element | null | undefined): string {
   return (el?.textContent ?? "").replace(/\s+/g, " ").trim();
 }
 
-describe("mounted home route: your transcripts, their totals and your collectives", () => {
+describe("mounted home route: what is waiting and your transcripts", () => {
   for (const c of fixtures.homeCases) {
     it(c.name, async () => {
       const flatPath = showHomeAsFlatList();
@@ -196,7 +196,6 @@ describe("mounted home route: your transcripts, their totals and your collective
         transcripts: c.transcripts,
         ownerRequestFailure: c.requestFailure,
         usernameChosen: c.usernameChosen,
-        stats: c.stats,
         collectives: c.collectives,
         contributions: c.contributions,
       });
@@ -224,8 +223,8 @@ describe("mounted home route: your transcripts, their totals and your collective
         expect(homeSurface()).toBeNull();
         expect(homeErrorSurface()).toBeNull();
         expect(document.querySelector('[data-testid="home-empty-state"]')).toBeNull();
-        // Nothing of the person's own is asked for: not the list, and not the
-        // totals or collectives that would sit beside it.
+        // Nothing of the person's own is asked for: not the list, and not
+        // what is waiting beside it.
         expect(requested.filter((p) => p !== "/auth/me")).toEqual([]);
         return;
       }
@@ -485,7 +484,7 @@ describe("mounted home route: your transcripts, their totals and your collective
       for (const tr of tableRows()) {
         const id = tr.querySelector('[data-testid="home-transcript-row"]')!.getAttribute("data-transcript-id");
         expect(
-          tr.querySelector('[data-testid="home-transcript-row"] > a')!.getAttribute("href"),
+          tr.querySelector('[data-testid="home-transcript-row"] a')!.getAttribute("href"),
         ).toBe(`/transcripts/${id}?in=home`);
       }
 
@@ -497,22 +496,27 @@ describe("mounted home route: your transcripts, their totals and your collective
 
       for (const cell of c.expectSharedWithCells ?? []) {
         const td = cellOf(rowTitled(cell.title), "who can read");
-        const named = [...td.querySelectorAll(".on-readers li")].map(text);
+        // One line names the first reader; `+N` counts the rest and shows them in place.
+        const readers = () => [...td.querySelectorAll(".on-readers .ovl-item")].map(text);
+        const more = td.querySelector(".ovl-more");
+        if (cell.text.length > 1) {
+          expect(readers()).toEqual(cell.text.slice(0, 1));
+          expect(text(more)).toBe(`+${cell.text.length - 1}`);
+          await act(async () => {
+            fireEvent.click(more!);
+          });
+        } else {
+          expect(more).toBeNull();
+        }
+        const named = readers();
         expect(named.length > 0 ? named : [text(td)]).toEqual(cell.text);
       }
       for (const mark of c.expectProviderMarks ?? []) {
-        const harness = cellOf(rowTitled(mark.title), "harness");
-        const icons = [...harness.querySelectorAll<SVGElement>("svg[data-brand]")];
+        const title = rowTitled(mark.title).querySelector('[data-testid="home-transcript-row"]')!;
+        const icons = [...title.querySelectorAll<SVGElement>("svg[data-brand]")];
         expect(icons.map((icon) => icon.dataset.brand)).toEqual(mark.brand === null ? [] : [mark.brand]);
-        // The mark leads the name and is decorative beside it: the name is
-        // what is read, so the mark is not announced a second time.
-        expect(text(harness)).toBe(mark.name);
-        for (const icon of icons) expect(icon).not.toHaveAttribute("role", "img");
-        // And the title names no provider: the harness has its own column.
-        const titleMarks = [
-          ...rowTitled(mark.title).querySelectorAll('[data-testid="home-transcript-row"] svg[data-brand]'),
-        ];
-        expect(titleMarks).toEqual([]);
+        // The mark is the row's only word for its harness, so it says its name.
+        for (const icon of icons) expect(icon).toHaveAccessibleName(mark.name);
       }
 
       for (const cell of c.expectPullRequestCells ?? []) {
@@ -550,13 +554,8 @@ describe("mounted home route: your transcripts, their totals and your collective
         }
       }
 
-      if (c.expectStats !== undefined) {
-        const strip = await screen.findByTestId("home-stats");
-        await waitFor(() =>
-          expect([...strip.querySelectorAll("li")].map(text)).toEqual(c.expectStats),
-        );
-        expect(strip).toHaveAccessibleName("your transcripts in numbers");
-      }
+      // The totals are on the person's profile; home neither shows nor asks for them.
+      expect(requested).not.toContain("/users/me/stats");
 
       if (c.expectWaiting !== undefined) {
         // The contributions read has landed once its request was answered.
@@ -568,7 +567,7 @@ describe("mounted home route: your transcripts, their totals and your collective
         } else {
           const section = await screen.findByTestId("home-waiting");
           expect(
-            [...section.querySelectorAll('[data-testid="home-waiting-collective"] a.on-link')].map(text),
+            [...section.querySelectorAll('[data-testid="home-waiting-collective"] .on-keep-case')].map(text),
           ).toEqual(c.expectWaiting);
           for (const name of c.expectWaiting) {
             const pending = c.contributions!.find((x) => x.name === name)!.pending;

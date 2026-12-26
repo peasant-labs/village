@@ -52,11 +52,14 @@ export const DEFAULT_HOME_VIEW: HomeView = {
     ColumnIdValues.Transcript,
     ColumnIdValues.Project,
     ColumnIdValues.Readers,
-    ColumnIdValues.Agent,
     ColumnIdValues.When,
   ],
   collapsed: [],
 };
+
+/** A column an earlier release drew and a stored view may still name. The row's
+ *  title carries the harness now, so dropping it loses nothing to warn about. */
+const RETIRED_COLUMN = "agent";
 
 /** The key an earlier release wrote. Read once, migrated, never written again. */
 export const LEGACY_HOME_VIEW_STORAGE_KEY = "peasant-online.home-view";
@@ -126,6 +129,7 @@ export function migrateStoredView(raw: unknown): readonly ColumnId[] {
   }
 
   if (migrated === null) return DEFAULT_HOME_VIEW.columns;
+  dropped = dropped.filter((name) => name !== RETIRED_COLUMN);
   if (dropped.length > 0) {
     console.warn(
       `the saved library view named ${dropped.join(", ")}, which ${dropped.length === 1 ? "is" : "are"} no longer a column; dropped ${dropped.length === 1 ? "it" : "them"} and kept the saved order`,
@@ -265,8 +269,7 @@ export function readersOf(item: TranscriptRow): string[] {
  *  reviewing it, so this names only the members. */
 export const NO_READERS = "no collective members";
 
-/** The harness a row came from, by the name fairtrade's `ProviderName` shows
- *  beside its mark ("claude code"), so a group heading and its cells agree. */
+/** The harness a row came from, by name: the heading of its group. */
 export function agentLabel(item: TranscriptListItem): string {
   return harnessName(item.transcript.model_provider);
 }

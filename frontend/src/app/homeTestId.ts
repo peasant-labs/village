@@ -14,3 +14,13 @@ const HomeTestIdValues = {
 
 export type HomeTestId = (typeof HomeTestIdValues)[keyof typeof HomeTestIdValues];
 export const HomeTestId = HomeTestIdValues;
+
+/** The parts of home's view menu, each named by the words that head it. */
+const HomeViewPartValues = {
+  GroupBy: closed("group by", "how the table's rows are grouped"),
+  Projects: closed("projects", "the projects the table shows"),
+  Columns: closed("columns", "the columns the table shows"),
+} as const;
+
+export type HomeViewPart = (typeof HomeViewPartValues)[keyof typeof HomeViewPartValues];
+export const HomeViewPart = HomeViewPartValues;

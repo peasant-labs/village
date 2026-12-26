@@ -105,8 +105,9 @@ describe("the turn count a transcript row prints", () => {
     });
     const row = title.closest("tr")!;
     const cell = row.cells[header.cellIndex];
+    // The unit is drawn only where the row is too narrow for columns.
     expect((cell.textContent ?? "").trim()).toBe(
-      c.shows === null ? "not counted" : c.shows.toLocaleString("en-US"),
+      c.shows === null ? "not counted" : `${c.shows.toLocaleString("en-US")} ${c.shows === 1 ? "turn" : "turns"}`,
     );
   });
 
