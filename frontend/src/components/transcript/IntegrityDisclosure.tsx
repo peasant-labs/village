@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 const disclosure = (them: string) =>
-  `peasant online checks ${them} for signs of editing, and keeps only the result and when the check ran.`;
+  `village checks ${them} for signs of editing, and keeps only the result and when the check ran.`;
 
 /** The one copy of the integrity disclosure, shown wherever a transcript becomes readable by others. */
 export const INTEGRITY_DISCLOSURE = disclosure("it");

@@ -12,8 +12,8 @@
 # shown_many, link, no_middle_dot, no_access_claim, says_public. `publicLine` is
 # what every surface says public means.
 
-line: "peasant online checks it for signs of editing, and keeps only the result and when the check ran."
-lineMany: "peasant online checks them for signs of editing, and keeps only the result and when the check ran."
+line: "village checks it for signs of editing, and keeps only the result and when the check ran."
+lineMany: "village checks them for signs of editing, and keeps only the result and when the check ran."
 linkLabel: privacy
 href: /privacy#privacy-integrity
 publicLine: anyone can find and read it

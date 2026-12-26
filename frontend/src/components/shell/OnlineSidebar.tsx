@@ -89,7 +89,7 @@ export default function OnlineSidebar({ user }: { user: User | null }) {
   const groups = [
     {
       id: "sections",
-      ariaLabel: "peasant sections",
+      ariaLabel: "village sections",
       items: [
         { id: "home", label: "home", href: "/", icon: Home },
         { id: "discover", label: "discover", href: "/discover", icon: Compass },
@@ -111,6 +111,7 @@ export default function OnlineSidebar({ user }: { user: User | null }) {
     <>
       <AppSidebar
         app="online"
+        brand="village"
         apps={APPS}
         groups={groups}
         currentId={currentId}

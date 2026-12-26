@@ -23,7 +23,7 @@ const SECTION_HEADING =
 const CHOICE_HEADING = "font-mono text-base lowercase text-ink";
 
 /**
- * The privacy notice: who operates peasant online, and what a person grants
+ * The privacy notice: who operates village, and what a person grants
  * when they publish under each license choice. Static content; no data fetch.
  *
  * The chrome around the notice names the product. The notice's own sentences
@@ -48,7 +48,7 @@ export function PrivacyNotice() {
 
       <div role="region" aria-labelledby="privacy-operator" className="flex flex-col gap-3">
         <h2 id="privacy-operator" className={SECTION_HEADING}>
-          who operates peasant online
+          who operates village
         </h2>
         <p className={PROSE}>
           Village is currently operated by {OPERATOR.name}, an individual based in{" "}

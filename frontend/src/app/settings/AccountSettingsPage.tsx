@@ -417,7 +417,7 @@ function DeleteAccount() {
     <div className="srow" data-testid="settings-delete">
       <span className="srow-text-col">
         <span className="srow-help">
-          deleting your account removes it from peasant online, with the transcripts you published and
+          deleting your account removes it from village, with the transcripts you published and
           the collectives you own. it cannot be undone.
         </span>
         {error && (

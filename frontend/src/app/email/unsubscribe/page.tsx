@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import UnsubscribePage from "./UnsubscribePage";
 
 export const metadata: Metadata = {
-  title: "stop invitation emails | peasant",
+  title: "stop invitation emails | village",
 };
 
 /**

@@ -90,7 +90,7 @@ function detail(owner: PageCase["owner"]): SessionDetailPayload {
     toolCallCount: 0,
     ...(owner === "anonymous"
       ? {}
-      : { project: "village", workingDirectory: "/work/village", gitBranch: "main", gitRemote: "git@github.com:acme/village.git" }),
+      : { project: "widgets", workingDirectory: "/work/widgets", gitBranch: "main", gitRemote: "git@github.com:acme/widgets.git" }),
     model: "anthropic/claude-fable-5",
     turns: [
       { index: 0, role: "user", content: "why is ingest dropping commits?", timestamp: "2026-08-21T09:00:00.000Z", depth: 0 },
@@ -116,7 +116,7 @@ describe("the transcript page, signed out", () => {
             title: TITLE,
             description: null,
             // Withheld (null) when the owner is anonymous to this reader.
-            project_name: c.owner === "anonymous" ? null : "village",
+            project_name: c.owner === "anonymous" ? null : "widgets",
           },
           // The owner is somebody else; nobody is signed in.
           owner: c.owner === "anonymous" ? anonymousOwner : { id: "user-alice", github_username: "alice" },
@@ -197,7 +197,7 @@ describe("the transcript page, signed out", () => {
         );
         expect(userLinks).toEqual([]);
         expect(document.body.textContent).not.toContain("alice");
-        expect(document.body.textContent).not.toContain("village");
+        expect(document.body.textContent).not.toContain("widgets");
       }
 
       // Each pull request is named, as text.
@@ -216,7 +216,7 @@ describe("the transcript page, signed out", () => {
         const href = a.getAttribute("href") ?? "";
         expect(SESSION_ONLY.test(href), `${a.textContent} -> ${href}`).toBe(false);
       }
-      expect(screen.getAllByRole("link", { name: "peasant home" })[0]).toHaveAttribute("href", MARKETING_URL);
+      expect(screen.getAllByRole("link", { name: "village home" })[0]).toHaveAttribute("href", MARKETING_URL);
 
       // No owner or member action: no labels, no contributing, and the menu
       // offers downloads only.

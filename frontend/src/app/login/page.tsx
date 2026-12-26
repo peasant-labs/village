@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import LoginPage from "./LoginPage";
 
 export const metadata: Metadata = {
-  title: "log in | peasant",
+  title: "log in | village",
 };
 
 /**

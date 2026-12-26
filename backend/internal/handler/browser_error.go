@@ -29,7 +29,7 @@ func (h *Handler) frontendHref(path string) string {
 // person back to the sign-in, which starts a fresh handshake.
 func (h *Handler) signInFailed(detail string) browserpage.Page {
 	return browserpage.Page{
-		Title:   "sign-in failed | peasant",
+		Title:   "sign-in failed | village",
 		Heading: "the sign-in did not finish",
 		Detail:  detail,
 		Status:  "not signed in",
@@ -43,7 +43,7 @@ func (h *Handler) signInFailed(detail string) browserpage.Page {
 // login can only be restarted from the terminal, so it offers no link.
 func cliLoginFailed(detail string) browserpage.Page {
 	return browserpage.Page{
-		Title:   "login failed | peasant",
+		Title:   "login failed | village",
 		Heading: "the login did not finish",
 		Detail:  detail,
 		Status:  "not logged in",
@@ -54,7 +54,7 @@ func cliLoginFailed(detail string) browserpage.Page {
 // installFailed is the page for a GitHub App installation that did not link.
 func (h *Handler) installFailed(detail string) browserpage.Page {
 	return browserpage.Page{
-		Title:   "github app not linked | peasant",
+		Title:   "github app not linked | village",
 		Heading: "the github app could not be linked",
 		Detail:  detail,
 		Action:  "back to collectives",
@@ -66,7 +66,7 @@ func (h *Handler) installFailed(detail string) browserpage.Page {
 // Details shared by the sign-in callbacks.
 const (
 	detailSignInStateLost   = "the sign-in took too long, or it was started in another tab."
-	detailSignInSessionFail = "peasant online could not start your session. try again in a moment."
+	detailSignInSessionFail = "village could not start your session. try again in a moment."
 )
 
 // providerDidNotFinish names the sign-in provider that did not complete the
@@ -94,7 +94,7 @@ func providerUnavailable(provider string) string {
 // Details for the terminal login.
 const (
 	detailCLILinkIncomplete = "this login link is incomplete, so it cannot reach your terminal."
-	detailCLIStartFail      = "peasant online could not start the login. try again in a moment."
+	detailCLIStartFail      = "village could not start the login. try again in a moment."
 )
 
 // Details for the GitHub App installation.
@@ -102,6 +102,6 @@ const (
 	detailInstallUnavailable  = "this server is not set up to install the github app."
 	detailInstallNoCollective = "the link did not say which collective to install the github app for."
 	detailInstallSignedOut    = "you were signed out before the installation came back. sign in, then start it again."
-	detailInstallUnread       = "github did not send back an installation peasant online could read."
-	detailInstallTryAgain     = "peasant online could not record the installation. try again in a moment."
+	detailInstallUnread       = "github did not send back an installation village could read."
+	detailInstallTryAgain     = "village could not record the installation. try again in a moment."
 )

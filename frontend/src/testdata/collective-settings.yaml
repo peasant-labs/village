@@ -212,7 +212,7 @@ cases:
     expect:
       writes:
         - { method: POST, path: "/collectives/{id}/invitations", body: { username: New-Person } }
-      shows: [invitation sent, "if @New-Person has a peasant online account they'll see it. we don't say whether they do."]
+      shows: [invitation sent, "if @New-Person has a village account they'll see it. we don't say whether they do."]
       alert: null
       switchOn: null
       pressed: null

@@ -225,7 +225,7 @@ test.describe('collective settings', () => {
     await dialog.getByRole('button', { name: 'invite', exact: true }).click()
     expect((await invited).request().postDataJSON()).toEqual({ username: entry.handle })
     await expect(dialog).not.toBeVisible()
-    await expect(page.getByTestId('collective-notice')).toContainText(`if @${entry.handle} has a peasant online account they'll see it. we don't say whether they do.`)
+    await expect(page.getByTestId('collective-notice')).toContainText(`if @${entry.handle} has a village account they'll see it. we don't say whether they do.`)
     // The invited person is listed under the roster as the handle typed, not added to it.
     await expect(page.getByRole('region', { name: 'invited' })).toContainText(`@${entry.handle.toLowerCase()}`)
   })

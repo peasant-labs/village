@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-const title = "peasant";
+const title = "village";
 const description = "The agent sessions behind your pull requests, shared with the people who review them.";
 
 /**

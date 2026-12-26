@@ -57,6 +57,6 @@ for (const testCase of loadCollectiveInviteSearchFixtures()) {
     }
     await waitFor(() => expect(requests.filter((request) => request.method === "POST")).toEqual([{ method: "POST", path: `/collectives/${world.group.id}/invitations`, body: { username: testCase.handle } }]));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: PeopleActionLabel.InviteDialog.wire })).toBeNull());
-    expect(screen.getByTestId("collective-notice")).toHaveTextContent(`if @${testCase.handle} has a peasant online account they'll see it. we don't say whether they do.`);
+    expect(screen.getByTestId("collective-notice")).toHaveTextContent(`if @${testCase.handle} has a village account they'll see it. we don't say whether they do.`);
   });
 }

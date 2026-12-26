@@ -14,7 +14,7 @@ import { HOME_SECTION } from "@/lib/nav/sections";
 export default function RouteError({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
   return (
     <OnPage testId="route-error">
-      <title>this page could not load | peasant</title>
+      <title>this page could not load | village</title>
       <OnEmpty
         headingLevel={1}
         icon={<AlertTriangle aria-hidden="true" />}

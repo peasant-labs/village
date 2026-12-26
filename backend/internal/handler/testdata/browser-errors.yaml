@@ -7,7 +7,7 @@
   accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
   status: 400
   html:
-    - "<title>sign-in failed | peasant</title>"
+    - "<title>sign-in failed | village</title>"
     - "the sign-in did not finish"
     - "the sign-in took too long, or it was started in another tab."
     - "not signed in"
@@ -30,7 +30,7 @@
   accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
   status: 400
   html:
-    - "<title>login failed | peasant</title>"
+    - "<title>login failed | village</title>"
     - "the login did not finish"
     - "this login link is incomplete, so it cannot reach your terminal."
     - "close this tab and log in again from peasant."
@@ -53,7 +53,7 @@
   accept: text/html,application/xhtml+xml
   status: 501
   html:
-    - "<title>github app not linked | peasant</title>"
+    - "<title>github app not linked | village</title>"
     - "the github app could not be linked"
     - '<a class="pg-action" href="https://app.example.com/collectives">back to collectives</a>'
 - name: install-callback-unconfigured-api

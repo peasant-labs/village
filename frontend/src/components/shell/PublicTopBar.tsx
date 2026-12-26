@@ -28,9 +28,9 @@ export default function PublicTopBar({ offerSignIn }: { offerSignIn: boolean }) 
         {/* Signed out, the product's home is the marketing site: a plain link
             straight there, so nothing prefetches the app's own root. */}
         {offerSignIn ? (
-          <PeasantWordmark href={MARKETING_URL} label="peasant home" external />
+          <PeasantWordmark href={MARKETING_URL} label="village home" external />
         ) : (
-          <PeasantWordmark href="/" label="peasant home" />
+          <PeasantWordmark href="/" label="village home" />
         )}
         <nav aria-label="site">
           <Link href="/privacy">privacy</Link>
