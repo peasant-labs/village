@@ -3,7 +3,7 @@
 import { VillageShareStatus, type HelperGroupSummary } from "@peasant-labs/schema";
 import { useState } from "react";
 import Link from "next/link";
-import { ConfirmInline, SessionGroupDisclosure } from "@/lib/ft-ui";
+import { ConfirmInline, SessionGroupDisclosure, TranscriptRowTitle } from "@/lib/ft-ui";
 import { WithdrawLabel } from "./withdrawLabel";
 import { useUnshareTranscript } from "@/lib/queries/transcripts";
 import { formatRelativeTime } from "@/lib/format";
@@ -36,7 +36,11 @@ function YoursRow({ share, list }: { share: UserGroupShare; list: YoursList }) {
     <div data-helper-group-owner={list.helperGroups.has(share.id) ? share.id : undefined}>
       <div className="on-yours-row">
         <div className="on-yours-text">
-          <Link className="on-title-link" href={transcriptHref(share.id, { kind: "collective", id: list.groupID })}>{title}</Link>
+          <TranscriptRowTitle
+            className="on-bare-title"
+            title={<Link href={transcriptHref(share.id, { kind: "collective", id: list.groupID })}>{title}</Link>}
+            titleText={title}
+          />
           <span className="on-yours-line">
             <time dateTime={share.shared_at}>{formatRelativeTime(share.shared_at, list.now)}</time>
             {share.status === VillageShareStatus.Pending && <span>waits for approval</span>}

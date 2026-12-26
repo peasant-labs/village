@@ -6,7 +6,7 @@
 # what a row looks like or on what a viewer may do with one, so a case belongs
 # where its rows make sense:
 #   explore             /discover, public discovery. A started session is folded
-#                       away and the browse grid keeps the parent row alone.
+#                       away and the list keeps the parent row alone.
 #                       Discovery offers NO control to reveal what was folded: a
 #                       browse card names no parent, so a count hanging off one
 #                       card would ask a visitor to guess which card it belonged
@@ -61,7 +61,7 @@
 #
 # `serverTotal` is the total the server reports for the active filters, which
 # counts every matching transcript including the ones this page folds away.
-# `expectedVisibleCount` is the number the list header must show above the grid.
+# `expectedVisibleCount` is the number the list must state.
 # When this response holds the whole result set (`serverTotal` equals the row
 # count) the header shows the browse rows on screen, so the count and the cards
 # agree. When the result set is longer, the header shows the server's own total
@@ -356,7 +356,7 @@ cases:
     expectedHomeRows: []
     expectedGroups: []
 
-  # The count above the grid must describe the cards under it. The server counts
+  # The count the list states must describe its rows. The server counts
   # every matching transcript, including the four this page folds away.
   - name: the-count-above-the-grid-excludes-folded-rows
     surfaces: [explore]

@@ -27,6 +27,14 @@ export const CollectiveGroupBy = {
 
 export type CollectiveGroupByType = (typeof CollectiveGroupBy)[keyof typeof CollectiveGroupBy];
 
+/** Every way to group, as the menu lists them. */
+export const ALL_COLLECTIVE_GROUP_BYS: readonly CollectiveGroupByType[] = Object.freeze([CollectiveGroupBy.Nothing, CollectiveGroupBy.Repository]);
+
+/** The grouping a menu value names; one it does not know groups by nothing. */
+export function parseCollectiveGroupBy(wire: string): CollectiveGroupByType {
+  return ALL_COLLECTIVE_GROUP_BYS.find((by) => by.wire === wire) ?? CollectiveGroupBy.Nothing;
+}
+
 /** What the list shows now. It lives for the visit and is never sent anywhere. */
 export interface CollectiveView {
   by: PublishedByChoice;

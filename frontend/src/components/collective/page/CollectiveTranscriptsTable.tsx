@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { Pagination, ProviderName, formatInteger } from "@/lib/ft-ui";
+import { Pagination, ProviderName, TranscriptRowTitle, formatInteger } from "@/lib/ft-ui";
 import RequestFailureState from "@/components/RequestFailureState";
 import { isHarness } from "@/lib/harness";
 import { childStatesContributor, type CollectiveTableRow } from "@/lib/adapters/collective";
@@ -14,6 +14,7 @@ import {
   useChildSessionDisclosure,
 } from "@/components/transcript/ChildSessionDisclosure";
 import RootChildCount from "./RootChildCount";
+import { CollectivePageTestId } from "./collectiveHeadLabel";
 import type { RequestFailure } from "@/lib/requestFailure";
 
 /** The harness that recorded a session: its brand mark and name, or the raw value when it has no mark. */
@@ -247,7 +248,7 @@ export function CollectiveTranscriptTableRow({
   return (
     <tr id={id} data-child-of={childOf} className={childOf ? "on-ctable-child" : undefined}>
       <td className="on-ctable-title">
-        <span className={selection ? "on-ctable-pick" : undefined}>
+        <div className={selection ? "on-ctable-pick" : undefined}>
           {selection && (
             <input
               type="checkbox"
@@ -257,10 +258,12 @@ export function CollectiveTranscriptTableRow({
               aria-label={`select ${row.title}`}
             />
           )}
-          <Link className="is-title" href={transcriptHref(row.id, { kind: "collective", id: collectiveId })}>
-            {row.title}
-          </Link>
-        </span>
+          <TranscriptRowTitle
+            className="on-bare-title"
+            title={<Link className="is-title" href={transcriptHref(row.id, { kind: "collective", id: collectiveId })}>{row.title}</Link>}
+            titleText={row.title}
+          />
+        </div>
         {(row.pullRequests?.length ?? 0) > 0 && (
           <span className="is-sub on-prs">
             {row.pullRequests!.map((label) => {
@@ -276,9 +279,9 @@ export function CollectiveTranscriptTableRow({
             {row.repo && <span className="on-pr-repo">{row.repo}</span>}
           </span>
         )}
-        {/* On a phone the row is its title and this one line. The pull requests,
+        {/* In a narrow column the row is its title and this one line. The pull requests,
             harness and turns are on the transcript's own page. */}
-        <span className="is-sub on-ctable-facts" data-testid="collective-row-facts">
+        <span className="is-sub on-ctable-facts" data-testid={CollectivePageTestId.RowFacts.wire}>
           {contributor && <span className="on-keep-case">{contributor}</span>}
           {row.when && <span>{row.when}</span>}
         </span>

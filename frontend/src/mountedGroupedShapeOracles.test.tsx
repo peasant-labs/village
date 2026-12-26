@@ -126,6 +126,12 @@ function memberRow(groupId: string, memberId: string): HTMLElement {
   return row;
 }
 
+/** Whether a row, or its declared facts, say how much input there was: a count
+ *  nobody recorded is left out, not called unknown. */
+function statesInputSubmissions(where: Element | string[]): boolean {
+  return (Array.isArray(where) ? where.join(" ") : (where.textContent ?? "")).includes("input submission");
+}
+
 for (const testCase of fixtures.cases) {
   it(testCase.name, async () => {
     const calls = installREST();
@@ -156,6 +162,7 @@ for (const testCase of fixtures.cases) {
       for (const fact of testCase.expectedOwnerFacts[ownerKey]) {
         expect(root.textContent).toContain(fact);
       }
+      expect(statesInputSubmissions(root)).toBe(statesInputSubmissions(testCase.expectedOwnerFacts[ownerKey]));
     }
 
     // Every group hangs off its owning row and states its pinned disclosure label.
@@ -186,6 +193,7 @@ for (const testCase of fixtures.cases) {
         for (const fact of testCase.expectedMemberFacts[memberId]) {
           expect(row.textContent).toContain(fact);
         }
+        expect(statesInputSubmissions(row)).toBe(statesInputSubmissions(testCase.expectedMemberFacts[memberId]));
       }
       expect(calls.some((call) => call.includes(`scope=${group.memberScope}`))).toBe(true);
     }

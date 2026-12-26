@@ -77,7 +77,7 @@ async function record(page, testInfo, locator, name) {
 
 /** Opens the head's menu and picks one of its items. */
 async function pick(page, label) {
-  await page.getByTestId('collective-header-actions').getByRole('button', { name: 'more', exact: true }).click()
+  await page.getByTestId(CollectivePageTestId.HeadActions.wire).getByRole('button', { name: 'more', exact: true }).click()
   await page.getByRole('menuitem', { name: label, exact: true }).click()
 }
 
@@ -134,7 +134,7 @@ test.describe('collectives', () => {
     await expect(page.getByRole('link', { name: 'invite people' })).toHaveAttribute('href', `/collectives/${OWNER.id}/settings?section=members`)
     await expectComputedTokens(page, '.on-page', { fontFamilyIncludes: 'atkinson', borderRadius: '0px', minFontSize: 16 })
 
-    await expect(page.getByTestId('collective-header-actions').getByRole('link', { name: 'publish' })).toHaveAttribute('href', `/collectives/${OWNER.id}/contribute`)
+    await expect(page.getByTestId(CollectivePageTestId.HeadActions.wire).getByRole('link', { name: 'publish' })).toHaveAttribute('href', `/collectives/${OWNER.id}/contribute`)
 
     await page.getByRole('button', { name: 'more', exact: true }).click()
     await expect(page.getByRole('menuitem')).toHaveText(['repositories', 'settings', 'remove transcripts'])
@@ -185,7 +185,7 @@ test.describe('collectives', () => {
     // A phone states who published a row and when under its title, once.
     await page.setViewportSize({ width: 390, height: 844 })
     const row = table.locator('[data-collective-family] > tr').first()
-    await expect(row.getByTestId('collective-row-facts')).toBeVisible()
+    await expect(row.getByTestId(CollectivePageTestId.RowFacts.wire)).toBeVisible()
     await expect(row.locator('.on-handle-cell')).toBeHidden()
 
     // A link saved to the tab that used to list them opens the review page.

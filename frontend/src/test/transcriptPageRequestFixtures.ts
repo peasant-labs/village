@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parse } from "yaml";
+import { parseDiscoverOrder, type DiscoverFilters } from "@peasant-labs/fairtrade/commons";
 import { assertExactKeys } from "@/test/fixtureAssertions";
-import type { ExploreFilters } from "@/lib/transcriptPageRequest";
 
 export type ParamBuildFixture = {
   name: string;
-  filters: ExploreFilters;
+  filters: DiscoverFilters;
   expectedParams: Record<string, string>;
 };
 
@@ -18,8 +18,8 @@ const requiredParamBuildNames = [
   "defaults-page-one",
   "deeper-page-keeps-size",
   "query-is-trimmed",
-  "whitespace-query-and-all-provider-omitted",
-  "provider-tags-and-order",
+  "whitespace-query-and-every-harness-omitted",
+  "harness-topics-and-order",
 ] as const;
 
 function assertExactNameInventory(
@@ -64,9 +64,15 @@ export function loadTranscriptPageRequestFixtures(): TranscriptPageRequestFixtur
     assertExactKeys(fixture, ["name", "filters", "expectedParams"], `paramBuilds ${fixture.name}`);
     assertExactKeys(
       fixture.filters,
-      ["query", "provider", "topics", "order", "page"],
+      ["query", "harness", "topics", "order", "page"],
       `paramBuilds ${fixture.name} filters`,
     );
   }
-  return fixtures;
+  return {
+    paramBuilds: fixtures.paramBuilds.map((fixture) => ({
+      ...fixture,
+      // The file holds the order's wire value.
+      filters: { ...fixture.filters, order: parseDiscoverOrder(String(fixture.filters.order)) },
+    })),
+  };
 }

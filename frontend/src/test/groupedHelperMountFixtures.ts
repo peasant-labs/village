@@ -143,13 +143,13 @@ function groupKey(value: unknown, name: string, field: string): GroupKey {
 /**
  * The facts line the published row must draw for this member. The wording is
  * stated here so a case can require it; the mounted test asserts the rendered
- * text contains each string.
+ * text contains each string. A count nobody recorded is left out of the row.
  */
 export function memberFactStrings(spec: MemberSpec): string[] {
   return [
-    spec.inputSubmissionCount === null
-      ? "unknown input submissions"
-      : `${spec.inputSubmissionCount} input submission${spec.inputSubmissionCount === 1 ? "" : "s"}`,
+    ...(spec.inputSubmissionCount === null
+      ? []
+      : [`${spec.inputSubmissionCount} input submission${spec.inputSubmissionCount === 1 ? "" : "s"}`]),
     `${spec.turnCount} turn${spec.turnCount === 1 ? "" : "s"}`,
   ];
 }

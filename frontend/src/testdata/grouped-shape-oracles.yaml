@@ -102,7 +102,7 @@ cases:
     expectedOwnerFacts:
       shape-b-first: ["0 input submissions", "3 turns"]
       shape-b-second: ["2 input submissions", "4 turns"]
-      shape-b-third: ["unknown input submissions", "1 turn"]
+      shape-b-third: ["1 turn"]
     expectedGroupLabels:
       shape-b-pair: "2 helper threads"
       shape-b-single: "1 helper thread"
@@ -117,5 +117,5 @@ cases:
       # mounted test asserts every member fact on that member's OWN row, so a
       # missing or swapped member measure cannot be satisfied by another row
       # that states the same literal.
-      shape-b-helper-two: ["unknown input submissions", "3 turns"]
+      shape-b-helper-two: ["3 turns"]
       shape-b-helper-three: ["0 input submissions", "6 turns"]

@@ -51,9 +51,9 @@ function answer(root: HTMLElement | null): void {
   if (!box || box.closest("[hidden]")) return;
   const { query } = pending;
   pending = null;
-  // fairtrade's explore surface owns its box and takes no starting query, so
-  // the words are typed into it: the native setter and an input event are what
-  // a keystroke amounts to, and the surface filters as it does for one.
+  // The words are typed into the box, so the list searches as it does for a
+  // reader who types them: the native setter and an input event are what a
+  // keystroke amounts to.
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(box, query);
   box.dispatchEvent(new Event("input", { bubbles: true }));
   box.focus();

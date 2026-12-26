@@ -230,6 +230,20 @@
   color: inherit;
 }
 
+/* The collectives a transcript search also found, on one line above the list. */
+.on-found {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--ink-3);
+}
+.on-found a {
+  color: var(--accent-ink);
+  overflow-wrap: anywhere;
+}
+
 /* Each collective is one complete comparison unit. Card width follows the
    available page body, and height follows real text rather than a fixed box. */
 .on-discover-views {

@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TRANSCRIPT_LIST_ENDPOINT } from "@/lib/transcriptPageRequest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { ComponentProps } from "react";
+import type { DiscoverFilters, DiscoverList } from "@peasant-labs/fairtrade/commons";
 import type { TranscriptListResponse } from "@/lib/types";
+import { profileOwner } from "@/test/publicOwnerFixture";
+import { asTranscriptListRow, makeTranscriptFixture } from "@/test/transcriptRowFixture";
 import {
   loadSessionPageOrchestrationFixtures,
   type OrchestrationQuery,
@@ -9,15 +13,17 @@ import {
 } from "@/test/sessionPageOrchestrationFixtures";
 
 // Shared mutable holders visible to the hoisted module mocks below. The page
-// consumes useTranscripts, the Explore surface, the three facet queries, the
-// router, and the explore adapter; we mock exactly those dependencies so the
+// consumes useTranscripts, fairtrade's list, the three facet queries and the
+// router; we mock exactly those dependencies so the
 // test exercises the real page.tsx orchestration (retained rows, aria-busy,
 // live status, exact-key retry) without the
 // network or the released Fairtrade component. Real-Fairtrade mounted behavior is
 // owned by the separate mounted-evidence slice (village#27).
+type DiscoverListProps = ComponentProps<typeof DiscoverList>;
+
 const h = vi.hoisted(() => ({
   query: { current: null as unknown },
-  onFiltersChange: { current: null as ((next: unknown) => void) | null },
+  onFiltersChange: { current: null as ((next: DiscoverFilters) => void) | null },
   refetch: vi.fn(),
 }));
 
@@ -41,41 +47,29 @@ vi.mock("@/lib/queries/tags", () => ({
   usePopularTags: () => ({ data: [] }),
 }));
 // The corpus harness counts are not part of the orchestration under test: no
-// read, so Explore keeps counting the rows it shows.
+// read, so the menu offers no harness.
 vi.mock("@/lib/queries/harnessFacets", () => ({
   useHarnessFacets: () => undefined,
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
 }));
-vi.mock("@/lib/adapters/explore", () => ({
-  // Passthrough: surface the displayed list response's page so the test can
-  // assert which page's rows page.tsx chose to present.
-  adaptExplore: (list: TranscriptListResponse) => ({
-    transcripts: { transcripts: [], total: list.total, page: list.page, limit: list.per_page },
-    collectives: [],
-    popularTags: [],
-  }),
-}));
-vi.mock("@peasant-labs/fairtrade/commons", async () => {
+vi.mock("@peasant-labs/fairtrade/commons", async (original) => {
   const { createElement } = await import("react");
   return {
-    Explore: (props: {
-      data: { transcripts: { page: number; total: number } };
-      onFiltersChange: (next: unknown) => void;
-    }) => {
-      h.onFiltersChange.current = props.onFiltersChange;
-      return createElement("div", {
-        "data-testid": "explore",
-        "data-page": props.data.transcripts.page,
-        "data-total": props.data.transcripts.total,
-      });
+    ...(await original<typeof import("@peasant-labs/fairtrade/commons")>()),
+    DiscoverList: ({ transcripts, onFiltersChange }: DiscoverListProps) => {
+      h.onFiltersChange.current = onFiltersChange;
+      // Each response holds one row whose id names its page, so the list says
+      // which page's rows it was given.
+      return createElement("div", { "data-testid": "discover-list", "data-rows": transcripts.map((row) => row.id).join() });
     },
   };
 });
 
 // Imported after the mocks are declared (vi.mock is hoisted regardless).
 import ExplorePage from "@/app/explore/ExplorePage";
+import { DEFAULT_DISCOVER_FILTERS } from "@peasant-labs/fairtrade/commons";
 
 const fixtures = loadSessionPageOrchestrationFixtures();
 
@@ -84,12 +78,19 @@ const fixtures = loadSessionPageOrchestrationFixtures();
 let currentPage = 1;
 let currentQuery = "";
 
+const pageRow = (page: number) =>
+  asTranscriptListRow({
+    transcript: makeTranscriptFixture({ id: `page-${page}` }),
+    owner: profileOwner({ id: "user-ada", github_username: "ada" }),
+    tags: [], shares: [], attestations: [],
+  });
+
 // One stable response object per data id, mirroring TanStack keeping a cached
 // object reference across renders.
 const dataObjects = new Map<string, TranscriptListResponse>(
   Object.entries(fixtures.data).map(([id, value]) => [
     id,
-    { transcripts: [], total: value.total, agent_total: 0, page: value.page, per_page: value.limit, next_items: [] },
+    { transcripts: [pageRow(value.page)], total: value.total, agent_total: 0, page: value.page, per_page: value.limit, next_items: [] },
   ]),
 );
 
@@ -133,14 +134,13 @@ function assertStep(step: OrchestrationStep): void {
 
   if (expectation.renders === "explore") {
     const results = screen.getByTestId("session-list-results");
-    const explore = screen.getByTestId("explore");
-    expect(Number(explore.getAttribute("data-page"))).toBe(expectation.displayedPage);
+    expect(screen.getByTestId("discover-list").getAttribute("data-rows")).toBe(`page-${expectation.displayedPage}`);
     if (expectation.ariaBusy != null) {
       expect(results.getAttribute("aria-busy")).toBe(String(expectation.ariaBusy));
     }
   } else if (expectation.renders === "errorSurface") {
     expect(screen.queryByTestId("session-list-results")).toBeNull();
-    expect(screen.queryByTestId("explore")).toBeNull();
+    expect(screen.queryByTestId("discover-list")).toBeNull();
     expect(screen.getByText("the transcripts could not be loaded")).toBeInTheDocument();
     // The actionable body, not merely the heading: a panel that lost its
     // message would still carry the title. It offers the retry in plain
@@ -158,7 +158,7 @@ function assertStep(step: OrchestrationStep): void {
     ).toBeInTheDocument();
   } else {
     expect(screen.queryByTestId("session-list-results")).toBeNull();
-    expect(screen.queryByTestId("explore")).toBeNull();
+    expect(screen.queryByTestId("discover-list")).toBeNull();
     expect(screen.queryAllByRole("alert").length).toBe(0);
   }
 
@@ -228,7 +228,7 @@ describe("mounted / session page orchestration", () => {
           // its text. During an outage this is the ordinary case.
           const query = step.setFiltersQuery;
           // The surface must be one that OFFERS the control. When the branch is
-          // the full error panel or the skeleton, `Explore` is unmounted and an
+          // the full error panel or the skeleton, the list is unmounted and an
           // optional call would do nothing while the step still asserted, so a
           // filter change that could not be delivered has to fail here.
           expect(
@@ -238,10 +238,8 @@ describe("mounted / session page orchestration", () => {
           currentQuery = query;
           act(() => {
             h.onFiltersChange.current!({
+              ...DEFAULT_DISCOVER_FILTERS,
               query,
-              provider: "all",
-              topics: [],
-              order: "recent",
               page: currentPage,
             });
           });
@@ -257,10 +255,8 @@ describe("mounted / session page orchestration", () => {
           ).not.toBeNull();
           act(() => {
             h.onFiltersChange.current!({
+              ...DEFAULT_DISCOVER_FILTERS,
               query: currentQuery,
-              provider: "all",
-              topics: [],
-              order: "recent",
               page,
             });
           });

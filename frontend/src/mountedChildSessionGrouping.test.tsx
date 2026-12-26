@@ -3,6 +3,7 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ExploreRoute from "@/app/explore/ExplorePage";
+import { DiscoverLabel } from "@/app/explore/discoverLabel";
 import { AuthProvider } from "@/providers/AuthProvider";
 import {
   installHomeRouteREST,
@@ -270,17 +271,6 @@ async function renderExplore(): Promise<void> {
   await flush();
 }
 
-/** The number the list header shows above the browse grid. */
-function headerTranscriptCount(): string {
-  const eyebrow = [...document.querySelectorAll<HTMLElement>(".cex-eyebrow")].find((el) =>
-    (el.textContent ?? "").trim().startsWith("transcripts"),
-  );
-  if (eyebrow == null) throw new Error("the browse list rendered no transcripts count above the grid");
-  const count = eyebrow.querySelector(".cex-count");
-  if (count == null) throw new Error("the transcripts eyebrow rendered no count element");
-  return (count.textContent ?? "").trim();
-}
-
 describe("discovery folds a started session away and offers no control", () => {
   for (const testCase of casesFor("explore")) {
     it(testCase.name, async () => {
@@ -308,13 +298,13 @@ describe("discovery folds a started session away and offers no control", () => {
         ).toBe(1);
       }
 
-      // The count above the grid describes the cards under it.
-      expect(headerTranscriptCount(), `${testCase.name}: the count above the browse grid`).toBe(
-        String(testCase.expectedVisibleCount),
+      // The count under the list describes its rows.
+      expect(document.querySelector(".cex-discover-pages > span"), `${testCase.name}: the count under the list`).toHaveTextContent(
+        new RegExp(`^${testCase.expectedVisibleCount} transcripts?$`),
       );
 
       // Discovery carries NO control for the rows it folded, on any case,
-      // whether or not this one folded anything. A card here names no parent,
+      // whether or not this one folded anything. A row here names no parent,
       // so a count hanging off one would ask a visitor to guess whose it was.
       expect(
         chippedParentIDs(),
@@ -346,10 +336,10 @@ describe("discovery folds a started session away and offers no control", () => {
           linkedIDs(screen.getByTestId("agent-session-group-rows")).sort(),
           `${testCase.name}: the rows in the agent group`,
         ).toEqual([...testCase.agentSessions].sort());
-        // Opening the agent group never let a folded row back into the grid.
+        // Opening the agent group never let a folded row back into the list.
         for (const id of foldedRows) {
           expect(
-            linkedIDs(document.querySelector<HTMLElement>(".cex-results")!.parentElement!),
+            linkedIDs(screen.getByRole("table", { name: DiscoverLabel.List.wire })),
             `${testCase.name}: ${id} stays folded while the agent group is open`,
           ).not.toContain(id);
         }

@@ -1,10 +1,10 @@
+import type { DiscoverFilters } from "@peasant-labs/fairtrade/commons";
 import { PageSize } from "@peasant-labs/schema";
 
 /**
- * Session-list page request helpers for the mounted `/` Explore surface.
+ * Session-list page request helpers for discover's transcripts.
  *
- * The Explore pager owns the *requested* page intent (mirrored into
- * `ExploreFilters.page`). The discovery response carries a *confirmed* page for
+ * The reader's *requested* page is `DiscoverFilters.page`. The discovery response carries a *confirmed* page for
  * the key that produced it. These helpers keep those two concepts separate:
  *
  *   • `buildTranscriptListParams` turns the current filters into the complete
@@ -31,37 +31,21 @@ export enum TranscriptListQueryErrorCode {
 }
 
 /**
- * Component-owned Explore filter state. `page` is the user's requested
- * navigation intent; the other fields are the active discovery filters. The URL
- * is deliberately non-authoritative for this surface, so this is the sole
- * request-intent authority on the Village side.
- */
-export type ExploreFilters = {
-  query: string;
-  provider: string;
-  topics: string[];
-  order: string;
-  page: number;
-};
-
-/**
  * Build the complete set of server-affecting request parameters from the active
  * filters. Every returned value changes the discovery response, so the whole
  * record is safe to use as (part of) the TanStack query key.
  */
 export function buildTranscriptListParams(
-  filters: ExploreFilters,
+  filters: DiscoverFilters,
 ): Record<string, string> {
   const params: Record<string, string> = {
-    sort: filters.order,
+    sort: filters.order.wire,
     page: String(filters.page),
     per_page: String(TRANSCRIPT_PAGE_SIZE),
   };
   const trimmedQuery = filters.query.trim();
   if (trimmedQuery) params.q = trimmedQuery;
-  if (filters.provider && filters.provider !== "all") {
-    params.provider = filters.provider;
-  }
+  if (filters.harness !== null) params.provider = filters.harness;
   if (filters.topics.length > 0) params.tags = filters.topics.join(",");
   return params;
 }

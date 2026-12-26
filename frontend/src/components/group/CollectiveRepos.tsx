@@ -95,7 +95,7 @@ export default function CollectiveRepos({
   if (repoGroups.length === 0) return null;
 
   return (
-    <div className="border border-rule bg-surface">
+    <div className="@container border border-rule bg-surface">
       <div className="flex items-center justify-between px-5 py-3 border-b border-rule">
         <div className="flex items-center gap-2">
           <FolderGit2 className="size-3.5 text-ink-3" />
@@ -141,13 +141,13 @@ export default function CollectiveRepos({
                         no git remote
                       </span>
                     )}
-                    {/* On a phone the count sits under the name, which keeps the row's width. */}
-                    <span className="sm:hidden text-sm font-mono text-ink-3 tabular-nums">
+                    {/* In a narrow list the count sits under the name, which keeps the row's width. */}
+                    <span className="@xl:hidden text-sm font-mono text-ink-3 tabular-nums">
                       {repo.transcriptCount} transcript
                       {repo.transcriptCount !== 1 ? "s" : ""}
                     </span>
                   </div>
-                  <div className="hidden sm:flex items-center gap-4 shrink-0 text-sm font-mono text-ink-3 tabular-nums">
+                  <div className="hidden @xl:flex items-center gap-4 shrink-0 text-sm font-mono text-ink-3 tabular-nums">
                     <span title="transcripts">
                       {repo.transcriptCount} transcript
                       {repo.transcriptCount !== 1 ? "s" : ""}
