@@ -4,7 +4,7 @@
  * collective as its owner, as a member, as the owner of a curated collective
  * with sessions waiting, as a signed-out reader of a public one (sent to log
  * in) and a signed-in non-member of it (and one of its transcripts), and the
- * inline repo picker in the repositories tab, all through the real routes
+ * repo picker behind the page's menu, all through the real routes
  * against the composed mock's collective fixtures (lib/collective-fixtures.mjs).
  * It asserts roles, names and computed tokens rather than class strings,
  * records the accessible tree and the axe report, and attaches the still a
@@ -74,17 +74,17 @@ async function record(page, testInfo, locator, name) {
   expect(blocking, JSON.stringify(blocking, null, 2)).toEqual([])
 }
 
-/**
- * One waiting row states its status and contributor exactly once, whichever
- * representation is on screen: the wide columns or the row's facts line. Both
- * are real status tags; only one is visible at a time, so a lost stylesheet that
- * showed both fails the visible count instead of being counted twice.
- */
-async function expectOneVisibleWaitingRow(row, pending) {
-  const status = row.locator('.on-tag').filter({ visible: true })
-  await expect(status).toHaveCount(1)
-  await expect(status).toHaveText('waiting')
-  await expect(row.getByText(`@${pending.login}`, { exact: true }).filter({ visible: true })).toHaveCount(1)
+/** Opens the head's menu and picks one of its items. */
+async function pick(page, label) {
+  await page.getByTestId('collective-header-actions').getByRole('button', { name: 'more', exact: true }).click()
+  await page.getByRole('menuitem', { name: label, exact: true }).click()
+}
+
+/** Picks one choice in the list's "show" menu, and closes it. */
+async function show(page, choice) {
+  await page.getByTestId(CollectivePageTestId.List.wire).getByRole('button', { name: /^show/ }).click()
+  await page.getByRole('radio', { name: choice, exact: true }).check()
+  await page.keyboard.press('Escape')
 }
 
 test.describe('collectives', () => {
@@ -114,7 +114,7 @@ test.describe('collectives', () => {
     await expect(page).toHaveURL(new RegExp(`/collectives/${OWNER.id}$`))
   })
 
-  test('shows the owner the chips, the tabs, the table and the github org', async ({ page, theme }, testInfo) => {
+  test('shows the owner how it works, the tabs, the table and the menu', async ({ page, theme }, testInfo) => {
     await page.goto(`/collectives/${OWNER.id}`)
     await expectTheme(page, theme)
 
@@ -123,22 +123,21 @@ test.describe('collectives', () => {
     expect(await page.getByRole('heading', { level: 1 }).evaluate((h1) => h1.innerText.trim())).toBe(OWNER.name)
     const chips = page.getByRole('list', { name: 'how this collective works' })
     await expect(chips.getByRole('listitem')).toHaveText([
-      /who can publish:\s*public can join and publish/,
-      /who can read:\s*members read/,
-      /your role:\s*you are the owner/,
+      /^you are the owner/,
+      /^members read/,
+      /^public can join and publish/,
     ])
     // An invite in an earlier journey adds to the member list the mock's reset starts from, so the tab counts whoever is there.
-    await expect(page.getByRole('tab')).toHaveText([/^transcripts\s*247 \| 1/, /^members \d+$/, 'repositories', 'stats'])
+    await expect(page.getByRole('tab')).toHaveText([/^transcripts\s*247 \| 1/, /^members \d+$/, 'stats'])
     await expect(page.getByRole('table', { name: TRANSCRIPTS_TABLE })).toContainText('Fix flaky ingest test')
-    // The app sidebar carries a settings gear of its own, so the collective's
-    // own control is read inside the collective's header actions.
-    await expect(page.getByTestId('collective-header-actions').getByRole('link', { name: 'settings' })).toHaveAttribute('href', `/collectives/${OWNER.id}/settings`)
     await expect(page.getByRole('link', { name: 'invite people' })).toHaveAttribute('href', `/collectives/${OWNER.id}/settings?section=members`)
     await expectComputedTokens(page, '.on-page', { fontFamilyIncludes: 'atkinson', borderRadius: '0px', minFontSize: 16 })
 
+    await expect(page.getByTestId('collective-header-actions').getByRole('link', { name: 'publish' })).toHaveAttribute('href', `/collectives/${OWNER.id}/contribute`)
+
     await page.getByRole('button', { name: 'more', exact: true }).click()
-    await expect(page.getByRole('menuitem')).toHaveText(['publish transcripts'])
-    await expect(page.getByRole('menuitem')).toBeFocused()
+    await expect(page.getByRole('menuitem')).toHaveText(['repositories', 'settings', 'remove transcripts'])
+    await expect(page.getByRole('menuitem').first()).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('menu')).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'more', exact: true })).toBeFocused()
@@ -165,9 +164,6 @@ test.describe('collectives', () => {
     await expect(weeks.nth(10)).toBeFocused()
     await expect(stats.getByRole('region', { name: CollectiveStatsLabel.Contributor.wire })).toContainText(CollectiveStatsLabel.NotListed.wire)
     await still(page, testInfo, 'collective-owner-stats')
-    const repositories = await openTab(page, 'repositories')
-    await expect(repositories.getByTestId('collective-org-line')).toContainText('acme: 2 of 14 repos linked')
-    await expect(repositories.getByRole('region', { name: 'repositories' })).toBeVisible()
   })
 
   test('shows the owner of a curated collective what waits for approval', async ({ page, request, theme }, testInfo) => {
@@ -176,59 +172,62 @@ test.describe('collectives', () => {
     await expectTheme(page, theme)
 
     await expect(page.getByRole('list', { name: 'how this collective works' })).toContainText('you approve each session')
-    // The table lists only approved transcripts, so it draws no status column:
-    // what still waits is the waiting tab's own table.
+    // The table lists only approved transcripts. What still waits is one line
+    // above the tabs, and it leads to the page that decides it.
     const table = page.getByRole('table', { name: TRANSCRIPTS_TABLE })
     await expect(table.getByRole('columnheader')).toHaveText(['transcript', 'contributor', 'harness', 'turns', 'when'])
-    await page.getByRole('button', { name: 'more', exact: true }).click()
-    await expect(page.getByRole('menuitem')).toHaveText(['publish transcripts', 'review transcripts'])
-    await page.keyboard.press('Escape')
-
-    const waiting = await openTab(page, 'waiting for approval')
-    await expect(page.getByRole('tab', { name: /^waiting/ })).toHaveText(`waiting for approval ${JOURNEY_PENDING.length}`)
-    const queue = waiting.getByRole('table', { name: `waiting for approval ${JOURNEY_PENDING.length}` })
-    const queueRows = queue.locator('tbody tr')
-    await expect(queueRows).toHaveCount(JOURNEY_PENDING.length)
-    await expect(queue.locator('tbody a.is-title')).toHaveText(JOURNEY_PENDING.map((row) => row.title))
-    await expect(queue.locator('tbody .on-handle-cell')).toHaveText(JOURNEY_PENDING.map((row) => `@${row.login}`))
-    for (const [index, pending] of JOURNEY_PENDING.entries()) {
-      const row = queueRows.nth(index)
-      await expectOneVisibleWaitingRow(row, pending)
-      // A wide page draws the columns and not the facts line.
-      await expect(row.getByTestId('collective-row-facts')).toBeHidden()
-      await expect(row.locator('.on-handle-cell')).toBeVisible()
-      await expect(row.locator('.is-wide .on-tag')).toBeVisible()
-    }
-    await expect(waiting.getByRole('link', { name: 'review transcripts' })).toHaveAttribute('href', `/collectives/${OWNER.id}/review`)
-    await expect(page).toHaveURL(new RegExp(`\\?tab=waiting$`))
+    const waiting = page.getByTestId(CollectivePageTestId.Waiting.wire)
+    await expect(waiting).toContainText(`${JOURNEY_PENDING.length} transcripts waiting for your approval`)
+    await expect(waiting.getByRole('link', { name: 'review' })).toHaveAttribute('href', `/collectives/${OWNER.id}/review`)
     await still(page, testInfo, 'collective-waiting')
-    await record(page, testInfo, waiting, 'collective-waiting')
 
-    // A phone drops the wide columns and states the same row under its title.
-    // The status and handle must stay visible exactly once in that form.
+    // A phone states who published a row and when under its title, once.
     await page.setViewportSize({ width: 390, height: 844 })
-    for (const [index, pending] of JOURNEY_PENDING.entries()) {
-      const row = queueRows.nth(index)
-      await expect(row.getByTestId('collective-row-facts')).toBeVisible()
-      await expect(row.locator('.on-handle-cell')).toBeHidden()
-      await expect(row.locator('.is-wide .on-tag')).toBeHidden()
-      await expectOneVisibleWaitingRow(row, pending)
-    }
+    const row = table.locator('[data-collective-family] > tr').first()
+    await expect(row.getByTestId('collective-row-facts')).toBeVisible()
+    await expect(row.locator('.on-handle-cell')).toBeHidden()
+
+    // A link saved to the tab that used to list them opens the review page.
+    await page.goto(`/collectives/${OWNER.id}?tab=waiting`)
+    await expect(page).toHaveURL(new RegExp(`/collectives/${OWNER.id}/review$`))
   })
 
-  test('retains transcript grouping and private contribution withdrawal on the mounted detail page', async ({ page, theme }, testInfo) => {
+  test('narrows the list to one person and removes transcripts from it', async ({ page, theme }, testInfo) => {
     await page.goto(`/collectives/${OWNER.id}`)
     await expectTheme(page, theme)
-    const library = page.getByTestId('collective-transcript-library')
-    await library.getByTestId('collective-library-disclosure-toggle').click()
-    await expect(library.getByRole('combobox', { name: 'filter transcripts by contributor' })).toBeVisible()
-    await expect(library.getByRole('checkbox', { name: 'select all' })).toBeVisible()
-    const contribution = page.getByTestId('my-contributions-panel')
+    const list = page.getByTestId(CollectivePageTestId.List.wire)
+    await show(page, '@bob-ai')
+    await expect(list.getByRole('status')).toHaveText(/^\d+ by @bob-ai on this page$/)
+    const handles = list.locator('.on-handle-cell').filter({ visible: true })
+    expect(new Set(await handles.allTextContents())).toEqual(new Set(['@bob-ai']))
+    await show(page, 'everyone')
+
+    await pick(page, 'remove transcripts')
+    const boxes = list.getByRole('checkbox', { name: /^select (?!all)/ })
+    const before = await boxes.count()
+    const name = (await boxes.first().getAttribute('aria-label')).replace('select ', '')
+    await boxes.first().check()
+    await still(page, testInfo, 'collective-remove')
+    await record(page, testInfo, list, 'collective-remove')
+    await list.getByRole('button', { name: 'remove 1 from here' }).click()
+    await list.getByRole('button', { name: 'yes' }).click()
+    await expect(list.getByRole('link', { name, exact: true })).toHaveCount(0)
+    // The removal ends on its own, back at the list.
+    await expect(list.getByRole('checkbox')).toHaveCount(0)
+    expect(before).toBeGreaterThan(1)
+  })
+
+  test('shows the viewer their own transcripts, those that wait included, and takes one back', async ({ page, theme }, testInfo) => {
+    await page.goto(`/collectives/${OWNER.id}`)
+    await expectTheme(page, theme)
+    const list = page.getByTestId(CollectivePageTestId.List.wire)
+    await show(page, 'you')
+    const contribution = page.getByTestId(CollectivePageTestId.Yours.wire)
     await expect(contribution).toContainText(RETAINED_CONTRIBUTIONS[0].title)
-    await expect(contribution).toContainText('pending')
+    await expect(contribution).toContainText('waits for approval')
     await contribution.getByTestId('child-session-disclosure-toggle').click()
     await expect(contribution.getByRole('link', { name: RETAINED_CONTRIBUTIONS[1].title })).toBeVisible()
-    await expect(library.getByRole('alert')).toHaveCount(0)
+    await expect(list.getByRole('alert')).toHaveCount(0)
     const continuation = contribution.getByTestId('grouped-helper-continuation')
     const laterPage = page.waitForResponse((response) => response.url().includes(`/collectives/${OWNER.id}/my-shares?`) && new URL(response.url()).searchParams.get('page') === '2')
     await continuation.getByRole('button', { name: /load/ }).click()
@@ -236,10 +235,36 @@ test.describe('collectives', () => {
     const helpers = contribution.locator(`[data-group-id="${RETAINED_GROUPED.groupID}"]`)
     await helpers.getByTestId('helper-group-toggle').click()
     await expect(helpers.getByRole('link', { name: RETAINED_GROUPED.title })).toBeVisible()
-    await expect(library.getByRole('alert')).toHaveCount(0)
-    await library.getByRole('button', { name: 'repos', exact: true }).click()
-    await expect(library).toContainText('repositories')
-    const rowStyles = await library.locator('.group.relative').evaluateAll((rows) => rows.map((row) => {
+    await expect(list.getByRole('alert')).toHaveCount(0)
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await still(page, testInfo, 'collective-yours')
+    await record(page, testInfo, list, 'collective-yours')
+    // The withdrawal is held open so the control is read while it is pending:
+    // it disables and takes fairtrade's disabled state.
+    let pendingWithdrawal
+    const withdrawal = `**/transcripts/${RETAINED_CONTRIBUTIONS[1].id}/share/${OWNER.id}`
+    await page.route(withdrawal, (route) => {
+      if (route.request().method() !== HttpMethod.Delete) return route.fallback()
+      pendingWithdrawal = route
+    })
+    const withdraw = contribution.getByTestId('child-session-disclosure-rows').getByRole('button', { name: `withdraw ${RETAINED_CONTRIBUTIONS[1].title}` })
+    await withdraw.click()
+    await expect.poll(() => pendingWithdrawal !== undefined).toBe(true)
+    await expectFairtradeDisabledButton(withdraw)
+    const request = page.waitForResponse((response) => response.request().method() === HttpMethod.Delete && response.url().endsWith(`/transcripts/${RETAINED_CONTRIBUTIONS[1].id}/share/${OWNER.id}`))
+    await pendingWithdrawal.fallback()
+    expect((await request).ok()).toBe(true)
+    await page.unroute(withdrawal)
+    await expect(contribution.getByRole('link', { name: RETAINED_CONTRIBUTIONS[1].title })).toHaveCount(0)
+  })
+
+  test('groups the list by repository', async ({ page, theme }, testInfo) => {
+    await page.goto(`/collectives/${OWNER.id}`)
+    await expectTheme(page, theme)
+    const list = page.getByTestId(CollectivePageTestId.List.wire)
+    await show(page, 'repository')
+    await expect(list).toContainText('repositories')
+    const rowStyles = await list.locator('.group.relative').evaluateAll((rows) => rows.map((row) => {
       const title = row.querySelector('span.font-medium')
       const facts = title?.nextElementSibling
       const handle = [...row.querySelectorAll('span')].find((span) => span.textContent === 'alice-dev' || span.textContent === 'bob-ai' || span.textContent === 'carol-ml')
@@ -258,29 +283,12 @@ test.describe('collectives', () => {
     }
     writeFileSync(testInfo.outputPath('retained-row-computed-styles.json'), JSON.stringify(rowStyles, null, 2))
     await testInfo.attach('retained-row-computed-styles.json', { path: testInfo.outputPath('retained-row-computed-styles.json'), contentType: 'application/json' })
-    const repositoryLinks = library.getByRole('link', { name: 'open repository', exact: true })
+    const repositoryLinks = list.getByRole('link', { name: 'open repository', exact: true })
     await expect(repositoryLinks).toHaveCount(2)
     expect(await repositoryLinks.evaluateAll((links) => links.every((link) => !link.closest('button, [role="button"]')))).toBe(true)
     await page.evaluate(() => window.scrollTo(0, 0))
-    await still(page, testInfo, 'collective-retained-flows')
-    await record(page, testInfo, library, 'collective-retained-flows')
-    // The withdrawal is held open so the control is read while it is pending:
-    // it disables and takes fairtrade's disabled state.
-    let pendingWithdrawal
-    const withdrawal = `**/transcripts/${RETAINED_CONTRIBUTIONS[1].id}/share/${OWNER.id}`
-    await page.route(withdrawal, (route) => {
-      if (route.request().method() !== HttpMethod.Delete) return route.fallback()
-      pendingWithdrawal = route
-    })
-    const withdraw = contribution.getByTestId('child-session-disclosure-rows').getByTitle('withdraw contribution')
-    await withdraw.click()
-    await expect.poll(() => pendingWithdrawal !== undefined).toBe(true)
-    await expectFairtradeDisabledButton(withdraw)
-    const request = page.waitForResponse((response) => response.request().method() === HttpMethod.Delete && response.url().endsWith(`/transcripts/${RETAINED_CONTRIBUTIONS[1].id}/share/${OWNER.id}`))
-    await pendingWithdrawal.fallback()
-    expect((await request).ok()).toBe(true)
-    await page.unroute(withdrawal)
-    await expect(contribution.getByRole('link', { name: RETAINED_CONTRIBUTIONS[1].title })).toHaveCount(0)
+    await still(page, testInfo, 'collective-by-repository')
+    await record(page, testInfo, list, 'collective-by-repository')
   })
 
   test('shows a member the org without manage, and leave', async ({ page, theme }, testInfo) => {
@@ -289,18 +297,22 @@ test.describe('collectives', () => {
 
     await expect(page.getByRole('heading', { level: 1, name: MEMBER.name })).toBeVisible()
     await expect(page.getByRole('list', { name: 'how this collective works' })).toContainText('you are a member')
-    await expect(page.getByTestId('collective-header-actions').getByRole('link', { name: 'settings' })).toHaveCount(0)
     await expect(page.getByRole('link', { name: 'invite people' })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'leave' })).toBeVisible()
+    await page.getByRole('button', { name: 'more', exact: true }).click()
+    await expect(page.getByRole('menuitem')).toHaveText(['repositories', 'leave'])
+    await page.keyboard.press('Escape')
 
     await still(page, testInfo, 'collective-member')
     await record(page, testInfo, page.getByRole('main'), 'collective-member')
 
-    const repositories = await openTab(page, 'repositories')
+    await pick(page, 'repositories')
+    const repositories = page.getByRole('dialog', { name: 'repositories' })
     await expect(repositories.locator('.on-orgline-text')).toHaveText('acme')
-    await expect(repositories.getByRole('region', { name: 'repositories' })).toHaveCount(0)
+    await expect(repositories.getByRole('searchbox')).toHaveCount(0)
+    await repositories.getByRole('button', { name: 'done' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
 
-    await page.getByRole('button', { name: 'leave' }).click()
+    await pick(page, 'leave')
     const dialog = page.getByRole('dialog')
     await expect(dialog).toContainText(`leave ${MEMBER.name}?`)
     await expectFairtradeDisabledButton(dialog.getByRole('button', { name: 'leave collective' }))
@@ -356,13 +368,11 @@ test.describe('collectives', () => {
     }
   })
 
-  test('uses the inline repo picker, links a repository and says what it saved', async ({ page, theme }, testInfo) => {
+  test('opens the repo picker from an older link, links a repository and says what it saved', async ({ page, theme }, testInfo) => {
     await page.goto(`/collectives/${OWNER.id}?tab=repositories`)
     await expectTheme(page, theme)
 
-    const repositories = page.getByRole('tabpanel')
-    const picker = repositories.getByRole('region', { name: 'repositories' })
-    await expect(page.getByRole('dialog')).toHaveCount(0)
+    const picker = page.getByRole('dialog', { name: 'link repositories from acme' })
     await expect(picker).toBeVisible()
     await expect(picker).toContainText('2 of 14 selected')
     await expect(picker).toContainText('3 members publish from it')
@@ -379,6 +389,9 @@ test.describe('collectives', () => {
 
     await picker.getByRole('button', { name: 'save: link 1 repository' }).click()
     await expect(page.getByTestId('collective-notice').getByRole('status').filter({ hasText: 'repositories saved' })).toContainText('linked acme/cli.')
-    await expect(repositories.getByTestId('collective-org-line')).toContainText('acme: 3 of 14 repos linked')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page).toHaveURL(new RegExp(`/collectives/${OWNER.id}$`))
+    await pick(page, 'repositories')
+    await expect(picker).toContainText('3 of 14 selected')
   })
 })

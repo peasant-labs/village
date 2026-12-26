@@ -20,7 +20,6 @@ import {
 } from "@/test/collectiveGroupedActionFixtures";
 import { memberUUID } from "@/test/groupedHelperMountFixtures";
 import { profileOwner } from "@/test/publicOwnerFixture";
-import { CollectiveLibraryTestId } from "@/components/group/collectiveLibraryTestId";
 
 /**
  * Mounted evidence for the grouped exits a collective's flat rendering does not
@@ -211,7 +210,6 @@ for (const testCase of fixtures.fallbackCases) {
     await act(async () => {
       renderRoute(testCase.surface);
     });
-    if (testCase.surface === "browse") fireEvent.click(await screen.findByTestId(CollectiveLibraryTestId.DisclosureToggle.wire));
 
     // One grouped page read, and the group mounts exactly once wherever the
     // surface can draw it.
@@ -289,7 +287,7 @@ for (const testCase of fixtures.fallbackCases) {
 /** The route must not claim an empty flat state while grouped content is shown. */
 function expectEmptyStateConsideringGrouped(surface: ActionSurface): void {
   if (surface === "browse") {
-    expect(screen.queryByText("No transcripts shared yet.")).toBeNull();
+    expect(screen.queryByText("no transcripts yet")).toBeNull();
   } else {
     expect(screen.queryByTestId(ReviewPageTestId.EmptyQueue.wire)).toBeNull();
   }
@@ -311,7 +309,6 @@ for (const testCase of fixtures.continuationCases) {
     await act(async () => {
       renderRoute(testCase.surface);
     });
-    if (testCase.surface === "browse") fireEvent.click(await screen.findByTestId(CollectiveLibraryTestId.DisclosureToggle.wire));
 
     // Page one is read at the route's own page size, and the later group is
     // unreachable until the continuation asks for page two.

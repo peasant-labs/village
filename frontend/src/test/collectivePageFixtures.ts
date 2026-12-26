@@ -28,12 +28,13 @@ export interface PageCaseExpect {
   yourRole: string;
   /** The head's action row, in order, by accessible name. */
   actions: string[];
-  overflow: { label: string; route: string }[];
+  /** The menu's items, in order; a null route opens something on the page. */
+  overflow: { label: string; route: string | null }[];
   /** The tabs offered, in order, by label. */
   tabs: string[];
   transcriptRows: number;
-  /** The repositories tab's github org line. */
-  orgLine: string;
+  /** The github org line where the viewer reads the repositories; null where they may not. */
+  orgLine: string | null;
   manage: boolean;
   /** The members tab's summary, or null when the owner keeps the list private. */
   memberBreakdown: string | null;
@@ -65,6 +66,10 @@ export interface TabCase {
   keys: string[];
   expectSelected: string;
   expectSearch: string;
+  /** The repositories window opens over the page. */
+  expectRepositories: boolean;
+  /** The address leads on to the review page. */
+  expectReview: boolean;
 }
 
 export interface PullRequestCase {
@@ -75,18 +80,17 @@ export interface PullRequestCase {
   hrefs: Record<string, string>;
 }
 
-export interface WaitingDecisionCase {
+/** The line under the head that says how many transcripts wait. */
+export interface WaitingCase {
   name: string;
   why: string;
   role: string;
   acceptance_mode: string;
-  decision: "approved" | "rejected";
-  targetIndex: number;
-  fail: { status: number; error: string } | null;
-  hold: boolean;
-  /** The submission stopped waiting between the page read and the click. */
-  leftQueue: boolean;
-  expectControls: boolean;
+  canRead: boolean;
+  /** The statuses of the viewer's own transcripts in the collective. */
+  mine: ("pending" | "approved")[];
+  expectText: string | null;
+  leadsTo: "review" | "yours" | null;
 }
 
 /** The collective page read signed out: what it tells the app frame. */
@@ -108,7 +112,7 @@ export interface CollectivePageFixtures {
   tabCases: TabCase[];
   /** What waits for the owner's approval, as the queue route answers it. */
   pending: PendingShare[];
-  waitingDecisionCases: WaitingDecisionCase[];
+  waitingCases: WaitingCase[];
   pullRequestCases: PullRequestCase[];
   /** A fresh world for one page case: every case gets its own copy to change. */
   worldFor(pageCase: PageCase): CollectiveWorld;
@@ -121,7 +125,7 @@ export interface CollectivePageFixtures {
 }
 
 const REQUIRED_PAGE_CASES = [
-  "the-owner-sees-the-chips-the-org-total-and-both-overflow-items",
+  "the-owner-of-a-curated-collective-is-offered-every-owner-action",
   "an-owner-without-an-org-is-offered-connect-github",
   "the-org-line-counts-only-the-orgs-repositories",
   "a-member-sees-the-org-without-the-total-and-can-leave",
@@ -143,13 +147,15 @@ const REQUIRED_TAB_CASES = [
   "a-contributor-who-cannot-read-is-sent-from-stats-to-transcripts",
   "a-stranger-who-cannot-read-is-sent-from-stats-to-transcripts",
   "waiting-is-not-offered-to-a-member-of-a-curated-collective",
-  "the-curated-owner-opens-waiting-from-the-address",
+  "an-older-waiting-link-takes-the-curated-owner-to-the-review-page",
+  "an-older-repositories-link-opens-the-repositories-window",
+  "an-older-repositories-link-opens-transcripts-for-somebody-who-has-not-joined",
   "arrow-keys-move-between-tabs-and-keep-the-address",
   "arrow-left-wraps-to-the-last-tab",
   "home-and-end-jump-and-the-first-tab-clears-the-address",
 ];
 
-const TAB_IDS = new Set(["transcripts", "waiting", "members", "stats"]);
+const TAB_IDS = new Set(["transcripts", "members", "stats"]);
 const TAB_KEYS = new Set(["ArrowRight", "ArrowLeft", "Home", "End"]);
 
 const REQUIRED_PULL_REQUEST_CASES = [
@@ -174,7 +180,7 @@ export function loadCollectivePageFixtures(): CollectivePageFixtures {
   const root = readYAML("collective-page.yaml") as Record<string, never>;
   assertExactKeys(
     root,
-    ["collective", "viewer", "members", "transcripts", "available", "pending", "cases", "signedOutCases", "tabCases", "visible", "searchable", "pullRequestCases", "waitingDecisionCases"],
+    ["collective", "viewer", "members", "transcripts", "available", "pending", "cases", "signedOutCases", "tabCases", "visible", "searchable", "pullRequestCases", "waitingCases"],
     "collective-page root",
   );
   const collective = root.collective as { id: string; name: string; description: string };
@@ -203,16 +209,17 @@ export function loadCollectivePageFixtures(): CollectivePageFixtures {
     const owner = c.role === "owner";
     const curated = c.group.acceptance_mode === "curated";
     if (!c.signedIn && c.role !== "") fail(`case "${c.name}"`, "gives a role to somebody who is not signed in");
-    if (c.expect.actions.includes("settings") !== owner) fail(`case "${c.name}"`, "expects settings for a viewer who is not the owner, or none for the owner");
+    if (c.expect.overflow.some((item) => item.label === "settings") !== owner) fail(`case "${c.name}"`, "expects settings for a viewer who is not the owner, or none for the owner");
     if (c.expect.actions.includes("log in to join") !== (!c.signedIn && !curated)) {
       fail(`case "${c.name}"`, "offers a sign-in to join where joining needs no account, or withholds it where it does");
     }
     if (c.expect.manage && !(owner && c.group.linked_github_org)) {
       fail(`case "${c.name}"`, "expects manage without an owner and a linked org");
     }
-    if (c.expect.tabs.includes("waiting for approval") !== (owner && curated)) {
-      fail(`case "${c.name}"`, "offers the waiting tab to somebody other than a curated collective's owner");
+    if (c.expect.overflow.some((item) => item.label === "review transcripts") !== (owner && curated)) {
+      fail(`case "${c.name}"`, "offers the review page to somebody other than a curated collective's owner");
     }
+    if ((c.expect.orgLine === null) !== (c.role === "")) fail(`case "${c.name}"`, "shows repositories to somebody who has not joined, or hides them from a member");
     if ((c.expect.memberBreakdown === null) !== (!c.group.display_members && !owner)) {
       fail(`case "${c.name}"`, "hides the members where the collective shows them, or shows them where it does not");
     }
@@ -242,28 +249,30 @@ export function loadCollectivePageFixtures(): CollectivePageFixtures {
   for (const c of tabCases) {
     assertExactKeys(
       c,
-      ["name", "why", "role", "acceptance_mode", "withPending", "canRead", "search", "keys", "expectSelected", "expectSearch"],
+      ["name", "why", "role", "acceptance_mode", "withPending", "canRead", "search", "keys", "expectSelected", "expectSearch", "expectRepositories", "expectReview"],
       `tab case ${c.name}`,
     );
     if (!c.why?.trim()) fail(`tab case "${c.name}"`, "states no reason it exists");
     if (!ROLES.has(c.role)) fail(`tab case "${c.name}"`, `names an unknown role "${c.role}"`);
     if (!TAB_IDS.has(c.expectSelected)) fail(`tab case "${c.name}"`, `expects an unknown tab "${c.expectSelected}"`);
     for (const key of c.keys) if (!TAB_KEYS.has(key)) fail(`tab case "${c.name}"`, `presses ${key}, which the tablist does not answer`);
-    if (c.expectSelected === "waiting" && !(c.role === "owner" && c.acceptance_mode === "curated")) {
-      fail(`tab case "${c.name}"`, "selects the waiting tab for somebody it is not offered to");
+    if (c.expectReview && !(c.role === "owner" && c.acceptance_mode === "curated")) {
+      fail(`tab case "${c.name}"`, "leads somebody who cannot review to the review page");
     }
+    if (c.expectRepositories && c.role === "") fail(`tab case "${c.name}"`, "opens the repositories for somebody who has not joined");
     if (c.withPending && c.role !== "owner") fail(`tab case "${c.name}"`, "serves the queue to somebody who cannot read it");
   }
-  const waitingDecisionCases = root.waitingDecisionCases as WaitingDecisionCase[];
-  assertNamesMatch(waitingDecisionCases.map((c) => c.name), [
-    "owner-approves-one-waiting-session", "owner-rejects-one-waiting-session",
-    "waiting-decision-failure-keeps-the-row-for-retry", "pending-decision-disables-other-row-actions",
-    "skipped-waiting-decision-says-why",
-    "member-is-not-offered-waiting-decisions", "open-owner-is-not-offered-waiting-decisions",
-  ], "waiting decisions");
-  for (const c of waitingDecisionCases) {
-    assertExactKeys(c, ["name", "why", "role", "acceptance_mode", "decision", "targetIndex", "fail", "hold", "leftQueue", "expectControls"], `waiting decision ${c.name}`);
-    if (!c.why.trim() || !["approved", "rejected"].includes(c.decision) || c.expectControls !== (c.role === "owner" && c.acceptance_mode === "curated")) fail(`waiting decision ${c.name}`, "does not describe an owner-only queue decision");
+  const waitingCases = root.waitingCases as WaitingCase[];
+  assertNamesMatch(waitingCases.map((c) => c.name), [
+    "the-curated-owner-is-led-to-the-review-page",
+    "a-member-is-led-to-their-own-waiting-transcript",
+    "a-member-with-nothing-waiting-reads-no-line",
+    "a-contributor-who-cannot-read-sees-their-own-list-without-asking",
+  ], "waiting line");
+  for (const c of waitingCases) {
+    assertExactKeys(c, ["name", "why", "role", "acceptance_mode", "canRead", "mine", "expectText", "leadsTo"], `waiting case ${c.name}`);
+    if (!c.why?.trim()) fail(`waiting case "${c.name}"`, "states no reason it exists");
+    if ((c.expectText === null) !== (c.leadsTo === null)) fail(`waiting case "${c.name}"`, "states a line that leads nowhere, or a way with no line");
   }
   const pending = (root.pending as { transcript_id: string; title: string; owner: string; provider: string; project: string; branch: string }[]).map(
     (row): PendingShare => {
@@ -329,7 +338,7 @@ export function loadCollectivePageFixtures(): CollectivePageFixtures {
     signedOutCases,
     tabCases,
     pending,
-    waitingDecisionCases,
+    waitingCases,
     pullRequestCases,
     worldFor: (c) => ({
       ...baseWorld(),

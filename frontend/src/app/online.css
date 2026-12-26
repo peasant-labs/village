@@ -876,30 +876,6 @@
   height: var(--ic-sm);
 }
 
-.on-rules {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-3);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.on-rule {
-  display: inline-flex;
-  align-items: center;
-  gap: calc(var(--sp-2) + 2px);
-  padding: calc(var(--sp-2) + 2px) calc(var(--sp-3) + 2px);
-  border: 1px solid var(--rule-strong);
-  background: var(--surface);
-  color: var(--ink-2);
-}
-.on-rule svg {
-  flex: none;
-  width: var(--ic-lg);
-  height: var(--ic-lg);
-  color: var(--ink-strong);
-}
-
 /* ---------- tabs ---------- */
 
 .on-tabs {

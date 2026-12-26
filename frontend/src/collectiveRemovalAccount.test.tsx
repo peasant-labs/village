@@ -6,7 +6,7 @@ import { makeTranscriptFixture } from "@/test/transcriptRowFixture";
 import { installGroupRouteREST, renderGroupDetailRoute, type GroupRouteFixture } from "@/test/mountedGroupRoute";
 import { loadCollectiveRemovalAccountFixtures } from "@/test/collectiveRemovalAccountFixtures";
 import { profileOwner } from "@/test/publicOwnerFixture";
-import { CollectiveLibraryTestId } from "@/components/group/collectiveLibraryTestId";
+import { CollectiveHeadLabel, CollectivePageTestId } from "@/components/collective/page/collectiveHeadLabel";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); clearAuthTokenCookie(); });
 
@@ -34,11 +34,11 @@ for (const testCase of loadCollectiveRemovalAccountFixtures()) {
     }));
     setAuthTokenCookie("first-credential");
     const client = await renderGroupDetailRoute(world.groupId);
-    fireEvent.click(await screen.findByTestId(CollectiveLibraryTestId.DisclosureToggle.wire));
-    const library = await screen.findByTestId(CollectiveLibraryTestId.Library.wire);
-    await screen.findByText("private-own");
-    fireEvent.click(within(library).getByRole("checkbox", { name: "select all" }));
-    fireEvent.click(within(library).getByRole("button", { name: "remove selected (2)" }));
+    fireEvent.click(await screen.findByRole("button", { name: CollectiveHeadLabel.More.wire }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "remove transcripts" }));
+    const library = await screen.findByTestId(CollectivePageTestId.List.wire);
+    fireEvent.click(within(library).getByRole("checkbox", { name: "select all on this page" }));
+    fireEvent.click(within(library).getByRole("button", { name: "remove 2 from here" }));
     expect(deletes).toEqual([]);
     fireEvent.click(within(library).getByRole("button", { name: "yes" }));
     if (testCase.timing === "before-dispatch") {
@@ -46,7 +46,7 @@ for (const testCase of loadCollectiveRemovalAccountFixtures()) {
       await act(async () => { release(); await held; });
       await waitFor(() => expect(client.isMutating()).toBe(0));
       expect(deletes).toEqual([]);
-      expect(within(library).getByRole("button", { name: "remove selected (0)" })).toBeDisabled();
+      expect(within(library).getByRole("button", { name: "remove 0 from here" })).toBeDisabled();
       return;
     }
     await waitFor(() => expect(deletes).toEqual([{ path: `/api/v1/collectives/${world.groupId}/transcripts/${first}`, authorization: "Bearer first-credential" }]));
@@ -57,7 +57,7 @@ for (const testCase of loadCollectiveRemovalAccountFixtures()) {
       await act(async () => { await client.invalidateQueries({ queryKey: ["me"] }); });
       await waitFor(() => expect(client.getQueryData<User>(["me"])?.id).toBe("user-bea"));
       // The actual flat reads must follow the new viewer, before the old DELETE resolves.
-      await waitFor(() => expect(screen.queryByText("private-own")).toBeNull());
+      await waitFor(() => expect(screen.queryByText(first)).toBeNull());
       expect(screen.queryByText(second)).toBeNull();
     } else {
       setAuthTokenCookie("second-credential");
@@ -67,6 +67,6 @@ for (const testCase of loadCollectiveRemovalAccountFixtures()) {
     await waitFor(() => expect(client.isMutating()).toBe(0));
     expect(deletes).toEqual([{ path: `/api/v1/collectives/${world.groupId}/transcripts/${first}`, authorization: "Bearer first-credential" }]);
     expect(screen.queryByText(/original account failure/)).toBeNull();
-    if (testCase.switch === "credential") expect(within(library).getByRole("button", { name: "remove selected (0)" })).toBeDisabled();
+    if (testCase.switch === "credential") expect(within(library).getByRole("button", { name: "remove 0 from here" })).toBeDisabled();
   });
 }

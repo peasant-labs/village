@@ -13,7 +13,6 @@ import { ScopedOwnerHelperGroups } from "@/components/transcript/ScopedHelperGro
 import type { GroupTranscript } from "@/lib/types";
 import { childSessionsByParentID, groupChildSessions } from "@/lib/childSessions";
 import { collectiveTranscriptRow, groupByRepo } from "@/lib/format";
-import { formatCount } from "@/lib/ft-ui";
 import type { TranscriptContext } from "@/lib/transcriptContext";
 import TranscriptList, {
   type TranscriptRowFact,
@@ -138,7 +137,7 @@ export default function CollectiveRepos({
                     <span className="font-[family-name:var(--font-display)] text-[length:var(--fs-body)] text-ink tracking-tight [overflow-wrap:anywhere]">
                       {repo.unattributed ? "unattributed" : repo.name}
                     </span>
-                    {repo.remote ? (
+                    {repo.remote ? repo.remote !== repo.name && (
                       <span
                         className="hidden sm:block text-sm font-mono text-ink-3 truncate"
                         title={repo.remote}
@@ -166,9 +165,6 @@ export default function CollectiveRepos({
                       {repo.contributorCount !== 1 ? "s" : ""}
                       {repo.anonymousSessionCount > 0 &&
                         ` and ${repo.anonymousSessionCount} anonymous session${repo.anonymousSessionCount !== 1 ? "s" : ""}`}
-                    </span>
-                    <span title="total tokens">
-                      {formatCount(repo.totalTokens)} tok
                     </span>
                   </div>
                 </button>

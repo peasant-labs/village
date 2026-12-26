@@ -29,9 +29,6 @@
 .on-history-caption { font-family: var(--font-mono); font-size: var(--fs-label); color: var(--ink-3); margin: 0 0 var(--sp-2); }
 .on-history-events { display: grid; list-style: none; margin: 0; padding: 0; }
 .on-history-event { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding-block: var(--sp-2); line-height: var(--lh-body); }
-.on-collective-library-panel { min-width: 0; border-block: var(--bd); }
-.on-collective-library-panel .on-lib-tools { padding-inline: 0; padding-block: var(--sp-4); }
-.on-lib-tools-view .is-field { flex: 1; }
 
 /* A preview is constrained by its column, including unbroken tool output and code. */
 .on-contribute-workspace { min-width: 0; container-type: inline-size; }

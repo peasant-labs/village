@@ -238,7 +238,6 @@ export interface RepoGroup<T> {
    *  they are counted as sessions: how many people they belong to is unknown,
    *  and merging them into one contributor would claim one person. */
   anonymousSessionCount: number;
-  totalTokens: number;
 }
 
 const UNATTRIBUTED_KEY = "__unattributed__";
@@ -293,9 +292,6 @@ export function groupByRepo<
     // no remote is known — see the field's doc comment in @/lib/types.
     project_remote_label: string | null;
     published_at: string;
-    token_count: number | null;
-    tokens_in: number | null;
-    tokens_out: number | null;
   }
 >(items: T[]): RepoGroup<T>[] {
   const buckets = new Map<string, T[]>();
@@ -328,10 +324,6 @@ export function groupByRepo<
         }),
       );
       const anonymousSessionCount = groupItems.filter((i) => publicProfile(i.owner) === null).length;
-      const totalTokens = groupItems.reduce(
-        (sum, i) => sum + transcriptTokens(i),
-        0
-      );
 
       // Repo grouping is a DIFFERENT axis from project identity, and its
       // label must stay on that axis too. This bucket keys on the raw
@@ -365,7 +357,6 @@ export function groupByRepo<
         transcriptCount: groupItems.length,
         contributorCount: contributors.size,
         anonymousSessionCount,
-        totalTokens,
       };
     }
   );

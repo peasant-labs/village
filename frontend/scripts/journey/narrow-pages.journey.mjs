@@ -19,7 +19,7 @@ const cases = parse(readFileSync(testdataPath('narrow-pages.yaml'), 'utf8'))
 const REQUIRED_WIDTHS = [320, 360, 390]
 const REQUIRED_PAGES = [
   'home', 'home-loading', 'discover-transcripts', 'discover-transcripts-loading', 'discover-collectives',
-  'discover-collectives-loading', 'collectives', 'collective', 'collective-waiting', 'collective-settings',
+  'discover-collectives-loading', 'collectives', 'collective', 'collective-repositories', 'collective-settings',
   'collective-members', 'publish', 'review', 'pull-requests', 'pull-request', 'profile', 'project', 'settings',
   'transcript', 'privacy', 'not-found',
 ]

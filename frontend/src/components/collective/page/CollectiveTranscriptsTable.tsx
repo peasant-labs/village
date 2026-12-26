@@ -8,6 +8,7 @@ import { isHarness } from "@/lib/harness";
 import { childStatesContributor, type CollectiveTableRow } from "@/lib/adapters/collective";
 import { transcriptHref } from "@/lib/transcriptContext";
 import type { TranscriptRow } from "@/lib/types";
+import type { TranscriptRowSelection } from "@/components/transcript/TranscriptList";
 import {
   ChildSessionDisclosureControl,
   useChildSessionDisclosure,
@@ -41,11 +42,10 @@ export default function CollectiveTranscriptsTable({
   pullRequestHref,
   rootCount,
   childCount,
-  page,
-  pageSize,
-  onPageChange,
   loading = false,
   failure = null,
+  selection,
+  helperSlot,
 }: {
   /** The collective listing them: each title opens its transcript from here. */
   collectiveId: string;
@@ -58,23 +58,20 @@ export default function CollectiveTranscriptsTable({
   childSessions: Map<string, TranscriptRow[]>;
   /** Where a pull request label leads. */
   pullRequestHref: (label: string) => string | undefined;
-  /** Root sessions in the whole collective: the pager counts these. */
+  /** Root sessions in the whole collective. */
   rootCount: number;
   /** Sessions the roots started, in the whole collective. */
   childCount: number;
-  /** The current page, starting at one. */
-  page: number;
-  pageSize: number;
-  onPageChange: (page: number) => void;
+  /** Set while the owner picks transcripts out: every row gets a tick box, the
+   *  started ones included. */
+  selection?: TranscriptRowSelection;
+  /** The saved helper threads that hang off one transcript. */
+  helperSlot?: (transcriptID: string) => ReactNode;
   loading?: boolean;
   /** This page of rows failed to load. */
   failure?: RequestFailure | null;
 }) {
-  // The range counts root rows: a page is pageSize roots, each with its family.
-  const first = rows.length ? (page - 1) * pageSize + 1 : 0;
-  const last = rows.length ? first + rows.length - 1 : 0;
   return (
-    <div className="on-section">
       <div className="on-tbl" aria-busy={loading}>
         <table className="on-ctable">
           <caption>
@@ -118,28 +115,49 @@ export default function CollectiveTranscriptsTable({
                 started={childRows.get(row.id) ?? []}
                 childSessions={childSessions.get(row.id) ?? []}
                 pullRequestHref={pullRequestHref}
+                selection={selection}
+                helperSlot={helperSlot}
               />
             ))
           )}
         </table>
       </div>
-      <div className="on-pager">
-        <span role="status" aria-live="polite">
-          {failure ? `page ${formatInteger(page)} could not be loaded`
-            : loading ? `loading page ${formatInteger(page)}`
+  );
+}
+
+/** Which transcripts of the whole list are on screen, and the way to the others. */
+export function CollectivePager({ shown, person, rootCount, page, pageSize, onPageChange, loading, failed }: {
+  /** Root transcripts on screen. */
+  shown: number;
+  /** The one contributor the page is narrowed to. The range would count rows that are not on screen. */
+  person?: string;
+  rootCount: number;
+  page: number;
+  pageSize: number;
+  onPageChange: (page: number) => void;
+  loading: boolean;
+  failed: boolean;
+}) {
+  const first = shown ? (page - 1) * pageSize + 1 : 0;
+  const last = shown ? first + shown - 1 : 0;
+  return (
+    <div className="on-pager">
+      <span role="status" aria-live="polite">
+        {failed ? `page ${formatInteger(page)} could not be loaded`
+          : loading ? `loading page ${formatInteger(page)}`
+            : person ? <>{formatInteger(shown)} by <span className="on-keep-case">@{person}</span> on this page</>
               : `showing ${formatInteger(first)} to ${formatInteger(last)} of ${formatInteger(rootCount)}`}
-        </span>
-        {rootCount > pageSize && (
-          <Pagination
-            label="transcript pages"
-            page={page}
-            totalItems={rootCount}
-            pageSize={pageSize}
-            siblingCount={0}
-            onChange={onPageChange}
-          />
-        )}
-      </div>
+      </span>
+      {rootCount > pageSize && (
+        <Pagination
+          label="transcript pages"
+          page={page}
+          totalItems={rootCount}
+          pageSize={pageSize}
+          siblingCount={0}
+          onChange={onPageChange}
+        />
+      )}
     </div>
   );
 }
@@ -151,7 +169,11 @@ function CollectiveFamily({
   started,
   childSessions,
   pullRequestHref,
+  selection,
+  helperSlot,
 }: {
+  selection?: TranscriptRowSelection;
+  helperSlot?: (transcriptID: string) => ReactNode;
   collectiveId: string;
   root: CollectiveTableRow;
   started: CollectiveTableRow[];
@@ -159,7 +181,7 @@ function CollectiveFamily({
   pullRequestHref: (label: string) => string | undefined;
 }) {
   // Called for every root, with or without children: a hook is never skipped.
-  const disclosure = useChildSessionDisclosure(childSessions);
+  const disclosure = useChildSessionDisclosure(childSessions, selection);
   const control = started.length > 0 ? (
     <ChildSessionDisclosureControl parentTranscriptID={root.id} state={disclosure} />
   ) : null;
@@ -171,6 +193,8 @@ function CollectiveFamily({
         showContributor
         pullRequestHref={pullRequestHref}
         control={control}
+        helpers={helperSlot?.(root.id)}
+        selection={selection}
       />
       {disclosure.expanded && started.map((child, index) => (
         <CollectiveTranscriptTableRow
@@ -182,6 +206,8 @@ function CollectiveFamily({
           row={child}
           showContributor={childStatesContributor(root, child)}
           pullRequestHref={pullRequestHref}
+          helpers={helperSlot?.(child.id)}
+          selection={selection}
         />
       ))}
     </tbody>
@@ -200,9 +226,14 @@ export function CollectiveTranscriptTableRow({
   showContributor,
   pullRequestHref,
   control,
+  helpers,
+  selection,
   id,
   childOf,
 }: {
+  /** The saved helper threads under this row, when it has any. */
+  helpers?: ReactNode;
+  selection?: TranscriptRowSelection;
   collectiveId: string;
   row: CollectiveTableRow;
   showContributor: boolean;
@@ -216,9 +247,20 @@ export function CollectiveTranscriptTableRow({
   return (
     <tr id={id} data-child-of={childOf} className={childOf ? "on-ctable-child" : undefined}>
       <td className="on-ctable-title">
-        <Link className="is-title" href={transcriptHref(row.id, { kind: "collective", id: collectiveId })}>
-          {row.title}
-        </Link>
+        <span className={selection ? "on-ctable-pick" : undefined}>
+          {selection && (
+            <input
+              type="checkbox"
+              className="check-box"
+              checked={selection.selectedIDs.has(row.id)}
+              onChange={() => selection.onToggle(row.id)}
+              aria-label={`select ${row.title}`}
+            />
+          )}
+          <Link className="is-title" href={transcriptHref(row.id, { kind: "collective", id: collectiveId })}>
+            {row.title}
+          </Link>
+        </span>
         {(row.pullRequests?.length ?? 0) > 0 && (
           <span className="is-sub on-prs">
             {row.pullRequests!.map((label) => {
@@ -234,20 +276,14 @@ export function CollectiveTranscriptTableRow({
             {row.repo && <span className="on-pr-repo">{row.repo}</span>}
           </span>
         )}
-        {/* On a phone the contributor, agent and turns columns give
-            way, and the row states them under its title instead. */}
+        {/* On a phone the row is its title and this one line. The pull requests,
+            harness and turns are on the transcript's own page. */}
         <span className="is-sub on-ctable-facts" data-testid="collective-row-facts">
-          {contributor && <span>{contributor}</span>}
-          <span className="on-agent">
-            <HarnessCell provider={row.harness} />
-          </span>
-          {row.turns != null && (
-            <span className="tabular-nums">
-              {row.turns} {row.turns === 1 ? "turn" : "turns"}
-            </span>
-          )}
+          {contributor && <span className="on-keep-case">{contributor}</span>}
+          {row.when && <span>{row.when}</span>}
         </span>
         {control}
+        {helpers}
       </td>
       <td className="on-handle-cell is-wide">{contributor}</td>
       <td className="is-wide">

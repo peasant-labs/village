@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { describe, expect, it, vi } from "vitest";
 import { pullRequestCells } from "@/lib/adapters/collective";
 import type { GroupTranscript } from "@/lib/types";
-import { pushedRoutes } from "@/test/nextNavigationMock";
+import { pushedRoutes, replacedRoutes } from "@/test/nextNavigationMock";
 import { CollectiveHeadLabel, CollectivePageTestId } from "@/components/collective/page/collectiveHeadLabel";
 import { loadCollectivePageFixtures, loadCollectiveRecoveryFixtures } from "@/test/collectivePageFixtures";
 import {
@@ -28,18 +28,16 @@ installCollectivePagesTeardown();
 
 const fixtures = loadCollectivePageFixtures();
 
-/** The policy chips, as `rule: words` in the order they are drawn. */
-function policyChips(): Record<string, string> {
-  const list = screen.getByRole("list", { name: "how this collective works" });
-  return Object.fromEntries(
-    within(list)
-      .getAllByRole("listitem")
-      .map((item) => {
-        const text = textOf(item);
-        const split = text.indexOf(": ");
-        return [text.slice(0, split), text.slice(split + 2)];
-      }),
-  );
+/** How the collective works, as the line reads: the viewer's place, who reads, who publishes. */
+function access(): string[] {
+  const line = screen.getByRole("list", { name: "how this collective works" });
+  return within(line).getAllByRole("listitem").map((item) => textOf(item).replace(/,$/, ""));
+}
+
+/** Opens the head's menu and picks one of its items. */
+async function pick(label: string): Promise<void> {
+  fireEvent.click(await screen.findByRole("button", { name: CollectiveHeadLabel.More.wire }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: label }));
 }
 
 /** The head's action row, in order, by accessible name. */
@@ -100,11 +98,7 @@ describe("the collective page", () => {
     await renderCollectivePage(world);
     const expected = pageCase.expect;
 
-    expect(policyChips(), pageCase.why).toEqual({
-      "who can publish": expected.whoCanPublish,
-      "who can read": expected.whoCanRead,
-      "your role": expected.yourRole,
-    });
+    expect(access(), pageCase.why).toEqual([expected.yourRole, expected.whoCanRead, expected.whoCanPublish]);
     // The actions wait on the viewer and the repository reads, which land after the page.
     await waitFor(() => expect(headerActions()).toEqual(expected.actions));
     // A curated collective is joined only by an owner's invitation; anybody
@@ -123,15 +117,13 @@ describe("the collective page", () => {
       const headers = within(table).getAllByRole("columnheader").map((th) => textOf(th));
       // No status column: the list holds only approved transcripts.
       expect(headers).toEqual(["transcript", "contributor", "harness", "turns", "when"]);
-      // Each row also states its contributor, harness and turns under its title,
-      // the line a phone shows in place of those three columns.
+      // Each row also states who published it and when under its title, the one
+      // line a phone shows in place of the other columns.
       for (const row of within(table).getAllByRole("row").slice(1)) {
         const cells = row.querySelectorAll("td");
         const facts = row.querySelector('[data-testid="collective-row-facts"]');
         expect(facts, "a row states its facts under its title").not.toBeNull();
-        expect(textOf(facts!)).toContain(textOf(cells[1]));
-        expect(textOf(facts!)).toContain(textOf(cells[2]));
-        if (textOf(cells[3])) expect(textOf(facts!)).toContain(`${textOf(cells[3])} turn`);
+        expect(textOf(facts!)).toBe(`${textOf(cells[1])}${textOf(cells[4])}`);
       }
     }
     if (!pageCase.canRead) expect(screen.getByRole("heading", { name: "data access restricted" })).toBeInTheDocument();
@@ -142,12 +134,14 @@ describe("the collective page", () => {
       // Nothing the page reads with no account needs one.
       expect(requests.filter((r) => r.path.includes("/repositories") || r.path.includes("/my-shares") || r.path.includes("/pending"))).toEqual([]);
     }
-    if (expected.actions.includes("settings")) {
-      expect(screen.getByRole("link", { name: "settings" })).toHaveAttribute("href", `/collectives/${world.group.id}/settings`);
+    if (expected.actions.includes("invite people")) {
       expect(screen.getByRole("link", { name: "invite people" })).toHaveAttribute(
         "href",
         `/collectives/${world.group.id}/settings?section=members`,
       );
+    }
+    if (expected.actions.includes("publish")) {
+      expect(screen.getByRole("link", { name: "publish" })).toHaveAttribute("href", `/collectives/${world.group.id}/contribute`);
     }
 
     // The members tab.
@@ -161,7 +155,7 @@ describe("the collective page", () => {
       expect(textOf(screen.getByRole("tab", { name: /^members/ }))).toBe(`members ${expected.memberCount}`);
     }
 
-    // Stats contain only numbers; repository controls live with repositories.
+    // Stats contain only numbers.
     // Somebody who cannot read the transcripts is offered no stats.
     if (pageCase.canRead) {
       const stats = openTab("stats");
@@ -177,9 +171,6 @@ describe("the collective page", () => {
     } else {
       expect(screen.queryByLabelText(`${world.group.name} in numbers`)).toBeNull();
     }
-    const repositories = openTab("repositories");
-    await waitFor(() => expect(textOf(within(repositories).getByTestId("collective-org-line").querySelector(".on-orgline-text"))).toBe(expected.orgLine));
-    expect(within(repositories).queryByRole("searchbox", { name: "search repos" }) !== null, "manage").toBe(expected.manage);
 
     const more = screen.queryByRole("button", { name: CollectiveHeadLabel.More.wire });
     if (expected.overflow.length === 0) {
@@ -188,34 +179,43 @@ describe("the collective page", () => {
     }
     expect(more).not.toBeNull();
     for (const item of expected.overflow) {
-      fireEvent.click(screen.getByRole("button", { name: CollectiveHeadLabel.More.wire }));
-      fireEvent.click(await screen.findByRole("menuitem", { name: item.label }));
+      if (item.route === null) continue;
+      await pick(item.label);
       expect(pushedRoutes.at(-1)).toBe(item.route.replace("{id}", world.group.id));
     }
     fireEvent.click(screen.getByRole("button", { name: CollectiveHeadLabel.More.wire }));
     expect(screen.getAllByRole("menuitem").map((row) => textOf(row))).toEqual(expected.overflow.map((item) => item.label));
+    fireEvent.click(screen.getByRole("button", { name: CollectiveHeadLabel.More.wire }));
+
+    // The repositories: a window to read them, or the picker for an owner who
+    // links them. The org line is then on the settings page.
+    await pick("repositories");
+    const picker = await screen.findByRole("dialog");
+    expect(within(picker).queryByRole("searchbox", { name: "search repos" }) !== null, "manage").toBe(expected.manage);
+    if (expected.manage) {
+      cleanup();
+      window.history.replaceState(null, "", `/collectives/${world.group.id}/settings?section=github`);
+      await renderCollectiveSettings(world);
+    }
+    await waitFor(() => expect(textOf(screen.getByTestId("collective-org-line").querySelector(".on-orgline-text"))).toBe(expected.orgLine));
   });
 
-  it("opens the more menu from the edge its button sits on", async () => {
-    const pageCase = fixtures.cases.find((c) => c.name === "the-owner-sees-the-chips-the-org-total-and-both-overflow-items");
-    if (!pageCase) throw new Error("the corpus no longer carries the owner who sees both overflow items");
+  it("keeps the title and the menu in the head on a phone, and publish beside the list", async () => {
+    const pageCase = fixtures.cases.find((c) => c.name === "the-owner-of-a-curated-collective-is-offered-every-owner-action");
+    if (!pageCase) throw new Error("the corpus no longer carries the owner who is offered every action");
     const world = fixtures.worldFor(pageCase);
-    const align = async (stacked: boolean) => {
-      // the head stacks below 768px and its actions move to the left edge
-      Object.defineProperty(window, "matchMedia", {
-        configurable: true,
-        value: (query: string) => ({ matches: stacked && query === "(max-width: 767px)", addEventListener: () => {}, removeEventListener: () => {} }),
-      });
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: (query: string) => ({ matches: query === "(max-width: 767px)", addEventListener: () => {}, removeEventListener: () => {} }),
+    });
+    try {
       installCollectiveREST(world);
       await renderCollectivePage(world);
-      const more = await screen.findByRole("button", { name: CollectiveHeadLabel.More.wire });
-      const value = document.getElementById(more.getAttribute("aria-controls") ?? "")?.getAttribute("data-align");
-      cleanup();
-      return value;
-    };
-    try {
-      expect(await align(false), "wide").toBe("end");
-      expect(await align(true), "stacked").toBe("start");
+      await waitFor(() => expect(headerActions()).toEqual([CollectiveHeadLabel.More.wire]));
+      const list = screen.getByTestId(CollectivePageTestId.List.wire);
+      expect(within(list).getByRole("link", { name: "publish" })).toHaveAttribute("href", `/collectives/${world.group.id}/contribute`);
+      await pick("invite people");
+      expect(pushedRoutes.at(-1)).toBe(`/collectives/${world.group.id}/settings?section=members`);
     } finally {
       Reflect.deleteProperty(window, "matchMedia");
     }
@@ -345,27 +345,45 @@ describe("the collective page's tabs", () => {
     expect(asksForQueue, "only a curated collective's owner reads the queue").toBe(
       world.role === "owner" && world.group.acceptance_mode === "curated",
     );
-    if (tabCase.expectSelected === "waiting") {
-      await waitFor(() => expect(textOf(screen.getByRole("tab", { name: /^waiting/ }))).toBe(`waiting for approval ${world.pending!.length}`));
-      const queue = screen.getByRole("table", { name: /^waiting for approval/ });
-      const rows = within(queue).getAllByRole("row").slice(1);
-      expect(rows.map((row) => textOf(row.querySelector("a.is-title")))).toEqual(world.pending!.map((row) => row.title));
-      expect(rows.map((row) => textOf(row.querySelector(".on-handle-cell")))).toEqual(world.pending!.map((row) => (row.owner.kind === "profile" ? `@${row.owner.username}` : "anon")));
-      for (const row of rows) expect(textOf(row.querySelector(".on-tag"))).toBe("waiting");
-      expect(screen.getByRole("link", { name: "review transcripts" })).toHaveAttribute("href", `/collectives/${world.group.id}/review`);
+    expect(replacedRoutes, tabCase.why).toEqual(tabCase.expectReview ? [`/collectives/${world.group.id}/review`] : []);
+    if (!tabCase.expectRepositories) {
+      expect(screen.queryByRole("dialog"), tabCase.why).toBeNull();
+      return;
     }
+    // Closing the window leaves the page's own address behind.
+    const repositories = await screen.findByRole("dialog", { name: "repositories" });
+    fireEvent.click(within(repositories).getByRole("button", { name: "done" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(window.location.search).toBe("");
   });
+});
 
-  it("says when nothing waits for approval", async () => {
-    const tabCase = fixtures.tabCases.find((c) => c.name === "the-curated-owner-opens-waiting-from-the-address");
-    if (!tabCase) throw new Error("the corpus no longer opens the waiting tab");
-    const world = { ...fixtures.tabWorld(tabCase), pending: [] };
-    window.history.replaceState(null, "", `/collectives/${world.group.id}${tabCase.search}`);
-    installCollectiveREST(world);
+describe("what waits for approval", () => {
+  it.each(fixtures.waitingCases.map((c) => [c.name, c] as const))("%s", async (_name, c) => {
+    const tabCase = { ...fixtures.tabCases[0], role: c.role, acceptance_mode: c.acceptance_mode, canRead: c.canRead, withPending: c.role === "owner" };
+    const world = fixtures.tabWorld(tabCase);
+    world.myShares = c.mine.map((status, index) => ({ id: `7c000000-0000-4000-8000-00000000000${index + 1}`, title: `Session ${status}`, status }));
+    const requests = installCollectiveREST(world);
     await renderCollectivePage(world);
 
-    expect(await screen.findByRole("heading", { name: "nothing is waiting for approval" })).toBeInTheDocument();
-    expect(screen.queryByRole("table", { name: /^waiting for approval/ })).toBeNull();
+    if (c.expectText === null) {
+      await waitFor(() => expect(requests.some((r) => r.path === `/collectives/${world.group.id}/my-shares`)).toBe(true));
+      await act(async () => {});
+      expect(screen.queryByTestId(CollectivePageTestId.Waiting.wire), c.why).toBeNull();
+    } else {
+      const line = await screen.findByTestId(CollectivePageTestId.Waiting.wire);
+      expect(textOf(line), c.why).toContain(c.expectText);
+      if (c.leadsTo === "review") {
+        expect(within(line).getByRole("link", { name: "review" })).toHaveAttribute("href", `/collectives/${world.group.id}/review`);
+        return;
+      }
+      fireEvent.click(within(line).getByRole("button", { name: "show" }));
+    }
+    if (c.canRead && c.leadsTo === null) return;
+    // Their own transcripts, each with the way to take it back.
+    const yours = await screen.findByTestId(CollectivePageTestId.Yours.wire);
+    for (const status of c.mine) expect(within(yours).getByRole("button", { name: `withdraw Session ${status}` })).toBeEnabled();
+    expect(within(yours).queryAllByText("waits for approval")).toHaveLength(c.mine.filter((status) => status === "pending").length);
   });
 });
 
@@ -467,54 +485,6 @@ describe("collective read and create recovery", () => {
   });
 });
 
-
-describe("direct decisions on the collective waiting tab", () => {
-  it.each(fixtures.waitingDecisionCases)("$name", async (c) => {
-    const ownerCase = fixtures.tabCases.find((row) => row.name === "the-curated-owner-opens-waiting-from-the-address")!;
-    const world = fixtures.tabWorld({ ...ownerCase, role: c.role, acceptance_mode: c.acceptance_mode });
-    let release = () => {};
-    if (c.hold) world.reviewGate = new Promise<void>((resolve) => { release = resolve; });
-    if (c.fail) world.failures = [{ method: "PATCH", path: `/collectives/${world.group.id}/shares`, write: 1, ...c.fail }];
-    window.history.replaceState(null, "", `/collectives/${world.group.id}?tab=waiting`);
-    const requests = installCollectiveREST(world);
-    try {
-      await renderCollectivePage(world);
-      if (!c.expectControls) {
-        expect(screen.queryByRole("tab", { name: /^waiting/ })).toBeNull();
-        expect(screen.queryByRole("button", { name: /^(approve|reject) / })).toBeNull();
-        expect(requests.filter((r) => r.path.endsWith("/pending"))).toEqual([]);
-        return;
-      }
-      const queue = await screen.findByRole("table", { name: /^waiting for approval/ });
-      const target = fixtures.pending[c.targetIndex];
-      const row = within(queue).getByTestId(`waiting-row-${target.transcript_id}`);
-      const action = within(row).getByRole("button", { name: `${c.decision === "approved" ? "approve" : "reject"} ${target.title}` });
-      expect(within(row).getByRole("link", { name: target.title! })).toHaveAttribute("href", `/transcripts/${target.transcript_id}?in=collective:${world.group.id}`);
-      expect(screen.getByRole("link", { name: "review transcripts" })).toHaveAttribute("href", `/collectives/${world.group.id}/review`);
-      if (c.leftQueue) world.pending = world.pending!.filter((item) => item.transcript_id !== target.transcript_id);
-      await act(async () => { fireEvent.click(action); });
-      if (c.hold) {
-        await waitFor(() => expect(action).toHaveAttribute("aria-busy", "true"));
-        for (const button of within(queue).getAllByRole("button")) expect(button).toBeDisabled();
-        expect(within(queue).getAllByRole("button").filter((button) => button.getAttribute("aria-busy") === "true")).toEqual([action]);
-        await act(async () => { release(); });
-      }
-      if (c.fail) {
-        expect(await within(row).findByRole("alert")).toHaveTextContent(c.fail.error);
-        expect(row).toBeInTheDocument();
-        await act(async () => { fireEvent.click(action); });
-      }
-      await waitFor(() => expect(screen.queryByTestId(`waiting-row-${target.transcript_id}`)).toBeNull());
-      const skipped = screen.queryByTestId(CollectivePageTestId.WaitingSkipped.wire);
-      if (c.leftQueue) expect(skipped).toHaveTextContent("that transcript was not decided");
-      else expect(skipped).toBeNull();
-      for (const other of fixtures.pending.filter((item) => item.transcript_id !== target.transcript_id)) {
-        expect(screen.getByTestId(`waiting-row-${other.transcript_id}`)).toBeInTheDocument();
-      }
-      expect(requests.filter((r) => r.method === "PATCH").at(-1)?.body).toEqual({ transcript_ids: [target.transcript_id], status: c.decision });
-    } finally { release(); }
-  });
-});
 
 /** A tab's label without its count: a plain count, or the root and child count
  *  with its words for screen readers. */

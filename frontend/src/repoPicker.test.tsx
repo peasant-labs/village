@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { CollectiveHeadLabel } from "@/components/collective/page/collectiveHeadLabel";
 import { loadRepoPickerFixtures, type PickerStep } from "@/test/collectivePageFixtures";
 import {
   installCollectivePagesTeardown,
@@ -11,7 +12,7 @@ import {
 } from "@/test/mountedCollectivePages";
 
 /**
- * The inline repository pickers in the collective repository view and its
+ * The repository picker a collective's menu opens, and the inline one in its
  * github settings section, through the real routes and fairtrade, driven by
  * `src/testdata/repo-picker.yaml`. Each case asserts the calls the save made,
  * in order, and the message the owner is shown.
@@ -73,8 +74,9 @@ describe("the repo picker", () => {
     const requests = installCollectiveREST(world);
     await renderCollectivePage(world);
 
-    fireEvent.click(screen.getByRole("tab", { name: /^repositories/ }));
-    const picker = await screen.findByRole("region", { name: "repositories" });
+    fireEvent.click(await screen.findByRole("button", { name: CollectiveHeadLabel.More.wire }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "repositories" }));
+    const picker = await screen.findByRole("dialog", { name: "link repositories from acme" });
     for (const step of pickerCase.steps) perform(picker, step);
     fireEvent.click(within(picker).getByRole("button", { name: /^save/ }));
 
@@ -82,7 +84,7 @@ describe("the repo picker", () => {
     await waitFor(() => expect(textOf(notice.querySelector(".fb-toast-title"))).toBe(pickerCase.expect.title));
     expect(textOf(notice.querySelector(".fb-toast-msg")), pickerCase.why).toBe(pickerCase.expect.message);
     expect(repositoryWrites(requests)).toEqual(pickerCase.expect.calls);
-    await waitFor(() => expect(orgLine()).toBe(pickerCase.expect.orgLine));
+    expect(screen.queryByRole("dialog"), "saving closes the window").toBeNull();
   });
 });
 
