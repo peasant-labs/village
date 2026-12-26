@@ -8,7 +8,7 @@ import { UserCheck } from "lucide-react";
 import type { VillageCollectiveInvitation } from "@peasant-labs/schema";
 import { ConsentDialog, Toast } from "@/lib/ft-ui";
 import { isApiErrorStatus } from "@/lib/api";
-import { formatExpiresIn } from "@/lib/format";
+import InvitationExpiry from "@/components/collectives/InvitationExpiry";
 import { invitedByLabel, invitedYouParts } from "@/lib/invitationCopy";
 import { acceptInvitationLabel, declineInvitationLabel, InvitationTestId, PeopleActionLabel } from "@/lib/peopleActionLabel";
 import { useAcceptInvitation, useDeclineInvitation, useMyInvitations } from "@/lib/queries/invitations";
@@ -194,7 +194,7 @@ export default function InvitationsBlock({
                         {invitedByLabel(invitation.invited_by)}
                       </td>
                       <td role="cell" className="tnum">
-                        <time dateTime={invitation.expires_at}>{formatExpiresIn(invitation.expires_at)}</time>
+                        <InvitationExpiry at={invitation.expires_at} />
                       </td>
                       <td role="cell" className="on-stack-actions">
                         <span className="on-invitation-actions">

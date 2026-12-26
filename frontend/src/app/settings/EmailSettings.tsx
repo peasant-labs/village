@@ -23,7 +23,7 @@ function errorMessage(error: unknown): string {
 }
 
 function setRefusal(error: unknown): string {
-  if (isApiErrorStatus(error, 429)) return "too many verification emails for now. try again later.";
+  if (isApiErrorStatus(error, 429)) return "too many verification emails today. ask for a new one tomorrow.";
   return `your address was not saved: ${errorMessage(error)}`;
 }
 

@@ -497,7 +497,7 @@ describe("mounted home route: your transcripts, their totals and your collective
 
       for (const cell of c.expectSharedWithCells ?? []) {
         const td = cellOf(rowTitled(cell.title), "who can read");
-        const named = [...td.querySelectorAll(".on-readers > span")].map(text);
+        const named = [...td.querySelectorAll(".on-readers li")].map(text);
         expect(named.length > 0 ? named : [text(td)]).toEqual(cell.text);
       }
       for (const mark of c.expectProviderMarks ?? []) {

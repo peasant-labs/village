@@ -217,7 +217,7 @@ for (const viewport of people.viewports) {
       const row = list.locator(`[data-invitation-id="${people.revoke}"]`)
       await expect(row).toContainText(`@${people.sent.find((entry) => entry.id === people.revoke).handle}`)
       await expectNoSidewaysScroll(page, LISTS)
-      await expect(row.locator('time')).toHaveText('expires in 30 days')
+      await expect(row.locator('time')).toHaveText('in 30 days')
       await expectInReach(row.getByRole('cell').filter({ has: page.locator('time') }), { touch: false })
       const revoke = row.getByRole('button', { name: revokeInvitationLabel(`@${people.sent.find((entry) => entry.id === people.revoke).handle}`) })
       await expectInReach(revoke, viewport)

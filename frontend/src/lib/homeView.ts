@@ -261,8 +261,9 @@ export function readersOf(item: TranscriptListItem): string[] {
   return [];
 }
 
-/** What a row with no named readers says: approved collectives are the only readers a row names. */
-export const NO_READERS = "not shared with collective members";
+/** What a row with no named readers says. A collective's owner may still be
+ *  reviewing it, so this names only the members. */
+export const NO_READERS = "no collective members";
 
 /** The harness a row came from, by the name fairtrade's `ProviderName` shows
  *  beside its mark ("claude code"), so a group heading and its cells agree. */

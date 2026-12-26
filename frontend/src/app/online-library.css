@@ -85,7 +85,8 @@
 
 /* The dashboard separates its overview from the working library. */
 .on-home-library { display: grid; gap: var(--sp-4); min-width: 0; border-top: var(--bd); padding-block-start: var(--sp-6); }
-.on-home-library > .on-h2 { margin: 0; }
+/* the page's title already names the table, so its caption is for screen readers */
+.on-home-library .tbl-caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Home's plain toolbar actions share the search and menu controls' outer height. */
 .on-home-library .on-tools > .btn { min-height: var(--target-comfortable); }
@@ -201,6 +202,13 @@
 /* the search row marks its own focus, so the field draws no second box */
 .on-palette .cp-search .cp-input { background: none; border: 0; outline: 0; box-shadow: none; }
 .on-palette .cp-search > .kbd { background: none; cursor: pointer; }
+.on-palette-close > svg { display: none; width: var(--ic-md); height: var(--ic-md); }
+/* a touch screen has no esc key: the same button is a cross there */
+@media (pointer: coarse) {
+  .on-palette .cp-search > .on-palette-close { display: grid; place-items: center; width: var(--target-comfortable); height: var(--target-comfortable); border: 0; }
+  .on-palette-close > span { display: none; }
+  .on-palette-close > svg { display: block; }
+}
 .on-palette .cp-results { max-height: min(34rem, 62vh); }
 .on-palette .cp-group:not(:first-child) { border-top: 0; }
 .on-palette [role="group"] + [role="group"] { margin-block-start: var(--sp-3); }

@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { Compass, FileText, GitPullRequest, Home, Plus, RefreshCw, Search, SearchX, Settings, SunMoon, Users } from "lucide-react";
+import { Compass, FileText, GitPullRequest, Home, Plus, RefreshCw, Search, SearchX, Settings, SunMoon, Users, X } from "lucide-react";
 import { NewCollectiveLabel } from "@/components/collectives/newCollectiveLabel";
 import { SearchPaletteLabel } from "@/components/shell/searchPaletteNames";
 import { useTheme } from "@/hooks/useTheme";
@@ -293,8 +293,9 @@ export default function SearchPalette({
               setChosen(null);
             }}
           />
-          <button type="button" className="kbd" tabIndex={-1} aria-label="close search" onClick={onClose}>
-            esc
+          <button type="button" className="kbd on-palette-close" tabIndex={-1} aria-label="close search" onClick={onClose}>
+            <span aria-hidden="true">esc</span>
+            <X aria-hidden="true" />
           </button>
         </div>
         <p role="status" className="sr-only">

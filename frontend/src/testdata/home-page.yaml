@@ -303,7 +303,7 @@ homeCases:
       - title: license menu
         text: [anyone]
       - title: first steps
-        text: [not shared with collective members]
+        text: [no collective members]
 
   - name: public-access-is-named-alongside-approved-collectives
     viewerUsername: alice-dev
@@ -330,7 +330,7 @@ homeCases:
       - { id: 33333333-3333-4333-8333-333333333333, name: ML Reading Group, pending: 1 }
     expectWaiting: [ML Reading Group]
     expectSharedWithCells:
-      - { title: Private pending session, text: [not shared with collective members] }
+      - { title: Private pending session, text: [no collective members] }
 
   - name: private-visibility-does-not-claim-retained-approved-members-can-read
     viewerUsername: alice-dev
@@ -342,7 +342,7 @@ homeCases:
     expectRowTitles: [Private approved session]
     expectProjectLinks: []
     expectSharedWithCells:
-      - { title: Private approved session, text: [not shared with collective members] }
+      - { title: Private approved session, text: [no collective members] }
 
   - name: a-long-library-pages-without-dropping-transcripts
     # More rows than one page: the numbered pager lists one page at a time and

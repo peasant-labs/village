@@ -93,7 +93,7 @@ cases:
     expect:
       writes: ['PUT /users/me/email {"address":"alice@example.test"}']
       shows: []
-      alert: too many verification emails for now. try again later.
+      alert: too many verification emails today. ask for a new one tomorrow.
       form: true
 
   - name: removing-the-address

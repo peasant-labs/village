@@ -116,7 +116,7 @@ describe("the host's group helpers", () => {
     const none = ALL_GROUP_BYS.find((member) => member.wire === "none")!;
     const collective = ALL_GROUP_BYS.find((member) => member.wire === "collective")!;
     expect(groupKeysOf(item, none)).toEqual([]);
-    expect(groupKeysOf(item, collective)).toEqual(["not shared with collective members"]);
+    expect(groupKeysOf(item, collective)).toEqual(["no collective members"]);
     expect(groupKeysOf(row({ visibility: "public" }), collective)).toEqual(["anyone"]);
     expect(groupKeysOf(row({ sharedWith: ["Acme Platform", "Acme Company"] }), collective)).toEqual([
       "Acme Platform",

@@ -241,7 +241,7 @@
   font-family: var(--font-mono);
   font-size: var(--fs-sm);
   letter-spacing: 0;
-  color: var(--amber);
+  color: var(--ink-2);
   text-decoration: none;
 }
 .on-pr-gh:focus-visible {
@@ -297,7 +297,7 @@
 .on-pr-day {
   display: grid;
   align-items: baseline;
-  grid-template-columns: calc(var(--sp-8) * 2) minmax(0, 1fr);
+  grid-template-columns: calc(var(--sp-8) * 3) minmax(0, 1fr);
   gap: var(--sp-5);
   min-width: 0;
   border-bottom: var(--bd);
@@ -382,22 +382,23 @@
     padding-block: var(--sp-4) 0;
   }
   .on-pr-inbox-row {
-    grid-template-columns: minmax(0, 1fr) calc(var(--sp-8) * 2);
+    grid-template-columns: minmax(0, 1fr) auto;
     padding-block: var(--sp-3);
   }
   .on-pr-inbox-main, .on-pr-inbox-heading { display: contents; }
   .on-pr-inbox-heading h3 { grid-column: 1 / -1; grid-row: 1; }
-  .on-pr-inbox-row .on-prcard-meta { grid-column: 1; grid-row: 2; }
-  .on-pr-inbox-heading > .on-tag { grid-column: 2; grid-row: 2; align-self: start; }
+  .on-pr-inbox-row .on-prcard-meta { grid-column: 1 / -1; grid-row: 2; }
+  .on-pr-inbox-heading > .on-tag { grid-column: 2; grid-row: 3; align-self: center; }
   .on-pr-inbox-row .on-pr-gh {
-    grid-column: 1 / -1;
+    grid-column: 1;
     grid-row: 3;
     justify-self: start;
   }
 }
 .on-pr-open {
-  color: var(--ink-strong);
-  text-decoration: none;
+  color: var(--amber);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
 }
 .on-pr-open:focus-visible {
   outline: var(--focus-ring-width) solid var(--focus-ring);
@@ -405,8 +406,7 @@
 }
 @media (hover: hover) and (pointer: fine) {
   .on-pr-open:hover {
-    text-decoration: underline;
-    text-underline-offset: 3px;
+    text-decoration-style: solid;
   }
 }
 .on-pr-skeleton {
