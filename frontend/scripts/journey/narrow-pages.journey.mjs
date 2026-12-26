@@ -11,7 +11,6 @@ import { JOURNEY_COLLECTIVES } from './lib/collective-fixtures.mjs'
 import { HOME_VIEWER } from './lib/home-fixtures.mjs'
 import { JOURNEY_PROJECT } from './lib/project-fixtures.mjs'
 import { OWNED_TRANSCRIPT } from './lib/transcript-fixtures.mjs'
-import { TitleLinkLabel } from '../../src/components/online/titleLinkLabel.ts'
 import { CollectiveHeadLabel, CollectivePageTestId } from '../../src/components/collective/page/collectiveHeadLabel.ts'
 import { HomeTestId } from '../../src/app/homeTestId.ts'
 import { testdataPath } from '../../src/test/testdataPath.ts'
@@ -97,7 +96,7 @@ for (const width of cases.widths) {
 }
 
 /** Home, with its first row given a title no column can hold in two lines. */
-async function openHomeWithLongTitle(page) {
+async function openHomeWithLongTitle(page, path = '/') {
   await hideDevelopmentButtons(page)
   await page.route((url) => apiPath(url) === '/transcripts' && !url.searchParams.has('view'), async (route) => {
     const response = await route.fetch()
@@ -105,7 +104,15 @@ async function openHomeWithLongTitle(page) {
     const [first, ...rest] = body.transcripts
     await answerJson(route, { ...body, transcripts: [{ ...first, transcript: { ...first.transcript, title: cases.longTitle } }, ...rest] })
   })
-  await page.goto('/')
+  await page.goto(path)
+}
+
+/** Every other row keeps its one line, or a title and one line of facts on a phone. */
+async function expectShortNeighbours(page, touch) {
+  const others = page.locator('[data-row-kind="row"]').filter({ hasNot: page.getByRole('link', { name: cases.longTitle, exact: true }) })
+  const heights = await others.evaluateAll((rows) => rows.map((element) => element.getBoundingClientRect().height))
+  expect(heights.length).toBeGreaterThan(1)
+  expect(Math.max(...heights)).toBeLessThan(touch ? 88 : 56)
 }
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
@@ -113,22 +120,30 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     const touch = viewport.width < 768
     test.use({ viewport, hasTouch: touch })
 
+    // a phone has no columns: its facts wrap under the title
+    if (!touch) {
+      test('takes no room from the project names beside it', async ({ page, request, theme }) => {
+        await setScenario(request, 'default')
+        await openHomeWithLongTitle(page, '/?groupBy=none')
+        await expectTheme(page, theme)
+        await expect(page.getByRole('link', { name: cases.longTitle, exact: true })).toBeVisible()
+        await page.evaluate(() => document.fonts.ready)
+        await expectShortNeighbours(page, touch)
+      })
+    }
+
     test('takes two lines, and opens in place', async ({ page, request, theme }, testInfo) => {
       await setScenario(request, 'default')
       await openHomeWithLongTitle(page)
       await expectTheme(page, theme)
       const row = page.getByTestId(HomeTestId.TranscriptRow.wire).first()
       const title = row.getByRole('link', { name: cases.longTitle, exact: true })
-      const lines = () => title.evaluate((element) => Math.round(element.clientHeight / parseFloat(getComputedStyle(element).lineHeight)))
+      const lines = () => title.evaluate((element) => Math.round(element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight)))
       expect(await lines()).toBe(2)
-      // and leaves every other row its one line, or a title and one line of facts on a phone
-      const others = page.locator('[data-row-kind="row"]').filter({ hasNot: page.getByRole('link', { name: cases.longTitle, exact: true }) })
-      const heights = await others.evaluateAll((rows) => rows.map((element) => element.getBoundingClientRect().height))
-      expect(heights.length).toBeGreaterThan(1)
-      expect(Math.max(...heights)).toBeLessThan(touch ? 88 : 56)
-      const more = row.getByRole('button', { name: TitleLinkLabel.Open.wire })
+      await expectShortNeighbours(page, touch)
+      const more = row.getByRole('button', { name: SHOW_FULL_TITLE })
       await expect(more).toHaveCount(1)
-      await expect(page.getByRole('button', { name: TitleLinkLabel.Open.wire })).toHaveCount(1)
+      await expect(page.getByRole('button', { name: SHOW_ANY_FULL_TITLE })).toHaveCount(1)
       await expectInReach(more, { touch })
       const path = testInfo.outputPath('long-title.png')
       await page.screenshot({ path })
@@ -143,8 +158,9 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       }
       expect(await lines()).toBeGreaterThan(2)
       expect(await title.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(1)
-      const less = row.getByRole('button', { name: TitleLinkLabel.Close.wire })
-      await expect(less).toHaveAttribute('aria-expanded', 'true')
+      const less = row.getByRole('button', { name: SHORTEN_TITLE })
+      if (touch) await expect(less).toBeVisible()
+      else await expect(less).toBeFocused()
       const blocking = seriousViolations(await scanAxe(page))
       expect(blocking, JSON.stringify(blocking, null, 2)).toEqual([])
       await less.press('Enter')

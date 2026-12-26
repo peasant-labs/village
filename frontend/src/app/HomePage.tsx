@@ -14,7 +14,6 @@ import {
 import { useAuth } from "@/providers/AuthProvider";
 import AgentSessionGroup from "@/components/transcript/AgentSessionGroup";
 import HomeFirstRun from "@/components/home/HomeFirstRun";
-import TitleLink from "@/components/online/TitleLink";
 import HomeWaiting from "@/components/home/HomeWaiting";
 import { OnHead, OnPage } from "@/components/online/Page";
 import RequestFailureState from "@/components/RequestFailureState";
@@ -435,12 +434,14 @@ function HomeBody({ username }: { username: string }) {
       align: ColumnAlign.Start,
       render: (item) => {
         const t = item.transcript;
+        const title = t.title || "untitled";
         return (
           <TranscriptRowTitle
             data-testid={HomeTestId.TranscriptRow.wire}
             data-transcript-id={t.id}
             harness={t.model_provider}
-            title={<TitleLink href={transcriptHref(t.id, { kind: "home" })} title={t.title || "untitled"} />}
+            title={<Link href={transcriptHref(t.id, { kind: "home" })}>{title}</Link>}
+            titleText={title}
           />
         );
       },
@@ -456,11 +457,11 @@ function HomeBody({ username }: { username: string }) {
         // server contract violation: it is still listed, and its project is
         // named but not linked, never folded into a made-up project.
         return t.project_hash ? (
-          <Link href={projectHref(t.project_hash)} className="on-cell-link">
+          <Link href={projectHref(t.project_hash)} className="on-cell-link on-cell-name">
             {t.project_display_name}
           </Link>
         ) : (
-          <span>{t.project_display_name}</span>
+          <span className="on-cell-name">{t.project_display_name}</span>
         );
       },
     },

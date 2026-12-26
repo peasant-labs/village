@@ -445,43 +445,6 @@
   width: var(--ic-lg);
   height: var(--ic-lg);
 }
-/* a title takes two lines at most; the button under it shows the rest */
-.on-title-link {
-  display: block;
-}
-.on-title-link.is-short {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-}
-.on-title-more {
-  justify-self: start;
-  padding: 0;
-  border: 0;
-  background: none;
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-  color: var(--ink-3);
-  text-decoration: underline dotted;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-.on-title-more:focus-visible {
-  outline: var(--focus-ring-width) solid var(--focus-ring);
-  outline-offset: var(--focus-ring-offset);
-}
-@media (hover: hover) and (pointer: fine) {
-  .on-title-more:hover {
-    color: var(--ink-strong);
-  }
-}
-@media (pointer: coarse) {
-  .on-title-more {
-    min-height: var(--target-comfortable);
-  }
-}
 .on-cell-link {
   color: var(--ink-2);
   text-decoration: none;
@@ -858,6 +821,7 @@
 }
 .on-waiting .on-link {
   margin-inline-start: var(--sp-2);
+  color: inherit;
 }
 
 /* ---------- choices, fields, settings ---------- */
