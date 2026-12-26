@@ -6,7 +6,7 @@
 # the loader, never by a count.
 
 heading: automated integrity checks
-noticeUpdated: "2026-10-29"
+noticeUpdated: "2026-12-25"
 
 cases:
   - name: integrity_region_present
@@ -32,6 +32,10 @@ cases:
   - name: says_editing_does_not_clear_a_flag
     contains:
       - Editing the transcript does not remove an existing flag.
+    absent: []
+  - name: says_what_a_flag_shows_readers
+    contains:
+      - everyone who can read it sees a note that it may have been edited after recording.
     absent: []
   - name: says_flags_can_be_false_positives
     contains:
