@@ -10,19 +10,19 @@ cases:
     role: owner
     label: review submissions for ML Reading Group
     href: /collectives/33333333-3333-4333-8333-333333333333/review
-    copy: your approval
+    copy: your approval in ML Reading Group
   - name: a-member-opens-their-own-submission-ledger
     role: member
     label: view submissions for ML Reading Group
     href: /users/alice-dev?collective=33333333-3333-4333-8333-333333333333#contributions
-    copy: the collective owner's approval
+    copy: the owner's approval in ML Reading Group
   - name: a-contributor-does-not-gain-review-authority
     role: contributor
     label: view submissions for ML Reading Group
     href: /users/alice-dev?collective=33333333-3333-4333-8333-333333333333#contributions
-    copy: the collective owner's approval
+    copy: the owner's approval in ML Reading Group
   - name: a-former-member-can-still-find-their-own-submission
     role: null
     label: view submissions for ML Reading Group
     href: /users/alice-dev?collective=33333333-3333-4333-8333-333333333333#contributions
-    copy: the collective owner's approval
+    copy: the owner's approval in ML Reading Group

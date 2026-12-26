@@ -12,7 +12,6 @@ import type {
   HomeCollectiveCase,
   HomeContributionCase,
   HomeRequestFailure,
-  HomeStatsCase,
   HomeTranscriptCase,
 } from "@/test/homePageFixtures";
 import { makeTranscriptFixture } from "@/test/transcriptRowFixture";
@@ -50,8 +49,6 @@ export interface MountedHomeFixture {
   ownerRequestFailure?: HomeRequestFailure;
   /** Whether the account claims a chosen handle. Defaults to true. */
   usernameChosen?: boolean;
-  /** What `GET /users/me/stats` answers. Defaults to all zero. */
-  stats?: HomeStatsCase;
   /** What `GET /collectives` answers: the caller's memberships. Defaults to none. */
   collectives?: HomeCollectiveCase[];
   /** What `GET /users/me/collectives/contributions` answers. Defaults to none. */
@@ -238,16 +235,6 @@ export function installHomeRouteREST(fixture: MountedHomeFixture): MountedHomeBa
       return viewer == null
         ? json({ error: "not signed in" }, 401)
         : json(userFixture(viewer, chosen));
-    }
-    if (path === "/users/me/stats") {
-      const stats = fixture.stats;
-      return json({
-        total_transcripts: stats?.transcripts ?? 0,
-        total_turns: stats?.turns ?? 0,
-        total_duration_ms: stats?.durationMs ?? 0,
-        total_tokens: stats?.tokens ?? 0,
-        pull_request_count: stats?.pullRequests ?? 0,
-      });
     }
     if (path === "/collectives") return json((fixture.collectives ?? []).map(groupRow));
     // One of the viewer's collectives, as its own page reads it: the sidebar

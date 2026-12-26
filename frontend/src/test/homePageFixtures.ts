@@ -81,14 +81,6 @@ export type HomeSurface =
   | "skeleton"
   | "no-handle";
 
-export type HomeStatsCase = {
-  transcripts: number;
-  turns: number;
-  durationMs: number;
-  tokens: number;
-  pullRequests: number;
-};
-
 export type HomeCollectiveCase = {
   id: string;
   name: string;
@@ -135,8 +127,6 @@ export type HomeCase = {
   /** What the table lists once settled: the first page, or the clamp target. */
   expectRowTitles: string[];
   expectProjectLinks: { title: string; href: string | null }[];
-  stats?: HomeStatsCase;
-  expectStats?: string[];
   collectives?: HomeCollectiveCase[];
   contributions?: HomeContributionCase[];
   expectWaiting?: string[];
@@ -307,7 +297,6 @@ const requiredHomeCaseNames = [
   "a-failed-refresh-keeps-the-rows-it-already-had",
   "a-handle-still-being-chosen-asks-for-nothing",
   "a-chosen-handle-that-is-blank-says-so",
-  "the-stats-line-states-the-personal-totals",
   "a-search-lists-only-the-matching-transcripts",
   "a-search-that-matches-nothing-says-so",
   "the-pull-request-column-with-none-one-and-several",
@@ -329,8 +318,6 @@ const homeCaseKeys = [
   "expectProjectLinks",
 ];
 const optionalHomeCaseKeys = [
-  "stats",
-  "expectStats",
   "collectives",
   "contributions",
   "expectWaiting",
@@ -370,7 +357,6 @@ function assertKeysWithin(
 /** Optional fields that only mean something as a pair: a served input and
  *  what the page must show for it. One without the other is a dead field. */
 const pairedFields: ReadonlyArray<readonly [keyof HomeCase, keyof HomeCase]> = [
-  ["stats", "expectStats"],
   ["contributions", "expectWaiting"],
 ];
 
@@ -971,14 +957,6 @@ export function loadHomePageFixtures(): HomePageFixtures {
         );
       }
     }
-    if (c.stats !== undefined) {
-      assertExactKeys(
-        c.stats,
-        ["transcripts", "turns", "durationMs", "tokens", "pullRequests"],
-        `home case ${c.name} stats`,
-      );
-    }
-
     const malformedCount = c.transcripts.filter((t) => t.projectHash === "").length;
     loadedHomeCases.push({ ...c, malformedCount });
   }
@@ -1066,10 +1044,6 @@ export function loadHomePageFixtures(): HomePageFixtures {
   ) {
     throw new Error("home-page homeCases: the waiting section needs a case with something waiting and one with nothing");
   }
-  if (!loadedHomeCases.some((c) => c.expectStats !== undefined)) {
-    throw new Error("home-page homeCases: no case states the stats line");
-  }
-
   assertNamesMatch(
     fixtures.sortCases.map((c) => c.name),
     requiredSortCaseNames,

@@ -5,7 +5,7 @@ import {
   installHomeRouteTeardown,
   renderAppRoute,
 } from "@/test/mountedHomeRoute";
-import { HomeTestId } from "@/app/homeTestId";
+import { HomeTestId, HomeViewPart } from "@/app/homeTestId";
 import { loadHomeViewFixtures, type HomeViewStep } from "@/test/homeViewFixtures";
 import {
   ALL_VILLAGE_COLUMNS,
@@ -15,8 +15,8 @@ import {
 } from "@/lib/homeView";
 
 // Mounts the REAL root route for a signed-in person and drives the SHARED
-// table's own chrome: the grouping picker, the column picker, the projects
-// filter, and the group rows. Assertions read what is drawn, what this browser
+// table through home's one view menu (grouping, projects, columns) and the
+// table's own group rows. Assertions read what is drawn, what this browser
 // remembers, and what the URL carries — never component state — and every case
 // also checks that arranging the table asked the server nothing new.
 
@@ -39,7 +39,7 @@ function groupLabels(): string[] {
 function rowTitles(): string[] {
   return [
     ...document.querySelectorAll(
-      '[data-testid="home-transcripts"] tr[data-row-kind="row"] [data-testid="home-transcript-row"] > a',
+      '[data-testid="home-transcripts"] tr[data-row-kind="row"] [data-testid="home-transcript-row"] a',
     ),
   ].map(text);
 }
@@ -69,37 +69,29 @@ function storedView(): { hiddenColumns: string[]; collapsedGroups: number } | nu
   }
 }
 
+/** Opens the view menu when it is closed; it stays open after a choice. */
+async function openViewMenu(): Promise<void> {
+  const button = screen.getByRole("button", { name: /^view/ });
+  if (button.getAttribute("aria-expanded") === "true") return;
+  await act(async () => {
+    fireEvent.click(button);
+  });
+}
+
 async function perform(step: HomeViewStep): Promise<void> {
-  // One press per act: opening a picker changes the DOM the next query reads,
-  // and React flushes between the two only outside a single act block.
   if ("groupBy" in step) {
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /^group by: / }));
-    });
+    await openViewMenu();
     await act(async () => {
       fireEvent.click(screen.getByRole("radio", { name: step.groupBy }));
     });
     return;
   }
-  if ("column" in step) {
+  if ("column" in step || "project" in step) {
+    const part = "column" in step ? HomeViewPart.Columns : HomeViewPart.Projects;
+    const name = "column" in step ? step.column : new RegExp(`^${step.project}`);
+    await openViewMenu();
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /^columns: / }));
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByRole("checkbox", { name: step.column }));
-    });
-    return;
-  }
-  if ("project" in step) {
-    await act(async () => {
-      fireEvent.click(within(screen.getByTestId("home-projects")).getAllByRole("button")[0]);
-    });
-    await act(async () => {
-      if (step.project === "clear") {
-        fireEvent.click(screen.getByRole("button", { name: "clear" }));
-      } else {
-        fireEvent.click(screen.getByRole("checkbox", { name: new RegExp(`^${step.project}`) }));
-      }
+      fireEvent.click(within(screen.getByRole("group", { name: part.wire })).getByRole("checkbox", { name }));
     });
     return;
   }

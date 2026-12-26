@@ -445,206 +445,6 @@
   width: var(--ic-lg);
   height: var(--ic-lg);
 }
-
-.on-ctl {
-  position: relative;
-}
-.on-ctl > .btn {
-  height: auto;
-  min-height: var(--target-comfortable);
-}
-.on-ctl > .btn b {
-  font-weight: 600;
-  color: var(--ink-strong);
-}
-.on-menu {
-  position: absolute;
-  top: calc(100% + var(--sp-1) + 2px);
-  left: 0;
-  z-index: var(--z-dropdown);
-  display: grid;
-  gap: 2px;
-  min-width: var(--menu-min-w);
-  max-width: min(22rem, calc(100vw - var(--sp-6)));
-  padding: var(--sp-2) calc(var(--sp-1) + 2px);
-  border: 1px solid var(--rule-strong);
-  background: var(--surface);
-  box-shadow: var(--overlay-shadow);
-  transform-origin: top left;
-  animation: on-pop var(--dur-2) var(--on-ease);
-}
-.on-ctl.is-end .on-menu {
-  left: auto;
-  right: 0;
-  transform-origin: top right;
-}
-/* on a phone a view menu opens under the whole toolbar, so it can never run
-   off the right edge whichever button opened it */
-@media (max-width: 767px) {
-  .on-tools .on-ctl {
-    position: static;
-  }
-  .on-tools .on-menu,
-  .on-tools .on-ctl.is-end .on-menu {
-    left: 0;
-    right: 0;
-    max-width: none;
-    transform-origin: top center;
-  }
-}
-@keyframes on-pop {
-  from {
-    opacity: 0;
-    transform: scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .on-menu {
-    animation: none;
-  }
-}
-.on-mlabel {
-  padding: var(--sp-2) calc(var(--sp-2) + 2px) var(--sp-1);
-  font-family: var(--font-mono);
-  font-weight: 600;
-  font-size: var(--fs-sm);
-  letter-spacing: 0;
-  color: var(--ink-strong);
-}
-.on-menu-acts {
-  display: flex;
-  gap: var(--sp-1);
-  padding: 0 var(--sp-1) calc(var(--sp-1) + 2px);
-}
-.on-mi {
-  display: flex;
-  align-items: center;
-  gap: calc(var(--sp-2) + 2px);
-  width: 100%;
-  min-height: var(--control-h);
-  padding: 0 calc(var(--sp-2) + 2px);
-  border: 0;
-  background: none;
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-  letter-spacing: 0;
-  color: var(--ink-2);
-  text-align: left;
-  cursor: pointer;
-}
-.on-mi:focus-visible {
-  outline: var(--focus-ring-width) solid var(--focus-ring);
-  outline-offset: var(--focus-ring-offset-inset);
-}
-@media (hover: hover) and (pointer: fine) {
-  .on-mi:hover {
-    background: var(--surface-hover);
-  }
-}
-.on-mi .on-k {
-  margin-left: auto;
-  color: var(--ink-4);
-  font-variant-numeric: tabular-nums;
-}
-.on-mi .on-mi-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* square check marks drawn for the view menus and group rows */
-.on-cb {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: calc(var(--sp-4) + 2px);
-  height: calc(var(--sp-4) + 2px);
-  border: 1px solid var(--rule-strong);
-  background: var(--canvas);
-  color: var(--on-amber);
-  box-sizing: border-box;
-}
-.on-cb[data-state="on"],
-.on-cb[data-state="some"] {
-  background: var(--amber);
-  border-color: var(--amber);
-}
-.on-cb[data-state="some"]::after {
-  content: "";
-  width: var(--sp-2);
-  height: 2px;
-  background: var(--on-amber);
-}
-.on-cb svg {
-  width: var(--ic-sm);
-  height: var(--ic-sm);
-}
-.on-cell-title {
-  display: grid;
-  gap: var(--sp-2);
-  min-width: 0;
-}
-.on-cell-title > a {
-  font-weight: 700;
-  color: var(--ink-strong);
-  text-decoration: none;
-  overflow-wrap: anywhere;
-}
-.on-cell-title > a:focus-visible {
-  outline: var(--focus-ring-width) solid var(--focus-ring);
-  outline-offset: var(--focus-ring-offset);
-}
-@media (hover: hover) and (pointer: fine) {
-  .on-cell-title > a:hover {
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
-}
-/* a title takes two lines at most; the button under it shows the rest */
-.on-title-link.is-short {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-}
-.on-title-more {
-  justify-self: start;
-  padding: 0;
-  border: 0;
-  background: none;
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-  color: var(--ink-3);
-  text-decoration: underline dotted;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-.on-title-more:focus-visible {
-  outline: var(--focus-ring-width) solid var(--focus-ring);
-  outline-offset: var(--focus-ring-offset);
-}
-@media (hover: hover) and (pointer: fine) {
-  .on-title-more:hover {
-    color: var(--ink-strong);
-  }
-}
-/* a phone's table scrolls inside its own box, so the title keeps a readable width */
-@media (max-width: 767px) {
-  .on-cell-title:has(> .on-title-link) {
-    min-width: min(16rem, 62vw);
-  }
-}
-@media (pointer: coarse) {
-  .on-title-more {
-    min-height: var(--target-comfortable);
-  }
-}
 .on-cell-link {
   color: var(--ink-2);
   text-decoration: none;
@@ -660,17 +460,6 @@
     text-underline-offset: 3px;
   }
 }
-.on-sub {
-  display: block;
-  margin-top: 2px;
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-  letter-spacing: 0;
-  color: var(--ink-4);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .on-agent {
   display: inline-flex;
   align-items: center;
@@ -678,13 +467,14 @@
   min-width: 0;
   white-space: nowrap;
 }
-/* one reader to a line, so a name never shares its line with a stray comma */
+/* the first reader and how many more; the rest open under it, one to a line */
 .on-readers {
   display: inline-flex;
-  min-width: 22ch;
 }
 .on-readers .ovl-list {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-2);
 }
 .on-readers .ovl-item::before {
   content: none;
@@ -1017,22 +807,21 @@
   word-spacing: var(--word-spacing-prose);
   color: var(--ink-strong);
 }
+/* what waits for approval on home: one line each, ending in its link */
 .on-waiting {
   display: grid;
-  justify-content: stretch;
-  gap: var(--sp-2);
-}
-.on-waiting h2 {
-  margin: 0;
-  text-transform: none;
-}
-.on-waiting ul {
+  gap: var(--sp-1);
   margin: 0;
   padding: 0;
   list-style: none;
-  display: grid;
-  gap: var(--sp-1);
   color: var(--ink-2);
+}
+.on-waiting li {
+  max-width: none;
+}
+.on-waiting .on-link {
+  margin-inline-start: var(--sp-2);
+  color: inherit;
 }
 
 /* ---------- choices, fields, settings ---------- */

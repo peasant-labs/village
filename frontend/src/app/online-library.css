@@ -84,13 +84,22 @@
 .on-invite-row { align-items: stretch; }
 .on-invite-row :is(.on-input, .btn) { height: var(--control-h); min-height: var(--control-h); padding-block: 0; }
 
-/* The dashboard separates its overview from the working library. */
-.on-home-library { display: grid; gap: var(--sp-4); min-width: 0; border-top: var(--bd); padding-block-start: var(--sp-6); }
+.on-home-library { display: grid; gap: var(--sp-4); min-width: 0; }
+.on-home-library > .on-tools { flex-wrap: nowrap; }
+/* the search field fills the line up to the view button */
+.on-home-library > .on-tools .on-search { max-width: none; }
+/* beside a long title, who can read a transcript keeps its line. em, not rem: the shared table
+   moves the width it stacks at with its own font size */
+@container (width >= 44em) {
+  .on-home-library .on-readers { min-width: 22ch; }
+  .on-home-library .tbl-td .on-none { white-space: nowrap; }
+}
+/* the search field is as tall as the view button beside it, which grows only for a phone or a finger */
+@media (min-width: 768px) and (pointer: fine) {
+  .on-home-library > .on-tools .on-search input { min-height: calc(var(--control-h) - 2px); }
+}
 /* the page's title already names the table, so its caption is for screen readers */
 .on-home-library .tbl-caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-
-/* Home's plain toolbar actions share the search and menu controls' outer height. */
-.on-home-library .on-tools > .btn { min-height: var(--target-comfortable); }
 
 
 /* Repeated authors share a stable avatar, handle and visibility track. */

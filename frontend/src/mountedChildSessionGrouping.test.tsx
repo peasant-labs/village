@@ -379,17 +379,19 @@ describe("the home page lists a started session inside its parent's chip", () =>
       await flush();
 
       const table = await screen.findByTestId("home-transcripts");
-      // The home list is a table, so the chip cannot be a row of its own: it
-      // sits in the title cell of the row whose sessions it holds, which is
-      // what makes it read as that row's rather than the next one's.
+      // The chip is directly under the row whose sessions it holds, across every
+      // column, which is what makes it read as that row's.
       const shownGroups = testCase.expectedGroups.filter((group) =>
         testCase.expectedHomeRows.includes(group.parent),
       );
       for (const group of shownGroups) {
         const chip = table.querySelector(`[data-parent-transcript-id="${group.parent}"]`);
         expect(
-          chip?.closest('[data-testid="home-transcript-row"]')?.getAttribute("data-transcript-id"),
-          `${testCase.name}: the chip of ${group.parent}'s sessions sits in its title cell`,
+          chip
+            ?.closest("tr")
+            ?.previousElementSibling?.querySelector('[data-testid="home-transcript-row"]')
+            ?.getAttribute("data-transcript-id"),
+          `${testCase.name}: the chip of ${group.parent}'s sessions sits under its row`,
         ).toBe(group.parent);
         for (const id of group.children) {
           expect(

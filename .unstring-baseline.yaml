@@ -101,7 +101,6 @@ rules:
     frontend/src/components/contribute/ContributeTree.tsx: 3
     frontend/src/components/contribute/TranscriptPreview.test.tsx: 2
     frontend/src/components/dev/DevAnnotateOverlay.tsx: 6
-    frontend/src/components/online/ViewMenu.tsx: 2
     frontend/src/components/session-detail/v2/SessionDetailV2.tsx: 2
     frontend/src/components/session-detail/v2/transcriptChrome.ts: 2
     frontend/src/components/shell/OnlineSidebar.tsx: 2
@@ -117,7 +116,6 @@ rules:
     frontend/src/headerLogoutRecovery.test.tsx: 5
     frontend/src/hiddenSurfaces.test.tsx: 2
     frontend/src/homePage.test.tsx: 13
-    frontend/src/homeView.test.tsx: 1
     frontend/src/hooks/useTheme.ts: 2
     frontend/src/lib/adapters/collective.ts: 17
     frontend/src/lib/childSessions.ts: 1
@@ -232,7 +230,7 @@ rules:
     frontend/src/headerLogoutRecovery.test.tsx: 8
     frontend/src/hiddenSurfaces.test.tsx: 2
     frontend/src/homePage.test.tsx: 7
-    frontend/src/homeView.test.tsx: 4
+    frontend/src/homeView.test.tsx: 2
     frontend/src/homeWaitingActions.test.tsx: 1
     frontend/src/lowercaseChrome.test.tsx: 26
     frontend/src/manageAccessAccount.test.tsx: 6
@@ -774,7 +772,7 @@ rules:
     frontend/src/transcriptContextRoute.test.tsx: 1
     frontend/src/transcriptPullRequests.test.tsx: 1
   jsx-literal-testid:
-    frontend/src/app/HomePage.tsx: 8
+    frontend/src/app/HomePage.tsx: 7
     frontend/src/app/auth/start/SignInStart.tsx: 1
     frontend/src/app/collectives/[id]/page.tsx: 2
     frontend/src/app/collectives/[id]/review/page.tsx: 4
@@ -814,7 +812,7 @@ rules:
     frontend/scripts/journey/collective-settings.journey.mjs: 3
     frontend/scripts/journey/collective.journey.mjs: 7
     frontend/scripts/journey/discover.journey.mjs: 1
-    frontend/scripts/journey/home.journey.mjs: 20
+    frontend/scripts/journey/home.journey.mjs: 11
     frontend/scripts/journey/project.journey.mjs: 4
     frontend/scripts/journey/pull-request.journey.mjs: 21
     frontend/scripts/journey/sign-in.journey.mjs: 9
@@ -836,8 +834,8 @@ rules:
     frontend/src/components/transcript/ScopedHelperGroups.test.tsx: 2
     frontend/src/emailUnsubscribe.test.tsx: 1
     frontend/src/hiddenSurfaces.test.tsx: 1
-    frontend/src/homePage.test.tsx: 9
-    frontend/src/homeView.test.tsx: 3
+    frontend/src/homePage.test.tsx: 8
+    frontend/src/homeView.test.tsx: 2
     frontend/src/homeWaitingActions.test.tsx: 1
     frontend/src/lowercaseChrome.test.tsx: 5
     frontend/src/mountedAgentSessionGrouping.test.tsx: 10

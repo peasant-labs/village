@@ -227,11 +227,9 @@ accountMenuCases:
 #                       a row that arrived with no project identity.
 #
 # The rest are OPTIONAL, and each is present only on the case about it. Absent,
-# the mock serves no totals, no collectives and nothing waiting.
+# the mock serves no collectives and nothing waiting.
 #
-#   stats / expectStats            GET /users/me/stats, and the summary line.
-#   collectives                    GET /collectives (the caller's memberships),
-#                                  which the totals count.
+#   collectives                    GET /collectives (the caller's memberships).
 #   contributions / expectWaiting  GET /users/me/collectives/contributions, and
 #                                  the collectives the waiting notice names.
 #   search                         a query typed into the search box, and the
@@ -1020,41 +1018,6 @@ homeCases:
     expectHomeSurface: no-handle
     expectRowTitles: []
     expectProjectLinks: []
-
-  - name: the-stats-line-states-the-personal-totals
-    # One line above the table, read from GET /users/me/stats, with the number
-    # of collectives from GET /collectives. Values are formatted for a glance: a
-    # compact token count and whole hours recorded.
-    viewerUsername: alice-dev
-    transcripts:
-      - id: t-stats
-        title: fix flaky ingest test
-        projectHash: "7777777777777777777777777777777777777777777777777777777777777777"
-        projectDisplayName: ingest-api
-        publishedAt: "2026-08-21T10:00:00Z"
-    usernameChosen: true
-    requestFailure: never
-    expectHomeSurface: rows
-    expectRowTitles:
-      - fix flaky ingest test
-    expectProjectLinks:
-      - title: fix flaky ingest test
-        href: /users/alice-dev/projects/7777777777777777777777777777777777777777777777777777777777777777
-    stats:
-      transcripts: 38
-      turns: 1200
-      durationMs: 111600000
-      tokens: 19100000
-      pullRequests: 9
-    collectives:
-      - { id: 11111111-1111-4111-8111-111111111111, name: Acme Platform, role: owner, members: 12 }
-      - { id: 22222222-2222-4222-8222-222222222222, name: Acme Company, role: member, members: 87 }
-      - { id: 33333333-3333-4333-8333-333333333333, name: ML Reading Group, role: contributor, members: 21 }
-    expectStats:
-      - 38 transcripts
-      - 3 collectives
-      - 9 pull requests linked
-      - 19.1M tokens indexed
 
   - name: a-search-lists-only-the-matching-transcripts
     # The query is sent to the list as `q`; the table lists what the server

@@ -1,9 +1,9 @@
 /* Journey: the signed-in home.
  *
  * Lands on `/` as a signed-in person and checks what the home page owes them:
- * the totals line, the newest transcripts as cards, what is waiting for a
- * collective's approval, and the table of their transcripts, grouped and with
- * the columns they choose, remembered on this device. Then it searches, fits a
+ * what is waiting for a collective's approval, and their transcripts one line
+ * each, grouped and with the columns they choose in the one view menu,
+ * remembered on this device. Then it searches, fits a
  * phone, and opens the page for a person who has published nothing. Each test
  * records its still frame, the accessible tree and an axe report.
  */
@@ -11,6 +11,7 @@ import { writeFileSync } from 'node:fs'
 import { test, expect } from './lib/fixtures.mjs'
 import { setScenario } from './lib/scenario.mjs'
 import { scanAxe, seriousViolations, expectTheme, expectComputedTokens } from './lib/assertions.mjs'
+import { HomeTestId } from '../../src/app/homeTestId.ts'
 import { HomeFirstRunLabel, HomeFirstRunTestId } from '../../src/components/home/homeFirstRunNames.ts'
 import { HOME_ROWS } from './lib/home-fixtures.mjs'
 
@@ -31,10 +32,14 @@ async function expectNoSeriousAxe(page, testInfo) {
   expect(blocking, JSON.stringify(blocking, null, 2)).toEqual([])
 }
 
+/** The button that opens the view menu: grouping, projects and columns. */
+const viewButton = (page) => page.getByTestId('home-page').getByRole('button', { name: /^view/ })
+
 /** Shows every row as one flat list, the way a person who chose it sees it. */
 async function groupByNothing(page) {
-  await page.getByRole('button', { name: /^group by: / }).click()
+  await viewButton(page).click()
   await page.getByRole('radio', { name: 'nothing' }).click()
+  await page.keyboard.press('Escape')
 }
 
 /** One row's cell for a column, by the header order the reader sees. */
@@ -45,7 +50,7 @@ function cellOf(row, headers, name) {
 }
 
 test.describe('home', () => {
-  test('lists your transcripts once, with totals and one searchable library', async ({ page, theme }, testInfo) => {
+  test('lists what is waiting and each of your transcripts on one line', async ({ page, theme }, testInfo) => {
     await page.goto('/')
     const home = page.getByTestId('home-page')
     await expect(home).toBeVisible()
@@ -53,12 +58,8 @@ test.describe('home', () => {
 
     await expect(page.getByRole('heading', { level: 1, name: 'your transcripts' })).toBeVisible()
 
-    // The totals line, from the person's own stats and memberships.
-    const stats = page.getByRole('list', { name: 'your transcripts in numbers' })
-    await expect(stats).toContainText('38 transcripts')
-    await expect(stats).toContainText('3 collectives')
-    await expect(stats).toContainText('9 pull requests linked')
-    await expect(stats).toContainText('19.1M tokens indexed')
+    // The totals are on the profile; home opens with the work.
+    await expect(page.getByRole('list', { name: 'your transcripts in numbers' })).toHaveCount(0)
 
     await expect(page.getByTestId('home-recent')).toHaveCount(0)
     await expect(page.locator('.on-home-library')).toHaveCount(1)
@@ -68,27 +69,29 @@ test.describe('home', () => {
     const groupToggles = page.locator('[data-row-kind="group"] .libt-group-toggle')
     await expect(groupToggles).not.toHaveCount(0)
     await expect(groupToggles.first()).toHaveAttribute('aria-expanded', 'true')
-    const rows = page.getByTestId('home-transcript-row')
+    const rows = page.getByTestId(HomeTestId.TranscriptRow.wire)
     await expect(rows).toHaveCount(HOME_ROWS.length)
     for (const row of HOME_ROWS) {
-      await expect(page.getByTestId('home-transcripts').getByRole('link', { name: row.title, exact: true })).toHaveAttribute(
+      await expect(page.getByTestId(HomeTestId.Transcripts.wire).getByRole('link', { name: row.title, exact: true })).toHaveAttribute(
         'href',
         `/transcripts/${row.id}?in=home`,
       )
     }
 
-    // The harness column leads with the provider's mark beside its name. The
-    // header order is the reader's own: transcript, who can read, harness,
-    // when. The project is the heading each group already has.
+    // The harness is the mark in front of the title. The project is the heading
+    // each group already has.
     const headers = await page.locator('[data-testid="home-transcripts"] thead th').allInnerTexts()
+    expect(headers).toEqual(['transcript', 'who can read', 'when'])
     const firstRow = page.locator('[data-row-kind="row"]').first()
-    const harness = cellOf(firstRow, headers, 'harness')
-    await expect(harness.locator('svg[data-brand]')).toHaveAttribute('data-brand', 'claude')
-    await expect(harness).toHaveText('Claude Code')
+    await expect(firstRow.getByTestId(HomeTestId.TranscriptRow.wire).getByRole('img', { name: 'Claude Code' })).toHaveAttribute('data-brand', 'claude')
+
+    // One line each: the row is as tall as one line of its title.
+    const lines = await firstRow.getByRole('link').first().evaluate((link) => link.closest('tr').offsetHeight / parseFloat(getComputedStyle(link).lineHeight))
+    expect(lines).toBeLessThan(2)
 
     // The pull requests column is one the person turns on: two numbers, then
     // the true count of the rest.
-    await page.getByRole('button', { name: /^columns: / }).click()
+    await viewButton(page).click()
     await page.getByRole('checkbox', { name: 'pull requests' }).click()
     await page.keyboard.press('Escape')
     const withPullRequests = await page.locator('[data-testid="home-transcripts"] thead th').allInnerTexts()
@@ -98,7 +101,7 @@ test.describe('home', () => {
 
     // What is waiting for a collective's approval.
     await expect(page.getByTestId('home-waiting')).toContainText('ML Reading Group')
-    await expect(page.getByTestId('home-waiting')).toContainText('1 transcript waiting')
+    await expect(page.getByTestId('home-waiting')).toContainText('1 transcript waiting for the owner\'s approval in ML Reading Group')
 
     await expectComputedTokens(page, '[data-testid="home-page"]', {
       fontFamilyIncludes: 'atkinson',
@@ -114,10 +117,19 @@ test.describe('home', () => {
     await expect(page.getByTestId('home-page')).toBeVisible()
     await expectTheme(page, theme)
     await groupByNothing(page)
-    await expect(page.getByTestId('home-transcript-row')).toHaveCount(HOME_ROWS.length)
+    await expect(page.getByTestId(HomeTestId.TranscriptRow.wire)).toHaveCount(HOME_ROWS.length)
     await page.reload()
-    await expect(page.getByTestId('home-transcript-row')).toHaveCount(HOME_ROWS.length)
-    await expect(page.getByRole('button', { name: /^group by: / })).toContainText('group by: nothing')
+    await expect(page.getByTestId(HomeTestId.TranscriptRow.wire)).toHaveCount(HOME_ROWS.length)
+    await viewButton(page).click()
+    await expect(page.getByRole('radio', { name: 'nothing' })).toBeChecked()
+  })
+
+  // An address saved before the view menu existed names the same grouping.
+  test('opens a saved address with its grouping', async ({ page, theme }) => {
+    await page.goto('/?groupBy=none')
+    await expect(page.getByTestId(HomeTestId.TranscriptRow.wire)).toHaveCount(HOME_ROWS.length)
+    await expectTheme(page, theme)
+    await expect(page.locator('[data-row-kind="group"]')).toHaveCount(0)
   })
 
   test('searches your transcripts', async ({ page, theme }, testInfo) => {
@@ -125,12 +137,12 @@ test.describe('home', () => {
     await expect(page.getByTestId('home-page')).toBeVisible()
     await expectTheme(page, theme)
     await groupByNothing(page)
-    await expect(page.getByTestId('home-transcript-row')).toHaveCount(HOME_ROWS.length)
+    await expect(page.getByTestId(HomeTestId.TranscriptRow.wire)).toHaveCount(HOME_ROWS.length)
 
     const search = page.getByRole('searchbox', { name: 'search your transcripts' })
     await search.fill('fix')
-    await expect(page.getByTestId('home-transcript-row')).toHaveCount(1)
-    await expect(page.getByTestId('home-transcripts').getByRole('link', { name: 'Fix flaky ingest test', exact: true })).toBeVisible()
+    await expect(page.getByTestId(HomeTestId.TranscriptRow.wire)).toHaveCount(1)
+    await expect(page.getByTestId(HomeTestId.Transcripts.wire).getByRole('link', { name: 'Fix flaky ingest test', exact: true })).toBeVisible()
 
     await expectNoSeriousAxe(page, testInfo)
     await evidence(page, testInfo, 'home-search', page.getByTestId('home-page'))
@@ -139,19 +151,19 @@ test.describe('home', () => {
     await search.fill('nothing like this')
     await expect(page.getByTestId('home-no-match')).toContainText('nothing like this')
     await page.getByRole('button', { name: 'clear search' }).click()
-    await expect(page.getByTestId('home-transcript-row')).toHaveCount(HOME_ROWS.length)
+    await expect(page.getByTestId(HomeTestId.TranscriptRow.wire)).toHaveCount(HOME_ROWS.length)
   })
 
-  test('fits a phone, with the table scrolling in its own box', async ({ page, theme }) => {
+  test('fits a phone, each transcript a title and a line of facts', async ({ page, theme }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/')
     await expect(page.getByTestId('home-page')).toBeVisible()
     await expectTheme(page, theme)
-    await expect(page.getByTestId('home-transcript-row')).toHaveCount(HOME_ROWS.length)
-    // The wide table scrolls inside its own box, so the page itself never
-    // scrolls sideways.
+    await expect(page.getByTestId(HomeTestId.TranscriptRow.wire)).toHaveCount(HOME_ROWS.length)
+    // Nothing scrolls sideways: neither the page nor the table's own box.
     const tableBox = page.locator('[data-testid="home-transcripts"] .tbl-scroll')
     await expect(tableBox).toBeVisible()
+    expect(await tableBox.evaluate((box) => box.scrollWidth - box.clientWidth)).toBeLessThanOrEqual(0)
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
     expect(overflow).toBeLessThanOrEqual(0)
   })
@@ -180,7 +192,7 @@ test.describe('home', () => {
       await expect(install).toHaveAttribute('target', '_blank')
       await expect(install).toHaveAttribute('rel', /noopener/)
       await expect(empty.getByRole('link', { name: HomeFirstRunLabel.Collectives.wire, exact: true })).toHaveAttribute('href', '/discover')
-      await expect(page.getByTestId('home-transcript-row')).toHaveCount(0)
+      await expect(page.getByTestId(HomeTestId.TranscriptRow.wire)).toHaveCount(0)
       await expect(page.getByRole('searchbox')).toHaveCount(0)
 
       await expectNoSeriousAxe(page, testInfo)
