@@ -545,11 +545,6 @@
     background: var(--surface-hover);
   }
 }
-.on-mi[role="radio"][aria-checked="true"] {
-  color: var(--ink-strong);
-  background: var(--surface-2);
-  box-shadow: inset 2px 0 0 var(--amber);
-}
 .on-mi .on-k {
   margin-left: auto;
   color: var(--ink-4);
@@ -562,7 +557,7 @@
   white-space: nowrap;
 }
 
-/* square check and radio marks drawn for the view menus and group rows */
+/* square check marks drawn for the view menus and group rows */
 .on-cb {
   display: grid;
   place-items: center;
@@ -589,22 +584,6 @@
   width: var(--ic-sm);
   height: var(--ic-sm);
 }
-.on-radio {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: calc(var(--sp-4) + 2px);
-  height: calc(var(--sp-4) + 2px);
-  border: 1px solid var(--rule-strong);
-  box-sizing: border-box;
-}
-.on-radio[data-state="on"]::after {
-  content: "";
-  width: var(--sp-2);
-  height: var(--sp-2);
-  background: var(--amber);
-}
-
 .on-cell-title {
   display: grid;
   gap: var(--sp-2);
@@ -624,6 +603,46 @@
   .on-cell-title > a:hover {
     text-decoration: underline;
     text-underline-offset: 3px;
+  }
+}
+/* a title takes two lines at most; the button under it shows the rest */
+.on-title-link.is-short {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.on-title-more {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--ink-3);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.on-title-more:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+@media (hover: hover) and (pointer: fine) {
+  .on-title-more:hover {
+    color: var(--ink-strong);
+  }
+}
+/* a phone's table scrolls inside its own box, so the title keeps a readable width */
+@media (max-width: 767px) {
+  .on-cell-title:has(> .on-title-link) {
+    min-width: min(16rem, 62vw);
+  }
+}
+@media (pointer: coarse) {
+  .on-title-more {
+    min-height: var(--target-comfortable);
   }
 }
 .on-cell-link {
@@ -659,11 +678,16 @@
   min-width: 0;
   white-space: nowrap;
 }
+/* one reader to a line, so a name never shares its line with a stray comma */
 .on-readers {
-  display: inline;
+  display: inline-flex;
+  min-width: 22ch;
 }
-.on-readers > span + span::before {
-  content: ", ";
+.on-readers .ovl-list {
+  display: grid;
+}
+.on-readers .ovl-item::before {
+  content: none;
 }
 .on-none {
   color: var(--ink-4);

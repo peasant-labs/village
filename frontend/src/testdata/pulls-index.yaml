@@ -25,16 +25,16 @@ cases:
       - { owner: Acme, name: Ingest-API, number: 45, state: waiting, requested_at: "2026-10-23T12:00:00Z", remote: Acme/Ingest-API, head_remote: alice-dev/Ingest-API }
     expectSurface: rows
     expectDays:
-      - label: today
+      - label: asked today
         cards:
-          - { heading: "Acme/Ingest-API #45", meta: "asked 20m ago from alice-dev/Ingest-API", href: /pulls/Acme/Ingest-API/45 }
-          - { heading: "acme/ingest-api #42", meta: "asked 40m ago", href: /pulls/acme/ingest-api/42 }
-      - label: yesterday
+          - { heading: "Acme/Ingest-API #45", meta: "from alice-dev/Ingest-API", href: /pulls/Acme/Ingest-API/45 }
+          - { heading: "acme/ingest-api #42", meta: "", href: /pulls/acme/ingest-api/42 }
+      - label: asked yesterday
         cards:
-          - { heading: "acme/web #7", meta: "asked yesterday", href: /pulls/acme/web/7 }
-      - label: oct 20
+          - { heading: "acme/web #7", meta: "", href: /pulls/acme/web/7 }
+      - label: asked oct 20
         cards:
-          - { heading: "acme/ingest-api #38", meta: "asked 3d ago", href: /pulls/acme/ingest-api/38 }
+          - { heading: "acme/ingest-api #38", meta: "", href: /pulls/acme/ingest-api/38 }
 
   - name: a-request-from-another-year-names-its-year
     signedIn: true
@@ -44,9 +44,9 @@ cases:
       - { owner: acme, name: web, number: 3, state: waiting, requested_at: "2025-12-20T12:00:00Z", remote: acme/web, head_remote: acme/web }
     expectSurface: rows
     expectDays:
-      - label: dec 20, 2025
+      - label: asked dec 20, 2025
         cards:
-          - { heading: "acme/web #3", meta: "asked last week", href: /pulls/acme/web/3 }
+          - { heading: "acme/web #3", meta: "", href: /pulls/acme/web/3 }
 
   - name: nothing-is-waiting
     signedIn: true
@@ -64,9 +64,9 @@ cases:
       - { owner: acme, name: ingest-api, number: 42, state: waiting, requested_at: "2026-10-23T11:40:00Z", remote: acme/ingest-api, head_remote: acme/ingest-api }
     expectSurface: failure
     expectDays:
-      - label: today
+      - label: asked today
         cards:
-          - { heading: "acme/ingest-api #42", meta: "asked 40m ago", href: /pulls/acme/ingest-api/42 }
+          - { heading: "acme/ingest-api #42", meta: "", href: /pulls/acme/ingest-api/42 }
 
   - name: a-read-that-keeps-failing-stays-a-failure
     signedIn: true

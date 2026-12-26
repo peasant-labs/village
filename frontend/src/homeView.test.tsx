@@ -5,6 +5,7 @@ import {
   installHomeRouteTeardown,
   renderAppRoute,
 } from "@/test/mountedHomeRoute";
+import { HomeTestId } from "@/app/homeTestId";
 import { loadHomeViewFixtures, type HomeViewStep } from "@/test/homeViewFixtures";
 import {
   ALL_VILLAGE_COLUMNS,
@@ -133,6 +134,10 @@ describe("the Library, arranged in this browser", () => {
         expect(within(none).getByRole("button", { name: "show all projects" })).toBeInTheDocument();
       }
       expect(storedView(), c.why).toEqual(c.expect.stored);
+      if (c.expect.projectLinks !== undefined) {
+        const links = [...screen.getByTestId(HomeTestId.Transcripts.wire).querySelectorAll('tr[data-row-kind="group"] a')];
+        expect(links.map((link) => link.getAttribute("href")), c.why).toEqual(c.expect.projectLinks);
+      }
       if (c.expect.urlGroupBy !== undefined) {
         expect(new URL(window.location.href).searchParams.get("groupBy"), c.why).toBe(
           c.expect.urlGroupBy,

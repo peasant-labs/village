@@ -26,7 +26,8 @@ import {
   type CollectiveSettingKey,
 } from "@/lib/adapters/collective";
 import type { VillageCollectiveInvitationSent } from "@peasant-labs/schema";
-import { formatExpiresIn, ownerHandle } from "@/lib/format";
+import InvitationExpiry from "@/components/collectives/InvitationExpiry";
+import { ownerHandle } from "@/lib/format";
 import { invitedByLabel } from "@/lib/invitationCopy";
 import { MemberLeavesCopy } from "@/lib/leavingCopy";
 import { InvitationTestId, memberRoleLabel, PeopleActionLabel, removeMemberLabel, revokeInvitationLabel } from "@/lib/peopleActionLabel";
@@ -271,7 +272,7 @@ function InvitedList({
                   {by}
                 </td>
                 <td role="cell" className="tnum">
-                  <time dateTime={invitation.expires_at}>{formatExpiresIn(invitation.expires_at)}</time>
+                  <InvitationExpiry at={invitation.expires_at} />
                 </td>
                 <td role="cell" className="on-stack-actions">
                   <button

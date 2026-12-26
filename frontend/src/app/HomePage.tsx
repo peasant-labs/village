@@ -16,6 +16,7 @@ import {
 import { useAuth } from "@/providers/AuthProvider";
 import AgentSessionGroup from "@/components/transcript/AgentSessionGroup";
 import HomeFirstRun from "@/components/home/HomeFirstRun";
+import TitleLink from "@/components/online/TitleLink";
 import HomeWaiting from "@/components/home/HomeWaiting";
 import { OnHead, OnPage } from "@/components/online/Page";
 import { CheckRow, ViewMenu } from "@/components/online/ViewMenu";
@@ -24,6 +25,7 @@ import MalformedProjectNotice from "@/components/MalformedProjectNotice";
 import { formatRelativeTime, publishedAtDescending } from "@/lib/format";
 import {
   ColumnAlign,
+  OverflowList,
   ProviderName,
   TranscriptLibraryTable,
   formatCount,
@@ -38,6 +40,7 @@ import type { TranscriptRowFact } from "@/components/transcript/TranscriptList";
 import PullRequestCell from "@/components/home/PullRequestCell";
 import {
   ALL_GROUP_BYS,
+  ALL_VILLAGE_COLUMNS,
   ColumnId,
   GroupBy,
   NO_READERS,
@@ -87,6 +90,9 @@ import { OPERATOR } from "@/app/privacy/notice";
  * which tool recorded it.
  */
 export const HOME_STARTED_SESSION_FACTS: readonly TranscriptRowFact[] = ["branch", "date", "turns"];
+
+/** How many readers a row names before the rest fold behind `+N`. */
+const READERS_SHOWN = 2;
 
 /** How long typing has to pause before the list is asked again. */
 const SEARCH_SETTLE_MS = 250;
@@ -427,7 +433,10 @@ function HomeBody({ username }: { username: string }) {
     // set unchanged, and the host clears it when the grouping changes, so a
     // group closed under projects cannot close an unrelated agent group.
     const deviceView: HomeView = {
-      columns: next.visibleColumns,
+      columns:
+        projectNamesGroup && view.columns.includes(ColumnId.Project)
+          ? ALL_VILLAGE_COLUMNS.filter((id) => id === ColumnId.Project || next.visibleColumns.includes(id))
+          : next.visibleColumns,
       collapsed: groupingChanged ? [] : [...next.collapsed],
     };
     setView(deviceView);
@@ -440,6 +449,9 @@ function HomeBody({ username }: { username: string }) {
     }
   };
 
+  const projectHref = (hash: string) => `/users/${encodeURIComponent(username)}/projects/${hash}`;
+  const projectNamesGroup = groupBy === GroupBy.Project;
+
   const columns: readonly TranscriptLibraryColumn<TranscriptListItem, ColumnIdType>[] = [
     {
       id: ColumnId.Transcript,
@@ -447,10 +459,12 @@ function HomeBody({ username }: { username: string }) {
       align: ColumnAlign.Start,
       render: (item) => {
         const t = item.transcript;
+        const branch = t.git_branch?.trim() ?? "";
         const started = childSessions.get(t.id);
         return (
           <div className="on-cell-title" data-testid={HomeTestId.TranscriptRow.wire} data-transcript-id={t.id}>
-            <Link href={transcriptHref(t.id, { kind: "home" })}>{t.title || "untitled"}</Link>
+            <TitleLink href={transcriptHref(t.id, { kind: "home" })} title={t.title || "untitled"} />
+            {projectNamesGroup && branch !== "" && <span className="on-sub">{branch}</span>}
             {helperGroupSlot(item)}
             {started !== undefined && started.length > 0 && (
               <ChildSessionDisclosure
@@ -480,7 +494,7 @@ function HomeBody({ username }: { username: string }) {
           <>
             {t.project_hash ? (
               <Link
-                href={`/users/${encodeURIComponent(username)}/projects/${t.project_hash}`}
+                href={projectHref(t.project_hash)}
                 className="on-cell-link"
               >
                 {t.project_display_name}
@@ -500,13 +514,15 @@ function HomeBody({ username }: { username: string }) {
       render: (item) => {
         const readers = readersOf(item);
         return readers.length > 0 ? (
-          <span className="on-readers">
-            {readers.map((name) => (
-              <span key={name}>{name}</span>
-            ))}
-          </span>
+          <OverflowList
+            className="on-readers"
+            items={readers.map((name) => <span key={name}>{name}</span>)}
+            limit={READERS_SHOWN}
+            label={ColumnId.Readers.label}
+            noun={["reader", "readers"]}
+          />
         ) : (
-          <span className="on-none">{NO_READERS}</span>
+          <span className="on-readers on-none">{NO_READERS}</span>
         );
       },
     },
@@ -553,6 +569,22 @@ function HomeBody({ username }: { username: string }) {
       ),
     },
   ];
+
+  // Under a heading that names the project, its own column would say it again in
+  // every row. The device keeps the column for the other groupings.
+  const shownColumns = projectNamesGroup ? columns.filter((column) => column.id !== ColumnId.Project) : columns;
+  const visibleColumns = projectNamesGroup ? view.columns.filter((id) => id !== ColumnId.Project) : view.columns;
+
+  /** The way to a project's own page, beside the heading that names it. */
+  const projectNote = (groupId: string): React.ReactNode => {
+    if (!projectNamesGroup) return null;
+    const row = [...visibleRows, ...nextItems].find((item) => `${groupBy.wire}:${projectKey(item)}` === groupId);
+    return row?.transcript.project_hash ? (
+      <Link href={projectHref(row.transcript.project_hash)} className="on-cell-link" aria-label={`open project ${projectLabel(row)}`}>
+        open project
+      </Link>
+    ) : null;
+  };
 
   function helperGroupSlot(item: TranscriptRow) {
     return (
@@ -630,15 +662,16 @@ function HomeBody({ username }: { username: string }) {
               caption="your transcripts"
               rows={visibleRows}
               rowKey={(row) => row.transcript.id}
-              columns={columns}
+              columns={shownColumns}
               groupBy={groupBy}
               groupByOptions={ALL_GROUP_BYS}
               groupKeys={(row) => groupKeysOf(row, groupBy)}
               groupLabel={(id) => groupLabelOf(id, groupBy, groupLabels)}
+              groupNote={projectNote}
               nextGroupKeys={nextGroupKeys}
               continuedGroupKeys={continuedGroupKeys}
               page={{ index: list.data!.paging.page, size: perPage, total: list.data!.paging.total }}
-              viewState={{ groupBy, visibleColumns: view.columns, collapsed: view.collapsed }}
+              viewState={{ groupBy, visibleColumns, collapsed: view.collapsed }}
               onViewStateChange={changeView}
               onPageChange={goToPage}
               onPageSizeChange={changePageSize}
@@ -699,8 +732,7 @@ function HomeBody({ username }: { username: string }) {
 
       {waiting}
 
-      <section className="on-home-library" aria-labelledby="home-library-title">
-      <h2 id="home-library-title" className="on-h2">library</h2>
+      <div className="on-home-library">
       {showTools && (
         <div className="on-tools" role="toolbar" aria-label="view">
           <div className="on-search" role="search">
@@ -745,7 +777,7 @@ function HomeBody({ username }: { username: string }) {
       {list.data != null && (
         <AgentSessionGroup agentTotal={agentTotal} baseParams={listParams} showOwnerActions />
       )}
-      </section>
+      </div>
     </OnPage>
   );
 }

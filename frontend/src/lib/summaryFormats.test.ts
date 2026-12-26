@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parse } from "yaml";
 import { describe, expect, it } from "vitest";
-import { formatExpiresIn, formatRecordedDuration, formatRelativeTime } from "@/lib/format";
+import { formatTimeLeft, formatRecordedDuration, formatRelativeTime } from "@/lib/format";
 import { formatCount } from "@/lib/ft-ui";
 import { assertExactKeys, assertNamesMatch } from "@/test/fixtureAssertions";
 
@@ -80,7 +80,7 @@ const { relativeTimeCases, expiryCases, durationCases, compactCases } = load();
 describe("how long an invitation has left", () => {
   for (const c of expiryCases) {
     it(c.name, () => {
-      expect(formatExpiresIn(c.at, Date.parse(c.now))).toBe(c.expect);
+      expect(formatTimeLeft(c.at, Date.parse(c.now))).toBe(c.expect);
     });
   }
 });

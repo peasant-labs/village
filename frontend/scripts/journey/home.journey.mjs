@@ -78,8 +78,8 @@ test.describe('home', () => {
     }
 
     // The harness column leads with the provider's mark beside its name. The
-    // header order is the reader's own: transcript, project, who can read,
-    // harness, when.
+    // header order is the reader's own: transcript, who can read, harness,
+    // when. The project is the heading each group already has.
     const headers = await page.locator('[data-testid="home-transcripts"] thead th').allInnerTexts()
     const firstRow = page.locator('[data-row-kind="row"]').first()
     const harness = cellOf(firstRow, headers, 'harness')

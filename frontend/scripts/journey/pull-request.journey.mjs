@@ -176,7 +176,7 @@ test.describe('pull requests waiting on you', () => {
 
     const cards = page.getByTestId('pulls-request')
     await expect(cards).toHaveCount(PROMPT_REQUESTS.length)
-    await expect(page.getByTestId('pulls-day').first().locator('h2')).toHaveText('today')
+    await expect(page.getByTestId('pulls-day').first().locator('h2')).toHaveText('asked today')
     // The newest request leads, and its heading opens its prompts page.
     const newest = PROMPT_REQUESTS[PROMPT_REQUESTS.length - 1]
     const first = cards.first().getByRole('link', { name: `${newest.owner}/${newest.name} #${newest.number}` })

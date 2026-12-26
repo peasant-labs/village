@@ -8,9 +8,9 @@ import { Check } from "lucide-react";
  * show, how to group, which columns. It changes only what this browser shows,
  * never what the server holds.
  *
- * The panel is a disclosure, not an ARIA menu: its rows are real checkboxes or
- * radios, so a screen reader announces each one's state, and Tab moves through
- * them in order. Escape or a click outside closes it and returns focus to the
+ * The panel is a disclosure, not an ARIA menu: its rows are real
+ * checkboxes, so a screen reader announces each one's state, and Tab moves
+ * through them in order. Escape or a click outside closes it and returns focus to the
  * button.
  */
 export function ViewMenu({
@@ -19,7 +19,6 @@ export function ViewMenu({
   value,
   title,
   align = "start",
-  kind = "group",
   children,
   testId,
 }: {
@@ -31,8 +30,6 @@ export function ViewMenu({
   /** The panel's own heading. */
   title: string;
   align?: "start" | "end";
-  /** `radiogroup` when exactly one row is chosen (the rows are {@link RadioRow}). */
-  kind?: "group" | "radiogroup";
   children: (close: () => void) => ReactNode;
   testId?: string;
 }) {
@@ -94,7 +91,7 @@ export function ViewMenu({
         )}
       </button>
       {open && (
-        <div className="on-menu" id={panelId} role={kind} aria-labelledby={titleId}>
+        <div className="on-menu" id={panelId} role="group" aria-labelledby={titleId}>
           <span className="on-mlabel" id={titleId}>
             {title}
           </span>
@@ -131,24 +128,6 @@ export function CheckRow({
       <CheckMark state={checked ? "on" : "off"} />
       <span className="on-mi-label">{children}</span>
       {count !== undefined && <span className="on-k">{count.toLocaleString("en-US")}</span>}
-    </button>
-  );
-}
-
-/** One row of a panel where exactly one row is chosen. */
-export function RadioRow({
-  checked,
-  onPick,
-  children,
-}: {
-  checked: boolean;
-  onPick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button type="button" className="on-mi" role="radio" aria-checked={checked} onClick={onPick}>
-      <span className="on-radio" data-state={checked ? "on" : "off"} aria-hidden="true" />
-      <span className="on-mi-label">{children}</span>
     </button>
   );
 }

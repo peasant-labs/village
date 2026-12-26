@@ -1,3 +1,4 @@
+import { closed } from "@peasant-labs/fairtrade/closed-value";
 import { VillageProjectNameSource } from "@peasant-labs/schema";
 import {
   assertNameSourceExhaustive,
@@ -486,19 +487,25 @@ export function formatRecordedDuration(ms: number): string {
   return `${Math.floor(ms / HOUR_MS).toLocaleString("en-US")}h`;
 }
 
+/** The words {@link formatTimeLeft} uses where a count of days doesn't fit. */
+export const TimeLeft = {
+  Expired: closed("expired", "the time has passed"),
+  Today: closed("today", "less than a day is left"),
+  Tomorrow: closed("tomorrow", "one whole day is left"),
+} as const;
+
 /**
- * How long an invitation has left, in the words a list column has room for:
- * `expires today` inside the last day, `expires tomorrow`, then `expires in 12
- * days`. A time already past reads `expired`, which only a list read just
- * before the server dropped the row shows. A value that does not parse states
- * nothing.
+ * How long something has left, for a column headed "expires": `today` inside
+ * the last day, `tomorrow`, then `in 12 days`. A time already past reads
+ * `expired`, which only a list read just before the server dropped the row
+ * shows. A value that does not parse states nothing.
  */
-export function formatExpiresIn(iso: string, now: number = Date.now()): string {
+export function formatTimeLeft(iso: string, now: number = Date.now()): string {
   const at = Date.parse(iso);
   if (Number.isNaN(at)) return "";
   const left = at - now;
-  if (left <= 0) return "expired";
-  if (left < DAY_MS) return "expires today";
+  if (left <= 0) return TimeLeft.Expired.wire;
+  if (left < DAY_MS) return TimeLeft.Today.wire;
   const days = Math.floor(left / DAY_MS);
-  return days === 1 ? "expires tomorrow" : `expires in ${days} days`;
+  return days === 1 ? TimeLeft.Tomorrow.wire : `in ${days} days`;
 }

@@ -32,6 +32,8 @@ export interface HomeViewCase {
     rows: string[];
     columns: string[];
     stored: { hiddenColumns: string[]; collapsedGroups: number } | null;
+    /** Where each project heading leads, in order. */
+    projectLinks?: string[];
     urlGroupBy?: string;
   };
 }
@@ -41,6 +43,7 @@ const requiredCaseNames = [
   "closing-a-group-hides-its-rows-and-is-remembered",
   "the-group-picker-regroups-and-the-url-carries-it",
   "the-column-picker-shows-and-hides-columns",
+  "changing-columns-under-a-project-heading-keeps-the-project-column",
   "a-saved-columns-record-migrates-to-the-closed-list",
   "a-saved-visible-columns-array-migrates-and-drops-an-unknown-member",
   "an-unreadable-remembered-view-falls-back-to-the-default",
@@ -70,7 +73,7 @@ export function loadHomeViewFixtures(): { rows: HomeTranscriptCase[]; cases: Hom
       throw new Error(`home-view case ${c.name} has unknown or missing fields: ${caseKeys.join(", ")}`);
     }
     const expectKeys = Object.keys(c.expect);
-    if (expectKeys.some((key) => !["groups", "rows", "columns", "stored", "urlGroupBy"].includes(key))) {
+    if (expectKeys.some((key) => !["groups", "rows", "columns", "stored", "projectLinks", "urlGroupBy"].includes(key))) {
       throw new Error(`home-view case ${c.name} expect has unknown fields: ${expectKeys.join(", ")}`);
     }
     if (!c.why?.trim()) throw new Error(`home-view case ${c.name} states no reason it exists`);

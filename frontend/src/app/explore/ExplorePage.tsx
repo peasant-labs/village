@@ -160,7 +160,7 @@ export default function ExplorePage() {
     content = (
       <div className="flex flex-col gap-6 animate-fade-up">
         <h2 className="on-h2">transcripts</h2>
-        <div className="h-4 w-96 max-w-full animate-shimmer" aria-hidden="true" />
+        <div className="h-4 w-full max-w-96 animate-shimmer" aria-hidden="true" />
         <div className="grid grid-cols-1 lg:grid-cols-[16rem_minmax(0,1fr)] gap-6">
           <div className="h-[420px] animate-shimmer" />
           <div className="flex flex-col gap-4">

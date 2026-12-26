@@ -1,0 +1,38 @@
+# Case corpus for `scripts/journey/narrow-pages.journey.mjs`: every page on a
+# narrow phone. Deletion protection is the required-NAME manifests in the
+# journey.
+#
+#   path      the page opened. The names in braces are filled in from the
+#             mock's own data.
+#   scenario  the mock's world; `default` where a page needs no other.
+#   ready     a selector that is on the page once it has loaded.
+#   held      a request (its API path) that never answers, so the page stays in
+#             its loading state.
+widths: [320, 360, 390]
+height: 740
+
+pages:
+  - { name: home, path: "/", ready: "[data-testid=home-transcripts]" }
+  - { name: home-loading, path: "/", held: /transcripts, ready: "[data-testid=home-list-loading]" }
+  - { name: discover-transcripts, path: "/discover?view=transcripts", ready: .cex-explore-body }
+  - { name: discover-transcripts-loading, path: "/discover?view=transcripts", held: /transcripts, ready: "[data-testid=discover-page]" }
+  - { name: discover-collectives, path: "/discover?view=collectives", ready: "[data-testid=discover-page]" }
+  - { name: discover-collectives-loading, path: "/discover?view=collectives", held: /collectives/visible, ready: "[data-testid=discover-page]" }
+  - { name: collectives, path: "/collectives", ready: ".on-tbl table" }
+  - { name: collective, path: "/collectives/{owned}", ready: "main table" }
+  - { name: collective-waiting, path: "/collectives/{owned}?tab=waiting", scenario: curated-owner, ready: "main [role=tabpanel]:not([hidden])" }
+  - { name: collective-settings, path: "/collectives/{owned}/settings", ready: "main .srow, main section" }
+  - { name: collective-members, path: "/collectives/{owned}/settings?section=members", ready: "main .srow, main section" }
+  - { name: publish, path: "/collectives/{owned}/contribute", ready: "main h1" }
+  - { name: review, path: "/collectives/{owned}/review", scenario: curated-owner, ready: "main h1" }
+  - { name: pull-requests, path: "/pulls", ready: "main h1" }
+  - { name: pull-request, path: "/pulls/acme/ingest-api/42", ready: "main h1" }
+  - { name: profile, path: "/users/{viewer}", ready: "main h1" }
+  - { name: project, path: "/users/{projectOwner}/projects/{project}", ready: "[data-testid=project-display-name]" }
+  - { name: settings, path: "/settings", ready: "main .srow, main section" }
+  - { name: transcript, path: "/transcripts/{transcript}", scenario: transcript-owner, ready: "main h1" }
+  - { name: privacy, path: "/privacy", ready: "main h1" }
+  - { name: not-found, path: "/no/such/page", ready: "h1" }
+
+# A home row whose title can't fit two lines in any column.
+longTitle: Investigate why the tokenizer benchmark reproduces on the shared runner but not on a laptop, then write the migration notes for every pipeline that reads its cached results, including the nightly comparison against last quarter's published numbers and the one-off export the collaborators asked for in the review
