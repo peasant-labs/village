@@ -15,6 +15,8 @@ import { CollectiveSwatch, OnEmpty, OnPage } from "@/components/online/Page";
 import NewCollectiveDialog from "@/components/collectives/NewCollectiveDialog";
 import JoinConsentDialog from "@/components/group/JoinConsentDialog";
 import "../online-collectives.css";
+import RequestFailureState from "@/components/RequestFailureState";
+import { useRequestFailure } from "@/lib/requestFailure";
 
 /** How long typing settles before the search is asked. */
 const SEARCH_SETTLE_MS = 250;
@@ -109,6 +111,9 @@ export default function CollectivesDiscovery({ embedded = false }: { embedded?: 
   const [joiningId, setJoiningId] = useState<string | null>(null);
   const [joined, setJoined] = useState<ReadonlySet<string>>(() => new Set());
   const [joinErrors, setJoinErrors] = useState<Readonly<Record<string, string>>>({});
+  const searching = query.length > 0;
+  const source = searching ? search : visible;
+  const failure = useRequestFailure(source, query);
   const [consentFor, setConsentFor] = useState<CardData | null>(null);
 
   // The search follows the box once typing settles; Enter asks at once.
@@ -122,7 +127,6 @@ export default function CollectivesDiscovery({ embedded = false }: { embedded?: 
   const contributed = useMemo(() => contributedCollectiveIds(contributions), [contributions]);
   const visibleById = useMemo(() => new Map((visible.data ?? []).map((g) => [g.id, g])), [visible.data]);
 
-  const searching = query.length > 0;
   const cards: CardData[] = useMemo(() => {
     if (searching) return (search.data?.collectives ?? []).map((r) => fromSearch(r, visibleById, contributed));
     // A collective joined from this page stays where it was, now saying so.
@@ -190,9 +194,7 @@ export default function CollectivesDiscovery({ embedded = false }: { embedded?: 
     );
   }
 
-  const source = searching ? search : visible;
   const loading = authLoading || source.isLoading || (searching && visible.isLoading);
-  const failed = !loading && source.isError;
 
   const clearSearch = () => {
     setText("");
@@ -200,19 +202,15 @@ export default function CollectivesDiscovery({ embedded = false }: { embedded?: 
   };
 
   let body;
-  if (loading) {
-    body = <SkeletonCards />;
-  } else if (failed) {
+  if (failure) {
     body = (
-      <div className="on-notice" data-tone="danger" role="alert">
-        <p>
-          {searching ? "the search failed" : "could not read the collectives you can join"}: {source.error?.message}
-        </p>
-        <button type="button" className="btn btn-secondary" disabled={source.isFetching} onClick={() => void source.refetch()}>
-          try again
-        </button>
-      </div>
+      <RequestFailureState
+        title={searching ? "the search could not be run" : "the collectives could not be loaded"}
+        failure={failure}
+      />
     );
+  } else if (loading) {
+    body = <SkeletonCards />;
   } else if (cards.length === 0 && searching) {
     body = (
       <OnEmpty
@@ -376,7 +374,7 @@ export default function CollectivesDiscovery({ embedded = false }: { embedded?: 
         </div>
       </div>
       <div aria-live="polite" className="sr-only">
-        {searching && !loading && !failed ? `${cards.length} ${cards.length === 1 ? "match" : "matches"}` : ""}
+        {searching && !loading && !failure ? `${cards.length} ${cards.length === 1 ? "match" : "matches"}` : ""}
       </div>
       {/* The join button is gone once the person joined, so what they can do is
           said here as well as on the card. */}

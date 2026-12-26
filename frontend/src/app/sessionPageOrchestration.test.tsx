@@ -149,7 +149,7 @@ function assertStep(step: OrchestrationStep): void {
     const panel = screen.getAllByRole("alert")[0];
     const text = (panel.textContent ?? "").replace(/\s+/g, " ");
     expect(text).not.toContain(TRANSCRIPT_LIST_ENDPOINT);
-    expect(text).toContain("retry to load them again.");
+    expect(text).toContain("retry now, or come back in a few minutes.");
     expect(text).not.toContain("network unavailable");
     // The retry says only "retry", as the home page's does: the page number
     // is the request's business, not the reader's.

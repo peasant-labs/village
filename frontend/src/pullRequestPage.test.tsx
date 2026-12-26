@@ -17,6 +17,7 @@ import {
   type PullRequestFixture,
 } from "@/test/mountedAttachmentSurfaces";
 import { profileOwner } from "@/test/publicOwnerFixture";
+import { RequestFailureLabel } from "@/components/requestFailureLabel";
 
 installAttachmentSurfacesTeardown();
 
@@ -282,12 +283,12 @@ describe("the pull request page", () => {
       attachmentFailsOnce: true,
     });
     await renderPullRequestRoute(OWNER, NAME, NUMBER);
-    await screen.findByText("this pull request page could not be loaded");
+    await screen.findByText("this pull request could not be loaded");
     expect(screen.getAllByRole("heading", { level: 1 }).map(spoken)).toEqual([
-      "this pull request page could not be loaded",
+      "this pull request could not be loaded",
     ]);
 
-    fireEvent.click(screen.getByTestId("pull-request-retry"));
+    fireEvent.click(screen.getByRole("button", { name: RequestFailureLabel.Retry.wire }));
 
     await screen.findByTestId("pull-request-title");
     const reads = requests.filter(

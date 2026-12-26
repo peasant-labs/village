@@ -7,6 +7,7 @@ import {
 } from "@/test/mountedSettingsRoute";
 import { loadAccountSettingsFixtures } from "@/test/accountSettingsFixtures";
 import { loadAccountOrgsFixtures } from "@/test/accountOrgsFixtures";
+import { RequestFailureLabel } from "@/components/requestFailureLabel";
 
 // Mounts the REAL `/settings` route and asserts on the switch a person presses
 // and on the write village receives. Linking an organization is the only way a
@@ -57,8 +58,8 @@ describe("the mounted organization links on settings", () => {
       ).toBeNull();
 
       if (row.expected_list_state === "read-error") {
-        const error = await screen.findByTestId("settings-orgs-read-error");
-        expect(within(error).getByRole("alert")).toHaveTextContent("could not be read");
+        const error = await screen.findByTestId("settings-read-failure");
+        expect(within(error).getByRole("alert")).toHaveTextContent("your organizations could not be loaded");
         // A list that failed to load is not an empty list: the page must not
         // also claim there are none, and nothing may be written from it.
         expect(screen.queryByTestId("settings-orgs-empty")).toBeNull();
@@ -66,10 +67,10 @@ describe("the mounted organization links on settings", () => {
         expect(backend.writes).toEqual([]);
 
         await act(async () => {
-          fireEvent.click(screen.getByTestId("settings-orgs-retry"));
+          fireEvent.click(within(error).getByRole("button", { name: RequestFailureLabel.Retry.wire }));
         });
         await waitFor(() =>
-          expect(screen.queryByTestId("settings-orgs-read-error")).not.toBeInTheDocument(),
+          expect(screen.queryByTestId("settings-read-failure")).not.toBeInTheDocument(),
         );
         // The retry reached a real answer: this account has none, which is the
         // guidance case rather than a blank group.

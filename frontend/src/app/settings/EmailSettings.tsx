@@ -142,7 +142,7 @@ export default function EmailSettings({ handle, settings }: { handle: string; se
     <SettingGroup id="email" label="email" defaultOpen count={null} data-testid="settings-email">
       {settings.data == null ? (
         <div className="srow">
-          <span className="srow-help">{settings.isError ? "your email settings could not be read." : "checking your email settings"}</span>
+          <span className="srow-help">{settings.isError ? "not loaded. retry at the top of this page." : "checking your email settings"}</span>
         </div>
       ) : (
         <>

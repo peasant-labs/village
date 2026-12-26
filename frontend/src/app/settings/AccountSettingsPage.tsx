@@ -33,11 +33,12 @@ import { handleTakenMessage } from "@/lib/handle";
 import { formatRelativeTime } from "@/lib/format";
 import { ConfirmInline, SettingGroup, SettingRow, SettingsLayout } from "@/lib/ft-ui";
 import { OnEmpty, OnHead, OnPage } from "@/components/online/Page";
-import RetryButton from "@/components/RetryButton";
+import RequestFailureState from "@/components/RequestFailureState";
 import EmailSettings from "./EmailSettings";
 import { loginHref } from "@/lib/signIn";
 import type { User } from "@/lib/types";
 import "@/app/online-settings.css";
+import { joinFailures, nameList, useRequestFailure } from "@/lib/requestFailure";
 
 /**
  * `/settings`: the signed-in person's own account, one saved field at a time.
@@ -131,6 +132,17 @@ function OrgAvatar({ url }: { url: string | null }) {
   );
 }
 
+/** What a section says in place of settings it does not have. */
+const NOT_LOADED = "not loaded. retry at the top of this page.";
+
+function NotLoaded() {
+  return (
+    <div className="srow">
+      <span className="srow-help">{NOT_LOADED}</span>
+    </div>
+  );
+}
+
 function Settings({ user }: { user: User }) {
   const handle = user.github_username;
   const setUsername = useSetUsername();
@@ -139,6 +151,14 @@ function Settings({ user }: { user: User }) {
   const updateAutoAttach = useUpdateAutoAttachPullRequests(handle);
   const myOrgs = useMyOrgs();
   const setOrgVisibility = useSetOrgVisibility();
+  // Each section reads its own settings; one notice above them speaks for all
+  // that failed.
+  const failures = [
+    { name: "organizations", failure: useRequestFailure(myOrgs) },
+    { name: "settings", failure: useRequestFailure(settings) },
+    { name: "peasant sign-ins", failure: useRequestFailure(useMyApiKeys(handle, true)) },
+  ].filter((read) => read.failure !== null);
+  const failure = joinFailures(...failures.map((read) => read.failure));
 
   async function commitHandle(next: boolean | string) {
     const wanted = String(next).trim();
@@ -155,6 +175,13 @@ function Settings({ user }: { user: User }) {
   return (
     <OnPage testId="settings-page">
       <OnHead title="your settings" />
+      {failure && (
+        <RequestFailureState
+          title={`your ${nameList(failures.map((read) => read.name))} could not be loaded`}
+          failure={failure}
+          testId="settings-read-failure"
+        />
+      )}
       <SettingsLayout sections={NAV_SECTIONS} currentId={SECTIONS[0].id} spy bodyClassName="on-settings-body">
           <SettingGroup id="profile" label="profile" defaultOpen data-testid="settings-profile">
             <SettingRow
@@ -191,18 +218,8 @@ function Settings({ user }: { user: User }) {
             noun={["organization", "organizations"]}
             data-testid="settings-orgs"
           >
-            {myOrgs.isError ? (
-              <div className="srow" data-testid="settings-orgs-read-error">
-                <p role="alert" className="on-acct-alert">
-                  your github organizations could not be read: {errorMessage(myOrgs.error)}
-                </p>
-                <RetryButton
-                  label={myOrgs.isFetching ? "retrying" : "retry"}
-                  busy={myOrgs.isFetching}
-                  onRetry={() => myOrgs.refetch()}
-                  testId="settings-orgs-retry"
-                />
-              </div>
+            {myOrgs.data == null && myOrgs.isError ? (
+              <NotLoaded />
             ) : myOrgs.data == null ? (
               <div className="srow">
                 <span className="srow-help">checking your github organizations</span>
@@ -252,19 +269,7 @@ function Settings({ user }: { user: User }) {
               }}
               data-testid="settings-auto-link"
             />
-            {settings.isError && (
-              <div className="srow" data-testid="settings-auto-link-read-error">
-                <p role="alert" className="on-acct-alert">
-                  your automatic pull request setting could not be read: {errorMessage(settings.error)}
-                </p>
-                <RetryButton
-                  label={settings.isFetching ? "retrying" : "retry"}
-                  busy={settings.isFetching}
-                  onRetry={() => settings.refetch()}
-                  testId="settings-auto-link-retry"
-                />
-              </div>
-            )}
+            {settings.data == null && settings.isError && <NotLoaded />}
           </SettingGroup>
 
           <EmailSettings handle={handle} settings={settings} />
@@ -343,22 +348,8 @@ function PeasantConnection({ handle }: { handle: string }) {
       <div className="srow" data-testid="settings-peasant">
         <span className="srow-text-col">
           <span className="srow-label">peasant</span>
-          {keys.isError ? (
-            <span className="srow-error" role="alert">
-              your peasant sign-ins could not be loaded: {errorMessage(keys.error)}
-            </span>
-          ) : (
-            <span className="srow-help">checking where peasant is signed in</span>
-          )}
+          <span className="srow-help">{keys.isError ? NOT_LOADED : "checking where peasant is signed in"}</span>
         </span>
-        {keys.isError && (
-          <RetryButton
-            label={keys.isFetching ? "retrying" : "retry"}
-            busy={keys.isFetching}
-            onRetry={() => keys.refetch()}
-            testId="settings-peasant-retry"
-          />
-        )}
       </div>
     );
   }

@@ -51,6 +51,7 @@ import {
 } from "@/components/collective/page/CollectiveStates";
 import { useCollectiveGithub } from "@/components/collective/page/useCollectiveGithub";
 import "@/app/online-collective.css";
+import { useRequestFailure } from "@/lib/requestFailure";
 
 /** How many transcripts the table reads per page. */
 const PAGE_SIZE = 20;
@@ -75,6 +76,7 @@ export default function GroupDetailPage({
   const searchParams = useSearchParams();
   const { user, isLoading: authLoading } = useAuth();
   const collective = useGroup(id);
+  const collectiveFailure = useRequestFailure(collective, id);
   const { data } = collective;
 
   const role = data?.your_role ?? "";
@@ -95,6 +97,7 @@ export default function GroupDetailPage({
   const pageCount = Math.max(1, Math.ceil((data?.stats?.total_root_transcripts ?? 0) / PAGE_SIZE));
   const page = Math.min(requestedPage, pageCount - 1);
   const transcriptPage = useGroupTranscripts(id, page, PAGE_SIZE, canRead && page > 0);
+  const pageFailure = useRequestFailure(transcriptPage, `${id}:${page}`);
 
   // Linked repositories are readable by members; what the App offers is the owner's alone.
   const github = useCollectiveGithub(id, { isOwner, canReadLinks: isMember, linkedOrg });
@@ -138,17 +141,15 @@ export default function GroupDetailPage({
 
   // Pending covers the wait for the session too: the read is not sent until the
   // viewer is known, and "not found" must never show before it has answered.
-  if (collective.isPending) return <CollectiveSkeleton crumb={[CRUMB_ROOT]} title={knownName} />;
+  if (collective.isPending && !collectiveFailure) return <CollectiveSkeleton crumb={[CRUMB_ROOT]} title={knownName} />;
 
   // A 404 is the friendly not-found state below; other failures say what broke.
-  if (collective.isError && !isApiErrorStatus(collective.error, 404)) {
+  if (collectiveFailure && !isApiErrorStatus(collectiveFailure.error, 404)) {
     return (
       <CollectiveReadError
         crumb={[CRUMB_ROOT]}
         title={knownName}
-        message={collective.error.message}
-        retrying={collective.isFetching}
-        onRetry={() => void collective.refetch()}
+        failure={collectiveFailure}
       />
     );
   }
@@ -163,10 +164,9 @@ export default function GroupDetailPage({
   // A placeholder belongs to the previous page. Never label those rows as the
   // newly selected page, including while its request is delayed or fails.
   const pageLoading = page > 0 && (transcriptPage.isPending || transcriptPage.isPlaceholderData);
-  const pageError = page > 0 && transcriptPage.isError ? transcriptPage.error.message : undefined;
   const readable = page === 0
     ? (data.transcripts ?? [])
-    : !transcriptPage.isPlaceholderData && !pageError ? (transcriptPage.data ?? []) : [];
+    : !transcriptPage.isPlaceholderData && !pageFailure ? (transcriptPage.data ?? []) : [];
   const cells = pullRequestCells(readable);
   // A page holds whole families: each root the server paged by, followed by
   // the sessions it started. The fold puts each started session under its
@@ -328,9 +328,7 @@ export default function GroupDetailPage({
           pageSize={PAGE_SIZE}
           onPageChange={(next) => setPagination({ scope: pageScope, page: next - 1 })}
           loading={pageLoading}
-          error={pageError}
-          retrying={transcriptPage.isFetching}
-          onRetry={() => void transcriptPage.refetch()}
+          failure={page > 0 ? pageFailure : null}
         />
       )}
       <CollectiveTranscriptLibrary

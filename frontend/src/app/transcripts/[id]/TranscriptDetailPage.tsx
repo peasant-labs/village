@@ -3,7 +3,7 @@
 import { VillageCollectiveViewerRole, VillageShareStatus, VillageTranscriptVisibility } from "@peasant-labs/schema";
 import { heldCollectives } from "@/lib/transcriptAudience";
 
-import { use, useEffect, useMemo, useState } from "react";
+import { use, useEffect, useMemo } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranscript, useTranscriptContent } from "@/lib/queries/transcripts";
 import { TranscriptReadMode, useSegmentedReadCapability } from "@/lib/queries/segmentedReadCapability";
@@ -23,6 +23,7 @@ import { useDeclareSignedOutReadable } from "@/components/shell/signedOutDeclara
 import { loginHref } from "@/lib/signIn";
 import RequestFailureState from "@/components/RequestFailureState";
 import { OnEmpty, OnHead, OnPage } from "@/components/online/Page";
+import { useRequestFailure } from "@/lib/requestFailure";
 
 export default function TranscriptDetailPage({
   params,
@@ -35,8 +36,8 @@ export default function TranscriptDetailPage({
   const { id } = use(params);
   useDeclareSignedOutReadable(openSignedOut);
   const metadata = useTranscript(id);
-  const { data, isLoading, error: metadataError } = metadata;
-  const [retryingMetadata, setRetryingMetadata] = useState(false);
+  const { data, isLoading } = metadata;
+  const metadataFailure = useRequestFailure(metadata);
   // The reader is chosen once, before either mounts: the positioned reader
   // when the server advertises it, otherwise the whole document. A failure of
   // the positioned reader after it mounts is shown there, never answered by
@@ -99,19 +100,13 @@ export default function TranscriptDetailPage({
       .map((s) => ({ groupId: s.group_id, groupName: s.group_name }));
   }, [data, myGroups]);
 
-  if (!data && ((metadataError && !isApiErrorStatus(metadataError, 404)) || retryingMetadata)) {
+  if (!data && metadataFailure && !isApiErrorStatus(metadataFailure.error, 404)) {
     return (
       <OnPage>
         <RequestFailureState
           headingLevel={1}
-          title="this transcript could not load"
-          message="the transcript could not be read. retry to load it before continuing."
-          retryLabel="retry transcript"
-          retryDisabled={metadata.isFetching || retryingMetadata}
-          onRetry={() => {
-            setRetryingMetadata(true);
-            void metadata.refetch().finally(() => setRetryingMetadata(false));
-          }}
+          title="this transcript could not be loaded"
+          failure={metadataFailure}
         />
       </OnPage>
     );

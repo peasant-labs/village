@@ -8,6 +8,8 @@ import { useMyCollectiveSubmissions } from "@/lib/queries/collectives";
 import { submissionPairChip } from "@/lib/shareEvents";
 import { ProfileCollectivesLabel, ProfileCollectivesTestId } from "./profileCollectivesLabel";
 import ShareEventLog from "./ShareEventLog";
+import RequestFailureState from "@/components/RequestFailureState";
+import { useRequestFailure } from "@/lib/requestFailure";
 
 /**
  * The signed-in person's own submissions to ONE collective, each openable into
@@ -35,18 +37,14 @@ export default function CollectiveSubmissions({
   groupId: string;
   groupName: string;
 }) {
-  const { data, isLoading, isError, error } = useMyCollectiveSubmissions(groupId);
+  const submissions = useMyCollectiveSubmissions(groupId);
+  const { data, isLoading } = submissions;
+  const failure = useRequestFailure(submissions, groupId);
   const [openTranscriptId, setOpenTranscriptId] = useState<string | null>(null);
   const pairs = data ?? [];
 
-  if (isError) {
-    return (
-      <p className="border border-danger/40 bg-danger-soft px-4 py-3 text-[length:var(--fs-body)] text-danger">
-        your submissions to this collective could not be loaded:{" "}
-        {String((error as Error)?.message ?? "the request failed")}. nothing was changed. retry, or
-        reload this page.
-      </p>
-    );
+  if (failure) {
+    return <RequestFailureState title="your submissions to this collective could not be loaded" failure={failure} />;
   }
 
   return (

@@ -7,6 +7,7 @@ import { Button, SessionGroupDisclosure } from "@/lib/ft-ui";
 import { childSessionGroupLabel, childSessionGroupSelectionLabel } from "@/lib/childSessions";
 import {
   classifyContributionReadError,
+  contributionReadAdvice,
   ContributionRead,
   ContributionReadFailureKind,
   fetchContributionSnapshot,
@@ -232,20 +233,6 @@ function BranchView({
   );
 }
 
-function failureMessage(failure: ContributionReadFailure): string {
-  switch (failure.kind) {
-    case ContributionReadFailureKind.Deployment:
-    case ContributionReadFailureKind.Failed:
-      return failure.message;
-    case ContributionReadFailureKind.TooLarge:
-      return "this project has too many matching transcripts to read at once. narrow the search and try again.";
-    case ContributionReadFailureKind.Busy:
-      return "the server is busy. try again in a moment.";
-    case ContributionReadFailureKind.Cancelled:
-      return "the read was cancelled.";
-  }
-}
-
 /** The loaded families of one open project. */
 function ProjectBody({
   groupId,
@@ -310,12 +297,10 @@ function ProjectBody({
     <div className="contribute-subtree" data-testid={ContributeRowTestId.projectBody(projectHash)}>
       {failure && !failedLater && (
         <RequestFailureState
-          title="this project's transcripts could not load"
+          title="this project's transcripts could not be loaded"
           headingLevel={3}
-          message={failureMessage(failure)}
-          retryLabel={ContributeLabel.RetryProject.wire}
-          retryDisabled={pages.isFetching}
-          onRetry={() => void pages.refresh()}
+          failure={{ error: null, retrying: pages.isFetching, retry: () => void pages.refresh() }}
+          advice={contributionReadAdvice(failure)}
         />
       )}
       {unreadable > 0 && (
@@ -358,12 +343,10 @@ function ProjectBody({
       )}
       {failedLater && (
         <RequestFailureState
-          title="more transcripts could not load"
+          title="the next transcripts could not be loaded"
           headingLevel={3}
-          message={failureMessage(failure)}
-          retryLabel="retry loading more"
-          retryDisabled={pages.isFetching}
-          onRetry={() => void pages.fetchNextPage()}
+          failure={{ error: null, retrying: pages.isFetching, retry: () => void pages.fetchNextPage() }}
+          advice={contributionReadAdvice(failure)}
         />
       )}
     </div>
@@ -514,7 +497,7 @@ function ProjectSection({
       {(snapshot.failure || snapshot.omitted > 0 || snapshot.unreadable > 0) && (
         <div className="flex flex-col gap-1 px-4 pb-3 text-sm text-ink-2" role="status" data-testid={ContributeRowTestId.projectNotice(projectHash)}>
           {snapshot.failure ? (
-            <p>could not select every transcript in this project: {failureMessage(snapshot.failure)}</p>
+            <p>not every transcript in this project could be selected. {contributionReadAdvice(snapshot.failure)}</p>
           ) : (
             <>
               {snapshot.unreadable > 0 && (

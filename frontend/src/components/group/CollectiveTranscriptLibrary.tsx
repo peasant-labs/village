@@ -25,6 +25,8 @@ import { transcriptHref } from "@/lib/transcriptContext";
 import ProviderBadge from "@/components/transcript/ProviderBadge";
 import { ScopedOwnerHelperGroups, ScopedUnownedHelperGroups, helperGroupsByTranscript, unownedGroupedItems } from "@/components/transcript/ScopedHelperGroups";
 import ScopedGroupedContinuation from "@/components/transcript/ScopedGroupedContinuation";
+import { joinFailures, useRequestFailure } from "@/lib/requestFailure";
+import RequestFailureState from "@/components/RequestFailureState";
 /** One of the caller's own contributions to a collective. */
 function MyContributionRow({ share, groupID, onUnshare, unsharing, helperGroups, onRefreshOrigin, }: {
     share: UserGroupShare;
@@ -156,6 +158,9 @@ export default function CollectiveTranscriptLibrary({ groupID, transcripts, canR
     const grouped = useGroupedCollective(groupID, { limit: GROUPED_TOP_LEVEL_PAGE_SIZE }, canRead);
     const myShares = useMyGroupShares(groupID, !!user);
     const groupedMine = useGroupedMyShares(groupID, { limit: GROUPED_TOP_LEVEL_PAGE_SIZE }, !!user);
+    // One notice for the panel it stands in, and one when both panels failed.
+    const groupedFailure = useRequestFailure(grouped, groupID);
+    const mineFailure = joinFailures(useRequestFailure(myShares, groupID), useRequestFailure(groupedMine, groupID));
     const withdraw = useUnshareTranscript();
     const remove = useRemoveGroupTranscript();
     // Only a contributor the viewer may identify can be filtered by: an
@@ -213,15 +218,8 @@ export default function CollectiveTranscriptLibrary({ groupID, transcripts, canR
             }
         }
     }
-    function retry(query: {
-        error: Error | null;
-        isFetching: boolean;
-        refetch: () => unknown;
-    }) {
-        return <div role="alert" className="text-[length:var(--fs-body)] text-danger px-5 py-3"><p>could not read saved transcript groups: {query.error?.message}</p><button type="button" className="btn btn-secondary btn-sm" disabled={query.isFetching} onClick={() => void query.refetch()}>try again</button></div>;
-    }
     return <div className="flex flex-col gap-4 min-w-0" data-testid={CollectiveLibraryTestId.Library.wire}>
-    {canRead && (transcripts.length > 0 || fallback.length > 0 || grouped.remainingItems > 0 || grouped.isError) && <div className="on-collective-library-panel">
+    {canRead && (transcripts.length > 0 || fallback.length > 0 || grouped.remainingItems > 0 || groupedFailure) && <div className="on-collective-library-panel">
       <SessionGroupDisclosure label="transcript groups" collapsedLabel="transcript groups" expanded={expanded} onToggle={() => setExpanded((open) => !open)} rowsID={`collective-library-${groupID}`} testID={CollectiveLibraryTestId.Disclosure.wire} bare>
         <div id={`collective-library-${groupID}`}>
           {transcripts.length > 0 && <div className="on-lib-tools" role="group" aria-label="view and select transcripts">
@@ -242,17 +240,16 @@ export default function CollectiveTranscriptLibrary({ groupID, transcripts, canR
                 next.delete(id);
             else
                 next.add(id); return next; }); } } : undefined} linkOwner hideVisibility bare context={{ kind: "collective", id: groupID }} helperGroupSlot={(item) => <ScopedOwnerHelperGroups groups={helpers.get(item.transcript.id)} onRefreshOrigin={grouped.refreshOrigin}/>}/>}
-          {grouped.isError && retry(grouped)}
+          {groupedFailure && !mineFailure && <div className="px-5 py-3"><RequestFailureState title="the transcript groups could not be loaded" failure={groupedFailure} /></div>}
           {(fallback.length > 0 || grouped.remainingItems > 0) && <div data-testid="grouped-helper-fallback" className="border-t border-rule"><ScopedUnownedHelperGroups items={grouped.items} representedOwnerIds={represented} onRefreshOrigin={grouped.refreshOrigin}/><ScopedGroupedContinuation remaining={grouped.remainingItems} busy={grouped.isFetchingNextPage} onLoadMore={() => void grouped.fetchNextPage()}/></div>}
         </div>
       </SessionGroupDisclosure>
     </div>}
-    {user && (shares.length > 0 || myFallback.length > 0 || groupedMine.remainingItems > 0 || myShares.isError || groupedMine.isError) && <div className="on-collective-library-panel" data-testid="my-contributions-panel">
+    {user && (shares.length > 0 || myFallback.length > 0 || groupedMine.remainingItems > 0 || mineFailure) && <div className="on-collective-library-panel" data-testid="my-contributions-panel">
       <div className="flex justify-between px-5 py-3 border-b border-rule"><span className="text-[length:var(--fs-body)] text-ink">your contributions</span><span className="font-mono text-sm text-ink-3 tabular-nums">{shares.length}</span></div>
-      {myShares.isError && retry(myShares)}
+      {mineFailure && <div className="px-5 py-3"><RequestFailureState title={groupedFailure ? "the transcript groups and your contributions could not be loaded" : "your contributions could not be loaded"} failure={joinFailures(mineFailure, groupedFailure) ?? mineFailure} /></div>}
       {withdraw.isError && <p role="alert" className="text-[length:var(--fs-body)] text-danger px-5 py-3">could not withdraw the contribution: {withdraw.error.message}. try again.</p>}
       <div className="divide-y divide-rule">{mine.rootItems.map((share) => <div key={share.id}><MyContributionRow share={share} groupID={groupID} onUnshare={withdraw.mutate} unsharing={withdraw.isPending} helperGroups={myHelpers.get(share.id)} onRefreshOrigin={groupedMine.refreshOrigin}/><MyContributionChildren parentShareID={share.id} startedShares={myChildren.get(share.id) ?? []} groupID={groupID} onUnshare={withdraw.mutate} unsharing={withdraw.isPending} helperGroupsByRowID={myHelpers} onRefreshOrigin={groupedMine.refreshOrigin}/></div>)}</div>
-      {groupedMine.isError && retry(groupedMine)}
       {(myFallback.length > 0 || groupedMine.remainingItems > 0) && <div data-testid="grouped-helper-fallback" className="border-t border-rule"><ScopedUnownedHelperGroups items={groupedMine.items} representedOwnerIds={representedMine} onRefreshOrigin={groupedMine.refreshOrigin}/><ScopedGroupedContinuation remaining={groupedMine.remainingItems} busy={groupedMine.isFetchingNextPage} onLoadMore={() => void groupedMine.fetchNextPage()}/></div>}
     </div>}
   </div>;

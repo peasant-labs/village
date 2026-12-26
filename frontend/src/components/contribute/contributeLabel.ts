@@ -11,7 +11,6 @@ export const ContributeLabel = {
   AlreadyContributed: closed("already here", "the mark on a session the collective already holds"),
   PrivateContribution: closed("private", "the link on a session already here that only its author can read"),
   Stop: closed("stop", "the control that stops a running publish"),
-  RetryTranscripts: closed("retry your transcripts", "the retry after the project list failed to load"),
   NothingToContribute: closed("no transcripts to publish", "the notice when a member has no session to offer"),
   Receipt: closed("what was published", "the list of what a finished run settled"),
   RunFinished: closed("publishing finished", "the outcome of a run that reached every session"),
@@ -21,7 +20,6 @@ export const ContributeLabel = {
   Refresh: closed("refresh", "the control that reads the project list again"),
   ClearSelection: closed("clear selection", "the control that clears the whole selection"),
   LoadMoreProjects: closed("load more projects", "the control that reads the next page of projects"),
-  RetryProject: closed("retry this project", "the retry after a project's sessions failed to load"),
   LoadMoreSessions: closed("load more sessions", "the control that reads a project's next page of sessions"),
   NoMatchingTranscripts: closed("no transcripts you can publish match this search.", "the notice when the search lists no project"),
   NothingToContributeDetail: closed(

@@ -100,7 +100,7 @@ cases:
     snapshot:
       pA: { status: 413, code: snapshot_too_large }
     expect:
-      notice: "could not select every transcript in this project: this project has too many matching transcripts to read at once. narrow the search and try again."
+      notice: "not every transcript in this project could be selected. this project has too many matching transcripts to read at once. narrow the search, then retry."
       tally: 0 selected, 9000 selectable transcripts
 
   - name: a-busy-snapshot-asks-to-retry
@@ -109,7 +109,7 @@ cases:
     snapshot:
       pA: { status: 503, code: snapshot_busy }
     expect:
-      notice: "could not select every transcript in this project: the server is busy. try again in a moment."
+      notice: "not every transcript in this project could be selected. the server is busy. retry in a moment."
       tally: 0 selected, 2 selectable transcripts
 
   - name: a-private-selection-opens-the-consent-dialog

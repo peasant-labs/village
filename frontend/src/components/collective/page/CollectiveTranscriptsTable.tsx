@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { Pagination, ProviderName, formatInteger } from "@/lib/ft-ui";
-import RetryButton from "@/components/RetryButton";
+import RequestFailureState from "@/components/RequestFailureState";
 import { isHarness } from "@/lib/harness";
 import { childStatesContributor, type CollectiveTableRow } from "@/lib/adapters/collective";
 import { transcriptHref } from "@/lib/transcriptContext";
@@ -13,9 +13,10 @@ import {
   useChildSessionDisclosure,
 } from "@/components/transcript/ChildSessionDisclosure";
 import RootChildCount from "./RootChildCount";
+import type { RequestFailure } from "@/lib/requestFailure";
 
-/** The agent that recorded a session: its brand mark and name, or the raw value when it has no mark. */
-export function AgentCell({ provider }: { provider: string | null | undefined }) {
+/** The harness that recorded a session: its brand mark and name, or the raw value when it has no mark. */
+export function HarnessCell({ provider }: { provider: string | null | undefined }) {
   if (isHarness(provider)) return <ProviderName harness={provider} />;
   return <span className="on-none">{provider || "unknown"}</span>;
 }
@@ -44,9 +45,7 @@ export default function CollectiveTranscriptsTable({
   pageSize,
   onPageChange,
   loading = false,
-  error,
-  retrying = false,
-  onRetry,
+  failure = null,
 }: {
   /** The collective listing them: each title opens its transcript from here. */
   collectiveId: string;
@@ -68,9 +67,8 @@ export default function CollectiveTranscriptsTable({
   pageSize: number;
   onPageChange: (page: number) => void;
   loading?: boolean;
-  error?: string;
-  retrying?: boolean;
-  onRetry?: () => void;
+  /** This page of rows failed to load. */
+  failure?: RequestFailure | null;
 }) {
   // The range counts root rows: a page is pageSize roots, each with its family.
   const first = rows.length ? (page - 1) * pageSize + 1 : 0;
@@ -89,7 +87,7 @@ export default function CollectiveTranscriptsTable({
                 contributor
               </th>
               <th scope="col" className="is-wide">
-                agent
+                harness
               </th>
               <th scope="col" className="is-n is-wide">
                 turns
@@ -99,12 +97,11 @@ export default function CollectiveTranscriptsTable({
               </th>
             </tr>
           </thead>
-          {error ? (
+          {failure ? (
             <tbody>
               <tr>
                 <td colSpan={5}>
-                  <div role="alert">could not load this page: {error}</div>
-                  {onRetry && <RetryButton label={retrying ? "retrying" : "retry"} busy={retrying} onRetry={onRetry} />}
+                  <RequestFailureState title="these transcripts could not be loaded" failure={failure} />
                 </td>
               </tr>
             </tbody>
@@ -128,7 +125,7 @@ export default function CollectiveTranscriptsTable({
       </div>
       <div className="on-pager">
         <span role="status" aria-live="polite">
-          {error ? `page ${formatInteger(page)} could not be loaded`
+          {failure ? `page ${formatInteger(page)} could not be loaded`
             : loading ? `loading page ${formatInteger(page)}`
               : `showing ${formatInteger(first)} to ${formatInteger(last)} of ${formatInteger(rootCount)}`}
         </span>
@@ -242,7 +239,7 @@ export function CollectiveTranscriptTableRow({
         <span className="is-sub on-ctable-facts" data-testid="collective-row-facts">
           {contributor && <span>{contributor}</span>}
           <span className="on-agent">
-            <AgentCell provider={row.harness} />
+            <HarnessCell provider={row.harness} />
           </span>
           {row.turns != null && (
             <span className="tabular-nums">
@@ -255,7 +252,7 @@ export function CollectiveTranscriptTableRow({
       <td className="on-handle-cell is-wide">{contributor}</td>
       <td className="is-wide">
         <span className="on-agent">
-          <AgentCell provider={row.harness} />
+          <HarnessCell provider={row.harness} />
         </span>
       </td>
       <td className="is-n is-wide">{row.turns ?? ""}</td>

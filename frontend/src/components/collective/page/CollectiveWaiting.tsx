@@ -12,9 +12,11 @@ import { OnEmpty } from "@/components/online/Page";
 import { relativeWhen } from "@/lib/adapters/collective";
 import { resolveAttribution } from "@/lib/format";
 import type { PendingShare } from "@/lib/review/types";
-import { AgentCell } from "./CollectiveTranscriptsTable";
+import { HarnessCell } from "./CollectiveTranscriptsTable";
 import { CollectivePageTestId } from "./collectiveHeadLabel";
 import { transcriptHref } from "@/lib/transcriptContext";
+import { useRequestFailure } from "@/lib/requestFailure";
+import RequestFailureState from "@/components/RequestFailureState";
 
 /** The curated owner's queue, with direct decisions and a deeper review exit. */
 export default function CollectiveWaiting({
@@ -33,6 +35,7 @@ export default function CollectiveWaiting({
     refetch: () => unknown;
   };
 }) {
+  const failure = useRequestFailure(pending, collectiveId);
   const reviewHref = `/collectives/${collectiveId}/review`;
   const review = useBatchReview(collectiveId);
   const [stale, setStale] = useState<ReadonlySet<string>>(new Set());
@@ -63,20 +66,8 @@ export default function CollectiveWaiting({
     );
   }
 
-  if (pending.isError) {
-    return (
-      <div className="on-notice" data-tone="danger" role="alert">
-        <p>could not read what is waiting for approval: {pending.error?.message}</p>
-        <button
-          type="button"
-          className="btn btn-secondary"
-          disabled={pending.isFetching}
-          onClick={() => void pending.refetch()}
-        >
-          try again
-        </button>
-      </div>
-    );
+  if (failure) {
+    return <RequestFailureState title="the transcripts waiting for approval could not be loaded" failure={failure} />;
   }
 
   const rows = pending.data ?? [];
@@ -146,7 +137,7 @@ export default function CollectiveWaiting({
                     <span className="is-sub on-ctable-facts" data-testid="collective-row-facts">
                       <span>{who.anonymous ? "anon" : `@${who.label}`}</span>
                       <span className="on-agent">
-                        <AgentCell provider={row.model_provider} />
+                        <HarnessCell provider={row.model_provider} />
                       </span>
                       <span className="on-tag" data-tone={isStale ? undefined : "wait"}>
                         {isStale ? "no longer waiting" : "waiting"}
@@ -156,7 +147,7 @@ export default function CollectiveWaiting({
                   <td className="on-handle-cell is-wide">{who.anonymous ? "anon" : `@${who.label}`}</td>
                   <td className="is-wide">
                     <span className="on-agent">
-                      <AgentCell provider={row.model_provider} />
+                      <HarnessCell provider={row.model_provider} />
                     </span>
                   </td>
                   <td className="is-wide on-waiting-decision">

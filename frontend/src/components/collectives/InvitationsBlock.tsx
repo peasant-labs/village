@@ -13,7 +13,8 @@ import { invitedByLabel, invitedYouParts } from "@/lib/invitationCopy";
 import { acceptInvitationLabel, declineInvitationLabel, InvitationTestId, PeopleActionLabel } from "@/lib/peopleActionLabel";
 import { useAcceptInvitation, useDeclineInvitation, useMyInvitations } from "@/lib/queries/invitations";
 import JoinConsentDialog from "@/components/group/JoinConsentDialog";
-import RetryButton from "@/components/RetryButton";
+import RequestFailureState from "@/components/RequestFailureState";
+import { useRequestFailure } from "@/lib/requestFailure";
 
 /** The query parameter an invitation email's link carries: `/collectives?invitation=<id>`. */
 export const INVITATION_PARAM = "invitation";
@@ -37,12 +38,20 @@ function messageOf(error: unknown): string {
  * one. An invitation link (`?invitation=<id>`) opens the accept dialog for that
  * invitation. Nothing is drawn when there is nothing to decide.
  */
-export default function InvitationsBlock({ discoverable }: { discoverable: boolean }) {
+export default function InvitationsBlock({
+  discoverable,
+  hideFailure = false,
+}: {
+  discoverable: boolean;
+  /** The page already shows one notice that covers these invitations too. */
+  hideFailure?: boolean;
+}) {
   const headingId = useId();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const invitations = useMyInvitations(true);
+  const failure = useRequestFailure(invitations);
   const accept = useAcceptInvitation();
   const decline = useDeclineInvitation();
   const [accepting, setAccepting] = useState<VillageCollectiveInvitation | null>(null);
@@ -122,21 +131,14 @@ export default function InvitationsBlock({ discoverable }: { discoverable: boole
     </div>
   ) : null;
 
-  if (invitations.isError) {
+  if (failure) {
+    if (hideFailure) return null;
     return (
       <section className="on-section on-invitations" aria-labelledby={headingId} data-testid={InvitationTestId.Received.wire}>
         <h2 id={headingId} className="on-h2">
           invitations
         </h2>
-        <div className="on-notice" data-tone="danger" role="alert">
-          <p>could not read your invitations: {messageOf(invitations.error)}</p>
-          <RetryButton
-            label={invitations.isFetching ? "retrying" : "try again"}
-            busy={invitations.isFetching}
-            onRetry={() => invitations.refetch()}
-            testId="my-invitations-retry"
-          />
-        </div>
+        <RequestFailureState title="your invitations could not be loaded" failure={failure} />
       </section>
     );
   }

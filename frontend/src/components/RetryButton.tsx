@@ -26,6 +26,8 @@ export interface RetryButtonProps {
   onRetry: () => void;
   /** Marks the control for tests that assert WHICH surface offers it. */
   testId?: string;
+  /** The id of the words that say what is being retried. */
+  describedBy?: string;
 }
 
 export default function RetryButton({
@@ -33,12 +35,14 @@ export default function RetryButton({
   busy = false,
   onRetry,
   testId,
+  describedBy,
 }: RetryButtonProps) {
   return (
     <button
       type="button"
       className="btn btn-secondary btn-sm shrink-0"
       data-testid={testId}
+      aria-describedby={describedBy}
       aria-disabled={busy || undefined}
       onClick={() => {
         if (busy) return;

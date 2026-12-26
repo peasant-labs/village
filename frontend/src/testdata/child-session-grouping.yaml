@@ -5,7 +5,7 @@
 # in this app folds with the same implementation, but the lists do not agree on
 # what a row looks like or on what a viewer may do with one, so a case belongs
 # where its rows make sense:
-#   explore             /explore, public discovery. A started session is folded
+#   explore             /discover, public discovery. A started session is folded
 #                       away and the browse grid keeps the parent row alone.
 #                       Discovery offers NO control to reveal what was folded: a
 #                       browse card names no parent, so a count hanging off one

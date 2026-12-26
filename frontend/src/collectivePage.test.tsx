@@ -15,6 +15,7 @@ import {
   renderCollectiveSettings,
   textOf,
 } from "@/test/mountedCollectivePages";
+import { RequestFailureLabel } from "@/components/requestFailureLabel";
 
 /**
  * The collective page, mounted through its real route, driven by
@@ -121,8 +122,8 @@ describe("the collective page", () => {
     if (table) {
       const headers = within(table).getAllByRole("columnheader").map((th) => textOf(th));
       // No status column: the list holds only approved transcripts.
-      expect(headers).toEqual(["transcript", "contributor", "agent", "turns", "when"]);
-      // Each row also states its contributor, agent and turns under its title,
+      expect(headers).toEqual(["transcript", "contributor", "harness", "turns", "when"]);
+      // Each row also states its contributor, harness and turns under its title,
       // the line a phone shows in place of those three columns.
       for (const row of within(table).getAllByRole("row").slice(1)) {
         const cells = row.querySelectorAll("td");
@@ -410,7 +411,8 @@ describe("collective read and create recovery", () => {
     else await renderCollectivesList();
 
     if (c.operation === "read") {
-      expect(await screen.findByRole("alert")).toHaveTextContent(c.error!);
+      expect(await screen.findByRole("alert")).toHaveTextContent(/collectives? could not be loaded/);
+      expect(screen.getByRole("alert")).not.toHaveTextContent(c.error!);
       expect(screen.queryByText("collective not found")).not.toBeInTheDocument();
       // The failed read keeps one h1, the page's own: the collective's name
       // when the app already holds it ("collective" when the failed read was
@@ -422,7 +424,7 @@ describe("collective read and create recovery", () => {
       const before = requests.filter((r) => r.path === path && r.method === "GET").length;
       expect(before).toBeGreaterThan(0);
       world.failures = [];
-      fireEvent.click(screen.getByRole("button", { name: "try again" }));
+      fireEvent.click(screen.getByRole("button", { name: RequestFailureLabel.Retry.wire }));
       await waitFor(() => {
         expect(requests.filter((r) => r.path === path && r.method === "GET").length).toBeGreaterThan(before);
         expect(screen.queryByRole("alert")).not.toBeInTheDocument();

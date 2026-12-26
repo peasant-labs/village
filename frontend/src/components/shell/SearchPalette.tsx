@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { Compass, FileText, GitPullRequest, Home, Plus, Search, SearchX, Settings, SunMoon, Users } from "lucide-react";
+import { Compass, FileText, GitPullRequest, Home, Plus, RefreshCw, Search, SearchX, Settings, SunMoon, Users } from "lucide-react";
 import { NewCollectiveLabel } from "@/components/collectives/newCollectiveLabel";
 import { SearchPaletteLabel } from "@/components/shell/searchPaletteNames";
 import { useTheme } from "@/hooks/useTheme";
@@ -19,6 +19,8 @@ import { transcriptHref } from "@/lib/transcriptContext";
 import { TRANSCRIPT_PAGE_SIZE } from "@/lib/transcriptPageRequest";
 import type { TranscriptListItem } from "@/lib/types";
 import { listedTranscriptTitle } from "@/lib/untitledTranscript";
+import { joinFailures, nameList, requestAdvice, useRequestFailure } from "@/lib/requestFailure";
+import { RequestFailureLabel } from "@/components/requestFailureLabel";
 
 /** How long typing rests before the server is asked. */
 const SETTLE_MS = 200;
@@ -27,7 +29,12 @@ const TRANSCRIPTS_SHOWN = 5;
 const COLLECTIVES_SHOWN = 4;
 const PULLS_SHOWN = 4;
 
+/** The row that asks again for everything that failed. */
+const RETRY_ROW = "ask-again";
+
 type Row = {
+  /** The palette stays open when this row is chosen. */
+  staysOpen?: boolean;
   id: string;
   icon: ReactNode;
   label: string;
@@ -101,11 +108,23 @@ export default function SearchPalette({
   const loading = searching
     ? !answered || !collectivesAnswered || (username !== "" && !pullsAnswered)
     : username !== "" && !answered;
-  const failures = [
-    failed && (searching ? "transcripts could not be searched." : "your transcripts could not be loaded."),
-    searching && collectivesAnswered && collectives.isError && "collectives could not be searched.",
-    searching && pullsAnswered && waiting.isError && "pull requests could not be searched.",
-  ].filter((line): line is string => Boolean(line));
+  // One line names everything that failed, and one row asks for all of it.
+  const key = `${searching}:${query}`;
+  const transcriptsFailure = useRequestFailure(transcripts, key);
+  const collectivesFailure = useRequestFailure(collectives, key);
+  const pullsFailure = useRequestFailure(waiting);
+  const failures = settled
+    ? [
+        { name: searching ? "transcripts" : "your transcripts", failure: transcriptsFailure },
+        ...(searching
+          ? [
+              { name: "collectives", failure: collectivesFailure },
+              { name: "pull requests", failure: pullsFailure },
+            ]
+          : []),
+      ].filter((read) => read.failure !== null)
+    : [];
+  const failure = joinFailures(...failures.map((read) => read.failure));
 
   const words = useMemo(() => searchWords(typed), [typed]);
 
@@ -188,9 +207,18 @@ export default function SearchPalette({
   add(
     "actions",
     [
+      ...(failure
+        ? [{
+            id: RETRY_ROW,
+            icon: <RefreshCw aria-hidden="true" />,
+            label: (failure.retrying ? RequestFailureLabel.Retrying : RequestFailureLabel.Retry).wire,
+            staysOpen: true,
+            choose: () => { if (!failure.retrying) failure.retry(); },
+          }]
+        : []),
       { id: "new-collective", icon: <Plus aria-hidden="true" />, label: NewCollectiveLabel.Open.wire, choose: onNewCollective },
       { id: "switch-theme", icon: <SunMoon aria-hidden="true" />, label: SearchPaletteLabel.SwitchTheme.wire, choose: switchTheme },
-    ].filter(({ label }) => matchesEvery(label, words)),
+    ].filter(({ id, label }) => id === RETRY_ROW || matchesEvery(label, words)),
   );
 
   const rows = groups.flatMap((group) => group.rows);
@@ -198,7 +226,7 @@ export default function SearchPalette({
   const optionId = (row: Row) => `${uid}-${row.id}`;
 
   const choose = (row: Row) => {
-    onClose();
+    if (!row.staysOpen) onClose();
     row.choose();
   };
 
@@ -273,14 +301,10 @@ export default function SearchPalette({
           {searching ? status : ""}
         </p>
         <div className="cp-results">
-          {failures.length > 0 && (
-            <div role="alert">
-              {failures.map((line) => (
-                <p key={line} className="on-palette-note">
-                  {line}
-                </p>
-              ))}
-            </div>
+          {failure && (
+            <p role="alert" className="on-palette-note">
+              {nameList(failures.map((read) => read.name))} could not be {searching ? "searched" : "loaded"}. {requestAdvice(failure.error)}
+            </p>
           )}
           <div id={listId} role="listbox" aria-label="results">
             {groups.map((group, index) => (
@@ -314,7 +338,7 @@ export default function SearchPalette({
               </div>
             ))}
           </div>
-          {rows.length === 0 && !loading && failures.length === 0 && (
+          {rows.length === 0 && !loading && !failure && (
             <div className="cp-empty">
               <SearchX aria-hidden="true" />
               <p className="cp-empty-t">nothing matches “{typed}”</p>

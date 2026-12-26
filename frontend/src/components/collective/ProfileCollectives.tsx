@@ -13,6 +13,8 @@ import { cn } from "@/lib/utils";
 import type { ContributedCollective } from "@/lib/types";
 import CollectiveSubmissions from "./CollectiveSubmissions";
 import { ProfileCollectivesLabel, ProfileCollectivesTestId } from "./profileCollectivesLabel";
+import RequestFailureState from "@/components/RequestFailureState";
+import { useRequestFailure } from "@/lib/requestFailure";
 
 /**
  * One counter: its label and its value.
@@ -117,6 +119,12 @@ function ContributedCollectiveRow({
   );
 }
 
+interface ProfileCollectivesProps {
+  isOwnProfile: boolean;
+  /** The page already shows one notice that covers this read too. */
+  hideFailure?: boolean;
+}
+
 /**
  * The collectives the profile's OWNER has offered transcripts to.
  *
@@ -131,20 +139,22 @@ function ContributedCollectiveRow({
  * IS listed, with approved 0. Saying nothing until something is accepted is
  * how a person loses track of what they offered.
  */
-export default function ProfileCollectives({ isOwnProfile }: { isOwnProfile: boolean }) {
-  return <Suspense fallback={null}><ProfileCollectivesLocation isOwnProfile={isOwnProfile} /></Suspense>;
+export default function ProfileCollectives({ isOwnProfile, hideFailure = false }: ProfileCollectivesProps) {
+  return <Suspense fallback={null}><ProfileCollectivesLocation isOwnProfile={isOwnProfile} hideFailure={hideFailure} /></Suspense>;
 }
 
-function ProfileCollectivesLocation({ isOwnProfile }: { isOwnProfile: boolean }) {
+function ProfileCollectivesLocation({ isOwnProfile, hideFailure = false }: ProfileCollectivesProps) {
   const initialCollectiveId = useSearchParams().get("collective");
-  return <ProfileCollectivesBody key={initialCollectiveId ?? ""} isOwnProfile={isOwnProfile} initialCollectiveId={initialCollectiveId} />;
+  return <ProfileCollectivesBody key={initialCollectiveId ?? ""} isOwnProfile={isOwnProfile} hideFailure={hideFailure} initialCollectiveId={initialCollectiveId} />;
 }
 
-function ProfileCollectivesBody({ isOwnProfile, initialCollectiveId }: { isOwnProfile: boolean; initialCollectiveId: string | null }) {
-  const { data, isLoading, isError, error } = useMyCollectiveContributions(isOwnProfile);
+function ProfileCollectivesBody({ isOwnProfile, hideFailure = false, initialCollectiveId }: ProfileCollectivesProps & { initialCollectiveId: string | null }) {
+  const contributions = useMyCollectiveContributions(isOwnProfile);
+  const { data, isLoading } = contributions;
+  const failure = useRequestFailure(contributions);
   const [openCollectiveId, setOpenCollectiveId] = useState(initialCollectiveId);
 
-  if (!isOwnProfile) return null;
+  if (!isOwnProfile || (failure && hideFailure)) return null;
 
   const collectives = data ?? [];
 
@@ -164,12 +174,8 @@ function ProfileCollectivesBody({ isOwnProfile, initialCollectiveId }: { isOwnPr
         </span>
       </div>
 
-      {isError ? (
-        <p className="px-5 py-4 text-[length:var(--fs-body)] text-danger">
-          your contributed collectives could not be loaded:{" "}
-          {String((error as Error)?.message ?? "the request failed")}. your contributions are
-          unchanged and nothing was written. retry, or reload this page.
-        </p>
+      {failure ? (
+        <RequestFailureState title="the collectives you publish to could not be loaded" failure={failure} />
       ) : (
         <div className="on-contribution-list">
           <DataState

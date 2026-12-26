@@ -218,18 +218,18 @@ rules:
     frontend/src/accountSettings.test.tsx: 9
     frontend/src/app/collectives/[id]/contribute/page.test.tsx: 3
     frontend/src/app/collectives/[id]/groupContributeNav.test.tsx: 2
-    frontend/src/app/collectives/[id]/review/page.test.tsx: 8
+    frontend/src/app/collectives/[id]/review/page.test.tsx: 7
     frontend/src/app/collectives/collectivesList.test.tsx: 7
-    frontend/src/app/discover/discover.test.tsx: 15
+    frontend/src/app/discover/discover.test.tsx: 14
     frontend/src/app/discover/unifiedDiscover.test.tsx: 6
     frontend/src/app/sessionPageOrchestration.test.tsx: 4
-    frontend/src/collectivePage.test.tsx: 44
+    frontend/src/collectivePage.test.tsx: 43
     frontend/src/collectivePagination.test.tsx: 6
     frontend/src/collectiveReadAccount.test.tsx: 6
     frontend/src/collectiveRemovalAccount.test.tsx: 8
     frontend/src/collectiveSettings.test.tsx: 19
     frontend/src/components/collectives/newCollectiveDialog.test.tsx: 23
-    frontend/src/components/contribute/TranscriptPreview.test.tsx: 5
+    frontend/src/components/contribute/TranscriptPreview.test.tsx: 3
     frontend/src/components/transcript/ScopedHelperGroups.test.tsx: 3
     frontend/src/components/transcript/TranscriptEditDialog.test.tsx: 3
     frontend/src/emailUnsubscribe.test.tsx: 2
@@ -260,7 +260,7 @@ rules:
     frontend/src/signedOutTranscript.test.tsx: 7
     frontend/src/test/mountedCollectivePages.tsx: 2
     frontend/src/test/mountedCollectivesSurfaces.tsx: 3
-    frontend/src/transcriptContextRoute.test.tsx: 5
+    frontend/src/transcriptContextRoute.test.tsx: 3
     frontend/src/transcriptHeaderActions.test.tsx: 30
     frontend/src/transcriptPullRequests.test.tsx: 2
   data-path-literal:
@@ -779,7 +779,7 @@ rules:
     frontend/src/transcriptContextRoute.test.tsx: 1
     frontend/src/transcriptPullRequests.test.tsx: 1
   jsx-literal-testid:
-    frontend/src/app/HomePage.tsx: 10
+    frontend/src/app/HomePage.tsx: 8
     frontend/src/app/auth/start/SignInStart.tsx: 1
     frontend/src/app/collectives/[id]/page.tsx: 3
     frontend/src/app/collectives/[id]/review/page.tsx: 4
@@ -787,8 +787,8 @@ rules:
     frontend/src/app/explore/ExplorePage.tsx: 3
     frontend/src/app/global-error.tsx: 1
     frontend/src/app/pulls/[owner]/[name]/[number]/page.tsx: 19
-    frontend/src/app/pulls/page.tsx: 6
-    frontend/src/app/settings/AccountSettingsPage.tsx: 18
+    frontend/src/app/pulls/page.tsx: 4
+    frontend/src/app/settings/AccountSettingsPage.tsx: 16
     frontend/src/app/settings/EmailSettings.tsx: 6
     frontend/src/app/users/[username]/page.tsx: 3
     frontend/src/app/users/[username]/projects/[projectHash]/page.tsx: 7
@@ -806,14 +806,14 @@ rules:
     frontend/src/components/contribute/TranscriptPreview.tsx: 1
     frontend/src/components/group/CollectiveTranscriptLibrary.tsx: 3
     frontend/src/components/home/HomeRecent.tsx: 1
-    frontend/src/components/home/HomeWaiting.tsx: 3
+    frontend/src/components/home/HomeWaiting.tsx: 2
     frontend/src/components/home/PullRequestCell.tsx: 2
     frontend/src/components/session-detail/v2/SessionDetailV2.tsx: 2
     frontend/src/components/shell/PublicTopBar.tsx: 1
     frontend/src/components/transcript/AgentSessionGroup.tsx: 1
     frontend/src/components/transcript/ScopedGroupedContinuation.tsx: 1
     frontend/src/components/transcript/ScopedGroupedHelperSection.tsx: 1
-    frontend/src/components/transcript/ScopedHelperGroups.tsx: 6
+    frontend/src/components/transcript/ScopedHelperGroups.tsx: 5
     frontend/src/components/transcript/TranscriptList.tsx: 1
     frontend/src/components/transcript/TranscriptPullRequests.tsx: 2
     frontend/src/privacyLinks.test.tsx: 1
@@ -827,9 +827,9 @@ rules:
     frontend/scripts/journey/pull-request.journey.mjs: 21
     frontend/scripts/journey/sign-in.journey.mjs: 9
     frontend/scripts/journey/transcript.journey.mjs: 8
-    frontend/src/accountAutoLink.test.tsx: 4
+    frontend/src/accountAutoLink.test.tsx: 3
     frontend/src/accountEmail.test.tsx: 2
-    frontend/src/accountOrgs.test.tsx: 8
+    frontend/src/accountOrgs.test.tsx: 7
     frontend/src/accountProfileRecovery.test.tsx: 7
     frontend/src/accountSettings.test.tsx: 5
     frontend/src/app/collectives/[id]/groupContributeNav.test.tsx: 4
@@ -860,7 +860,7 @@ rules:
     frontend/src/profileDeleteAccount.test.tsx: 1
     frontend/src/projectOrphanGrouping.test.tsx: 11
     frontend/src/projectPage.test.tsx: 1
-    frontend/src/pullRequestPage.test.tsx: 41
+    frontend/src/pullRequestPage.test.tsx: 40
     frontend/src/pullsIndex.test.tsx: 18
     frontend/src/repoPicker.test.tsx: 2
     frontend/src/sidebar.test.tsx: 3

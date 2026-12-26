@@ -15,6 +15,9 @@ import NewCollectiveDialog from "@/components/collectives/NewCollectiveDialog";
 import InvitationsBlock from "@/components/collectives/InvitationsBlock";
 import "../online-collectives.css";
 import { NewCollectiveLabel } from "@/components/collectives/newCollectiveLabel";
+import { joinFailures, useRequestFailure } from "@/lib/requestFailure";
+import RequestFailureState from "@/components/RequestFailureState";
+import { useMyInvitations } from "@/lib/queries/invitations";
 
 
 /** Who can publish. An unknown policy says nothing, so its name stays out too. */
@@ -42,6 +45,10 @@ export default function CollectivesPage() {
   const { isLoading: authLoading, isLoggedIn, user } = useAuth();
   const visible = useVisibleGroups();
   const { data: contributions } = useMyCollectiveContributions(isLoggedIn);
+  const visibleFailure = useRequestFailure(visible);
+  const invitationsFailure = useRequestFailure(useMyInvitations(isLoggedIn));
+  // With the list gone too, one notice speaks for both and asks for both.
+  const failure = visibleFailure && joinFailures(visibleFailure, invitationsFailure);
   const [creating, setCreating] = useState(false);
 
   const rows = useMemo(() => {
@@ -71,8 +78,7 @@ export default function CollectivesPage() {
   }
 
   const loading = authLoading || visible.isLoading;
-  const failed = !loading && visible.isError;
-  const empty = !loading && !failed && rows.length === 0;
+  const empty = !loading && !failure && rows.length === 0;
 
   const newCollective = (
     <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
@@ -99,29 +105,19 @@ export default function CollectivesPage() {
 
       {user ? (
         <Suspense fallback={null}>
-          <InvitationsBlock discoverable={user.is_discoverable} />
+          <InvitationsBlock discoverable={user.is_discoverable} hideFailure={failure != null} />
         </Suspense>
       ) : null}
 
-      {loading ? (
+      {failure ? (
+        <RequestFailureState title="your collectives could not be loaded" failure={failure} />
+      ) : loading ? (
         <ul className="on-skel-list" aria-busy="true" aria-label="loading your collectives">
           <li className="on-skel" />
           <li className="on-skel is-row" />
           <li className="on-skel is-row" />
           <li className="on-skel is-row" />
         </ul>
-      ) : failed ? (
-        <div className="on-notice" data-tone="danger" role="alert">
-          <p>could not read your collectives: {visible.error?.message}</p>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            disabled={visible.isFetching}
-            onClick={() => void visible.refetch()}
-          >
-            try again
-          </button>
-        </div>
       ) : empty ? (
         <OnEmpty
           testId="collectives-empty"

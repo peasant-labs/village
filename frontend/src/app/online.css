@@ -1001,6 +1001,22 @@
 .on-notice[data-tone="danger"] {
   border-color: var(--clay);
 }
+/* a load that failed: what, then what to do about it */
+.on-fail {
+  display: grid;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.on-notice .on-fail-title {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--fs-body);
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: inherit;
+  word-spacing: inherit;
+  color: var(--ink-strong);
+}
 .on-waiting {
   display: grid;
   justify-content: stretch;

@@ -85,7 +85,7 @@ function assertTranscriptListResponseMatchesRequest(
 }
 
 /**
- * The transcript list query, shared by discovery at `/explore` and by the
+ * The transcript list query, shared by discovery at `/discover` and by the
  * owner-scoped list the signed-in home page and the profile page read.
  *
  * `params` already carries every server-affecting value (page, limit, sort,

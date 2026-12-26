@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import RequestFailureState from "@/components/RequestFailureState";
 import { isApiErrorStatus } from "@/lib/api";
 import { useTranscript, useTranscriptContent } from "@/lib/queries/transcripts";
@@ -10,6 +10,7 @@ import { isSessionDetailPayload } from "@/lib/sessionDetailPayload";
 import type { SessionDetailPayload } from "@/types/messages";
 import { FileText, FileX2 } from "lucide-react";
 import { TranscriptPreviewTestId } from "./contributeTestId";
+import { useRequestFailure } from "@/lib/requestFailure";
 
 interface TranscriptPreviewProps {
   /** The clicked session's transcript id, or `null` before any row has been
@@ -32,8 +33,7 @@ interface TranscriptPreviewProps {
 export default function TranscriptPreview({ transcriptId, onUnavailable }: TranscriptPreviewProps) {
   const metadata = useTranscript(transcriptId ?? "");
   const { data, isLoading } = metadata;
-  const [retryingId, setRetryingId] = useState<string | null>(null);
-  const retrying = transcriptId != null && retryingId === transcriptId;
+  const failure = useRequestFailure(metadata, transcriptId ?? "");
   // The same reader choice the full route makes, made before the preview
   // mounts. The preview stays read-only either way.
   const capability = useSegmentedReadCapability(transcriptId != null);
@@ -71,19 +71,12 @@ export default function TranscriptPreview({ transcriptId, onUnavailable }: Trans
     );
   }
 
-  if (!isApiErrorStatus(metadata.error, 404) && (metadata.isError || retrying)) {
+  if (failure && !isApiErrorStatus(failure.error, 404)) {
     return (
       <div className="on-preview-state">
         <RequestFailureState
-          title="the transcript preview could not load"
-          message={metadata.error instanceof Error ? metadata.error.message : "the transcript details could not be read. retry to load the preview."}
-          retryLabel="retry transcript preview"
-          retryDisabled={metadata.isFetching || retrying}
-          onRetry={() => {
-            const id = transcriptId;
-            setRetryingId(id);
-            void metadata.refetch().finally(() => setRetryingId((current) => current === id ? null : current));
-          }}
+          title="the preview could not be loaded"
+          failure={failure}
         />
       </div>
     );
