@@ -35,7 +35,7 @@ export function PrivacyNotice() {
     <OnPage tight testId="privacy-notice">
       {/* The trail's root is the product: a signed-in reader's home, and the
           product's own site for anyone else. */}
-      <OnCrumb items={[{ label: "peasant", href: "/" }, { label: "privacy notice" }]} />
+      <OnCrumb items={[{ label: "village", href: "/" }, { label: "privacy notice" }]} />
 
       <OnHead
         title="privacy notice"
