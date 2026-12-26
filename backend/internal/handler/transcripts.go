@@ -771,6 +771,7 @@ func (h *Handler) publishDocuments(w http.ResponseWriter, r *http.Request, metad
 				if pinErr := pinRepublishGovernance(replaceCtx, q, existingID, &republishParams, narrowedFrom); pinErr != nil {
 					return pinErr
 				}
+				pinRepublishOwnerText(locked, &republishParams)
 				newAssociations, associationErr := validatePublishedAssociationBindings(replaceCtx, q, ownerPgID, existingID, req.Git.Associations)
 				if associationErr != nil {
 					return associationErr

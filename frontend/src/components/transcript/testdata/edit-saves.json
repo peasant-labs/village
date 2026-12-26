@@ -1,0 +1,30 @@
+[
+  {
+    "name": "changed_title_is_sent",
+    "typedTitle": "my own title",
+    "pickedVisibility": null,
+    "movedTitle": null,
+    "sent": { "title": "my own title", "visibility": "private" }
+  },
+  {
+    "name": "emptied_title_is_sent",
+    "typedTitle": "",
+    "pickedVisibility": null,
+    "movedTitle": null,
+    "sent": { "title": "", "visibility": "private" }
+  },
+  {
+    "name": "visibility_alone_leaves_the_title_out",
+    "typedTitle": null,
+    "pickedVisibility": "public",
+    "movedTitle": null,
+    "sent": { "visibility": "public" }
+  },
+  {
+    "name": "title_that_moved_while_the_dialog_was_open_is_left_out",
+    "typedTitle": null,
+    "pickedVisibility": "public",
+    "movedTitle": "the session's newer title",
+    "sent": { "visibility": "public" }
+  }
+]

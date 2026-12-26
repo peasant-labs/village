@@ -73,11 +73,16 @@ func TestTitleSafetyMountedPersistenceAndGovernance(t *testing.T) {
 	}
 	// The republish narrows the public transcript before replacing its content
 	// and restores it with the receipt: two more events, and public again.
-	assertTitleAndGovernance(t, ctx, h, tid, republishCase.Expected, schema.LicenseCCBY, dbVisibilityPublic, 4)
+	// The owner changed the title online, so only the generated one moves.
+	assertVisibleTitle(t, ctx, h, tid, safePatchCase.Expected)
+	assertGovernance(t, ctx, h, tid, schema.LicenseCCBY, dbVisibilityPublic, 4)
 
 	before, err := h.queries.GetTranscriptByID(ctx, tid)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !before.TitleGenerated.Valid || before.TitleGenerated.String != republishCase.Expected {
+		t.Fatalf("generated title=%+v want the republished one %q", before.TitleGenerated, republishCase.Expected)
 	}
 	sensitivePatched := mountedTitlePatch(t, h, user, tid, sensitivePatchCase.Candidate, "")
 	if sensitivePatched.Code != sensitivePatchCase.Status {
