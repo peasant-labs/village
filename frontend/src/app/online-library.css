@@ -157,6 +157,7 @@
   .says-readers > .on-transcript-row-content > :first-child { grid-area: 1 / 1; }
   .says-readers > .on-transcript-row-content > :last-child { grid-area: 2 / 1 / auto / -1; }
   .on-transcript-list-row.says-readers > .on-transcript-row-actions { grid-area: 1 / 2; }
+  .on-transcript-list-row.says-readers.is-asking { row-gap: var(--sp-1); }
   .says-readers.is-asking > .on-transcript-row-content > :first-child { grid-area: 1 / 1 / auto / -1; }
   .says-readers.is-asking > .on-transcript-row-content > :last-child { display: none; }
   .on-transcript-list-row.says-readers.is-asking > .on-transcript-row-actions { grid-area: 2 / 1 / auto / -1; }
