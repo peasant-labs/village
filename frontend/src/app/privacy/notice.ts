@@ -22,7 +22,7 @@ export type LicenseChoice = License | typeof NO_LICENSE;
 export const LICENSE_CHOICES: readonly LicenseChoice[] = [...AllLicenses, NO_LICENSE];
 
 /** Date the notice text last changed, ISO calendar date. */
-export const NOTICE_UPDATED = "2026-12-25";
+export const NOTICE_UPDATED = "2026-12-26";
 
 export const OPERATOR = {
   name: "David Huu Pham",

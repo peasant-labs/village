@@ -6,7 +6,7 @@
 # the loader, never by a count.
 
 heading: automated integrity checks
-noticeUpdated: "2026-12-25"
+noticeUpdated: "2026-12-26"
 
 cases:
   - name: integrity_region_present
