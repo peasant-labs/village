@@ -43,6 +43,29 @@ collectiveLists:
   - { name: everyone's transcripts, answer: "", row: "[data-collective-family]" }
   - { name: the viewer's own, menu: 'show: all', show: you, answer: /my-shares, row: ".on-yours-item" }
 
+# A collective's page takes its phone layout from its own column, not the window.
+#   width    the window.
+#   collapsed  whether the sidebar beside the page is collapsed.
+#   columns  whether the list keeps its columns; without them each row carries
+#            its facts under its title, and the head keeps only its menu.
+collectiveColumns:
+  - { name: a tablet with the sidebar open, width: 768, collapsed: false, columns: false }
+  - { name: a small desktop with the sidebar open, width: 1024, collapsed: false, columns: true }
+  - { name: a small desktop with the sidebar closed, width: 1024, collapsed: true, columns: true }
+  - { name: a desktop, width: 1440, collapsed: false, columns: true }
+
+# Whose page it is, for the head: each has different actions beside the name.
+#   unlinked  the collective has no github org yet, so its owner has one action more.
+#   closed    this viewer may not read its transcripts, so there is no list.
+collectiveHeads:
+  - { name: owner, collective: owned }
+  - { name: owner without a github org, collective: owned, unlinked: true }
+  - { name: member, collective: joined }
+  - { name: somebody who can join, collective: visited, closed: true }
+
+# The menu that opens the list by repository, and a repository in it.
+showMenu: { button: 'show: all', panel: show, group: repository, repository: acme/ingest-api }
+
 # The id of the row added under the viewer's own one, which keeps its short title.
 secondOwn: 5ec0d000-0000-4000-8000-000000000002
 

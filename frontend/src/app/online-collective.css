@@ -106,26 +106,23 @@ section.on-choices {
 .on-pr-repo {
   color: var(--ink-4);
 }
-/* A collective's transcripts on a phone: a row is its title and one line, who
+/* A collective's transcripts in a narrow column (`.is-narrow`, which the page
+   sets from its own width): a row is its title and one line, who
    published it and when. The column heads stay for a screen reader. Wider, the
    line is not drawn and the columns carry it. */
 .on-ctable .on-ctable-facts {
   display: none;
   gap: var(--sp-1) var(--sp-3);
 }
-@media (max-width: 767px) {
-  .on-tbl table.on-ctable {
-    min-width: 0;
-  }
-  .on-ctable .on-ctable-title {
-    min-width: 0;
-  }
-  .on-ctable .is-wide {
-    display: none;
-  }
-  .on-ctable .on-ctable-facts {
-    display: flex;
-  }
+.is-narrow .on-tbl table.on-ctable,
+.is-narrow .on-ctable .on-ctable-title {
+  min-width: 0;
+}
+.is-narrow .on-ctable .is-wide {
+  display: none;
+}
+.is-narrow .on-ctable .on-ctable-facts {
+  display: flex;
 }
 .on-handle-cell {
   font-family: var(--font-mono);
@@ -466,14 +463,21 @@ section.on-choices {
   padding-left: calc(var(--sp-3) + var(--sp-4));
 }
 
-/* ---------- the head on a phone, the lines under it ---------- */
+/* ---------- the head in a narrow column, the lines under it ---------- */
 
-/* On a phone the menu stands beside the title, never on a row of its own. */
-@media (max-width: 767px) {
-  .on-head:has(.is-beside-title) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2) var(--sp-3); }
-  .on-head:has(.is-beside-title) .on-actions { grid-column: 2; grid-row: 1; margin: 0; }
-  .on-head:has(.is-beside-title) .on-lede { grid-column: 1 / -1; }
-}
+/* The head follows the page's own column, not the window. The name needs the
+   room of its longest word; the actions stand beside it when that leaves them
+   enough and go under it when it does not, so no word is ever cut in two. */
+.on-collective:not(.is-narrow) > .on-head { display: flex; flex-wrap: wrap; }
+.on-collective:not(.is-narrow) > .on-head > .on-title { flex: 1 1 auto; width: min-content; max-width: 100%; }
+/* a whole row, so nothing joins its line: the measure is kept by its padding, not by a maximum width */
+.on-collective:not(.is-narrow) > .on-head > .on-lede { box-sizing: border-box; flex: 1 0 100%; max-width: none; padding-inline-end: max(0px, calc(100% - 60ch)); }
+.on-collective > .on-head > .on-title { overflow-wrap: break-word; }
+/* narrow: a menu alone always fits beside the name; words on a button go under it */
+.on-collective.is-narrow > .on-head { grid-template-columns: minmax(0, 1fr); }
+.on-collective.is-narrow > .on-head > .on-actions { grid-column: 1; justify-self: start; }
+.on-collective.is-narrow > .on-head:has(.is-beside-title) { grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-2) var(--sp-3); }
+.on-collective.is-narrow > .on-head:has(.is-beside-title) > .on-actions { grid-column: 2; grid-row: 1; margin: 0; }
 .on-about { display: grid; gap: var(--sp-3); min-width: 0; }
 .on-access { margin: 0; padding: 0; list-style: none; }
 /* how it works, and what waits: two sentences in one size and spacing */
@@ -495,7 +499,7 @@ section.on-choices {
 .on-one-list-tools .on-ctl > .btn b { text-transform: none; }
 /* Where there is room the menu stands in the tab row, so the list starts higher. */
 @media (min-width: 1024px) {
-  .on-one-list-tools {
+  .on-collective:not(.is-narrow) .on-one-list-tools {
     width: fit-content;
     margin-inline-start: auto;
     margin-block: calc(-1 * (var(--sp-5) + var(--control-h) + var(--sp-5))) calc(var(--sp-5) + var(--sp-4) - var(--sp-3));
@@ -513,10 +517,8 @@ section.on-choices {
 /* saved helper threads line up with "1 child session" in the row above them */
 .on-ctable [data-testid="owner-helper-groups"] { padding-inline-start: 0; }
 .on-ctable [data-testid="owner-helper-groups"] .helper-tree-children { padding-inline-start: 0; }
-@media (max-width: 767px) {
-  .on-one-list .on-ctable thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .on-one-list .on-ctable .on-prs, .on-one-list .on-ctable .on-when { display: none; }
-}
+.is-narrow .on-one-list .on-ctable thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.is-narrow .on-one-list .on-ctable :is(.on-prs, .on-when) { display: none; }
 
 /* ---------- the viewer's own transcripts here ---------- */
 
@@ -524,11 +526,9 @@ section.on-choices {
 .on-yours-item { border-bottom: var(--bd); padding-block: var(--sp-3); min-width: 0; }
 .on-yours-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); min-width: 0; }
 .on-yours-act { flex: none; }
-/* on a phone the question takes its own line, so the title keeps its width */
-@media (max-width: 767px) {
-  .on-yours-row:has(> .on-yours-act .rr-confirm--open) { flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); }
-  .on-yours-row:has(> .on-yours-act .rr-confirm--open) > * { flex-basis: 100%; }
-}
+/* in a narrow column the question takes its own line, so the title keeps its width */
+.is-narrow .on-yours-row:has(> .on-yours-act .rr-confirm--open) { flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); }
+.is-narrow .on-yours-row:has(> .on-yours-act .rr-confirm--open) > * { flex-basis: 100%; }
 .on-yours-item > [data-parent-transcript-id] { margin-block-start: var(--sp-2); }
 .on-yours-text { display: grid; gap: var(--sp-1); min-width: 0; }
 .on-yours-line { display: flex; flex-wrap: wrap; gap: 0 var(--sp-4); font-family: var(--font-mono); font-size: var(--fs-sm); color: var(--ink-3); }

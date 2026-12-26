@@ -7,8 +7,8 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ClipboardCheck, FolderGit2, Github, Lock, LogIn, LogOut, MoreHorizontal, Settings, Trash2, UserPlus } from "lucide-react";
 import { Dialog, Menu, RepoPicker, Toast } from "@/lib/ft-ui";
-import { ON_HEAD_STACKED, OnCrumb, OnEmpty, OnHead, OnPage } from "@/components/online/Page";
-import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { OnCrumb, OnEmpty, OnHead, OnPage } from "@/components/online/Page";
+import { useNarrowColumn } from "@/hooks/useNarrowColumn";
 import { CollectiveHeadLabel, CollectivePageTestId } from "@/components/collective/page/collectiveHeadLabel";
 import { useGroup, useJoinGroup, useRemoveGroupMember } from "@/lib/queries/groups";
 import { usePendingShares } from "@/lib/queries/groupReview";
@@ -60,6 +60,11 @@ interface Notice {
   detail: string;
 }
 
+/** The narrowest page column, in rem, that holds the transcripts table with all
+ *  its columns. Under it the page takes its phone layout (`.is-narrow` in
+ *  online-collective.css): beside an open sidebar a tablet is as narrow as a phone. */
+const TABLE_FITS_FROM_REM = 44;
+
 const CRUMB_ROOT = { label: "collectives", href: "/collectives" };
 
 export default function GroupDetailPage({
@@ -86,7 +91,7 @@ export default function GroupDetailPage({
 
   // Linked repositories are readable by members; what the App offers is the owner's alone.
   const github = useCollectiveGithub(id, { isOwner, canReadLinks: isMember, linkedOrg });
-  const headStacked = useMediaQuery(ON_HEAD_STACKED);
+  const [column, narrow] = useNarrowColumn(TABLE_FITS_FROM_REM);
 
   // The owner of a curated collective reads the queue the review page decides.
   const pending = usePendingShares(id, reviews);
@@ -207,13 +212,13 @@ export default function GroupDetailPage({
     setNotice(await github.saveLinks(diff));
   };
 
-  // On a phone the head keeps the title and this menu; the rest moves into it.
+  // In a narrow column the head keeps the title and this menu; the rest moves into it.
   const connectGithub = () => window.location.assign(githubInstallURL(id));
   const moreItems = [
-    ...(isOwner && headStacked
+    ...(isOwner && narrow
       ? [{ label: "invite people", icon: UserPlus, onSelect: () => router.push(settingsSectionHref(id, "members")) }]
       : []),
-    ...(github.needsInstall && headStacked ? [{ label: "connect github", icon: Github, onSelect: connectGithub }] : []),
+    ...(github.needsInstall && narrow ? [{ label: CollectiveHeadLabel.ConnectGithub.wire, icon: Github, onSelect: connectGithub }] : []),
     ...(isMember ? [{ label: "repositories", icon: FolderGit2, onSelect: () => setReposOpen(true) }] : []),
     ...(isOwner ? [{ label: "settings", icon: Settings, onSelect: () => router.push(`/collectives/${id}/settings`) }] : []),
     ...(reviews
@@ -237,17 +242,17 @@ export default function GroupDetailPage({
       publish
     </Link>
   );
-  /** On a phone "publish" stands with the list, not in the head. */
-  const listAction = isMember && headStacked ? publish(true) : undefined;
+  /** In a narrow column "publish" stands with the list, not in the head. */
+  const listAction = isMember && narrow ? publish(true) : undefined;
 
   const actions = [
-    github.needsInstall && !headStacked ? (
+    github.needsInstall && !narrow ? (
       <button key="connect" type="button" className="btn btn-secondary" onClick={connectGithub}>
-        <Github size={16} aria-hidden="true" /> connect github
+        <Github size={16} aria-hidden="true" /> {CollectiveHeadLabel.ConnectGithub.wire}
       </button>
     ) : null,
-    isMember && !headStacked ? publish(!isOwner) : null,
-    isOwner && !headStacked ? (
+    isMember && !narrow ? publish(!isOwner) : null,
+    isOwner && !narrow ? (
       <Link key="invite" href={settingsSectionHref(id, "members")} className="btn btn-primary">
         <UserPlus size={16} aria-hidden="true" /> invite people
       </Link>
@@ -289,7 +294,7 @@ export default function GroupDetailPage({
           : "only members and contributors can read this collective's transcripts."
       }
       headingLevel={3}
-      testId="collective-restricted"
+      testId={CollectivePageTestId.Restricted.wire}
       actions={
         // Where the head already offers a sign-in to join, one way in is enough.
         offerSignIn && !joinable ? (
@@ -319,6 +324,7 @@ export default function GroupDetailPage({
           removing={removing && isOwner}
           onRemovingDone={() => showList({ removing: false })}
           action={listAction}
+          narrow={narrow}
         />
       )}
       {!listed && yours.any && (
@@ -372,14 +378,18 @@ export default function GroupDetailPage({
 
   return (
     <>
-    <OnPage tight testId={CollectivePageTestId.Page.wire}>
+    <OnPage
+      tight
+      testId={CollectivePageTestId.Page.wire}
+      className={narrow ? "on-collective is-narrow" : "on-collective"}
+    >
       <OnCrumb items={[CRUMB_ROOT, { label: group.name }]} />
       <OnHead
         title={<span className="on-keep-case">{group.name}</span>}
         lede={group.description || undefined}
         actions={
           actions.length > 0 ? (
-            <div className={isMember ? "on-cactions is-beside-title" : "on-cactions"} data-testid="collective-header-actions">
+            <div className={isMember ? "on-cactions is-beside-title" : "on-cactions"} data-testid={CollectivePageTestId.HeadActions.wire}>
               {actions}
             </div>
           ) : undefined
@@ -392,7 +402,8 @@ export default function GroupDetailPage({
           </Toast>
         </div>
       )}
-      <div className="on-about">
+      {/* spans the page's column, so its width is the column's */}
+      <div className="on-about" ref={column}>
         <CollectiveAccess policy={policy} />
         {reviews ? (
           <CollectiveWaiting count={pending.data?.length ?? 0} failure={pendingFailure} reviewHref={`/collectives/${id}/review`} />

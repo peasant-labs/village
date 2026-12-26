@@ -59,6 +59,7 @@ export default function CollectiveTranscripts({
   removing,
   onRemovingDone,
   action,
+  narrow,
 }: {
   groupID: string;
   /** The signed-in account, when there is one. */
@@ -77,6 +78,8 @@ export default function CollectiveTranscripts({
   onRemovingDone: () => void;
   /** A control that shares the list's toolbar. */
   action?: ReactNode;
+  /** The page has its phone layout: the menu stands at the left, not at the end of its line. */
+  narrow: boolean;
 }) {
   const [index, setIndex] = useState(0);
   // The server pages by root: a page is this many roots, each with the
@@ -149,7 +152,7 @@ export default function CollectiveTranscripts({
     onView({ by, groupBy: by === PublishedBy.You ? CollectiveGroupBy.Nothing : view.groupBy });
   };
   const menu = (
-    <ViewMenu label="show" value={collectiveViewLabel(shown)} alignEnd>
+    <ViewMenu label="show" value={collectiveViewLabel(shown)} alignEnd={!narrow}>
       <ViewMenuOne label="published by" options={choices} value={choices.find(({ by }) => by === shown.by)?.value ?? PublishedBy.Everyone.wire} onChange={pickPublisher} />
       {shown.by !== PublishedBy.You && (
         <ViewMenuOne

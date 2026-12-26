@@ -14,6 +14,7 @@ import {
   useChildSessionDisclosure,
 } from "@/components/transcript/ChildSessionDisclosure";
 import RootChildCount from "./RootChildCount";
+import { CollectivePageTestId } from "./collectiveHeadLabel";
 import type { RequestFailure } from "@/lib/requestFailure";
 
 /** The harness that recorded a session: its brand mark and name, or the raw value when it has no mark. */
@@ -278,9 +279,9 @@ export function CollectiveTranscriptTableRow({
             {row.repo && <span className="on-pr-repo">{row.repo}</span>}
           </span>
         )}
-        {/* On a phone the row is its title and this one line. The pull requests,
+        {/* In a narrow column the row is its title and this one line. The pull requests,
             harness and turns are on the transcript's own page. */}
-        <span className="is-sub on-ctable-facts" data-testid="collective-row-facts">
+        <span className="is-sub on-ctable-facts" data-testid={CollectivePageTestId.RowFacts.wire}>
           {contributor && <span className="on-keep-case">{contributor}</span>}
           {row.when && <span>{row.when}</span>}
         </span>

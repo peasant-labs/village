@@ -776,7 +776,7 @@ rules:
   jsx-literal-testid:
     frontend/src/app/HomePage.tsx: 8
     frontend/src/app/auth/start/SignInStart.tsx: 1
-    frontend/src/app/collectives/[id]/page.tsx: 3
+    frontend/src/app/collectives/[id]/page.tsx: 2
     frontend/src/app/collectives/[id]/review/page.tsx: 4
     frontend/src/app/collectives/[id]/settings/page.tsx: 1
     frontend/src/app/explore/ExplorePage.tsx: 3
@@ -793,7 +793,6 @@ rules:
     frontend/src/components/collective/ShareEventLog.tsx: 2
     frontend/src/components/collective/page/CollectiveMembers.tsx: 1
     frontend/src/components/collective/page/CollectiveRepositories.tsx: 1
-    frontend/src/components/collective/page/CollectiveTranscriptsTable.tsx: 1
     frontend/src/components/collective/settings/SettingsSections.tsx: 4
     frontend/src/components/contribute/ContributeTree.tsx: 1
     frontend/src/components/contribute/TranscriptPreview.test.tsx: 1
@@ -813,7 +812,7 @@ rules:
   testid-query-literal:
     frontend/scripts/journey/account-settings.journey.mjs: 17
     frontend/scripts/journey/collective-settings.journey.mjs: 3
-    frontend/scripts/journey/collective.journey.mjs: 10
+    frontend/scripts/journey/collective.journey.mjs: 7
     frontend/scripts/journey/discover.journey.mjs: 1
     frontend/scripts/journey/home.journey.mjs: 20
     frontend/scripts/journey/project.journey.mjs: 4

@@ -42,7 +42,7 @@ async function pick(label: string): Promise<void> {
 
 /** The head's action row, in order, by accessible name. */
 function headerActions(): string[] {
-  const bar = document.querySelector('[data-testid="collective-header-actions"]');
+  const bar = document.querySelector(`[data-testid="${CollectivePageTestId.HeadActions.wire}"]`);
   return bar ? [...bar.querySelectorAll("button, a")].map((control) => control.getAttribute("aria-label") ?? textOf(control)) : [];
 }
 
@@ -121,7 +121,7 @@ describe("the collective page", () => {
       // line a phone shows in place of the other columns.
       for (const row of within(table).getAllByRole("row").slice(1)) {
         const cells = row.querySelectorAll("td");
-        const facts = row.querySelector('[data-testid="collective-row-facts"]');
+        const facts = row.querySelector(`[data-testid="${CollectivePageTestId.RowFacts.wire}"]`);
         expect(facts, "a row states its facts under its title").not.toBeNull();
         expect(textOf(facts!)).toBe(`${textOf(cells[1])}${textOf(cells[4])}`);
       }
@@ -200,14 +200,13 @@ describe("the collective page", () => {
     await waitFor(() => expect(textOf(screen.getByTestId("collective-org-line").querySelector(".on-orgline-text"))).toBe(expected.orgLine));
   });
 
-  it("keeps the title and the menu in the head on a phone, and publish beside the list", async () => {
+  it("keeps the title and the menu in the head in a narrow column, and publish beside the list", async () => {
     const pageCase = fixtures.cases.find((c) => c.name === "the-owner-of-a-curated-collective-is-offered-every-owner-action");
     if (!pageCase) throw new Error("the corpus no longer carries the owner who is offered every action");
     const world = fixtures.worldFor(pageCase);
-    Object.defineProperty(window, "matchMedia", {
-      configurable: true,
-      value: (query: string) => ({ matches: query === "(max-width: 767px)", addEventListener: () => {}, removeEventListener: () => {} }),
-    });
+    // jsdom lays nothing out, so the column's width is stated: a tablet's, beside the open sidebar.
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(456);
+    document.documentElement.style.fontSize = "16px";
     try {
       installCollectiveREST(world);
       await renderCollectivePage(world);
@@ -217,7 +216,8 @@ describe("the collective page", () => {
       await pick("invite people");
       expect(pushedRoutes.at(-1)).toBe(`/collectives/${world.group.id}/settings?section=members`);
     } finally {
-      Reflect.deleteProperty(window, "matchMedia");
+      width.mockRestore();
+      document.documentElement.style.fontSize = "";
     }
   });
 
