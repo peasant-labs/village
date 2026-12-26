@@ -1,5 +1,8 @@
 /* Library composition: quiet separators and a shared page inset, without nested cards. */
-.on-profile-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* a person's numbers are one line that wraps, as in the collectives below them */
+.on-profile-stats { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); padding-block: var(--sp-4); }
+.on-profile-stats .on-stat { display: inline-flex; align-items: baseline; gap: var(--sp-2); padding: 0; }
+.on-profile-stats .on-stat dd { font-size: var(--fs-body); }
 .on-library-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-4) var(--sp-5); }
 .on-library-end p { margin: 0; font-family: var(--font-mono); font-size: var(--fs-sm); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .on-profile-collectives { width: 100%; min-width: 0; }
@@ -114,6 +117,8 @@
 .on-transcript-owner-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); }
 .on-transcript-attribution.is-owner-hidden { inline-size: auto; grid-template-columns: var(--ic-lg); }
 .on-transcript-attribution.is-visibility-hidden { grid-template-columns: minmax(0, 1fr); }
+.on-transcript-readers { display: none; }
+.on-transcript-ask { display: inline-flex; align-items: center; gap: var(--sp-2); }
 
 
 /* Review leads with the submissions and puts decisions beside each one. */
@@ -143,6 +148,18 @@
   .on-transcript-list-row.is-selectable > .on-transcript-row-content { grid-column: 2 / -1; }
   .on-transcript-list-row.is-selectable > .on-transcript-attribution { grid-column: 2; }
   .on-transcript-list-row.is-selectable > .on-transcript-row-actions { grid-column: 3; }
+  /* one person's own list is two lines a row: the title with its actions, then
+     who can read it and when. The question about deleting takes the second. */
+  .on-transcript-list-row.says-readers { row-gap: 0; }
+  .says-readers > .on-transcript-attribution, .says-readers [data-fact]:not([data-fact="date"]), .says-readers [data-fact] > .text-rule { display: none; }
+  .says-readers .on-transcript-readers { display: inline; margin-inline-end: var(--sp-2); min-width: 0; overflow-wrap: anywhere; }
+  .says-readers > .on-transcript-row-content { display: contents; }
+  .says-readers > .on-transcript-row-content > :first-child { grid-area: 1 / 1; }
+  .says-readers > .on-transcript-row-content > :last-child { grid-area: 2 / 1 / auto / -1; }
+  .on-transcript-list-row.says-readers > .on-transcript-row-actions { grid-area: 1 / 2; }
+  .says-readers.is-asking > .on-transcript-row-content > :first-child { grid-area: 1 / 1 / auto / -1; }
+  .says-readers.is-asking > .on-transcript-row-content > :last-child { display: none; }
+  .on-transcript-list-row.says-readers.is-asking > .on-transcript-row-actions { grid-area: 2 / 1 / auto / -1; }
 }
 
 

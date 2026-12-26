@@ -14,12 +14,12 @@ cases:
     total: 26
     projects: 2
     presses: []
-    expect: {rows: 26, says: null, button: null, first_project: 13 sessions, projects: 2}
+    expect: {rows: 26, says: null, button: null, first_project: 13 transcripts, projects: 2}
   - name: a-library-of-exactly-one-read-says-nothing-at-its-end
     total: 100
     projects: 2
     presses: []
-    expect: {rows: 100, says: null, button: null, first_project: 50 sessions, projects: 2}
+    expect: {rows: 100, says: null, button: null, first_project: 50 transcripts, projects: 2}
   - name: a-longer-library-says-how-much-is-shown
     total: 137
     projects: 2
@@ -29,7 +29,7 @@ cases:
     total: 137
     projects: 2
     presses: [{refused: false}]
-    expect: {rows: 137, says: all 137 transcripts shown, button: null, first_project: 69 sessions, projects: 2}
+    expect: {rows: 137, says: all 137 transcripts shown, button: null, first_project: 69 transcripts, projects: 2}
   - name: a-very-long-library-continues-one-read-at-a-time
     total: 230
     projects: 1
@@ -44,4 +44,4 @@ cases:
     total: 137
     projects: 2
     presses: [{refused: true}, {refused: false}]
-    expect: {rows: 137, says: all 137 transcripts shown, button: null, first_project: 69 sessions, projects: 2}
+    expect: {rows: 137, says: all 137 transcripts shown, button: null, first_project: 69 transcripts, projects: 2}

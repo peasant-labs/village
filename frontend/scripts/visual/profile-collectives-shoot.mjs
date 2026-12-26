@@ -215,7 +215,7 @@ const pendingOnly = await page.evaluate(() =>
   [...document.querySelectorAll('[data-testid="contributed-collective"]')].some((row) => {
     const approved = row.querySelector('[data-testid="counter-approved"]')?.textContent ?? ''
     const pending = row.querySelector('[data-testid="counter-pending"]')?.textContent ?? ''
-    return /approved\s*0/.test(approved.replace(/\s+/g, ' ')) && !/awaiting review\s*0/.test(pending.replace(/\s+/g, ' '))
+    return approved === '' && pending !== ''
   }),
 )
 if (!pendingOnly) {

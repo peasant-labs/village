@@ -2,7 +2,7 @@ import { PageSize, isPageSize } from "@peasant-labs/schema";
 import { HIDDEN_PROJECT_LABEL } from "@/lib/format";
 import { harnessName } from "@/lib/harnessName";
 import { PublicAudience } from "@/lib/publicAudience";
-import type { TranscriptListItem } from "@/lib/types";
+import type { TranscriptListItem, TranscriptRow } from "@/lib/types";
 import {
   ALL_GROUP_BYS,
   ALL_VILLAGE_COLUMNS,
@@ -254,7 +254,7 @@ export function projectOptions(rows: TranscriptListItem[]): ProjectOption[] {
 }
 
 /** The collectives that may read a row, as the list row states them. */
-export function readersOf(item: TranscriptListItem): string[] {
+export function readersOf(item: TranscriptRow): string[] {
   const names = [...new Set((item.shares ?? []).map((share) => share.group_name))];
   if (item.transcript.visibility === "public") return [PublicAudience.Who.wire, ...names];
   if (item.transcript.visibility === "shared") return names;
