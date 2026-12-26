@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { VillageShareStatus, VillageTranscriptVisibility, type SessionDetailPayload } from "@peasant-labs/schema";
+import { RequestFailureLabel } from "@/components/requestFailureLabel";
 import { ManageAccessLabel } from "@/components/transcript/transcriptHeaderActionsNames";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import TranscriptPreview from "@/components/contribute/TranscriptPreview";
@@ -408,20 +409,21 @@ describe("mounted transcript route: audience read recovery", () => {
       const log: string[] = [];
       const base = audienceRoutes(served, 200, log);
       let fail = true;
-      const path = c.path.replace("{transcriptId}", content.transcriptId);
+      const paths = c.paths.map((path) => path.replace("{transcriptId}", content.transcriptId));
       await mount("owner", served, (url, init) => {
-        if (fail && (init?.method ?? "GET") === "GET" && url.replace(API_PREFIX, "") === path) {
+        if (fail && (init?.method ?? "GET") === "GET" && paths.includes(url.replace(API_PREFIX, ""))) {
           return json({ error: "read failed" }, 500);
         }
         return base(url, init);
       });
       fireEvent.click(within(await openMore()).getByRole("menuitem", { name: "manage access" }));
       const dialog = await screen.findByRole("dialog", { name: "manage access" });
-      const alert = await within(dialog).findByRole("alert");
-      expect(alert).toHaveTextContent(c.message);
+      await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent(c.message));
       expect(within(dialog).queryByRole("button", { name: "add Infra Guild" })).toBeNull();
       fail = false;
-      fireEvent.click(within(alert).getByRole("button", { name: "retry" }));
+      const retry = within(dialog).getByRole("button", { name: RequestFailureLabel.Retry.wire });
+      expect(retry).toHaveAccessibleDescription(c.message);
+      fireEvent.click(retry);
       await waitFor(() => expect(within(dialog).queryByRole("alert")).toBeNull());
       await waitFor(() => expect(accessRows()).toEqual(content.collectives.map((g) => g.name)));
       expect(await within(dialog).findByRole("button", { name: "add Infra Guild" })).toBeInTheDocument();

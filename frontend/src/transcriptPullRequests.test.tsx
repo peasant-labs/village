@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { SessionDetailPayload } from "@peasant-labs/schema";
 import { describe, expect, it } from "vitest";
+import { RequestFailureLabel } from "@/components/requestFailureLabel";
 import { PULL_REQUESTS_SHOWN } from "@/components/transcript/TranscriptPullRequests";
 import {
   installMountedRouteTeardown,
@@ -79,10 +80,10 @@ describe("mounted transcript route: pull request list", () => {
 
       if (c.status !== 200) {
         const section = await screen.findByTestId("transcript-pull-requests");
-        expect(within(section).getByRole("alert")).toHaveTextContent("the pull requests could not load.");
+        expect(within(section).getByRole("alert")).toHaveTextContent("the pull requests could not be loaded");
         const reads = () => fetchMock.mock.calls.filter((call) => String(call[0]).endsWith("/pulls")).length;
         const before = reads();
-        fireEvent.click(within(section).getByRole("button", { name: "retry" }));
+        fireEvent.click(within(section).getByRole("button", { name: RequestFailureLabel.Retry.wire }));
         await waitFor(() => expect(reads()).toBeGreaterThan(before));
         return;
       }

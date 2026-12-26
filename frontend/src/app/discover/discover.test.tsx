@@ -118,6 +118,7 @@ describe("joining from discover", () => {
 
     if (c.expect.consent) {
       const consent = await screen.findByRole("dialog");
+      expect(consent).toHaveTextContent("who sees your profile");
       // Nothing is sent before the person consents.
       expect(requests.some((r) => r.method === "POST")).toBe(false);
       fireEvent.click(within(consent).getByRole("checkbox"));

@@ -56,6 +56,7 @@ import type { HeldCollective } from '@/lib/transcriptAudience';
 import ManageAccessDialog from '@/components/transcript/ManageAccessDialog';
 import { useTranscriptCollectives } from '@/lib/queries/collectives';
 import { useTranscriptPullRequests } from '@/lib/queries/pulls';
+import { useRequestFailure } from '@/lib/requestFailure';
 import {
   cookWholeTranscript,
   readTranscriptForDownload,
@@ -347,7 +348,8 @@ function SessionDetailV2Content({
   // The pull requests this transcript is bound to that this viewer may read.
   // The preview column shows none.
   const pullRequestsQuery = useTranscriptPullRequests(transcriptId, !isPreview);
-  const hasPullRequests = pullRequestsQuery.isError || (pullRequestsQuery.data?.pull_requests?.length ?? 0) > 0;
+  const pullRequestsFailure = useRequestFailure(pullRequestsQuery, transcriptId);
+  const hasPullRequests = pullRequestsFailure !== null || (pullRequestsQuery.data?.pull_requests?.length ?? 0) > 0;
 
   // The ONE wire→view projection (fairtrade's adapter). Village has no
   // personal-medians stream; the scorecard rides when the payload carries one.
@@ -932,8 +934,7 @@ function SessionDetailV2Content({
                     {hasPullRequests && (
                       <TranscriptPullRequests
                         pullRequests={pullRequestsQuery.data?.pull_requests ?? []}
-                        failed={pullRequestsQuery.isError}
-                        onRetry={() => void pullRequestsQuery.refetch()}
+                        failure={pullRequestsFailure}
                         // A pull request's page needs a session.
                         linked={!!user}
                       />

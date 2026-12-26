@@ -47,6 +47,7 @@ const REQUIRED_LEAVE = [
   "a-person-who-takes-their-transcripts-out",
   "a-collective-that-takes-them-out",
   "a-count-that-can-not-be-read-still-offers-the-choice",
+  "a-count-that-can-not-be-read-still-says-whose-come-out",
 ];
 const REQUIRED_REMOVE = ["the-transcripts-stay", "the-transcripts-come-out"];
 

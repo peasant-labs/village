@@ -192,17 +192,20 @@ rawDownloads:
 
 readRecovery:
   - name: approved-audience-read-failure-is-retryable
-    path: /transcripts/{transcriptId}/collectives
-    message: the collectives could not load.
+    paths: ["/transcripts/{transcriptId}/collectives"]
+    message: the collectives it is shared with could not be loaded
   - name: owner-contribution-read-failure-is-retryable
-    path: /users/me/collectives/contributions
-    message: the collectives could not load.
+    paths: [/users/me/collectives/contributions]
+    message: the collectives it is shared with could not be loaded
   - name: owner-submission-read-failure-is-retryable
-    path: /collectives/11111111-1111-4111-8111-111111111111/my-shares
-    message: the collectives could not load.
+    paths: [/collectives/11111111-1111-4111-8111-111111111111/my-shares]
+    message: the collectives it is shared with could not be loaded
   - name: picker-membership-read-failure-is-retryable
-    path: /collectives
-    message: your collectives could not load.
+    paths: [/collectives]
+    message: your collectives could not be loaded
+  - name: one-notice-and-one-retry-when-both-lists-fail
+    paths: ["/transcripts/{transcriptId}/collectives", /collectives]
+    message: the collectives it is shared with and your collectives could not be loaded
 consentCancel:
   name: cancelling-private-sharing-sends-no-request
   collective: Infra Guild

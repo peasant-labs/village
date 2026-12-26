@@ -39,6 +39,14 @@ outages:
     notice: true
     asked: [list, totals]
 
+# A page whose address changes from `from`, whose read failed, to `to`, whose
+# read hasn't answered yet: the failure belongs to the first and is not shown.
+pages:
+  - { name: another-profile, page: profile, from: { username: ada }, to: { username: grace }, says: this profile could not be loaded }
+  - { name: another-project-of-the-same-person, page: project, from: { username: ada, projectHash: aaaa }, to: { username: ada, projectHash: bbbb }, says: this project could not be loaded }
+  - { name: the-same-project-of-another-person, page: project, from: { username: ada, projectHash: aaaa }, to: { username: grace, projectHash: aaaa }, says: this project could not be loaded }
+  - { name: another-transcript, page: transcript, from: { id: 11111111-1111-4111-8111-111111111111 }, to: { id: 22222222-2222-4222-8222-222222222222 }, says: this transcript could not be loaded }
+
 names:
   - { name: one, given: [your totals], expect: your totals }
   - { name: two, given: [transcripts, collectives], expect: transcripts and collectives }

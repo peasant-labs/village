@@ -226,6 +226,8 @@
 .on-chiprow-lead > svg { width: var(--ic-sm); height: var(--ic-sm); }
 .on-chiprow-private { flex-wrap: wrap; overflow-x: visible; }
 .on-chiprow-private .chip { gap: var(--sp-2); }
+/* The notice for a row that failed to load is not a chip: it takes the row's width. */
+.on-chiprows > .on-notice { flex: 1 1 100%; }
 .on-chiprow-note { margin: 0; color: var(--ink-3); }
 .on-chips { display: contents; list-style: none; }
 .on-chips > li { display: inline-flex; min-width: 0; }
