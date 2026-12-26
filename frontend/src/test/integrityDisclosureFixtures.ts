@@ -103,6 +103,7 @@ const REQUIRED_PRIVACY = [
   "says_stores_nothing_logs_no_content",
   "says_only_the_result_is_kept",
   "says_editing_does_not_clear_a_flag",
+  "says_what_a_flag_shows_readers",
   "says_flags_can_be_false_positives",
   "never_claims_no_access",
   "notice_date_bumped",

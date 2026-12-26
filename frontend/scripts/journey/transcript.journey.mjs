@@ -215,7 +215,8 @@ test.describe('transcript context parity', () => {
         await expect.poll(() => approval).toEqual({ method: 'PATCH', body: { status: 'approved' } })
         await expect(page.getByText('Acme Company — approved')).toBeVisible()
       }
-      const last = page.locator('.txn-stream').getByText(`synthetic turn ${c.last_turn}`, { exact: true })
+      // the turn itself: the overview card at the top may repeat its words
+      const last = page.locator(`#turn-${c.last_turn}`).getByText(`synthetic turn ${c.last_turn}`, { exact: true })
       await last.scrollIntoViewIfNeeded()
       await expect(last).toBeVisible()
       const geometry = await page.evaluate(() => ({
