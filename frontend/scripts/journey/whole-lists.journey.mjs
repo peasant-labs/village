@@ -157,6 +157,14 @@ for (const viewport of lists.viewports) {
       const section = page.getByTestId(ProfileCollectivesTestId.Section.wire)
       const open = section.getByRole('button', { name: ProfileCollectivesLabel.Submissions.wire })
       await expectInReach(open, viewport)
+      const edges = await open.evaluate((button) => ({
+        button: button.getBoundingClientRect().top,
+        chevron: button.querySelector('svg').getBoundingClientRect().left,
+        numbers: button.previousElementSibling.getBoundingClientRect(),
+      }))
+      if (edges.button >= edges.numbers.bottom) {
+        expect(Math.abs(edges.chevron - edges.numbers.left), 'on its own line it starts where the numbers start').toBeLessThanOrEqual(1)
+      }
       await press(open)
       const rows = section.getByTestId(ProfileCollectivesTestId.Submission.wire)
       await expect(rows).toHaveCount(lists.submissions.length)

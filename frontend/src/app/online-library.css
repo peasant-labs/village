@@ -18,7 +18,8 @@
 .on-contribution-counters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3) var(--sp-5); min-width: 0; margin: 0; }
 .on-contribution-counter { display: inline-flex; align-items: baseline; gap: var(--sp-2); font-family: var(--font-mono); font-size: var(--fs-label); color: var(--ink-3); }
 .on-contribution-counter dd { order: -1; margin: 0; font-weight: 600; font-size: var(--fs-body); color: var(--ink-strong); font-variant-numeric: tabular-nums; }
-.on-contribution-toggle { flex: none; }
+/* the ghost button's own inset would push its chevron past the numbers' left edge when it wraps */
+.on-contribution-toggle { flex: none; margin-inline-start: calc(-1 * var(--sp-3)); }
 .on-contribution-submissions { padding-block-end: var(--sp-5); min-width: 0; }
 .on-submissions-list { display: grid; grid-template-columns: minmax(0, 1fr); list-style: none; margin: 0; padding: 0; min-width: 0; }
 .on-submission-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding-block: var(--sp-3); border-top: var(--bd); min-width: 0; }
