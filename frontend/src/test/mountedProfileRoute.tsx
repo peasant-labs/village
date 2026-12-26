@@ -9,6 +9,7 @@ import type {
   CollectiveSubmissionPair,
   ContributedCollective,
   ShareEvent,
+  Transcript,
   User,
 } from "@/lib/types";
 import { profileOwner } from "@/test/publicOwnerFixture";
@@ -56,6 +57,14 @@ export interface MountedProfileFixture {
    * is a required identity column, so a row without one cannot be grouped.
    */
   library?: Array<[string, string]>;
+  /** What the listed transcripts carry beyond their identity, by id. */
+  libraryRows?: Record<string, { visibility: Transcript["visibility"]; shares?: string[] }>;
+  /** How many automated sessions the same list counts apart from its rows. */
+  agentTotal?: number;
+  /** `GET /users/me/stats`; the signed-in person's own totals, or the status it is refused with. */
+  stats?: { pull_request_count: number; total_tokens: number } | number;
+  /** How many collectives `GET /collectives` lists for the signed-in person. */
+  memberships?: number;
   /** Pages of that list the server refuses for now. */
   refusedPages?: number[];
   /**
@@ -133,6 +142,14 @@ export function installProfileRESTFixture(fixture: MountedProfileFixture): strin
         ? json({ error: "not signed in" }, 401)
         : json(userFixture(fixture.viewerUsername));
     }
+    if (path === "/users/me/stats") {
+      return typeof fixture.stats === "number"
+        ? json({ error: "refused" }, fixture.stats)
+        : json({ total_transcripts: 0, total_duration_ms: 0, total_turns: 0, pull_request_count: 0, total_tokens: 0, ...fixture.stats });
+    }
+    if (path === "/collectives") {
+      return json(Array.from({ length: fixture.memberships ?? 0 }, (_, index) => ({ id: `collective-${index}`, name: `collective ${index}` })));
+    }
     if (path === "/users/me/collectives/contributions") {
       return json({ collectives: fixture.contributions });
     }
@@ -191,9 +208,18 @@ export function installProfileRESTFixture(fixture: MountedProfileFixture): strin
           project_hash: projectHash,
           project_name: "village",
           project_display_name: LIBRARY_PROJECT,
+          ...(fixture.libraryRows?.[id] && { visibility: fixture.libraryRows[id].visibility }),
         }),
         tags: [],
         owner: profileOwner(userFixture(fixture.profileUsername)),
+        shares: (fixture.libraryRows?.[id]?.shares ?? []).map((name) => ({
+          transcript_id: id,
+          group_id: name,
+          group_name: name,
+          acceptance_mode: "open" as const,
+          status: "approved" as const,
+          shared_at: "2026-08-20T10:00:00Z",
+        })),
       }));
       // The server resolves each row's parent within this one owner.
       const resolved = withResolvedParents(listed.map((item) => item.transcript));
@@ -208,7 +234,7 @@ export function installProfileRESTFixture(fixture: MountedProfileFixture): strin
       return json({
         transcripts: rows.slice((page - 1) * perPage, page * perPage),
         total: rows.length,
-        agent_total: 0,
+        agent_total: fixture.agentTotal ?? 0,
         per_page: perPage,
         next_items: next.map((row) => ({ project_hash: row.transcript.project_hash })),
         page,

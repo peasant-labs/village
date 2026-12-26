@@ -13,6 +13,7 @@ import { answerJson, apiPath, expectInReach, expectNoSidewaysScroll, hideDevelop
 import { FROZEN_EPOCH_MS } from './lib/determinism-constants.mjs'
 import { HOME_VIEWER } from './lib/home-fixtures.mjs'
 import { allShownLabel, ProfileLibraryTestId, showMoreLabel, shownOfLabel } from '../../src/components/profile/profileLibraryLabel.ts'
+import { deleteQuestionLabel, openTranscriptLabel, TranscriptRowLabel, TranscriptRowTestId } from '../../src/components/transcript/transcriptRowLabel.ts'
 import { MembershipsLabel } from '../../src/components/collectives/membershipsLabel.ts'
 import { ProfileCollectivesLabel, ProfileCollectivesTestId } from '../../src/components/collective/profileCollectivesLabel.ts'
 import { testdataPath } from '../../src/test/testdataPath.ts'
@@ -104,7 +105,7 @@ for (const viewport of lists.viewports) {
       await expectTheme(page, theme)
       const end = page.getByTestId(ProfileLibraryTestId.End.wire)
       await expect(end).toContainText(shownOfLabel(first, total))
-      await expect(page.getByRole('link', { name: `open transcript ${lastTitle}`, exact: true })).toHaveCount(0)
+      await expect(page.getByRole('link', { name: openTranscriptLabel(lastTitle), exact: true })).toHaveCount(0)
       const more = end.getByRole('button', { name: showMoreLabel(total - first), exact: true })
       await expectInReach(more, viewport)
       await expectNoSidewaysScroll(page, LISTS)
@@ -112,9 +113,42 @@ for (const viewport of lists.viewports) {
       await press(more)
       await expect(end).toContainText(allShownLabel(total))
       await expect(end.getByText(allShownLabel(total))).toBeFocused()
-      await expect(page.getByRole('link', { name: `open transcript ${lastTitle}`, exact: true })).toHaveCount(1)
+      await expect(page.getByRole('link', { name: openTranscriptLabel(lastTitle), exact: true })).toHaveCount(1)
       await expectNoSidewaysScroll(page, LISTS)
       await axe(page)
+    })
+
+    test('a profile row says who can read it, and asks about deleting in its place', async ({ page, theme }, testInfo) => {
+      await page.goto(PROFILE)
+      await expectTheme(page, theme)
+      const open = page.getByRole('link', { name: openTranscriptLabel(libraryTitle(1)), exact: true })
+      const row = page.locator('.on-transcript-list-row').filter({ has: open })
+      const title = row.getByText(libraryTitle(1), { exact: true })
+      const readers = row.getByTestId(TranscriptRowTestId.Readers.wire)
+      const remove = row.getByRole('button', { name: TranscriptRowLabel.Delete.wire })
+      // Both boxes in one read: pressing `delete` scrolls the page to the question.
+      const sharesLine = async (a, b) => a.evaluate((one, other) => {
+        const [first, second] = [one.getBoundingClientRect(), other.getBoundingClientRect()]
+        return first.top < second.bottom && second.top < first.bottom
+      }, await b.elementHandle())
+      expect(await sharesLine(title, remove)).toBe(true)
+      if (viewport.touch) {
+        await expect(readers).toBeVisible()
+        expect(await sharesLine(title, readers)).toBe(false)
+        // Two lines, and nothing under them. A collective's name can take one more on the narrowest screen.
+        if (viewport.width >= 360) expect((await row.boundingBox()).height).toBeLessThanOrEqual(2 * 28 + 24)
+      } else await expect(readers).toBeHidden()
+
+      await press(remove)
+      const question = row.getByRole('group', { name: deleteQuestionLabel(libraryTitle(1)) })
+      await expect(question).toBeFocused()
+      if (viewport.touch) expect(await sharesLine(title, question)).toBe(false)
+      await expectNoSidewaysScroll(page, LISTS)
+      await row.scrollIntoViewIfNeeded()
+      await still(page, testInfo, 'delete-question')
+      await axe(page)
+      await press(question.getByRole('button', { name: TranscriptRowLabel.Cancel.wire }))
+      await expect(remove).toBeFocused()
     })
 
     test('what was offered to a collective fits, with every title whole', async ({ page, theme }, testInfo) => {
@@ -123,6 +157,14 @@ for (const viewport of lists.viewports) {
       const section = page.getByTestId(ProfileCollectivesTestId.Section.wire)
       const open = section.getByRole('button', { name: ProfileCollectivesLabel.Submissions.wire })
       await expectInReach(open, viewport)
+      const edges = await open.evaluate((button) => ({
+        button: button.getBoundingClientRect().top,
+        chevron: button.querySelector('svg').getBoundingClientRect().left,
+        numbers: button.previousElementSibling.getBoundingClientRect(),
+      }))
+      if (edges.button >= edges.numbers.bottom) {
+        expect(Math.abs(edges.chevron - edges.numbers.left), 'on its own line it starts where the numbers start').toBeLessThanOrEqual(1)
+      }
       await press(open)
       const rows = section.getByTestId(ProfileCollectivesTestId.Submission.wire)
       await expect(rows).toHaveCount(lists.submissions.length)

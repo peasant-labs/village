@@ -14,14 +14,15 @@ import type { ContributedCollective } from "@/lib/types";
 import CollectiveSubmissions from "./CollectiveSubmissions";
 import { ProfileCollectivesLabel, ProfileCollectivesTestId } from "./profileCollectivesLabel";
 import RequestFailureState from "@/components/RequestFailureState";
-import { useRequestFailure } from "@/lib/requestFailure";
+import { joinFailures, nameList, useRequestFailure, type RequestFailure } from "@/lib/requestFailure";
 
 /**
  * One counter: its label and its value.
  *
  * The four counters do not all measure the same unit — two count transcripts,
  * two count submission attempts — so each label names its own unit (see
- * {@link CONTRIBUTION_COUNTER_LABELS} for why the distinction matters).
+ * {@link CONTRIBUTION_COUNTER_LABELS} for why the distinction matters). A zero
+ * says nothing about what the person offered, so it is left out.
  */
 function ContributionCounter({
   testId,
@@ -34,6 +35,7 @@ function ContributionCounter({
   shortLabel?: string;
   value: number;
 }) {
+  if (value === 0) return null;
   return (
     <div data-testid={testId} className="on-contribution-counter">
       <dt>{shortLabel ? <><span aria-hidden="true">{shortLabel}</span><span className="sr-only">{label}</span></> : label}</dt>
@@ -123,7 +125,12 @@ interface ProfileCollectivesProps {
   isOwnProfile: boolean;
   /** The page already shows one notice that covers this read too. */
   hideFailure?: boolean;
+  /** The person's totals failed: when this read failed too, one notice covers both. */
+  totalsFailure?: RequestFailure | null;
 }
+
+/** What a failure notice calls the numbers under the person's name. */
+export const OWN_TOTALS = "your totals";
 
 /**
  * The collectives the profile's OWNER has offered transcripts to.
@@ -136,19 +143,19 @@ interface ProfileCollectivesProps {
  * answer is the same disclosure moved onto the network.
  *
  * A collective with zero approved contributions and some still awaiting review
- * IS listed, with approved 0. Saying nothing until something is accepted is
+ * IS listed, with what is awaiting review. Saying nothing until something is accepted is
  * how a person loses track of what they offered.
  */
-export default function ProfileCollectives({ isOwnProfile, hideFailure = false }: ProfileCollectivesProps) {
-  return <Suspense fallback={null}><ProfileCollectivesLocation isOwnProfile={isOwnProfile} hideFailure={hideFailure} /></Suspense>;
+export default function ProfileCollectives(props: ProfileCollectivesProps) {
+  return <Suspense fallback={null}><ProfileCollectivesLocation {...props} /></Suspense>;
 }
 
-function ProfileCollectivesLocation({ isOwnProfile, hideFailure = false }: ProfileCollectivesProps) {
+function ProfileCollectivesLocation(props: ProfileCollectivesProps) {
   const initialCollectiveId = useSearchParams().get("collective");
-  return <ProfileCollectivesBody key={initialCollectiveId ?? ""} isOwnProfile={isOwnProfile} hideFailure={hideFailure} initialCollectiveId={initialCollectiveId} />;
+  return <ProfileCollectivesBody key={initialCollectiveId ?? ""} {...props} initialCollectiveId={initialCollectiveId} />;
 }
 
-function ProfileCollectivesBody({ isOwnProfile, hideFailure = false, initialCollectiveId }: ProfileCollectivesProps & { initialCollectiveId: string | null }) {
+function ProfileCollectivesBody({ isOwnProfile, hideFailure = false, totalsFailure = null, initialCollectiveId }: ProfileCollectivesProps & { initialCollectiveId: string | null }) {
   const contributions = useMyCollectiveContributions(isOwnProfile);
   const { data, isLoading } = contributions;
   const failure = useRequestFailure(contributions);
@@ -175,7 +182,10 @@ function ProfileCollectivesBody({ isOwnProfile, hideFailure = false, initialColl
       </div>
 
       {failure ? (
-        <RequestFailureState title="the collectives you publish to could not be loaded" failure={failure} />
+        <RequestFailureState
+          title={`${nameList([...(totalsFailure ? [OWN_TOTALS] : []), "the collectives you publish to"])} could not be loaded`}
+          failure={joinFailures(failure, totalsFailure) ?? failure}
+        />
       ) : (
         <div className="on-contribution-list">
           <DataState

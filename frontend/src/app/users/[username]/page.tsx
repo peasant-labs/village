@@ -12,6 +12,8 @@ import {
 import ScopedGroupedContinuation from "@/components/transcript/ScopedGroupedContinuation";
 import { usePublicProfile } from "@/lib/queries/auth";
 import { usePublicOrgs } from "@/lib/queries/orgs";
+import { useMyStats } from "@/lib/queries/account";
+import { useGroups } from "@/lib/queries/groups";
 import { useAuth } from "@/providers/AuthProvider";
 import TranscriptList from "@/components/transcript/TranscriptList";
 import AgentSessionGroup from "@/components/transcript/AgentSessionGroup";
@@ -21,9 +23,9 @@ import {
 } from "@/lib/ft-ui";
 import DocsLink from "@/components/online/DocsLink";
 import { DOCS_PUBLISH_URL } from "@/lib/appLinks";
-import ProfileCollectives from "@/components/collective/ProfileCollectives";
+import ProfileCollectives, { OWN_TOTALS } from "@/components/collective/ProfileCollectives";
 import ProfileLibraryEnd from "@/components/profile/ProfileLibraryEnd";
-import { ProfileLibraryLabel } from "@/components/profile/profileLibraryLabel";
+import ProfileNumbers from "@/components/profile/ProfileNumbers";
 import MalformedProjectNotice from "@/components/MalformedProjectNotice";
 import { groupByProject } from "@/lib/format";
 import { childSessionsByParentID, groupChildSessions } from "@/lib/childSessions";
@@ -86,6 +88,11 @@ export default function UserProfilePage({
     !!user && user.github_username.toLowerCase() === username.toLowerCase();
   // The attachment preference is served by /users/me/settings, not /auth/me, so
   // it is read only for the caller's own profile and never for a visitor.
+  // The person's own totals count private transcripts too, so nobody else's view
+  // of the profile asks for them or shows them.
+  const stats = useMyStats(username, isOwnProfile);
+  const memberships = useGroups({ enabled: isOwnProfile });
+  const totalsFailure = joinFailures(useRequestFailure(stats), useRequestFailure(memberships));
   const contributionsFailure = useRequestFailure(useMyCollectiveContributions(isOwnProfile));
   const { groups, malformed: malformedProjectItems } = groupByProject(libraryItems);
 
@@ -163,7 +170,7 @@ export default function UserProfilePage({
   const libraryPanel = !data && libraryFailure ? (
     <RequestFailureState
       title="the published transcripts could not be loaded"
-      failure={joinFailures(libraryFailure, contributionsFailure) ?? libraryFailure}
+      failure={joinFailures(libraryFailure, contributionsFailure, totalsFailure) ?? libraryFailure}
     />
   ) : (
     <div className="border border-rule bg-surface">
@@ -240,7 +247,7 @@ export default function UserProfilePage({
                   </Link>
                   <span className="font-mono text-[length:var(--fs-label)] text-ink-3 tabular-nums shrink-0">
                     {group.items.length}{" "}
-                    {!libraryIsWhole ? "shown" : group.items.length === 1 ? "session" : "sessions"}
+                    {!libraryIsWhole ? "shown" : group.items.length === 1 ? "transcript" : "transcripts"}
                   </span>
                   <div className="flex-1" />
                 </div>
@@ -378,16 +385,21 @@ export default function UserProfilePage({
       )}
 
       {data && !isLoading && (
-        <dl className="on-stats on-profile-stats" aria-label={ProfileLibraryLabel.Numbers.wire}>
-          <div className="on-stat"><dt>{ProfileLibraryLabel.Transcripts.wire}</dt><dd>{(libraryTotal + agentTotal).toLocaleString()}</dd></div>
-          {libraryIsWhole && <div className="on-stat"><dt>{ProfileLibraryLabel.Projects.wire}</dt><dd>{groups.length.toLocaleString()}</dd></div>}
-        </dl>
+        <ProfileNumbers
+          transcripts={libraryTotal + agentTotal}
+          projects={libraryIsWhole ? groups.length : null}
+          hasAgentSessions={agentTotal > 0}
+          own={isOwnProfile ? { stats: stats.data, collectives: memberships.data?.length } : null}
+        />
+      )}
+      {data && totalsFailure && !contributionsFailure && (
+        <RequestFailureState title={`${OWN_TOTALS} could not be loaded`} failure={totalsFailure} />
       )}
 
       {/* Contributed collectives — own profile only. The section itself owns
        * that gate (and disables its own request with it), so there is one
        * place it can be got wrong rather than two. */}
-      <ProfileCollectives isOwnProfile={isOwnProfile} hideFailure={!data && libraryFailure != null} />
+      <ProfileCollectives isOwnProfile={isOwnProfile} hideFailure={!data && libraryFailure != null} totalsFailure={totalsFailure} />
 
       {libraryPanel}
     </OnPage>

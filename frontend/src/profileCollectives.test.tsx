@@ -106,14 +106,12 @@ describe("mounted profile route: every contributed collective is listed", () => 
         const read = (testId: string) =>
           row.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
 
-        expect(read("counter-approved")?.textContent).toContain(String(expected.approved));
-        expect(read("counter-pending")?.textContent).toContain(String(expected.pending));
-        expect(read("counter-rejected-attempts")?.textContent).toContain(
-          String(expected.rejectedAttempts),
-        );
-        expect(read("counter-withdrawn")?.textContent).toContain(
-          String(expected.withdrawnAttempts),
-        );
+        // A zero is left out: with only approved ones the line is "30 approved".
+        const says = (value: number) => (value === 0 ? undefined : expect.stringContaining(String(value)));
+        expect(read("counter-approved")?.textContent).toEqual(says(expected.approved));
+        expect(read("counter-pending")?.textContent).toEqual(says(expected.pending));
+        expect(read("counter-rejected-attempts")?.textContent).toEqual(says(expected.rejectedAttempts));
+        expect(read("counter-withdrawn")?.textContent).toEqual(says(expected.withdrawnAttempts));
       });
     });
   }
@@ -124,9 +122,9 @@ describe("mounted profile route: each of the four counters names its own unit", 
     await mount({
       profileUsername: OWNER,
       viewerUsername: OWNER,
-      contributions: [toWire(fixtures.contributionCases[0].collectives[0])],
+      contributions: [{ ...toWire(fixtures.contributionCases[0].collectives[0]), approved_count: 1, pending_count: 1, rejected_attempt_count: 1, withdrawn_attempt_count: 1 }],
     });
-    await waitFor(() => expect(section()).not.toBeNull());
+    await waitFor(() => expect(collectiveRows()).toHaveLength(1));
     const label = (id: string) => section()!.querySelector(`[data-testid="${id}"]`)!.textContent!;
     expect(label("counter-approved")).toMatch(/approved transcripts/);
     expect(label("counter-pending")).toMatch(/transcripts awaiting review/);
