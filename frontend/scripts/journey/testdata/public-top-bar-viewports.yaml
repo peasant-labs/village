@@ -3,12 +3,20 @@
 # width the privacy link joins them. `maxHeight` is the tallest the bar may be
 # and still be one row (a second row would make it well over 100px).
 viewports:
+  - name: narrow-phone
+    why: a 320px phone with text zoomed in leaves about 280px; without the no-wrap rules the controls drop to a second row below about 310px
+    width: 280
+    height: 640
+    privacyVisible: false
+    maxHeight: 72
   - name: phone
+    why: the common phone width the maintainer checks; privacy must leave the bar for lack of room
     width: 390
     height: 844
     privacyVisible: false
     maxHeight: 72
   - name: desktop
+    why: a wide screen has room for every control, privacy included
     width: 1600
     height: 900
     privacyVisible: true

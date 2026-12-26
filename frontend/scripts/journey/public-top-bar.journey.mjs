@@ -9,9 +9,17 @@ import { AppFrameTestId, PublicTopBarLabel } from '../../src/components/shell/sh
 
 // unstring-allow: data-path-literal — the one fixture file this journey reads
 const { viewports } = parse(readFileSync(new URL('./testdata/public-top-bar-viewports.yaml', import.meta.url), 'utf8'), { strict: true })
-const REQUIRED = ['desktop', 'phone']
+const REQUIRED = ['desktop', 'narrow-phone', 'phone']
+const FIELDS = { name: 'string', why: 'string', width: 'number', height: 'number', privacyVisible: 'boolean', maxHeight: 'number' }
 const names = viewports.map((v) => v.name).sort()
 if (REQUIRED.some((n) => !names.includes(n))) throw new Error(`public top bar fixture must name ${REQUIRED.join(', ')}; it names ${names.join(', ')}`)
+for (const [i, row] of viewports.entries()) {
+  const keys = Object.keys(row).sort().join()
+  if (keys !== Object.keys(FIELDS).sort().join()) throw new Error(`public-top-bar-viewports.yaml viewports[${i}] must have exactly ${Object.keys(FIELDS).join(', ')}; it has ${keys}`)
+  for (const [field, type] of Object.entries(FIELDS)) {
+    if (typeof row[field] !== type) throw new Error(`public-top-bar-viewports.yaml viewports[${i}].${field} must be a ${type}; it is ${JSON.stringify(row[field])}`)
+  }
+}
 
 test.describe('the signed-out top bar', () => {
   for (const vp of viewports) {
@@ -27,7 +35,11 @@ test.describe('the signed-out top bar', () => {
         await expect(logIn).toBeVisible()
         await expect(home).toBeVisible()
         await expect(theme).toBeVisible()
-        const privacy = bar.getByRole('link', { name: PublicTopBarLabel.Privacy.wire, exact: true })
+        // Select by address, not by name: a role query skips a hidden link, so it
+        // could not tell a hidden link from a missing one.
+        const privacy = bar.locator('a[href="/privacy"]')
+        await expect(privacy).toHaveCount(1)
+        await expect(privacy).toHaveText(PublicTopBarLabel.Privacy.wire)
         if (vp.privacyVisible) await expect(privacy).toBeVisible()
         else await expect(privacy).toBeHidden()
 

@@ -12,8 +12,10 @@ import { AppFrameTestId, PublicTopBarLabel } from "@/components/shell/shellNames
 /**
  * The bar above a page somebody reads without being signed in: a shared
  * transcript, a public collective, a pull request's prompts, the privacy notice.
- * It names the product, keeps the privacy notice and the theme in reach, and
- * offers one way in, which returns to this page once signed in.
+ * It names the product, keeps the theme in reach, and offers one way in, which
+ * returns to this page once signed in. The privacy notice link shows only at
+ * 768px and wider: below that the bar has no room for it, and the bar does not
+ * link the notice at all.
  */
 export default function PublicTopBar({ offerSignIn }: { offerSignIn: boolean }) {
   const pathname = usePathname();
