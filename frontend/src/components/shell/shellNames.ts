@@ -9,8 +9,11 @@ import { closed } from "@peasant-labs/fairtrade/closed-value";
  */
 export const PublicTopBarLabel = {
   SignIn: closed("log in", "the public bar's link to sign in"),
+  Home: closed("village home", "the public bar's link to the product's home"),
+  Privacy: closed("privacy", "the public bar's link to the privacy notice"),
 } as const;
 
 export const AppFrameTestId = {
+  PublicTopBar: closed("public-top-bar", "the bar above a page read signed out"),
   LeavingForSignIn: closed("leaving-for-sign-in", "the note shown while a signed-out visitor is sent to log in"),
 } as const;

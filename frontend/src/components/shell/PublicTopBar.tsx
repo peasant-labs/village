@@ -7,7 +7,7 @@ import { useTheme } from "@/hooks/useTheme";
 import PeasantWordmark from "@/components/online/PeasantWordmark";
 import { loginHref } from "@/lib/signIn";
 import { MARKETING_URL } from "@/lib/marketing";
-import { PublicTopBarLabel } from "@/components/shell/shellNames";
+import { AppFrameTestId, PublicTopBarLabel } from "@/components/shell/shellNames";
 
 /**
  * The bar above a page somebody reads without being signed in: a shared
@@ -23,17 +23,19 @@ export default function PublicTopBar({ offerSignIn }: { offerSignIn: boolean }) 
   const here = query ? `${pathname}?${query}` : pathname;
 
   return (
-    <header className="on-top" data-testid="public-top-bar">
+    <header className="on-top" data-testid={AppFrameTestId.PublicTopBar.wire}>
       <div className="on-top-inner">
         {/* Signed out, the product's home is the marketing site: a plain link
             straight there, so nothing prefetches the app's own root. */}
         {offerSignIn ? (
-          <PeasantWordmark href={MARKETING_URL} label="village home" external />
+          <PeasantWordmark href={MARKETING_URL} label={PublicTopBarLabel.Home.wire} external />
         ) : (
-          <PeasantWordmark href="/" label="village home" />
+          <PeasantWordmark href="/" label={PublicTopBarLabel.Home.wire} />
         )}
         <nav aria-label="site">
-          <Link href="/privacy">privacy</Link>
+          <Link href="/privacy" className="on-top-privacy">
+            {PublicTopBarLabel.Privacy.wire}
+          </Link>
           <button
             type="button"
             className="on-icon-btn"
