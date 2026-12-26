@@ -157,7 +157,7 @@ test.describe('sign-in', () => {
       // the page's own link home the way a reader does, inside the app.
       await page.waitForLoadState('networkidle')
       await page.waitForTimeout(500)
-      await page.getByRole('navigation', { name: 'breadcrumb' }).getByRole('link', { name: 'peasant' }).click()
+      await page.getByRole('navigation', { name: 'breadcrumb' }).getByRole('link', { name: 'village' }).click()
       // The root page sends a signed-out reader on to the marketing log-in popup.
       await expectMarketingLogin(page, null)
       expect(problems).toEqual([])
