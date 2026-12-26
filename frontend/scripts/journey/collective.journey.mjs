@@ -179,7 +179,7 @@ test.describe('collectives', () => {
     // The table lists only approved transcripts, so it draws no status column:
     // what still waits is the waiting tab's own table.
     const table = page.getByRole('table', { name: TRANSCRIPTS_TABLE })
-    await expect(table.getByRole('columnheader')).toHaveText(['transcript', 'contributor', 'agent', 'turns', 'when'])
+    await expect(table.getByRole('columnheader')).toHaveText(['transcript', 'contributor', 'harness', 'turns', 'when'])
     await page.getByRole('button', { name: 'more', exact: true }).click()
     await expect(page.getByRole('menuitem')).toHaveText(['publish transcripts', 'review transcripts'])
     await page.keyboard.press('Escape')

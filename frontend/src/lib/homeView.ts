@@ -1,7 +1,6 @@
 import { PageSize, isPageSize } from "@peasant-labs/schema";
 import { HIDDEN_PROJECT_LABEL } from "@/lib/format";
-import { providerDisplayName } from "@/lib/ft-ui";
-import { isHarness } from "@/lib/harness";
+import { harnessName } from "@/lib/harnessName";
 import { PublicAudience } from "@/lib/publicAudience";
 import type { TranscriptListItem } from "@/lib/types";
 import {
@@ -268,9 +267,7 @@ export const NO_READERS = "not shared with collective members";
 /** The harness a row came from, by the name fairtrade's `ProviderName` shows
  *  beside its mark ("claude code"), so a group heading and its cells agree. */
 export function agentLabel(item: TranscriptListItem): string {
-  const provider = item.transcript.model_provider;
-  if (isHarness(provider)) return providerDisplayName(provider).toLowerCase();
-  return provider?.trim() || "unknown harness";
+  return harnessName(item.transcript.model_provider);
 }
 
 /**

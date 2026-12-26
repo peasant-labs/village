@@ -1,5 +1,5 @@
 # Case corpus for `src/homePage.test.tsx`: the root route (`/`), the sign-in
-# route (`/login`), the explore route (`/explore`), and the nav the app chrome
+# route (`/login`), the explore route (`/discover?view=transcripts`), and the nav the app chrome
 # mounts around them.
 #
 # Deletion protection is the required-NAME manifest in
@@ -10,7 +10,7 @@
 # view is a public transcript (`signed-out-transcript.yaml`); on these routes
 # anybody without a session is sent to the marketing site's log-in popup (the
 # frame says where it is taking them and leaves), `/login` included. A
-# signed-in visitor gets the page: home at `/`, discovery at `/explore`, which
+# signed-in visitor gets the page: home at `/`, discovery at `/discover`, which
 # left the root and the nav and keeps its own address.
 routeCases:
   - name: signed-out-visitor-at-the-root-leaves-for-the-marketing-site
@@ -26,11 +26,11 @@ routeCases:
     viewerUsername: alice-dev
     expectSurface: home
   - name: signed-in-visitor-at-explore-gets-explore
-    path: "/explore"
+    path: "/discover?view=transcripts"
     viewerUsername: alice-dev
     expectSurface: explore
   - name: signed-out-visitor-at-explore-leaves-for-the-marketing-site
-    path: "/explore"
+    path: "/discover?view=transcripts"
     viewerUsername: null
     expectSurface: marketing
 
@@ -125,7 +125,7 @@ navCases:
     expectBackHref: null
   - name: signed-in-visitor-at-explore-highlights-discover
     isLoggedIn: true
-    pathname: "/explore"
+    pathname: "/discover?view=transcripts"
     expectNav: sections
     expectLabels: [home, discover, pull requests, collectives, Acme Platform]
     expectActiveLabel: discover
@@ -156,7 +156,7 @@ navCases:
     expectBackHref: null
   - name: signed-out-visitor-at-explore-is-offered-no-entries
     isLoggedIn: false
-    pathname: "/explore"
+    pathname: "/discover?view=transcripts"
     expectNav: none
     expectLabels: []
     expectActiveLabel: null

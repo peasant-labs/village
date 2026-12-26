@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { Users } from "lucide-react";
+import RequestFailureState from "@/components/RequestFailureState";
 import { OnCrumb, OnEmpty, OnHead, OnPage } from "@/components/online/Page";
+import type { RequestFailure } from "@/lib/requestFailure";
 
 /**
  * The collective's name while its page reads it, when the app already holds
@@ -50,35 +52,23 @@ export function CollectiveSkeleton({
   );
 }
 
-/**
- * A read that failed for a reason other than "not found": what broke, in the
- * server's words, and a way to ask again.
- */
+/** A read that failed for a reason other than "not found". */
 export function CollectiveReadError({
   crumb,
   title,
-  message,
-  retrying,
-  onRetry,
+  failure,
 }: {
   crumb: { label: string; href?: string }[];
   /** The page's title, as the loaded page would show it; "collective" when the
    *  read that failed was the one that would have named it. */
   title: string | null;
-  message: string;
-  retrying: boolean;
-  onRetry: () => void;
+  failure: RequestFailure;
 }) {
   return (
     <OnPage tight testId="collective-error">
       <OnCrumb items={crumb} />
       <OnHead title={title ?? "collective"} />
-      <div className="on-notice" data-tone="danger" role="alert">
-        <p>could not read the collective: {message}</p>
-        <button type="button" className="btn btn-secondary" disabled={retrying} onClick={onRetry}>
-          try again
-        </button>
-      </div>
+      <RequestFailureState title="this collective could not be loaded" failure={failure} />
     </OnPage>
   );
 }

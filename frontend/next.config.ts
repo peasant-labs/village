@@ -59,6 +59,11 @@ const nextConfig: NextConfig = {
       { source: "/collectives/:id/review", headers: noReferrer },
     ];
   },
+  // Discover's transcripts are the one place to browse transcripts. A link to
+  // the address they used to have still opens them, with its query kept.
+  async redirects() {
+    return [{ source: "/explore", destination: "/discover?view=transcripts", permanent: false }];
+  },
   images: {
     // The optimizer is allowed to fetch GitHub avatars, but every avatar in the
     // app renders through next/image with `unoptimized`, and that is deliberate.

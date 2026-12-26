@@ -9,7 +9,7 @@ import { AlertCircle, ArrowDown, ExternalLink, GitBranch, GitPullRequest, Lock }
 import { Button, PromptDigest, ProviderName } from "@/lib/ft-ui";
 import { OnEmpty, OnPage } from "@/components/online/Page";
 import PullStateTag from "@/components/pulls/PullStateTag";
-import RetryButton from "@/components/RetryButton";
+import RequestFailureState from "@/components/RequestFailureState";
 import { isApiErrorStatus } from "@/lib/api";
 import { formatRelativeTime, ownerHandle } from "@/lib/format";
 import { isHarness } from "@/lib/harness";
@@ -29,6 +29,7 @@ import DocsLink from "@/components/online/DocsLink";
 import { DOCS_ATTACH_URL, DOCS_PULL_REQUESTS_URL } from "@/lib/appLinks";
 import { transcriptHref, type TranscriptContext } from "@/lib/transcriptContext";
 import "@/app/online-pulls.css";
+import { useRequestFailure } from "@/lib/requestFailure";
 
 /**
  * The pull request page: `/pulls/{owner}/{name}/{number}`.
@@ -183,6 +184,7 @@ export default function PullRequestPage({
   const { owner, name, number } = use(params);
   const pullNumber = Number(number);
   const attachment = usePullRequestAttachment(owner, name, pullNumber);
+  const failure = useRequestFailure(attachment, pullPath(owner, name, pullNumber));
   const confirm = useConfirmPullRequestAttachment(owner, name, pullNumber);
   const detach = useDetachPullRequestAttachment(owner, name, pullNumber);
   const auth = useAuth();
@@ -318,24 +320,10 @@ export default function PullRequestPage({
     );
   }
 
-  if (attachment.error) {
+  if (failure) {
     return (
       <OnPage tight testId="pull-request-page-error">
-        <div className="on-notice" data-tone="danger">
-          <div role="alert" className="on-pr-fail">
-            <h1 className="on-pr-fail-title">this pull request page could not be loaded</h1>
-            <p>
-              The request to peasant online failed before the attachment could be read, so nothing
-              is shown rather than part of the page.
-            </p>
-          </div>
-          <RetryButton
-            label={attachment.isFetching ? "retrying" : "retry"}
-            busy={attachment.isFetching}
-            onRetry={() => attachment.refetch()}
-            testId="pull-request-retry"
-          />
-        </div>
+        <RequestFailureState headingLevel={1} title="this pull request could not be loaded" failure={failure} />
       </OnPage>
     );
   }

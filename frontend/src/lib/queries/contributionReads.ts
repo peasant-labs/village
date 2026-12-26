@@ -18,6 +18,7 @@ import {
 } from "@peasant-labs/schema";
 import { useAuth } from "@/providers/AuthProvider";
 import { api, ApiError } from "../api";
+import { requestAdvice } from "@/lib/requestFailure";
 
 /**
  * The contribute page's three reads of `GET /collectives/{id}/contributable`:
@@ -100,11 +101,11 @@ export type ContributionReadFailureKind = (typeof ContributionReadFailureKind)[k
  * - `failed`: any other failure; retry.
  */
 export type ContributionReadFailure =
-  | { kind: typeof ContributionReadFailureKind.Deployment; message: string }
+  | { kind: typeof ContributionReadFailureKind.Deployment; error: unknown }
   | { kind: typeof ContributionReadFailureKind.TooLarge }
   | { kind: typeof ContributionReadFailureKind.Busy }
   | { kind: typeof ContributionReadFailureKind.Cancelled }
-  | { kind: typeof ContributionReadFailureKind.Failed; message: string };
+  | { kind: typeof ContributionReadFailureKind.Failed; error: unknown };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -242,28 +243,43 @@ export function decodeContributionSnapshot(
   return { ...snapshot, records: records.rows, unreadable: records.unreadable };
 }
 
+/** What a person can do about a failed contribution read. */
+export function contributionReadAdvice(failure: ContributionReadFailure): string {
+  switch (failure.kind) {
+    case ContributionReadFailureKind.Deployment:
+      return "the server needs an update before it can answer. come back later.";
+    case ContributionReadFailureKind.TooLarge:
+      return "this project has too many matching transcripts to read at once. narrow the search, then retry.";
+    case ContributionReadFailureKind.Busy:
+      return "the server is busy. retry in a moment.";
+    case ContributionReadFailureKind.Cancelled:
+      return "the read was cancelled.";
+    case ContributionReadFailureKind.Failed:
+      return requestAdvice(failure.error);
+  }
+}
+
 /** Turns a thrown read failure into what the page does about it. */
 export function classifyContributionReadError(err: unknown, read: ContributionRead): ContributionReadFailure {
-  if (err instanceof ContributionDeploymentError) return { kind: ContributionReadFailureKind.Deployment, message: err.message };
+  if (err instanceof ContributionDeploymentError) return { kind: ContributionReadFailureKind.Deployment, error: err };
   if (err instanceof DOMException && err.name === "AbortError") return { kind: ContributionReadFailureKind.Cancelled };
   if (err instanceof ApiError) {
     if (err.status === 413) {
       // The snapshot's own size limit is the only 413 the new reads give. Any
       // other 413 is the flat read's cap, which only an older backend serves.
       if (read === ContributionRead.Snapshot && err.code === VillageContributionErrorCode.SnapshotTooLarge) return { kind: ContributionReadFailureKind.TooLarge };
-      return { kind: ContributionReadFailureKind.Deployment, message: `the ${read.wire} read was refused as too large without the snapshot limit code; the backend deployment is incomplete` };
+      return { kind: ContributionReadFailureKind.Deployment, error: err };
     }
     // Only a 404 without the server's own error message is a missing route: a
     // 404 the handler wrote (an unknown collective, say) is an ordinary failure.
     if (read === ContributionRead.Projects && ((err.status === 404 && !err.fromServer) || err.status === 405)) {
-      return { kind: ContributionReadFailureKind.Deployment, message: "the project list is not served; the backend deployment is incomplete" };
+      return { kind: ContributionReadFailureKind.Deployment, error: err };
     }
     if (read === ContributionRead.Snapshot && err.status === 503 && (err.code === VillageContributionErrorCode.SnapshotTimeout || err.code === VillageContributionErrorCode.SnapshotBusy)) {
       return { kind: ContributionReadFailureKind.Busy };
     }
-    return { kind: ContributionReadFailureKind.Failed, message: err.message };
   }
-  return { kind: ContributionReadFailureKind.Failed, message: err instanceof Error ? err.message : "the read failed unexpectedly" };
+  return { kind: ContributionReadFailureKind.Failed, error: err };
 }
 
 function setFilters(query: URLSearchParams, filters: ContributionFilters): void {

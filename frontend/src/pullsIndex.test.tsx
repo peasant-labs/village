@@ -70,19 +70,19 @@ describe("the pull requests route", () => {
           const alert = [...failure.querySelectorAll('[role="alert"] p')].map((line) => spoken(line));
           expect(alert).toEqual([
             "your pull requests could not be loaded",
-            "The request for the pull requests waiting on you failed, so this is not an empty list. Retrying asks again.",
+            "retry now, or come back in a few minutes.",
           ]);
           // A failed read is not an empty list, and shows no rows.
           expect(screen.queryByTestId("pulls-empty")).toBeNull();
           expect(screen.queryAllByTestId("pulls-request")).toEqual([]);
 
           await act(async () => {
-            fireEvent.click(screen.getByTestId("pulls-retry"));
+            fireEvent.click(within(screen.getByTestId("pulls-failure")).getByRole("button"));
           });
           // The retry asks the same route again.
           await waitFor(() => expect(reads.filter((read) => read === LIST)).toHaveLength(2));
           if (c.requestFailure === "always") {
-            await waitFor(() => expect(screen.getByTestId("pulls-retry").getAttribute("aria-disabled")).toBeNull());
+            await waitFor(() => expect(within(screen.getByTestId("pulls-failure")).getByRole("button").getAttribute("aria-disabled")).toBeNull());
             expect(screen.getByTestId("pulls-failure")).toBeInTheDocument();
             expect(shownDays()).toEqual([]);
             return;

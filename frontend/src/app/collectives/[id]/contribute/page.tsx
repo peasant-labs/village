@@ -15,6 +15,7 @@ import { ContributionRunPhase, useContributionRun } from "@/lib/queries/contribu
 import { isRetryableFailure, PrivateApproval, privateRecords, visibleRecords } from "@/lib/contribute/chunkedSubmit";
 import {
   contributableKey,
+  contributionReadAdvice,
   ContributionReadFailureKind,
   useContributionProjects,
   type ContributionFilters,
@@ -37,6 +38,8 @@ import { Button, Input, Select } from "@/lib/ft-ui";
 import MetaItems from "@/components/MetaItems";
 import RequestFailureState from "@/components/RequestFailureState";
 import { PublicReadNotice, readsPublicly } from "@/components/collective/publicReadNotice";
+import { useRequestFailure } from "@/lib/requestFailure";
+import { harnessName } from "@/lib/harnessName";
 
 /**
  * The consent step. Before a run it lists the whole selection and marks what is
@@ -70,6 +73,7 @@ export default function GroupContributePage({
   const { id } = use(params);
   const queryClient = useQueryClient();
   const collective = useGroup(id);
+  const collectiveFailure = useRequestFailure(collective, id);
   const group = collective.data;
   const { isLoading: sessionLoading, isLoggedIn } = useAuth();
   const run = useContributionRun(id);
@@ -143,7 +147,7 @@ export default function GroupContributePage({
 
   // Pending covers the wait for the session too: the read is not sent until the
   // viewer is known, and "not found" must never show before it has answered.
-  if (collective.isPending) {
+  if (collective.isPending && !collectiveFailure) {
     return (
       <OnPage tight testId={ContributePageTestId.Loading.wire}>
         <div className="h-4 w-40 bg-surface-hover animate-shimmer" />
@@ -154,14 +158,12 @@ export default function GroupContributePage({
   }
 
   // A 404 is the not-found notice below; other failures say what broke.
-  if (collective.isError && !isApiErrorStatus(collective.error, 404)) {
+  if (collectiveFailure && !isApiErrorStatus(collectiveFailure.error, 404)) {
     return (
       <CollectiveReadError
         crumb={[{ label: "collectives", href: "/collectives" }, { label: "publish" }]}
         title={null}
-        message={collective.error.message}
-        retrying={collective.isFetching}
-        onRetry={() => void collective.refetch()}
+        failure={collectiveFailure}
       />
     );
   }
@@ -313,7 +315,7 @@ export default function GroupContributePage({
                     <option value="">{ContributeLabel.EveryHarness.wire}</option>
                     {picker.providers.map((facet) => (
                       <option key={facet.provider} value={facet.provider}>
-                        {facet.provider} ({facet.count})
+                        {harnessName(facet.provider)} ({facet.count})
                       </option>
                     ))}
                   </Select>
@@ -382,15 +384,9 @@ export default function GroupContributePage({
                 <div className="on-contribute-rows">
                   {pickerFailure ? (
                     <RequestFailureState
-                      title="your transcripts could not load"
-                      message={
-                        pickerFailure.kind === ContributionReadFailureKind.Deployment
-                          ? pickerFailure.message
-                          : "your available transcripts could not be read. retry to find out which transcripts you can publish."
-                      }
-                      retryLabel={ContributeLabel.RetryTranscripts.wire}
-                      retryDisabled={picker.isFetching}
-                      onRetry={() => void picker.refresh()}
+                      title="your transcripts could not be loaded"
+                      failure={{ error: null, retrying: picker.isFetching, retry: () => void picker.refresh() }}
+                      advice={contributionReadAdvice(pickerFailure)}
                     />
                   ) : picker.isLoading ? (
                     <div className="flex flex-col gap-2 p-4" aria-busy="true" data-testid={ContributePageTestId.ProjectsLoading.wire}>

@@ -16,6 +16,7 @@ import { ContributeRowTestId } from "@/components/contribute/contributeTestId";
 import { ChildSessionDisclosureTestId } from "@/components/transcript/childSessionDisclosureTestId";
 import type { VillageErrorResponse } from "@peasant-labs/schema";
 import { ReviewPageTestId } from "@/app/collectives/[id]/review/reviewTestId";
+import { RequestFailureLabel } from "@/components/requestFailureLabel";
 
 /**
  * The REAL `/collectives/{id}/review` route, mounted inside the real
@@ -442,7 +443,7 @@ describe("/collectives/{id}/review", () => {
     await mountRoute();
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(failure.error);
+    expect(alert).toHaveTextContent("this collective could not be loaded");
     expect(screen.queryByTestId(ReviewPageTestId.NonOwnerNotice.wire)).toBeNull();
   });
 
@@ -459,10 +460,10 @@ describe("/collectives/{id}/review", () => {
 describe("review queue read failures", () => {
   it.each(cases.filter((c) => c.readFailures != null))("$name", async (testCase) => {
     const { requests } = await mountReviewRoute(testCase);
-    const retry = await screen.findByRole("button", { name: "retry review queue" });
+    const retry = await screen.findByRole("button", { name: RequestFailureLabel.Retry.wire });
     await waitFor(() => expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1));
     for (let read = 1; read <= testCase.readFailures!.length; read += 1) {
-      expect(screen.getByRole("alert")).toHaveTextContent("the review queue could not load");
+      expect(screen.getByRole("alert")).toHaveTextContent("the transcripts waiting for review could not be loaded");
       expect(screen.queryByTestId(ReviewPageTestId.EmptyQueue.wire)).not.toBeInTheDocument();
       retry.focus();
       fireEvent.click(retry);

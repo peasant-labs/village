@@ -470,16 +470,16 @@ export function loadHomePageFixtures(): HomePageFixtures {
       throw new Error(
         `route case ${c.name}: expectSurface is ${c.expectSurface} for path ${c.path} viewed by ` +
           `${c.viewerUsername ?? "an anonymous visitor"}. Each of these pages sends an anonymous visitor to ` +
-          `the marketing site; "/" is home to a signed-in visitor and "/explore" is discovery; ` +
+          `the marketing site; "/" is home to a signed-in visitor and "/discover" is discovery; ` +
           `fix the expectation rather than the rule.`,
       );
     }
   }
   // Both answers at `/` must be present, or the corpus proves only one branch
-  // and a page that ignored the session entirely would still pass. `/explore`
+  // and a page that ignored the session entirely would still pass. `/discover`
   // must be visited both ways too: a page other than the root must send an
   // anonymous visitor away just the same.
-  for (const path of ["/", "/explore"]) {
+  for (const path of ["/", "/discover?view=transcripts"]) {
     const atPath = fixtures.routeCases.filter((c) => c.path === path);
     if (!atPath.some((c) => c.viewerUsername === null) || !atPath.some((c) => c.viewerUsername !== null)) {
       throw new Error(

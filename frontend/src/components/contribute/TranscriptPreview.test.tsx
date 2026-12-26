@@ -67,6 +67,7 @@ vi.mock("@/lib/queries/transcripts", async () => {
 });
 
 import TranscriptPreview from "@/components/contribute/TranscriptPreview";
+import { RequestFailureLabel } from "@/components/requestFailureLabel";
 
 function wrap(children: React.ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -219,13 +220,13 @@ describe("TranscriptPreview metadata read failures", () => {
       render(wrap(<TranscriptPreview transcriptId={row.id} />));
       if (!fixture.expect.retry) {
         expect(await screen.findByText("transcript not found")).toBeInTheDocument();
-        expect(screen.queryByRole("button", { name: "retry transcript preview" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: RequestFailureLabel.Retry.wire })).not.toBeInTheDocument();
         expect(calls).toBe(1);
         return;
       }
-      expect(await screen.findByRole("alert")).toHaveTextContent(String(fixture.expect.message));
+      expect(await screen.findByRole("alert")).toHaveTextContent("the preview could not be loaded");
       expect(screen.queryByText("transcript not found")).not.toBeInTheDocument();
-      const retry = screen.getByRole("button", { name: "retry transcript preview" });
+      const retry = screen.getByRole("button", { name: RequestFailureLabel.Retry.wire });
       retry.focus();
       fireEvent.click(retry);
       await waitFor(() => expect(releaseRetry).toBeDefined());

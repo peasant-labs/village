@@ -21,12 +21,9 @@ export function searchAllTranscripts(push: (href: string) => void, query: string
 
 /**
  * Answers a waiting request with the text box inside `root`, once it is drawn.
- * `enabled` is false for the same surface at another address: the request is
- * leaving that page, so its box must not take the words.
  */
-export function useSearchRequest(root: RefObject<HTMLElement | null>, enabled = true): void {
+export function useSearchRequest(root: RefObject<HTMLElement | null>): void {
   useEffect(() => {
-    if (!enabled) return;
     // Discover is open, so a request that is still fresh waits for its box
     // however long the first results take.
     if (pending && Date.now() <= pending.until) pending.until = Infinity;
@@ -36,11 +33,11 @@ export function useSearchRequest(root: RefObject<HTMLElement | null>, enabled = 
       window.removeEventListener(SEARCH_EVENT, onAsk);
       if (pending) pending.until = Date.now() + ARRIVAL_MS;
     };
-  }, [root, enabled]);
+  }, [root]);
   // Runs after every render: the box is drawn only once the first results
   // arrive, and a waiting request is answered on the render that draws it.
   useEffect(() => {
-    if (enabled) answer(root.current);
+    answer(root.current);
   });
 }
 

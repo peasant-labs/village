@@ -12,6 +12,8 @@ import {
   assertShareEventStatusExhaustive,
   type ShareEventStatus,
 } from "@/lib/types";
+import RequestFailureState from "@/components/RequestFailureState";
+import { useRequestFailure } from "@/lib/requestFailure";
 
 /**
  * The glyph for one event outcome. Every outcome gets its OWN glyph: meaning is
@@ -57,21 +59,17 @@ export default function ShareEventLog({
   groupId: string;
   transcriptId: string;
 }) {
-  const { data, isLoading, isError, error } = useShareEventHistory(groupId, transcriptId, true);
+  const history = useShareEventHistory(groupId, transcriptId, true);
+  const { data, isLoading } = history;
+  const failure = useRequestFailure(history, transcriptId);
   const events = data ?? [];
 
   // The failure is reported here rather than through DataState's own
   // disconnected panel: that panel's copy names a local program on the
   // reader's own machine, which is not what failed when a village request
   // does. Loading and empty still go through DataState.
-  if (isError) {
-    return (
-      <p className="border border-danger/40 bg-danger-soft px-4 py-3 text-[length:var(--fs-body)] text-danger">
-        the event history for this submission could not be loaded:{" "}
-        {String((error as Error)?.message ?? "the request failed")}. nothing was changed. retry, or
-        reload this page.
-      </p>
-    );
+  if (failure) {
+    return <RequestFailureState title="the history of this submission could not be loaded" failure={failure} />;
   }
 
   return (

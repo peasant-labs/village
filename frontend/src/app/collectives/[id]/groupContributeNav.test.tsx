@@ -8,6 +8,7 @@ import {
   loadGroupsContributeNavFixtures,
   renderGroupContributeRoute,
 } from "@/test/mountedGroupRoute";
+import { RequestFailureLabel } from "@/components/requestFailureLabel";
 
 /**
  * Mounts the REAL `/collectives/{id}/contribute` route to prove the dedicated route
@@ -129,8 +130,8 @@ describe("groups contribute navigation", () => {
     await renderGroupContributeRoute("grp-nav-7");
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(READ_FAILURE.error);
-    expect(within(alert).getByRole("button")).toBeEnabled();
+    expect(alert).toHaveTextContent("this collective could not be loaded");
+    expect(screen.getByRole("button", { name: RequestFailureLabel.Retry.wire })).toBeEnabled();
     expect(screen.queryByTestId(ContributePageTestId.NonMemberNotice.wire)).toBeNull();
   });
 });

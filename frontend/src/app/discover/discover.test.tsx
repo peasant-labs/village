@@ -14,6 +14,7 @@ import {
   type WorldCollective,
   type WorldRefusal,
 } from "@/test/mountedCollectivesSurfaces";
+import { RequestFailureLabel } from "@/components/requestFailureLabel";
 
 /**
  * The real `/discover` route, driven by `src/testdata/discover.yaml`: the
@@ -176,10 +177,10 @@ describe("the discover page's other states", () => {
     });
     const requests = installSurfacesREST(world);
     await renderDiscoverPage();
-    expect(await screen.findByRole("alert")).toHaveTextContent("the collectives service is unavailable");
+    expect(await screen.findByRole("alert")).toHaveTextContent("the collectives could not be loaded");
     world.refusals = [];
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "try again" }));
+      fireEvent.click(screen.getByRole("button", { name: RequestFailureLabel.Retry.wire }));
     });
     await screen.findByRole("list", { name: "collectives you can join" });
     expect(requests.filter((r) => r.path === "/collectives/visible").length).toBeGreaterThan(1);

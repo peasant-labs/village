@@ -43,6 +43,7 @@ import type {
   Transcript,
   TranscriptListItem,
 } from "@/lib/types";
+import { useRequestFailure } from "@/lib/requestFailure";
 
 /** Longest display name the correction route accepts (village handler). */
 const PROJECT_NAME_MAX = 255;
@@ -64,7 +65,7 @@ export default function UserProjectPage({
   const { user, isLoggedIn } = useAuth();
   const projectRead = useUserProject(username, projectHash);
   const { data, isLoading, error } = projectRead;
-  const [retryingProject, setRetryingProject] = useState(false);
+  const failure = useRequestFailure(projectRead);
   // The server's own helper-group fold, scoped to this project and owner. It
   // rides beside the flat project list, whose rows, child chip and pagination
   // are unchanged; a grouped read that fails contributes no groups. The read
@@ -118,20 +119,14 @@ export default function UserProjectPage({
     );
   }
 
-  if (error || retryingProject) {
+  if (failure) {
     return (
       <OnPage tight>
         <Crumbs username={username} current={null} signedIn={isLoggedIn} />
         <RequestFailureState
           headingLevel={1}
-          title="this project could not load"
-          message="the project could not be read. retry to load it before continuing."
-          retryLabel="retry project"
-          retryDisabled={projectRead.isFetching || retryingProject}
-          onRetry={() => {
-            setRetryingProject(true);
-            void projectRead.refetch().finally(() => setRetryingProject(false));
-          }}
+          title="this project could not be loaded"
+          failure={failure}
         />
       </OnPage>
     );

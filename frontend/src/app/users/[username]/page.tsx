@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useState } from "react";
+import { use } from "react";
 import Image from "next/image";
 import { TRANSCRIPT_PAGES_SIZE, useTranscriptPages } from "@/lib/queries/transcripts";
 import { useGroupedTranscriptsPaged } from "@/lib/queries/helperGroups";
@@ -37,6 +37,8 @@ import { OnCrumb, OnEmpty, OnPage } from "@/components/online/Page";
 import RequestFailureState from "@/components/RequestFailureState";
 import { isApiErrorStatus } from "@/lib/api";
 import { HOME_SECTION } from "@/lib/nav/sections";
+import { joinFailures, useRequestFailure } from "@/lib/requestFailure";
+import { useMyCollectiveContributions } from "@/lib/queries/collectives";
 
 /**
  * The trail above a profile. A signed-in reader starts it at their own home;
@@ -59,13 +61,13 @@ export default function UserProfilePage({
   const { user, isLoggedIn } = useAuth();
   const profileRead = usePublicProfile(username);
   const { data: profile, isError: isProfileError } = profileRead;
-  const [retryingProfile, setRetryingProfile] = useState(false);
-  const [retryingLibrary, setRetryingLibrary] = useState(false);
+  const profileFailure = useRequestFailure(profileRead);
   // The organizations this person has linked. The server sends only the
   // visible ones, and answers the same way for an owner and a visitor.
   const { data: linkedOrgs } = usePublicOrgs(username);
   const publicOrgs = linkedOrgs ?? [];
   const libraryRead = useTranscriptPages({ owner: username });
+  const libraryFailure = useRequestFailure(libraryRead, username);
   const { data, isLoading, items: libraryItems, total: libraryTotal, agentTotal } = libraryRead;
   // While transcripts are still to come, a project's rows are the ones shown so
   // far, so nothing counts them as the whole.
@@ -84,6 +86,7 @@ export default function UserProfilePage({
     !!user && user.github_username.toLowerCase() === username.toLowerCase();
   // The attachment preference is served by /users/me/settings, not /auth/me, so
   // it is read only for the caller's own profile and never for a visitor.
+  const contributionsFailure = useRequestFailure(useMyCollectiveContributions(isOwnProfile));
   const { groups, malformed: malformedProjectItems } = groupByProject(libraryItems);
 
   // Fall back to the session user for one's own profile so the owner is never
@@ -92,20 +95,14 @@ export default function UserProfilePage({
   const displayName = effectiveProfile?.display_name ?? username;
   const avatarUrl = effectiveProfile?.avatar_url ?? undefined;
 
-  if (!isOwnProfile && ((isProfileError && !isApiErrorStatus(profileRead.error, 404)) || retryingProfile)) {
+  if (!isOwnProfile && profileFailure && !isApiErrorStatus(profileFailure.error, 404)) {
     return (
       <OnPage tight={isLoggedIn}>
         <ProfileCrumb username={username} signedIn={isLoggedIn} />
         <RequestFailureState
           headingLevel={1}
-          title="this profile could not load"
-          message="the profile could not be read. retry to load it before continuing."
-          retryLabel="retry profile"
-          retryDisabled={profileRead.isFetching || retryingProfile}
-          onRetry={() => {
-            setRetryingProfile(true);
-            void profileRead.refetch().finally(() => setRetryingProfile(false));
-          }}
+          title="this profile could not be loaded"
+          failure={joinFailures(profileFailure, libraryFailure) ?? profileFailure}
         />
       </OnPage>
     );
@@ -163,16 +160,10 @@ export default function UserProfilePage({
   // ── Library panel (main canvas) ──────────────────────────────────────────────
   // Header always visible. Loading: existing shimmer (keeps the card structure
   // consistent). Loaded: DataState discriminates empty vs content.
-  const libraryPanel = (!data && (libraryRead.isError || retryingLibrary)) ? (
+  const libraryPanel = !data && libraryFailure ? (
     <RequestFailureState
-      title="this library could not load"
-      message="the published library could not be read. retry to load its transcripts."
-      retryLabel="retry published library"
-      retryDisabled={libraryRead.isFetching || retryingLibrary}
-      onRetry={() => {
-        setRetryingLibrary(true);
-        void libraryRead.refetch().finally(() => setRetryingLibrary(false));
-      }}
+      title="the published transcripts could not be loaded"
+      failure={joinFailures(libraryFailure, contributionsFailure) ?? libraryFailure}
     />
   ) : (
     <div className="border border-rule bg-surface">
@@ -396,7 +387,7 @@ export default function UserProfilePage({
       {/* Contributed collectives — own profile only. The section itself owns
        * that gate (and disables its own request with it), so there is one
        * place it can be got wrong rather than two. */}
-      <ProfileCollectives isOwnProfile={isOwnProfile} />
+      <ProfileCollectives isOwnProfile={isOwnProfile} hideFailure={!data && libraryFailure != null} />
 
       {libraryPanel}
     </OnPage>

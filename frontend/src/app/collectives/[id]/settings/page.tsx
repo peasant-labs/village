@@ -54,6 +54,7 @@ import type { GroupMember } from "@/lib/types";
 import type { VillageCollectiveInvitationSent } from "@peasant-labs/schema";
 import { invitedDetail, inviteRefusal } from "@/lib/invitationCopy";
 import "@/app/online-collective.css";
+import { useRequestFailure } from "@/lib/requestFailure";
 
 /** One line the page tells the owner after an action: saved, or what went wrong. */
 interface Notice {
@@ -83,6 +84,7 @@ export default function GroupSettingsPage({
   const searchParams = useSearchParams();
   const qc = useQueryClient();
   const collective = useGroup(id);
+  const collectiveFailure = useRequestFailure(collective, id);
   const { data } = collective;
   const updateGroup = useUpdateGroup();
   const deleteGroup = useDeleteGroup();
@@ -139,17 +141,15 @@ export default function GroupSettingsPage({
   // Pending covers the wait for the session too: the read is not sent until the
   // viewer is known, and "not found" must never show before it has answered.
   // The page's title is the section, known from the address before the read.
-  if (collective.isPending) return <CollectiveSkeleton crumb={[CRUMB_ROOT, { label: "settings" }]} title={section.label} />;
+  if (collective.isPending && !collectiveFailure) return <CollectiveSkeleton crumb={[CRUMB_ROOT, { label: "settings" }]} title={section.label} />;
 
   // A 404 is the friendly not-found state below; other failures say what broke.
-  if (collective.isError && !isApiErrorStatus(collective.error, 404)) {
+  if (collectiveFailure && !isApiErrorStatus(collectiveFailure.error, 404)) {
     return (
       <CollectiveReadError
         crumb={[CRUMB_ROOT, { label: "settings" }]}
         title={section.label}
-        message={collective.error.message}
-        retrying={collective.isFetching}
-        onRetry={() => void collective.refetch()}
+        failure={collectiveFailure}
       />
     );
   }

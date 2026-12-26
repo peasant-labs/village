@@ -35,6 +35,7 @@ import ScopedGroupedContinuation from "@/components/transcript/ScopedGroupedCont
 import { Button, ProviderName } from "@/lib/ft-ui";
 import { isHarness } from "@/lib/harness";
 import RequestFailureState from "@/components/RequestFailureState";
+import { useRequestFailure } from "@/lib/requestFailure";
 
 /**
  * Owner-only review of pending submissions. Session rows put preview and a
@@ -49,14 +50,13 @@ export default function GroupReviewPage({
 }) {
   const { id } = use(params);
   const collective = useGroup(id);
+  const collectiveFailure = useRequestFailure(collective, id);
   const group = collective.data;
   const { isLoading: sessionLoading, isLoggedIn } = useAuth();
   const isOwner = group?.your_role === "owner";
   const listing = usePendingShares(id, isOwner);
   const { data: pending, isLoading: pendingLoading } = listing;
-  // Keep the failed read and its retry control mounted while that retry runs.
-  const [retryingListing, setRetryingListing] = useState(false);
-  const listingFailed = listing.isError || retryingListing;
+  const listingFailure = useRequestFailure(listing);
   const review = useBatchReview(id);
 
   const [previewId, setPreviewId] = useState<string | null>(null);
@@ -169,7 +169,7 @@ export default function GroupReviewPage({
   // Grouped content the flat queue did not carry, plus the way to any grouped
   // page not read yet. Either one is enough that the queue is not empty.
   const hasGroupedExit = groupedFallback.length > 0 || grouped.remainingItems > 0;
-  const listingUnavailable = listingFailed && (pending == null || (tree.length === 0 && !hasGroupedExit));
+  const listingUnavailable = listingFailure != null && (pending == null || (tree.length === 0 && !hasGroupedExit));
 
   /**
    * The selection, narrowed to the rows the QUEUE still holds.
@@ -210,7 +210,7 @@ export default function GroupReviewPage({
 
   // Pending covers the wait for the session too: the read is not sent until the
   // viewer is known, and "not found" must never show before it has answered.
-  if (collective.isPending || (isOwner && pendingLoading && !retryingListing)) {
+  if ((collective.isPending && !collectiveFailure) || (isOwner && pendingLoading && !listingFailure)) {
     return (
       <OnPage tight testId={ReviewPageTestId.Loading.wire}>
         <div className="h-4 w-40 bg-surface-hover animate-shimmer" />
@@ -221,14 +221,12 @@ export default function GroupReviewPage({
   }
 
   // A 404 is the not-found notice below; other failures say what broke.
-  if (collective.isError && !isApiErrorStatus(collective.error, 404)) {
+  if (collectiveFailure && !isApiErrorStatus(collectiveFailure.error, 404)) {
     return (
       <CollectiveReadError
         crumb={[{ label: "collectives", href: "/collectives" }, { label: "review" }]}
         title={null}
-        message={collective.error.message}
-        retrying={collective.isFetching}
-        onRetry={() => void collective.refetch()}
+        failure={collectiveFailure}
       />
     );
   }
@@ -337,17 +335,8 @@ export default function GroupReviewPage({
           </p>
         </div>
       )}
-      {listingFailed && (
-        <RequestFailureState
-          title="the review queue could not load"
-          message="the waiting transcripts could not be read. retry to load the queue before making a decision."
-          retryLabel="retry review queue"
-          retryDisabled={listing.isFetching || retryingListing}
-          onRetry={() => {
-            setRetryingListing(true);
-            void listing.refetch().finally(() => setRetryingListing(false));
-          }}
-        />
+      {listingFailure && (
+        <RequestFailureState title="the transcripts waiting for review could not be loaded" failure={listingFailure} />
       )}
       {listingUnavailable ? null : tree.length === 0 && !hasGroupedExit ? (
         <div className="border border-rule bg-surface px-5 py-12 text-center" data-testid={ReviewPageTestId.EmptyQueue.wire}>

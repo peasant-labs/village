@@ -18,6 +18,7 @@ import { PublicReadNotice } from "@/components/collective/publicReadNotice";
 import { ConfirmContributeTestId } from "@/components/transcript/confirmContributeTestId";
 import { ChildSessionDisclosureTestId } from "@/components/transcript/childSessionDisclosureTestId";
 import { testdataPath } from "@/test/testdataPath";
+import { RequestFailureLabel } from "@/components/requestFailureLabel";
 
 interface SessionToken {
   id: string;
@@ -697,10 +698,10 @@ describe("the paged contribute route", () => {
     await renderRoute();
     const pickerReads = () => requests.filter((r) => r.path.endsWith("/contributable/projects"));
 
-    const retry = await screen.findByRole("button", { name: ContributeLabel.RetryTranscripts.wire });
+    const retry = await screen.findByRole("button", { name: RequestFailureLabel.Retry.wire });
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     for (let read = 1; read <= c.picker_failures!.length; read += 1) {
-      expect(screen.getByRole("alert")).toHaveTextContent("your transcripts could not load");
+      expect(screen.getByRole("alert")).toHaveTextContent("your transcripts could not be loaded");
       expect(screen.queryByText(ContributeLabel.NothingToContribute.wire)).not.toBeInTheDocument();
       retry.focus();
       fireEvent.click(retry);

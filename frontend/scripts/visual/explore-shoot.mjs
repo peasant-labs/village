@@ -12,11 +12,12 @@
 */
 import { mkdirSync, statSync } from 'node:fs'
 import { SurfaceGate } from './surface-gate.mjs'
+import { EXPLORE_PATH, showExploreCards } from './explore-grid.mjs'
 import { applyDeterminism } from './determinism.mjs'
 const puppeteer = (await import(process.env.PUPPETEER_CORE || 'puppeteer-core')).default
 
 const CHROME = process.env.CHROME_PATH
-const URL = process.env.VILLAGE_URL || 'http://localhost:3000/explore'
+const URL = process.env.VILLAGE_URL || `http://localhost:3000${EXPLORE_PATH}`
 const theme = process.argv[2] || 'dark'
 const out = process.argv[3] || `/tmp/explore-${theme}`
 mkdirSync(out, { recursive: true })
@@ -72,6 +73,7 @@ const waitFor = async (sel, timeoutMs = 12000) => {
   return null
 }
 
+await showExploreCards(page)
 const ready = await waitFor('.cex-tcard')
 if (!ready) {
   await browser.close()

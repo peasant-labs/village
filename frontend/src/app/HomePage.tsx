@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { FileText, Search } from "lucide-react";
 import { useTranscripts } from "@/lib/queries/transcripts";
-import { transcriptListFailureNote } from "@/lib/transcriptPageRequest";
 import { useGroupedTranscriptsPaged } from "@/lib/queries/helperGroups";
 import { useGroups } from "@/lib/queries/groups";
 import { useMyCollectiveContributions } from "@/lib/queries/collectives";
@@ -22,7 +21,6 @@ import { OnHead, OnPage } from "@/components/online/Page";
 import { CheckRow, ViewMenu } from "@/components/online/ViewMenu";
 import RequestFailureState from "@/components/RequestFailureState";
 import MalformedProjectNotice from "@/components/MalformedProjectNotice";
-import RetryButton from "@/components/RetryButton";
 import { formatRelativeTime, publishedAtDescending } from "@/lib/format";
 import {
   ColumnAlign,
@@ -63,6 +61,8 @@ import { childSessionsByParentID, groupChildSessions } from "@/lib/childSessions
 import type { TranscriptListItem, TranscriptRow } from "@/lib/types";
 import { transcriptHref } from "@/lib/transcriptContext";
 import { HomeTestId } from "./homeTestId";
+import { joinFailures, nameList, useRequestFailure } from "@/lib/requestFailure";
+import { OPERATOR } from "@/app/privacy/notice";
 
 /**
  * The signed-in landing surface: the caller's own transcripts, their totals,
@@ -171,10 +171,9 @@ export default function HomePage() {
         <OnHead title="your transcripts" />
         <div role="alert" className="on-notice" data-tone="danger">
           <p>
-            <strong>your account has no handle.</strong> your transcripts are stored under your
-            handle, and this account is recorded as having chosen one while carrying none, so they
-            cannot be looked up. nothing has been lost. log out and back in; if the page still says
-            this, the account needs a maintainer.
+            <strong>your account has no handle.</strong> your transcripts are listed under your handle, so they can&apos;t
+            be shown yet. nothing has been deleted. log out and log in again. if this page comes back, write to{" "}
+            <a className="on-link normal-case" href={`mailto:${OPERATOR.contact}`}>{OPERATOR.contact}</a>.
           </p>
         </div>
       </OnPage>
@@ -297,27 +296,14 @@ function HomeBody({ username }: { username: string }) {
   const own = list.isPlaceholderData ? undefined : list.data;
   const listKey = `${username}\u0000${query}\u0000${page}`;
 
-  // The failure has to OUTLIVE its own retry. With no rows to fall back on, a
-  // refetch puts the query back into its pending state, so `isError` goes false
-  // while the retry is in flight: reading it directly would drop the panel for
-  // a loading state the moment the button was pressed, taking the alert, the
-  // focus and the retry with it. The cause is therefore remembered until a
-  // request actually succeeds, together with the question it answered, so a
-  // failure recorded for one question never describes another.
-  const listFailed = list.isError;
-  const reportedCause = listFailed ? (transcriptListFailureNote(list.error) ?? "") : null;
-  const [remembered, setRemembered] = useState<{ key: string; cause: string } | null>(null);
-  if (reportedCause !== null && (remembered?.key !== listKey || remembered?.cause !== reportedCause)) {
-    setRemembered({ key: listKey, cause: reportedCause });
-  }
-  if (!list.isError && own != null && remembered !== null) {
-    setRemembered(null);
-  }
-  const failureCause = remembered?.key === listKey ? remembered.cause : null;
-  const failed = failureCause !== null;
-
-  const retrying = failed && list.isFetching;
-  const retryText = retrying ? "retrying" : "retry";
+  // Every read on the page shares one notice and one `retry`. The list's
+  // failure speaks for the others, which are the smaller loss.
+  const listFailure = useRequestFailure(list, listKey);
+  const waitingFailure = useRequestFailure(contributions);
+  const statsFailure = useRequestFailure(stats);
+  const failure = listFailure && joinFailures(listFailure, waitingFailure, statsFailure);
+  const partFailure = failure ? null : joinFailures(waitingFailure, statsFailure);
+  const retrying = failure?.retrying ?? false;
 
   const data = list.data;
   const loaded = data?.transcripts ?? [];
@@ -578,7 +564,7 @@ function HomeBody({ username }: { username: string }) {
   }
 
   let listRegion: React.ReactNode;
-  if (failed && own == null && !searching) {
+  if (failure && own == null && !searching) {
     // A failed request is NOT an empty library. The teaching empty state here
     // would tell somebody with a shelf full of transcripts that they have
     // published nothing. The failure panel says what failed and offers the same
@@ -587,12 +573,8 @@ function HomeBody({ username }: { username: string }) {
       <div data-testid="home-page-error">
         <RequestFailureState
           title="your transcripts could not be loaded"
-          message={
-            `${failureCause ? `${failureCause}. ` : ""}nothing has been deleted. retry to load them again.`
-          }
-          onRetry={() => list.refetch()}
-          retryLabel={retryText}
-          retryDisabled={retrying}
+          note="nothing has been deleted."
+          failure={failure}
         />
       </div>
     );
@@ -624,22 +606,11 @@ function HomeBody({ username }: { username: string }) {
   } else {
     listRegion = (
       <div className="on-section" data-testid={HomeTestId.Transcripts.wire} aria-busy={searching || undefined}>
-        {failed && (
+        {failure && (
           // The rows below are the last ones the server confirmed. They are
           // kept deliberately: a failed refresh is not news that the library
           // shrank.
-          <div data-testid="home-stale-notice" className="on-notice">
-            <p role="alert">
-              these transcripts could not be refreshed and may be out of date.
-              {failureCause ? ` ${failureCause}.` : ""}
-            </p>
-            <RetryButton
-              label={retryText}
-              busy={retrying}
-              onRetry={() => list.refetch()}
-              testId="home-stale-retry"
-            />
-          </div>
+          <RequestFailureState title="this list may be out of date" failure={failure} testId="home-stale-notice" />
         )}
         <MalformedProjectNotice
           count={malformed}
@@ -680,14 +651,19 @@ function HomeBody({ username }: { username: string }) {
   }
 
   const waiting = (
-    <HomeWaiting
-      contributions={{
-        data: contributions.data,
-        isError: contributions.isError,
-        isFetching: contributions.isFetching,
-        refetch: contributions.refetch,
-      }}
-    />
+    <>
+      {partFailure && (
+        <RequestFailureState
+          title={`${nameList([
+            ...(statsFailure ? ["your totals"] : []),
+            ...(waitingFailure ? ["what is waiting for approval"] : []),
+          ])} could not be loaded`}
+          failure={partFailure}
+          testId="home-part-failure"
+        />
+      )}
+      <HomeWaiting contributions={contributions.data ?? []} />
+    </>
   );
 
   if (libraryEmpty) {
@@ -701,7 +677,7 @@ function HomeBody({ username }: { username: string }) {
     );
   }
 
-  const showTools = list.data != null && !(failed && own == null && !searching);
+  const showTools = list.data != null && !(failure && own == null && !searching);
 
   return (
     <OnPage testId="home-page">
@@ -719,10 +695,6 @@ function HomeBody({ username }: { username: string }) {
             </li>
           ))}
         </ul>
-      ) : stats.isError ? (
-        <p className="on-muted" data-testid="home-stats-failed">
-          your totals could not be loaded.
-        </p>
       ) : null}
 
       {waiting}

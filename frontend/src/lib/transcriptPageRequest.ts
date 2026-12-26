@@ -31,20 +31,6 @@ export enum TranscriptListQueryErrorCode {
 }
 
 /**
- * The one line a failed transcript-list panel adds to "could not be loaded",
- * or null when it would add nothing. It is said only when the person can act
- * on it: too many requests (wait), or no connection (check it). Any other
- * reason, the server's own words or a refused page, restates the heading and
- * is left out; it stays in the thrown error, for whoever reads the logs, with
- * any internal path.
- */
-export function transcriptListFailureNote(error: unknown): string | null {
-  if ((error as { status?: unknown } | null)?.status === 429) return "too many requests just now, so wait a moment";
-  if (error instanceof TypeError) return "check your connection";
-  return null;
-}
-
-/**
  * Component-owned Explore filter state. `page` is the user's requested
  * navigation intent; the other fields are the active discovery filters. The URL
  * is deliberately non-authoritative for this surface, so this is the sole

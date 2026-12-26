@@ -148,11 +148,11 @@ describe("mounted sidebar: the search", () => {
     expect(pushedRoutes).toEqual([]);
   });
 
-  it("heads explore, opened on its own, with one title", async () => {
+  it("heads discover's transcripts with one title", async () => {
     installHomeRouteREST({ viewerUsername: "alice-dev", transcripts: [] });
-    await renderAppRoute("/explore", { header: true });
+    await renderAppRoute("/discover?view=transcripts", { header: true });
     await screen.findByRole("textbox", { name: /^search transcripts/ });
-    expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual(["explore transcripts"]);
+    expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual(["discover"]);
   });
 });
 

@@ -105,8 +105,8 @@ downloads:
 # the page already holds all of it and the viewer never asks for the rest: the
 # graph starts the read itself. `graphTab` opens another graph and `searches` a
 # search, which the loaded turns answer without any read.
-graphFailureTitle: the trajectory graph could not load
-graphRetry: retry the graph
+graphFailureTitle: the trajectory graph could not be loaded
+graphRetry: retry
 graph:
   - {name: graph-open-reads-content-once, views: [graphs, list, graphs], contentStatus: 200, expectContentReads: 1, expect: graph}
   - {name: list-mode-never-reads-content, views: [], contentStatus: 200, expectContentReads: 0, expect: list}

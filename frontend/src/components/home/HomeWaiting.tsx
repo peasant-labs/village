@@ -3,18 +3,10 @@
 import { VillageCollectiveViewerRole } from "@peasant-labs/schema";
 
 import Link from "next/link";
-import RetryButton from "@/components/RetryButton";
 import { useAuth } from "@/providers/AuthProvider";
 import { useGroups } from "@/lib/queries/groups";
 import { formatInteger } from "@/lib/ft-ui";
 import type { ContributedCollective } from "@/lib/types";
-
-interface Read<T> {
-  data: T | undefined;
-  isError: boolean;
-  isFetching: boolean;
-  refetch: () => unknown;
-}
 
 function plural(n: number, one: string, many: string): string {
   return `${formatInteger(n)} ${n === 1 ? one : many}`;
@@ -25,11 +17,10 @@ function plural(n: number, one: string, many: string): string {
  *
  * A curated collective's members read a transcript only once its owner
  * approves it, so the list row's readers cell does not name that collective
- * yet; this line says it is on its way. Its read is independent of the list, so
- * a failure here is said here, with its own retry, and never takes the list.
- * Nothing waiting draws nothing.
+ * yet; this line says it is on its way. Nothing waiting draws nothing; the page
+ * says so itself when this read fails.
  */
-export default function HomeWaiting({ contributions }: { contributions: Read<ContributedCollective[]> }) {
+export default function HomeWaiting({ contributions }: { contributions: readonly ContributedCollective[] }) {
   const { user, isLoggedIn } = useAuth();
   // This is the membership read the sidebar and home totals already share.
   // A pending contribution alone never grants permission to decide it.
@@ -37,21 +28,8 @@ export default function HomeWaiting({ contributions }: { contributions: Read<Con
   const owned = new Set(!memberships.isError
     ? (memberships.data ?? []).filter((c) => c.role === VillageCollectiveViewerRole.Owner).map((c) => c.id)
     : []);
-  const waiting = (contributions.data ?? []).filter((c) => c.pending_count > 0);
+  const waiting = contributions.filter((c) => c.pending_count > 0);
 
-  if (contributions.isError && contributions.data == null) {
-    return (
-      <div className="on-notice" data-testid="home-waiting-failed">
-        <p role="alert">peasant could not check whether anything you published is waiting for approval.</p>
-        <RetryButton
-          label={contributions.isFetching ? "retrying" : "retry"}
-          busy={contributions.isFetching}
-          onRetry={() => contributions.refetch()}
-          testId="home-waiting-retry"
-        />
-      </div>
-    );
-  }
   if (waiting.length === 0) return null;
 
   return (

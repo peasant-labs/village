@@ -11,6 +11,7 @@ import {
   type ProjectRouteFixture,
 } from "@/test/mountedProjectRoute";
 import { loadProjectPageFixtures } from "@/test/projectPageFixtures";
+import { RequestFailureLabel } from "@/components/requestFailureLabel";
 
 // Mounts the REAL production routes: the project page
 // (`/users/{username}/projects/{projectHash}`) and the profile page whose
@@ -357,7 +358,7 @@ describe("mounted routes: the way back never leads to the hidden discovery list"
 });
 
 const readErrors = parse(readFileSync("src/testdata/profile-project-read-errors.yaml", "utf8")) as Array<{
-  name: string; target: "profile" | "library" | "project"; status: number; title: string; retryLabel: string;
+  name: string; target: "profile" | "library" | "project"; status: number; title: string;
 }>;
 
 describe("mounted profile and project failed reads", () => {
@@ -395,7 +396,7 @@ describe("mounted profile and project failed reads", () => {
       expect(screen.queryByText("user not found")).not.toBeInTheDocument();
       expect(screen.queryByText("your library is empty")).not.toBeInTheDocument();
       if (row.target !== "library") expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(row.title);
-      const retry = screen.getByRole("button", { name: row.retryLabel });
+      const retry = screen.getByRole("button", { name: RequestFailureLabel.Retry.wire });
       retry.focus();fireEvent.click(retry);
       await waitFor(() => expect(releaseRetry).toBeDefined());
       expect(retry).toHaveFocus();expect(retry).toHaveAttribute("aria-disabled", "true");
@@ -403,7 +404,7 @@ describe("mounted profile and project failed reads", () => {
       if (row.target === "project") await screen.findByTestId("project-display-name");
       else await screen.findByText("session 0", { exact: true });
       expect(reads).toBe(2);
-      expect(screen.queryByRole("button", { name: row.retryLabel })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: RequestFailureLabel.Retry.wire })).not.toBeInTheDocument();
     });
   }
 });

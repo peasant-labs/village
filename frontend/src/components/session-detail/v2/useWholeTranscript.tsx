@@ -38,10 +38,9 @@ function PositionedFlow({ read, onRead }: { read: WholeRead; onRead: () => void 
   if ('message' in read) {
     return (
       <RequestFailureState
-        title="the trajectory graph could not load"
-        message={read.message}
-        retryLabel="retry the graph"
-        onRetry={onRead}
+        title="the trajectory graph could not be loaded"
+        failure={{ error: null, retrying: false, retry: onRead }}
+        advice={read.message}
       />
     );
   }

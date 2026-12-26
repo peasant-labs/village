@@ -1,0 +1,45 @@
+# Case corpus for `src/lib/requestFailure.test.tsx`: what a load that failed
+# says, and how long it says it. Deletion protection is the required-NAME
+# manifest in the test.
+
+# What a person is told to do (`requestAdvice`). `error` is what the request
+# threw: a `status` for a server answer, `network` for a request that never
+# reached the server, `message` alone for any other error, or nothing for a
+# thrown non-error.
+advice:
+  - name: too-many-requests-says-to-wait
+    error: { status: 429, message: "rate limit exceeded" }
+    expect: too many requests just now. wait a minute, then retry.
+  - name: no-connection-says-to-check-it
+    error: { network: "Failed to fetch" }
+    expect: check your connection, then retry.
+  - name: the-servers-own-reason-is-left-out
+    error: { status: 500, message: "the session list is unavailable" }
+    expect: retry now, or come back in a few minutes.
+  - name: a-reason-naming-an-api-path-is-left-out
+    error: { message: "GET /api/v1/transcripts?page=2 failed" }
+    expect: retry now, or come back in a few minutes.
+  - name: a-thrown-non-error-still-has-advice
+    error: {}
+    expect: retry now, or come back in a few minutes.
+
+# One notice over several reads. Each read answers (true) or fails (false) at first; the
+# retry answers every read it asks. `asked` is the reads the one retry asked.
+outages:
+  - name: nothing-failed-shows-nothing
+    reads: { list: true, totals: true }
+    notice: false
+    asked: []
+  - name: one-failed-read-is-asked-again-alone
+    reads: { list: true, totals: false }
+    notice: true
+    asked: [totals]
+  - name: one-retry-asks-for-everything-that-failed
+    reads: { list: false, totals: false, waiting: true }
+    notice: true
+    asked: [list, totals]
+
+names:
+  - { name: one, given: [your totals], expect: your totals }
+  - { name: two, given: [transcripts, collectives], expect: transcripts and collectives }
+  - { name: three, given: [transcripts, collectives, pull requests], expect: "transcripts, collectives and pull requests" }

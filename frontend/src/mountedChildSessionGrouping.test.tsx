@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import ExploreRoute from "@/app/explore/page";
+import ExploreRoute from "@/app/explore/ExplorePage";
 import { AuthProvider } from "@/providers/AuthProvider";
 import {
   installHomeRouteREST,
@@ -43,7 +43,7 @@ import { ChildSessionDisclosureTestId } from "@/components/transcript/childSessi
  * Three REAL routes answer the same question differently, and each is mounted
  * here as the app mounts it, with only HTTP controlled:
  *
- *   /explore   public discovery. A started session is folded away under the
+ *   /discover  public discovery. A started session is folded away under the
  *              session that started it and the grid keeps the parent row alone.
  *              There is NO control to reveal what was folded: a browse card
  *              names no parent, so a count hanging off one card would ask a
@@ -168,7 +168,7 @@ async function assertChips(
   }
 }
 
-// ── /explore ─────────────────────────────────────────────────────────────────
+// ── /discover ────────────────────────────────────────────────────────────────
 
 function agentRow(id: string): ChildSessionRow {
   return { name: id, ownerID: "owner-agent", localID: id, parentSessionID: null };

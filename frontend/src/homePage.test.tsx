@@ -16,7 +16,7 @@ import type { TranscriptListItem } from "@/lib/types";
 
 // Mounts the REAL production routes: the root route (`/`), which serves the
 // signed-in person's home page, the sign-in route (`/login`), and the explore
-// route (`/explore`), inside the real app frame, which sends anybody without a
+// route (`/discover`), inside the real app frame, which sends anybody without a
 // session to the marketing site's log-in popup. Every assertion is on what
 // lands in the DOM and on the requests the routes actually issue, so a
 // regression cannot hide behind a prop snapshot.
@@ -249,7 +249,7 @@ describe("mounted home route: your transcripts, their totals and your collective
         // to nothing would otherwise pass.
         const message = text(alert);
         expect(message).toContain("your transcripts could not be loaded");
-        expect(message).toContain("nothing has been deleted. retry to load them again.");
+        expect(message).toContain("nothing has been deleted. retry now, or come back in a few minutes.");
         // Plain words, once: never the internal path it was asked of, and not
         // the server's own reason, which only restates the heading.
         expect(message).not.toContain(LIST_ENDPOINT);
@@ -350,7 +350,7 @@ describe("mounted home route: your transcripts, their totals and your collective
         const noticeAlert = notice.querySelector('[role="alert"]');
         expect(noticeAlert).not.toBeNull();
         expect(noticeAlert!.querySelector("button")).toBeNull();
-        expect(notice.textContent).toContain("could not be refreshed and may be out of date");
+        expect(notice.textContent).toContain("this list may be out of date");
         expect(notice.textContent).not.toContain("the session list is unavailable");
         // The rows the server did confirm are still on screen, and the failure
         // panel did not take the page.
@@ -362,7 +362,7 @@ describe("mounted home route: your transcripts, their totals and your collective
         // from a failed refresh. A dead handler here would leave a person
         // pressing a button that never asks again.
         const noticeRetry = document.querySelector<HTMLButtonElement>(
-          '[data-testid="home-stale-retry"]',
+          '[data-testid="home-stale-notice"] button',
         );
         expect(noticeRetry).not.toBeNull();
         const beforeNoticeRetry = ownerRequests().length;
@@ -378,7 +378,7 @@ describe("mounted home route: your transcripts, their totals and your collective
         // this a person cannot tell a working button from a dead one.
         backend.hold();
         const pressed = document.querySelector<HTMLButtonElement>(
-          '[data-testid="home-stale-retry"]',
+          '[data-testid="home-stale-notice"] button',
         )!;
         // Activated the way a keyboard user activates it, so the assertion
         // below is about keeping focus rather than about never having it.
@@ -389,7 +389,7 @@ describe("mounted home route: your transcripts, their totals and your collective
         });
         const busy = await waitFor(() => {
           const b = document.querySelector<HTMLButtonElement>(
-            '[data-testid="home-stale-retry"]',
+            '[data-testid="home-stale-notice"] button',
           )!;
           // `aria-disabled`, not `disabled`: a real disabled attribute on the
           // control the reader just pressed hands focus back to the document.
@@ -416,7 +416,7 @@ describe("mounted home route: your transcripts, their totals and your collective
         await waitFor(() =>
           expect(
             document
-              .querySelector('[data-testid="home-stale-retry"]')
+              .querySelector('[data-testid="home-stale-notice"] button')
               ?.getAttribute("aria-disabled"),
           ).toBeNull(),
         );
@@ -426,7 +426,7 @@ describe("mounted home route: your transcripts, their totals and your collective
         backend.heal();
         await act(async () => {
           fireEvent.click(
-            document.querySelector<HTMLButtonElement>('[data-testid="home-stale-retry"]')!,
+            document.querySelector<HTMLButtonElement>('[data-testid="home-stale-notice"] button')!,
           );
         });
         await waitFor(() =>

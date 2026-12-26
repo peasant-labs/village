@@ -35,7 +35,7 @@ export function currentItemFor(
   context: TranscriptContext | null = null,
 ): string | undefined {
   if (pathname === "/") return "home";
-  if (pathname === "/discover" || pathname === "/explore") return "discover";
+  if (pathname === "/discover") return "discover";
   if (pathname === "/pulls" || pathname.startsWith("/pulls/")) return "pulls";
   if (pathname.startsWith("/transcripts/")) {
     if (context?.kind === "collective") return collectiveIds.has(context.id) ? `collective:${context.id}` : "collectives";

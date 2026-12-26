@@ -13,12 +13,13 @@
      1 = the route mounted but the rendered surface failed the non-empty gate
 */
 import { SurfaceGate } from './surface-gate.mjs'
+import { EXPLORE_PATH, showExploreCards } from './explore-grid.mjs'
 import { applyDeterminism } from './determinism.mjs'
 const puppeteer = (await import(process.env.PUPPETEER_CORE || 'puppeteer-core')).default
 
 const CHROME = process.env.CHROME_PATH
 const ORIGIN = (process.env.VILLAGE_REAL_ORIGIN || 'http://localhost:3000').replace(/\/$/, '')
-const URL = process.env.VILLAGE_REAL_URL || `${ORIGIN}/explore`
+const URL = process.env.VILLAGE_REAL_URL || `${ORIGIN}${EXPLORE_PATH}`
 const theme = process.argv[2] || 'dark'
 
 if (!CHROME) {
@@ -78,6 +79,7 @@ if (actualTheme !== theme) {
   process.exit(3)
 }
 
+await showExploreCards(page)
 const cards = await waitFor('.cex-tcard')
 if (!cards) {
   console.error(
@@ -103,11 +105,13 @@ const assertRoute = async (selector, expectedPath, note) => {
 
 await assertRoute('.cex-tcard', '/transcripts/d41a8e', 'transcript exit')
 await page.goto(URL, { waitUntil: 'networkidle0' })
+await showExploreCards(page)
 await waitFor('.cex-tcard')
 
 await page.click('.cex-viewseg [aria-label="profile view"]')
 await page.waitForFunction(() => window.location.pathname === '/users/alice-dev')
 await page.goto(URL, { waitUntil: 'networkidle0' })
+await showExploreCards(page)
 await waitFor('.cex-tcard')
 
 await page.type('.cex-searchbar input', 'ai')

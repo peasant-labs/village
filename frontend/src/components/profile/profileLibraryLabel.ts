@@ -10,8 +10,8 @@ export const ProfileLibraryLabel = {
   Transcripts: closed("transcripts", "the count of everything published"),
   Projects: closed("projects in the main library", "the count of projects, once the library is read whole"),
   Loading: closed("loading", "the button while the next transcripts are on their way"),
-  Failed: closed("the next transcripts could not load. the ones above are still here.", "a continuation that failed"),
-  Retry: closed("try again", "the button that asks for the same transcripts again"),
+  Failed: closed("the next transcripts could not be loaded. the ones above are still here.", "a continuation that failed"),
+  Retry: closed("retry", "the button that asks for the same transcripts again"),
 } as const;
 
 /** The test ids of the library's end. */

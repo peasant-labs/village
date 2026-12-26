@@ -2,7 +2,7 @@
 
    Four arms, each a production state this change is about:
 
-     discovery      `/explore` — a helper-only grouped result must mount exactly
+     discovery      `/discover?view=transcripts` — a helper-only grouped result must mount exactly
                     ONE owner-unavailable disclosure (one context notice, one
                     control), and expanding it mounts exactly one individually
                     linked member. A second renderer for the same context would
@@ -99,7 +99,7 @@ const COLLECTIVE_ROW = process.env.GROUPED_SHOOT_COLLECTIVE_ROW || '22222222-222
 const COLLECTIVE_GROUP = process.env.GROUPED_SHOOT_COLLECTIVE_GROUP || 'hg_capture_owner'
 const COLLECTIVE_MY_SHARES_GROUP = process.env.GROUPED_SHOOT_MY_SHARES_GROUP || 'hg_capture_my_share'
 const ARM_URL = {
-  discovery: `${ORIGIN}/explore`,
+  discovery: `${ORIGIN}/discover?view=transcripts`,
   profile: `${ORIGIN}/users/${encodeURIComponent(OWNER)}`,
   project: `${ORIGIN}/users/${encodeURIComponent(OWNER)}/projects/${HASH}`,
   // The failure arm reuses the home mount, whose grouped read is single-page:
