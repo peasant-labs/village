@@ -13,7 +13,6 @@ import { ScopedOwnerHelperGroups } from "@/components/transcript/ScopedHelperGro
 import type { GroupTranscript } from "@/lib/types";
 import { childSessionsByParentID, groupChildSessions } from "@/lib/childSessions";
 import { collectiveTranscriptRow, groupByRepo } from "@/lib/format";
-import { formatCount } from "@/lib/ft-ui";
 import type { TranscriptContext } from "@/lib/transcriptContext";
 import TranscriptList, {
   type TranscriptRowFact,
@@ -133,19 +132,11 @@ export default function CollectiveRepos({
                     <GitBranch className="size-4 shrink-0 text-ink-3" />
                   )}
                   <div className="min-w-0 flex-1 flex flex-col">
-                    {/* A long repository name wraps rather than clipping; on a
-                        phone the remote, which repeats it, gives way. */}
+                    {/* A long repository name wraps rather than clipping. */}
                     <span className="font-[family-name:var(--font-display)] text-[length:var(--fs-body)] text-ink tracking-tight [overflow-wrap:anywhere]">
                       {repo.unattributed ? "unattributed" : repo.name}
                     </span>
-                    {repo.remote ? (
-                      <span
-                        className="hidden sm:block text-sm font-mono text-ink-3 truncate"
-                        title={repo.remote}
-                      >
-                        {repo.remote}
-                      </span>
-                    ) : (
+                    {!repo.remote && (
                       <span className="text-sm font-mono text-ink-4">
                         no git remote
                       </span>
@@ -166,9 +157,6 @@ export default function CollectiveRepos({
                       {repo.contributorCount !== 1 ? "s" : ""}
                       {repo.anonymousSessionCount > 0 &&
                         ` and ${repo.anonymousSessionCount} anonymous session${repo.anonymousSessionCount !== 1 ? "s" : ""}`}
-                    </span>
-                    <span title="total tokens">
-                      {formatCount(repo.totalTokens)} tok
                     </span>
                   </div>
                 </button>

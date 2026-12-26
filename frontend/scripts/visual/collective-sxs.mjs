@@ -71,7 +71,7 @@ export const THEMES = ['dark', 'light']
 export const COLLECTIVE_ARMS = [
   {
     surface: 'collective-grouped-browse',
-    appMarkers: ['data-helper-group-owner', 'my-contributions-panel'],
+    appMarkers: ['data-helper-group-owner', 'collective-yours'],
     shootSurface: 'collective-browse',
     app: 'village-collective-grouped-browse.png',
     appGrouped: 'village-collective-grouped-browse-panel.png',
@@ -104,7 +104,7 @@ export const COLLECTIVE_ARMS = [
   },
   {
     surface: 'collective-grouped-my-shares',
-    appMarkers: ['data-helper-group-owner', 'my-contributions-panel'],
+    appMarkers: ['data-helper-group-owner', 'collective-yours'],
     shootSurface: 'collective-my-shares',
     app: 'village-collective-my-shares.png',
     appGrouped: 'village-collective-my-shares-panel.png',
@@ -112,7 +112,7 @@ export const COLLECTIVE_ARMS = [
     demoGrouped: 'demo-collective-grouped-my-shares-tree.png',
     demoCase: 'ordinary-child-exit',
     demoState: 'expanded',
-    styleScope: { reference: '.helper-demo', subject: '[data-testid="my-contributions-panel"]' },
+    styleScope: { reference: '.helper-demo', subject: '[data-testid="collective-yours"]' },
     mapping:
       'the panel keeps the contribution row it always drew (its transcript link, its pending state, its unshare control, its count) and hangs the grouped disclosure beneath that row, which is the reference example whose owner row keeps its own ordinary exit beside its grouped children. The panel\'s grouped read is display-only: its members are individually linked and carry no per-member tick and no traced connector, which the reference example does draw.',
   },
@@ -348,7 +348,7 @@ export const DEMO_MARKERS = ['data-helper-demo', 'helper-tree-rail__path']
    contributions panel's chunk, so requiring that marker there would refuse a
    perfectly attributable build. */
 export const APP_MARKERS = ['data-helper-group-owner']
-export const APP_PANEL_MARKER = 'my-contributions-panel'
+export const APP_PANEL_MARKER = 'collective-yours'
 
 /* The tag the fairtrade repo cuts for a release (`fairtrade-vX.Y.Z[-rcN]`). */
 export const DEMO_TAG_PREFIX = 'fairtrade-v'

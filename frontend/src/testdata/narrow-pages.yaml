@@ -20,7 +20,7 @@ pages:
   - { name: discover-collectives-loading, path: "/discover?view=collectives", held: /collectives/visible, ready: "[data-testid=discover-page]" }
   - { name: collectives, path: "/collectives", ready: ".on-tbl table" }
   - { name: collective, path: "/collectives/{owned}", ready: "main table" }
-  - { name: collective-waiting, path: "/collectives/{owned}?tab=waiting", scenario: curated-owner, ready: "main [role=tabpanel]:not([hidden])" }
+  - { name: collective-repositories, path: "/collectives/{owned}?tab=repositories", scenario: curated-owner, ready: "[role=dialog]" }
   - { name: collective-settings, path: "/collectives/{owned}/settings", ready: "main .srow, main section" }
   - { name: collective-members, path: "/collectives/{owned}/settings?section=members", ready: "main .srow, main section" }
   - { name: publish, path: "/collectives/{owned}/contribute", ready: "main h1" }

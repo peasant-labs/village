@@ -2,7 +2,6 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { act } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { formatCount, providerDisplayName } from "@/lib/ft-ui";
 import { makeTranscriptFixture } from "@/test/transcriptRowFixture";
 import type { GroupTranscript, UserGroupShare } from "@/lib/types";
 import {
@@ -26,7 +25,8 @@ import {
 } from "@/test/childSessionGroupingFixtures";
 import { profileOwner } from "@/test/publicOwnerFixture";
 import { resolvedParentTranscriptIDs } from "@/test/parentTranscriptFixture";
-import { CollectiveLibraryTestId } from "@/components/group/collectiveLibraryTestId";
+import { CollectiveHeadLabel, CollectivePageTestId } from "@/components/collective/page/collectiveHeadLabel";
+import { WithdrawLabel } from "@/components/collective/page/withdrawLabel";
 
 /**
  * Mounted evidence for a session that another session started, on the REAL
@@ -45,8 +45,7 @@ import { CollectiveLibraryTestId } from "@/components/group/collectiveLibraryTes
  * project and library surfaces in src/mountedChildSessionGrouping.test.tsx.
  *
  * Beyond the fold, these are the assertions the collective surfaces owe on
- * their own account: a browse row still states every column its dropped table
- * stated, the owner's select-everything control reaches a folded row, a
+ * their own account: the owner's select-everything control reaches a folded row, a
  * repository's rows still state the model and the branch they ran on, and a
  * revealed submission can still be approved.
  */
@@ -64,7 +63,36 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-function library(): HTMLElement { const element = document.querySelector<HTMLElement>(`[data-testid="${CollectiveLibraryTestId.Library.wire}"]`); if (!element) throw new Error("the real collective page did not mount its transcript library"); return element; }
+/** The collective's one list, whatever it shows now. */
+function list(): HTMLElement {
+  return screen.getByTestId(CollectivePageTestId.List.wire);
+}
+
+/** The viewer's own transcripts in the collective. */
+function yours(): HTMLElement {
+  return screen.getByTestId(CollectivePageTestId.Yours.wire);
+}
+
+/** Every path the page sent a removal to, in order. */
+function deletedPaths(requests: RecordedGroupRequest[]): string[] {
+  return requests.filter((request) => request.method === "DELETE").map((request) => new URL(request.url).pathname);
+}
+
+/** Where one of the viewer's own transcripts is taken back from the collective. */
+function button(inside: HTMLElement, name: string): HTMLElement {
+  return within(inside).getByRole("button", { name });
+}
+
+function withdrawalPath(transcriptID: string): string {
+  return `/api/v1/transcripts/${transcriptID}/share/${GROUP_ID}`;
+}
+
+/** Picks one choice in the list's "show" menu. */
+async function show(choice: string): Promise<void> {
+  await userEvent.click(within(list()).getByRole("button", { name: /^show/ }));
+  await userEvent.click(await screen.findByRole("radio", { name: choice }));
+  await flush();
+}
 
 const fixtures = loadChildSessionGroupingFixtures();
 
@@ -120,12 +148,6 @@ function expectedTurns(index: number): number {
 
 function tokenCount(index: number): number {
   return 1000 * (index + 1) + 500;
-}
-
-/** What {@link tokenCount} reads as once the list has shortened it. */
-/** The tokens as the row states them: fairtrade's shared count formatter. */
-function expectedTokens(index: number): string {
-  return `${formatCount(tokenCount(index))} tok`;
 }
 
 const ROW_TITLE = (row: ChildSessionRow) => `Session ${row.name}`;
@@ -209,11 +231,16 @@ function browseRowFor(row: ChildSessionRow): HTMLElement {
   return anchor.parentElement!;
 }
 
-/** The selection box on one row, root or folded. */
+/** The selection box on one row of the table, root or folded. */
 function selectionBoxFor(row: ChildSessionRow): HTMLInputElement {
-  return within(browseRowFor(row)).getByRole("checkbox", {
-    name: `select transcript ${ROW_TITLE(row)}`,
-  }) as HTMLInputElement;
+  return within(list()).getByRole("checkbox", { name: `select ${ROW_TITLE(row)}` }) as HTMLInputElement;
+}
+
+/** The owner's removal, opened from the head's menu. */
+async function startRemoving(): Promise<void> {
+  await userEvent.click(screen.getByRole("button", { name: CollectiveHeadLabel.More.wire }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "remove transcripts" }));
+  await flush();
 }
 
 async function renderCollectiveDetail(
@@ -230,71 +257,21 @@ async function renderCollectiveDetail(
   });
   await renderGroupDetailRoute(GROUP_ID);
   await flush();
-  if (fixtureRows.length > 0) await userEvent.click(await screen.findByTestId(CollectiveLibraryTestId.DisclosureToggle.wire));
   return requests;
 }
 
-describe("a collective's contributions read a started session under the session that started it", () => {
-  for (const testCase of casesFor("collective-browse")) {
-    it(testCase.name, async () => {
-      await renderCollectiveDetail(testCase.rows);
-      await waitFor(() => expect(linkedIDs(library()).length).toBeGreaterThan(0));
-
-      // The visible table draws the same rows with its own controls, so the
-      // controls are counted inside the library only.
-      await assertDisclosures(testCase, library(), testCase.expectedRootRows, linkedIDs, library());
-    });
-  }
-
-  it("states every column the dropped table stated, on a row and on a folded row alike", async () => {
-    const testCase = fixtures.cases.find(
-      (c) => c.name === "a-collectives-contributions-read-a-started-session-under-its-starter",
-    )!;
-    await renderCollectiveDetail(testCase.rows);
-    await waitFor(() => expect(linkedIDs(library()).length).toBeGreaterThan(0));
-
-    // Reveal the folded rows, so a folded row is held to the same columns as a
-    // row that kept its place. A row that lost its columns on the way into a
-    // group would be a worse row for having been folded.
-    const group = testCase.expectedGroups[0];
-    const { chip, toggle } = disclosureFor(group.parent, library());
-    await expandDisclosure(toggle, chip);
-
-    for (const [index, row] of testCase.rows.entries()) {
-      const rowElement = browseRowFor(row);
-      const text = rowElement.textContent ?? "";
-      const where = `${row.name}: the collective's browse row`;
-      expect(text, `${where} states its title`).toContain(ROW_TITLE(row));
-      expect(text, `${where} states who contributed it`).toContain(row.ownerID);
-      expect(text, `${where} states the provider`).toContain(providerDisplayName(ROW_PROVIDER));
-      expect(text, `${where} states the turns`).toContain(`${expectedTurns(index)} turns`);
-      expect(text, `${where} states the tokens`).toContain(expectedTokens(index));
-      expect(text, `${where} states the date`).toContain(expectedDate(index));
-
-      // The row opens the transcript, and the handle leads to that person's
-      // library -- the app's own way from a collective into a contributor's
-      // work.
-      expect(
-        rowElement.querySelector('a[aria-label^="open transcript"]')!.getAttribute("href"),
-        `${where} links to the transcript`,
-      ).toBe(`/transcripts/${row.name}?in=collective:${GROUP_ID}`);
-      expect(
-        rowElement.querySelector(`a[href="/users/${row.ownerID}"]`),
-        `${where} links the contributor's handle`,
-      ).not.toBeNull();
-    }
-  });
-
+describe("the owner's removal reaches a started session under the session that started it", () => {
   it("lets the owner pick out a folded row, exactly like a row that kept its place", async () => {
     const testCase = fixtures.cases.find(
       (c) => c.name === "a-collectives-contributions-read-a-started-session-under-its-starter",
     )!;
     await renderCollectiveDetail(testCase.rows);
-    await waitFor(() => expect(linkedIDs(library()).length).toBeGreaterThan(0));
+    await waitFor(() => expect(linkedIDs(list()).length).toBeGreaterThan(0));
+    await startRemoving();
 
     const group = testCase.expectedGroups[0];
-    const { chip, toggle } = disclosureFor(group.parent, library());
-    await expandDisclosure(toggle, chip);
+    await userEvent.click(disclosureFor(group.parent, list()).toggle);
+    await flush();
 
     const foldedRow = testCase.rows.find((row) => row.name === group.children[0])!;
     const box = selectionBoxFor(foldedRow);
@@ -309,7 +286,7 @@ describe("a collective's contributions read a started session under the session 
     // The page reports the picked-out rows, which is what the remove action
     // then acts on; a box that ticked without joining the set would remove
     // nothing.
-    expect(document.body.textContent, "the page counts the picked-out row").toContain("remove selected (1)");
+    expect(within(list()).getByRole("button", { name: "remove 1 from here" }), "the page counts the picked-out row").toBeEnabled();
   });
 
   it("ticks every row on the page with one control, folded rows included", async () => {
@@ -317,14 +294,15 @@ describe("a collective's contributions read a started session under the session 
       (c) => c.name === "a-collectives-contributions-read-a-started-session-under-its-starter",
     )!;
     const requests = await renderCollectiveDetail(testCase.rows);
-    await waitFor(() => expect(linkedIDs(library()).length).toBeGreaterThan(0));
+    await waitFor(() => expect(linkedIDs(list()).length).toBeGreaterThan(0));
+    await startRemoving();
 
     const group = testCase.expectedGroups[0];
-    const { chip, toggle } = disclosureFor(group.parent, library());
-    await expandDisclosure(toggle, chip);
+    await userEvent.click(disclosureFor(group.parent, list()).toggle);
+    await flush();
 
     const selectAll = screen.getByRole("checkbox", {
-      name: "select all",
+      name: "select all on this page",
     });
     await act(async () => {
       await userEvent.click(selectAll);
@@ -340,13 +318,10 @@ describe("a collective's contributions read a started session under the session 
         `${row.name} is picked out by the select-everything control`,
       ).toBe(true);
     }
-    expect(document.body.textContent, "the page counts every row on it").toContain(
-      `remove selected (${testCase.rows.length})`,
-    );
-    await userEvent.click(screen.getByRole("button", { name: `remove selected (${testCase.rows.length})` }));
-    expect(requests.filter((request) => request.method === "DELETE")).toEqual([]);
+    await userEvent.click(screen.getByRole("button", { name: `remove ${testCase.rows.length} from here` }));
+    expect(deletedPaths(requests)).toEqual([]);
     await userEvent.click(screen.getByRole("button", { name: "yes" }));
-    await waitFor(() => expect(requests.filter((request) => request.method === "DELETE").map((request) => new URL(request.url).pathname)).toEqual(testCase.rows.map((row) => `/api/v1/collectives/${GROUP_ID}/transcripts/${row.name}`)));
+    await waitFor(() => expect(deletedPaths(requests)).toEqual(testCase.rows.map((row) => `/api/v1/collectives/${GROUP_ID}/transcripts/${row.name}`)));
   });
 });
 
@@ -363,7 +338,7 @@ function transcriptsTable(): HTMLElement {
 
 /** The pager's range line under the transcripts table. */
 function pagerStatus(): string {
-  const status = transcriptsTable().closest(".on-section")?.querySelector('[role="status"]');
+  const status = list().querySelector('.on-pager [role="status"]');
   if (status == null) throw new Error("the transcripts table has no pager status");
   return status.textContent ?? "";
 }
@@ -462,22 +437,14 @@ describe("the collective's transcripts table reads a started session under the s
 
 // ── the same contributions, read by repository ───────────────────────────────
 
-/** Switches the collective's browse panel to its repository view. */
-async function showRepositories(): Promise<void> {
-  await act(async () => {
-    await userEvent.click(screen.getByRole("button", { name: "repos" }));
-  });
-  await flush();
-}
-
 describe("a repository's rows read a started session under the session that started it", () => {
   for (const testCase of casesFor("collective-repos")) {
     it(testCase.name, async () => {
       await renderCollectiveDetail(testCase.rows);
-      await waitFor(() => expect(linkedIDs(library()).length).toBeGreaterThan(0));
-      await showRepositories();
+      await waitFor(() => expect(linkedIDs(list()).length).toBeGreaterThan(0));
+      await show("repository");
 
-      await assertDisclosures(testCase, library(), testCase.expectedRootRows, linkedIDs, library());
+      await assertDisclosures(testCase, list(), testCase.expectedRootRows, linkedIDs, list());
     });
   }
 
@@ -486,10 +453,10 @@ describe("a repository's rows read a started session under the session that star
       (c) => c.name === "a-collectives-contributions-read-a-started-session-under-its-starter",
     )!;
     await renderCollectiveDetail(testCase.rows);
-    await waitFor(() => expect(linkedIDs(library()).length).toBeGreaterThan(0));
-    await showRepositories();
+    await waitFor(() => expect(linkedIDs(list()).length).toBeGreaterThan(0));
+    await show("repository");
 
-    const repositoryLink = within(library()).getByRole("link", { name: "open repository" });
+    const repositoryLink = within(list()).getByRole("link", { name: "open repository" });
     expect(repositoryLink.closest("button, [role='button']")).toBeNull();
     const repositoryToggle = within(repositoryLink.parentElement!).getByRole("button");
     expect(repositoryToggle).toHaveAttribute("aria-expanded", "true");
@@ -501,7 +468,7 @@ describe("a repository's rows read a started session under the session that star
     expect(repositoryToggle).toHaveAttribute("aria-expanded", "true");
 
     const group = testCase.expectedGroups[0];
-    const { chip, toggle } = disclosureFor(group.parent, library());
+    const { chip, toggle } = disclosureFor(group.parent, list());
     await expandDisclosure(toggle, chip);
 
     for (const [index, row] of testCase.rows.entries()) {
@@ -525,11 +492,11 @@ describe("your contributions read a started contribution under the one that star
         transcripts: [],
         myShares: testCase.rows.map(myShare),
       });
-      await waitFor(() => expect(linkedIDs(library()).length).toBeGreaterThan(0));
+      await waitFor(() => expect(linkedIDs(yours()).length).toBeGreaterThan(0));
 
       // The collective holds no browsable contributions here; the controls
-      // are still read inside the library, the list under test.
-      await assertDisclosures(testCase, library(), testCase.expectedRootRows, linkedIDs, library());
+      // are still read inside the viewer's own list, the one under test.
+      await assertDisclosures(testCase, yours(), testCase.expectedRootRows, linkedIDs, yours());
     });
   }
 
@@ -542,48 +509,71 @@ describe("your contributions read a started contribution under the one that star
       transcripts: [],
       myShares: testCase.rows.map(myShare),
     });
-    await waitFor(() => expect(linkedIDs(library()).length).toBeGreaterThan(0));
+    await waitFor(() => expect(linkedIDs(yours()).length).toBeGreaterThan(0));
 
     const group = testCase.expectedGroups[0];
-    const { chip, toggle } = disclosureFor(group.parent, library());
+    const { chip, toggle } = disclosureFor(group.parent, yours());
     const revealed = await expandDisclosure(toggle, chip);
 
     expect(linkedIDs(revealed), "the revealed contribution").toEqual(group.children);
     expect(
-      within(revealed).getAllByTitle("withdraw contribution"),
+      within(revealed).getAllByRole("button", { name: /^withdraw / }),
       "a revealed contribution can still be taken back",
     ).toHaveLength(group.children.length);
-    await userEvent.click(within(revealed).getAllByTitle("withdraw contribution")[0]);
-    await waitFor(() => expect(requests.filter((request) => request.method === "DELETE").map((request) => new URL(request.url).pathname)).toEqual([`/api/v1/transcripts/${group.children[0]}/share/${GROUP_ID}`]));
-    await waitFor(() => expect(linkedIDs(library())).not.toContain(group.children[0]));
+    await userEvent.click(within(revealed).getAllByRole("button", { name: /^withdraw / })[0]);
+    await userEvent.click(button(revealed, WithdrawLabel.Yes.wire));
+    await waitFor(() => expect(deletedPaths(requests)).toEqual([withdrawalPath(group.children[0])]));
+    await waitFor(() => expect(linkedIDs(yours())).not.toContain(group.children[0]));
   });
 });
 
-// ── the transcript groups' toolbar ───────────────────────────────────────────
+// ── the list's one menu ──────────────────────────────────────────────────────
 
-describe("the transcript groups' one toolbar", () => {
-  it("lists or groups by repository, filters by contributor, and picks rows out only in the list", async () => {
-    const testCase = casesFor("collective-repos")[0];
-    await renderCollectiveDetail(testCase.rows);
-    await waitFor(() => expect(linkedIDs(library()).length).toBeGreaterThan(0));
+describe("the collective list's one menu", () => {
+  /** Two people's rows, and the viewer's own transcripts in the collective. */
+  const rows: ChildSessionRow[] = [
+    { ...fixtures.cases[0].rows[0], name: "of-bea", localID: "of-bea", parentSessionID: null, ownerID: "bea" },
+    { ...fixtures.cases[0].rows[0], name: "of-cal", localID: "of-cal", parentSessionID: null, ownerID: "cal" },
+    { ...fixtures.cases[0].rows[0], name: "of-ada", localID: "of-ada", parentSessionID: null, ownerID: `user-${VIEWER}` },
+  ];
+  const choices = () => within(screen.getByRole("radiogroup", { name: "published by" })).getAllByRole("radio").map((radio) => radio.closest("label")?.textContent);
 
-    const tools = within(library()).getByRole("group", { name: "view and select transcripts" });
-    const views = within(tools).getByRole("group", { name: "show transcripts as" });
-    expect(within(views).getByRole("button", { name: "list" })).toHaveAttribute("aria-pressed", "true");
-    expect(within(views).getByRole("button", { name: "repos" })).toHaveAttribute("aria-pressed", "false");
-    // The contributor filter is fairtrade's select, not a bare native one.
-    const contributor = within(tools).getByRole("combobox", { name: "filter transcripts by contributor" });
-    expect(contributor).toHaveClass("select");
-    expect(contributor.closest(".select-wrap")).not.toBeNull();
-    // The owner picks rows out of the list.
-    expect(within(tools).getByRole("checkbox", { name: "select all" })).toBeInTheDocument();
-    // Every row here is shared with this collective, so no row says so again.
-    expect(library().querySelector(".vc-eye")).toBeNull();
+  it("narrows the page to one person and says the page is all it covers", async () => {
+    await renderCollectiveDetail(rows, { myShares: [myShare(rows[2], 2, rows)], totalRootTranscripts: 30 });
+    await userEvent.click(within(list()).getByRole("button", { name: /^show/ }));
+    expect(choices(), "the viewer is 'you' and is not listed a second time").toEqual(["everyone", "you", "@bea", "@cal"]);
 
-    await showRepositories();
-    expect(within(views).getByRole("button", { name: "repos" })).toHaveAttribute("aria-pressed", "true");
-    // Grouped by repository, rows carry no boxes, so there is nothing to select.
-    expect(within(tools).queryByRole("checkbox", { name: "select all" })).toBeNull();
-    expect(library().querySelector(".vc-eye")).toBeNull();
+    await userEvent.click(screen.getByRole("radio", { name: "@bea" }));
+    await flush();
+    expect(tableRootIDs()).toEqual(["of-bea"]);
+    expect(pagerStatus()).toBe("1 by @bea on this page");
+  });
+
+  it("shows the viewer their own transcripts, those that wait included, and takes one back", async () => {
+    const own = [myShare(rows[2], 2, rows), { ...myShare(rows[0], 0, rows), id: "waits", local_id: "waits", title: "Session waits", status: "pending" as const }];
+    const requests = await renderCollectiveDetail(rows, { myShares: own });
+    await show("you");
+
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(linkedIDs(yours())).toEqual(["of-ada", "waits"]);
+    expect(within(yours()).getAllByText("waits for approval")).toHaveLength(1);
+    const title = "Session waits";
+    const waits = within(yours()).getByRole("group", { name: title });
+    const withdraw = () => button(waits, `${WithdrawLabel.Action.wire} ${title}`);
+    // One click asks; nothing is sent, and `cancel` leaves everything as it was.
+    await userEvent.click(withdraw());
+    await flush();
+    expect(deletedPaths(requests)).toEqual([]);
+    await userEvent.click(button(waits, WithdrawLabel.Cancel.wire));
+    expect(deletedPaths(requests)).toEqual([]);
+    await userEvent.click(withdraw());
+    await userEvent.click(button(waits, WithdrawLabel.Yes.wire));
+    await waitFor(() => expect(deletedPaths(requests)).toEqual([withdrawalPath("waits")]));
+  });
+
+  it("offers no list of their own to somebody who published nothing here", async () => {
+    await renderCollectiveDetail(rows.slice(0, 2));
+    await userEvent.click(within(list()).getByRole("button", { name: /^show/ }));
+    expect(choices()).toEqual(["everyone", "@bea", "@cal"]);
   });
 });

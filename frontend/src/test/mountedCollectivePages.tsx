@@ -11,7 +11,7 @@ import GroupDetailPage from "@/app/collectives/[id]/page";
 import GroupSettingsPage from "@/app/collectives/[id]/settings/page";
 import { resetNextNavigation } from "@/test/nextNavigationMock";
 import { makeTranscriptFixture } from "@/test/transcriptRowFixture";
-import type { Group, GroupContributor, GroupMember, GroupModelBreakdown, GroupTranscript, GroupTranscriptStats, User, VisibleGroup } from "@/lib/types";
+import type { Group, GroupContributor, GroupMember, GroupModelBreakdown, GroupTranscript, GroupTranscriptStats, User, UserGroupShare, VisibleGroup } from "@/lib/types";
 import { anonymousOwner, profileOwner } from "@/test/publicOwnerFixture";
 
 /**
@@ -58,6 +58,13 @@ export interface WorldFailure {
   error: string;
 }
 
+/** One of the viewer's own transcripts in the collective. */
+export interface WorldShare {
+  id: string;
+  title: string;
+  status: UserGroupShare["status"];
+}
+
 export interface CollectiveWorld {
   /** The signed-in viewer, or null for somebody reading signed out (`/auth/me` answers 401). */
   viewer: { id: string; username: string } | null;
@@ -76,8 +83,8 @@ export interface CollectiveWorld {
   searchable?: VillageCollectiveSearchResult[];
   /** `GET /collectives/{id}/pending`: what waits for the owner's approval. */
   pending?: PendingShare[];
-  /** Controlled response lifetime for a mounted pending-decision fixture. */
-  reviewGate?: Promise<void>;
+  /** `GET /collectives/{id}/my-shares`: what the viewer published here. */
+  myShares?: WorldShare[];
   /** `GET /collectives/{id}/invitations`: the open invitations the owner sees. */
   invitations?: VillageCollectiveInvitationSent[];
   /** `GET /users/me/invitations`: the viewer's own pending invitations. */
@@ -123,7 +130,7 @@ export function makeGroup(overrides: Partial<Group> & Pick<Group, "id" | "name">
     transcript_deletion_policy: "user_choice",
     post_prompts_check: true,
     prompts_check_mode: "informational",
-    creator: profileOwner({ id: "user-owner", github_username: "collective-owner" }),
+    creator: profileOwner({ id: "0a000000-0000-4000-8000-000000000001", github_username: "collective-owner" }),
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
     role: "",
@@ -169,6 +176,42 @@ function linkedRow(world: CollectiveWorld, repo: string) {
     linked_by: profileOwner({ id: world.viewer?.id ?? "user-owner", github_username: world.viewer?.username ?? "collective-owner" }),
     created_at: "2026-01-03T00:00:00Z",
     last_synced_at: null,
+  };
+}
+
+/** A grouped read that holds no helper thread. */
+function emptyGroupedList(url: URL) {
+  return {
+    items: [],
+    page: Number(url.searchParams.get("page") ?? 1),
+    limit: Number(url.searchParams.get("limit") ?? 100),
+    totalItems: 0,
+    ordinarySessionTotal: 0,
+    helperThreadTotal: 0,
+  };
+}
+
+/** One of the viewer's own transcripts in the collective, as `my-shares` answers it. */
+function ownShare({ id, title, status }: WorldShare, world: CollectiveWorld): UserGroupShare {
+  if (!world.viewer) throw new Error("only a signed-in viewer has transcripts of their own");
+  return {
+    id,
+    title,
+    status,
+    owner: profileOwner({ id: world.viewer.id, github_username: world.viewer.username }),
+    local_id: `local-${id}`,
+    parent_session_id: null,
+    parent_transcript_id: null,
+    model_provider: "claude-code",
+    model_name: null,
+    visibility: "private",
+    published_at: "2026-01-03T00:00:00Z",
+    shared_at: "2026-01-04T00:00:00Z",
+    turn_count: 1,
+    conversation_turn_count: null,
+    displayed_turn_count: 1,
+    tokens_in: null,
+    tokens_out: null,
   };
 }
 
@@ -219,16 +262,14 @@ export function installCollectiveREST(world: CollectiveWorld): RecordedRequest[]
 
     const base = `/collectives/${id}`;
     if (path === base && method === "GET") {
-      if (url.searchParams.get("view") === "grouped") return json({ group_id: world.group.id, transcriptList: { items: [], page: Number(url.searchParams.get("page") ?? 1), limit: Number(url.searchParams.get("limit") ?? 100), totalItems: 0, ordinarySessionTotal: 0, helperThreadTotal: 0 } });
       const limit = Number(url.searchParams.get("limit") ?? 20);
       const offset = Number(url.searchParams.get("offset") ?? 0);
       const transcripts = world.canRead
         ? world.transcripts.slice(offset, offset + limit).map((t) => groupTranscript(t, world))
         : [];
-      return json({
+      const detail = {
         group: world.group,
         members: world.members.map(groupMember),
-        transcripts,
         stats: world.counts?.stats ?? {
           total_transcripts: world.totalTranscripts ?? world.transcripts.length,
           // Every world transcript is a root session: none names a parent.
@@ -244,7 +285,8 @@ export function installCollectiveREST(world: CollectiveWorld): RecordedRequest[]
         contributors: world.counts?.contributors ?? [],
         can_read: world.canRead,
         your_role: world.role,
-      });
+      };
+      return json(url.searchParams.get("view") === "grouped" ? { ...detail, transcriptList: emptyGroupedList(url) } : { ...detail, transcripts });
     }
     if (path === base && method === "DELETE") {
       return json({ status: "deleted" });
@@ -253,7 +295,7 @@ export function installCollectiveREST(world: CollectiveWorld): RecordedRequest[]
       world.group = { ...world.group, ...(body as Partial<Group>) };
       return json(world.group);
     }
-    if (path === `${base}/my-shares`) return json(url.searchParams.get("view") === "grouped" ? { items: [], page: Number(url.searchParams.get("page") ?? 1), limit: Number(url.searchParams.get("limit") ?? 100), totalItems: 0, ordinarySessionTotal: 0, helperThreadTotal: 0 } : []);
+    if (path === `${base}/my-shares`) return json(url.searchParams.get("view") === "grouped" ? emptyGroupedList(url) : (world.myShares ?? []).map((share) => ownShare(share, world)));
     if (path === `${base}/join` && method === "POST") return json({ status: "joined", role: "contributor" });
     if (path === `${base}/pending` && method === "GET") {
       if (world.role !== "owner") return json({ error: "Owner access required" }, 403);
@@ -261,7 +303,6 @@ export function installCollectiveREST(world: CollectiveWorld): RecordedRequest[]
     }
     if (path === `${base}/shares` && method === "PATCH") {
       if (world.role !== "owner") return json({ error: "Owner access required" }, 403);
-      await world.reviewGate;
       const asked = (body as { transcript_ids: string[] }).transcript_ids;
       const queued = new Set((world.pending ?? []).map((row) => row.transcript_id));
       const decided = asked.filter((id) => queued.has(id));
@@ -371,7 +412,7 @@ export async function renderCollectivePage(world: CollectiveWorld, expectReadFai
   }
   await screen.findByRole("heading", { name: world.group.name });
   await waitFor(() => {
-    if (!document.querySelector(".on-rule")) throw new Error("the policy chips have not rendered");
+    if (!document.querySelector(".on-access")) throw new Error("how the collective works has not rendered");
   });
 }
 

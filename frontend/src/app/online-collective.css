@@ -106,11 +106,9 @@ section.on-choices {
 .on-pr-repo {
   color: var(--ink-4);
 }
-/* A collective's transcript tables (its transcripts, and those waiting) on a
-   phone: the table fits the screen. The contributor, agent and turns or
-   status columns give way, and each row states them under its title; the
-   title and when stay. Wider, the facts line is not drawn and the columns
-   carry them. */
+/* A collective's transcripts on a phone: a row is its title and one line, who
+   published it and when. The column heads stay for a screen reader. Wider, the
+   line is not drawn and the columns carry it. */
 .on-ctable .on-ctable-facts {
   display: none;
   gap: var(--sp-1) var(--sp-3);
@@ -144,11 +142,9 @@ section.on-choices {
   font-variant-numeric: tabular-nums;
   color: var(--ink-2);
 }
-.on-waiting-head,
 .on-members-head {
   justify-content: space-between;
 }
-.on-waiting-head p,
 .on-members-head p {
   margin: 0;
   max-width: 60ch;
@@ -278,33 +274,6 @@ section.on-choices {
 .on-cskel {
   display: grid;
   gap: var(--sp-5);
-}
-
-/* ---------- the transcript groups' toolbar ---------- */
-
-/* one bar: how the groups are listed and whose, then (for the owner) picking
-   rows out to remove. The two halves wrap apart on a narrow screen. */
-.on-lib-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3) var(--sp-5);
-  padding: var(--sp-3) var(--sp-5);
-  border-bottom: 1px solid var(--rule);
-}
-.on-lib-tools-view,
-.on-lib-tools-select {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-3);
-  min-width: 0;
-}
-.on-lib-tools .is-field {
-  margin: 0;
-  min-width: 12rem;
-  max-width: 100%;
 }
 
 /* ---------- settings ---------- */
@@ -490,22 +459,86 @@ section.on-choices {
 .on-repository-list > li { padding-block: var(--sp-3); border-bottom: var(--bd); overflow-wrap: anywhere; }
 
 
-.on-waiting-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-.on-waiting-error { margin: var(--sp-2) 0 0; font-size: var(--fs-body); color: var(--danger); }
-@media (max-width: 767px) {
-  .on-waiting-table thead { display: none; }
-  .on-waiting-table tbody { display: block; }
-  .on-waiting-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-bottom: var(--bd); padding-block: var(--sp-2); }
-  .on-waiting-table tbody td { padding: var(--sp-2) 0; border: 0; }
-  .on-waiting-table .on-ctable-title { grid-column: 1 / -1; }
-  .on-waiting-table td.on-waiting-decision { display: block; grid-column: 1; grid-row: 2; }
-  .on-waiting-table .on-waiting-status { display: none; }
-  .on-waiting-table .on-when { grid-column: 2; grid-row: 2; }
-}
-
 /* A session another session started, as a row of a collective's transcripts
    table right under the row that started it: its title steps in one space
    unit so it reads as belonging to that row. */
 .on-ctable .on-ctable-child .on-ctable-title {
   padding-left: calc(var(--sp-3) + var(--sp-4));
 }
+
+/* ---------- the head on a phone, the lines under it ---------- */
+
+/* On a phone the menu stands beside the title, never on a row of its own. */
+@media (max-width: 767px) {
+  .on-head:has(.is-beside-title) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2) var(--sp-3); }
+  .on-head:has(.is-beside-title) .on-actions { grid-column: 2; grid-row: 1; margin: 0; }
+  .on-head:has(.is-beside-title) .on-lede { grid-column: 1 / -1; }
+}
+.on-about { display: grid; gap: var(--sp-3); min-width: 0; }
+.on-access { margin: 0; padding: 0; list-style: none; }
+/* how it works, and what waits: two sentences in one size and spacing */
+.on-access, .on-waits { font-family: var(--font-body); font-size: var(--fs-body); line-height: var(--lh-body); letter-spacing: var(--tracking-prose); word-spacing: var(--word-spacing-prose); color: var(--ink-2); }
+.on-access > li { display: inline; }
+.on-waits { margin: 0; max-width: none; }
+.on-waits-show { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+@media (pointer: coarse) {
+  /* a taller target, in a line of the same height */
+  .on-waits > :is(a, button) { padding-block: var(--sp-1); margin-block: calc(-1 * var(--sp-1)); }
+}
+
+/* ---------- the one list ---------- */
+
+.on-one-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); min-width: 0; }
+.on-one-list-tools { justify-content: space-between; }
+.on-one-list-tools .on-ctl > .btn { max-width: min(20rem, 100%); }
+.on-one-list-tools .on-ctl > .btn > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.on-one-list-tools .on-ctl > .btn b { text-transform: none; }
+/* Where there is room the menu stands in the tab row, so the list starts higher. */
+@media (min-width: 1024px) {
+  .on-one-list-tools {
+    width: fit-content;
+    margin-inline-start: auto;
+    margin-block: calc(-1 * (var(--sp-5) + var(--control-h) + var(--sp-5))) calc(var(--sp-5) + var(--sp-4) - var(--sp-3));
+  }
+}
+.on-ctable-pick { display: inline-flex; align-items: baseline; gap: var(--sp-3); }
+.on-ctable-pick .check-box { flex: none; align-self: center; }
+.on-removing { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); padding-inline-start: var(--sp-3); }
+.on-removing-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+/* one way to answer the question at a time */
+.on-removing:has(.rr-confirm--open) .on-removing-actions > .btn { display: none; }
+.on-one-list-helpers { border-bottom: var(--bd); }
+/* saved helper threads line up with "1 child session" in the row above them */
+.on-ctable [data-testid="owner-helper-groups"] { padding-inline-start: 0; }
+.on-ctable [data-testid="owner-helper-groups"] .helper-tree-children { padding-inline-start: 0; }
+@media (max-width: 767px) {
+  .on-one-list .on-ctable thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .on-one-list .on-ctable .on-prs, .on-one-list .on-ctable .on-when { display: none; }
+}
+
+/* ---------- the viewer's own transcripts here ---------- */
+
+.on-yours { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.on-yours-item { border-bottom: var(--bd); padding-block: var(--sp-3); min-width: 0; }
+.on-yours-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); min-width: 0; }
+.on-yours-act { flex: none; }
+/* on a phone the question takes its own line, so the title keeps its width */
+@media (max-width: 767px) {
+  .on-yours-row:has(> .on-yours-act .rr-confirm--open) { flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); }
+  .on-yours-row:has(> .on-yours-act .rr-confirm--open) > * { flex-basis: 100%; }
+}
+.on-yours-text > .on-title-link { font-weight: 700; color: var(--ink-strong); text-decoration: none; }
+.on-yours-item > [data-parent-transcript-id] { margin-block-start: var(--sp-2); }
+.on-yours-text { display: grid; gap: var(--sp-1); min-width: 0; }
+.on-yours-line { display: flex; flex-wrap: wrap; gap: 0 var(--sp-4); font-family: var(--font-mono); font-size: var(--fs-sm); color: var(--ink-3); }
+.on-yours-started { padding-inline-start: var(--sp-5); }
+.on-yours-alert { margin: 0; font-size: var(--fs-body); color: var(--danger); }
+
+/* ---------- a menu of named parts ---------- */
+
+.on-parts { display: grid; gap: var(--sp-2); min-width: 16rem; max-height: min(60vh, 32rem); overflow-y: auto; }
+.on-part { display: grid; }
+.on-part + .on-part { border-top: var(--bd); padding-top: var(--sp-2); }
+.on-parts .on-mi input { flex: none; }
+/* the parts name themselves; the panel's own name stays for a screen reader */
+.on-menu:has(.on-parts) > .on-mlabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

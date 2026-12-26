@@ -11,7 +11,11 @@ export const CollectiveHeadLabel = {
 
 /** The collective page's own test ids. */
 export const CollectivePageTestId = {
-  WaitingSkipped: closed("collective-waiting-skipped", "the line saying a waiting transcript was not decided"),
+  List: closed("collective-transcripts", "the collective's one list of transcripts"),
+  Show: closed("collective-show", "the menu that picks whose transcripts show and how they are grouped"),
+  Waiting: closed("collective-waiting", "the line saying how many transcripts wait for approval"),
+  HelperThreads: closed("grouped-helper-fallback", "saved helper threads that belong under no row on screen"),
+  Yours: closed("collective-yours", "the viewer's own transcripts in this collective"),
   Page: closed("collective-page", "the collective page's mounted frame"),
   RootChildCount: closed("collective-root-child-count", "the count of root sessions and the sessions they started, drawn as 4 | 8 and named in words"),
 } as const;

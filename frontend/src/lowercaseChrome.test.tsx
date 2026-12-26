@@ -2,6 +2,8 @@ import { type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { CollectiveHeadLabel, CollectivePageTestId } from "@/components/collective/page/collectiveHeadLabel";
+import { PublishedBy } from "@/components/collective/page/collectiveView";
 import { AuthProvider } from "@/providers/AuthProvider";
 import { providerDisplayName } from "@peasant-labs/fairtrade/ui";
 import LinkedRepositories from "@/components/group/LinkedRepositories";
@@ -376,17 +378,22 @@ async function mountSurface(c: LowercaseChromeCase): Promise<Element> {
         if (c.state === "signed-out") await screen.findByRole("link", { name: "log in to join" });
         return document.body;
       }
-      await screen.findByTestId("my-contributions-panel");
-      await screen.findAllByText(/connection isn.t set up/i);
-      await screen.findByText("pending");
+      await screen.findByTestId(CollectivePageTestId.Waiting.wire);
       if (c.state === "confirm-remove") {
-        // The select-all control lives inside the transcript-groups disclosure,
-        // which starts folded. The destructive confirm swaps in place.
-        fireEvent.click(await screen.findByRole("button", { name: /transcript groups/i }));
-        fireEvent.click(await screen.findByRole("checkbox", { name: "select all" }));
-        fireEvent.click(await screen.findByRole("button", { name: /remove selected/i }));
-        await screen.findByText("remove from collective?");
+        // The page's menu puts a tick box on each row. The destructive confirm
+        // swaps in place.
+        fireEvent.click(await screen.findByRole("button", { name: CollectiveHeadLabel.More.wire }));
+        fireEvent.click(await screen.findByRole("menuitem", { name: "remove transcripts" }));
+        fireEvent.click(await screen.findByRole("checkbox", { name: "select all on this page" }));
+        fireEvent.click(await screen.findByRole("button", { name: "remove 1 from here" }));
+        await screen.findByText("remove 1 from here?");
+        return document.body;
       }
+      // The list's menu stays open, with the viewer's own transcripts behind
+      // it: one of them still waits for approval.
+      fireEvent.click(await screen.findByRole("button", { name: /^show/ }));
+      fireEvent.click(await screen.findByRole("radio", { name: PublishedBy.You.label }));
+      await screen.findByText("waits for approval");
       return document.body;
     }
 

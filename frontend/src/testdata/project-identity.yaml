@@ -121,7 +121,14 @@ repoGroupLabelCases:
     # project_display_name again, this case's expected name would need to
     # be projectDisplayName instead, and the test fails loudly.
     projectDisplayName: "the village (renamed by owner)"
-    expectedName: "github.com:peasant-labs/village"
+    # On GitHub the host goes without saying.
+    expectedName: "peasant-labs/village"
+
+  - name: another-host-keeps-its-name
+    gitRemote: "git@gitlab.example.corp:team/tools/repo.git"
+    projectRemoteLabel: "gitlab.example.corp:team/tools/repo"
+    projectDisplayName: "some resolved project name"
+    expectedName: "gitlab.example.corp/team/tools/repo"
 
   - name: missing-remote-label-falls-back-to-the-raw-remote
     gitRemote: "ssh://git@legacy.example.corp/team/repo"

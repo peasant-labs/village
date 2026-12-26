@@ -212,8 +212,8 @@ connectorCases:
 # starts (or stops) loading a chunk cannot silently weaken the check.
 armMarkers:
   - arm: collective-grouped-browse
-    markers: [data-helper-group-owner, my-contributions-panel]
+    markers: [data-helper-group-owner, collective-yours]
   - arm: collective-grouped-review
     markers: [data-helper-group-owner]
   - arm: collective-grouped-my-shares
-    markers: [data-helper-group-owner, my-contributions-panel]
+    markers: [data-helper-group-owner, collective-yours]

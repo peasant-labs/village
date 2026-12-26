@@ -18,6 +18,8 @@ export interface CollectiveGithub {
   org: { login: string; linked?: number; total?: number } | null;
   owners: RepoPickerOwner[];
   linkedIds: string[];
+  /** The first read of what is linked has not answered yet. */
+  loading: boolean;
   /** The owner may open the repo picker. */
   canManage: boolean;
   /** The owner's way forward is the install handshake. */
@@ -73,6 +75,7 @@ export function useCollectiveGithub(
     org: orgSummary(linkedOrg, repositories.data ? linked : undefined, available.data ? owners : undefined) ?? null,
     owners,
     linkedIds: linkedRepoIds(linked, owners),
+    loading: canReadLinks && repositories.isPending,
     canManage: isOwner && !!linkedOrg && configured && repositories.isSuccess,
     needsInstall,
     saveLinks,

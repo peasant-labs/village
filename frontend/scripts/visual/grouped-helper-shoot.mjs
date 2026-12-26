@@ -519,7 +519,7 @@ if (SURFACE === 'discovery') {
       contextGroups: document.querySelectorAll(contextSelector).length,
       inFallback: document.querySelector('[data-testid="grouped-helper-fallback"]')
         ?.querySelectorAll('.helper-group').length ?? -1,
-      emptyText: (document.body.textContent ?? '').includes('No transcripts shared yet.'),
+      emptyText: (document.body.textContent ?? '').includes('no transcripts yet'),
     }),
     ownerSel,
     contextSel,
@@ -558,7 +558,7 @@ if (SURFACE === 'discovery') {
   console.log(`${SURFACE} provenance:`, JSON.stringify({ state, memberLinks }))
   console.log('computed helper-group count style:', JSON.stringify(style))
 } else if (SURFACE === 'collective-my-shares') {
-  const panelSel = '[data-testid="my-contributions-panel"]'
+  const panelSel = '[data-testid="collective-yours"]'
   const rowSel = `[data-helper-group-owner="${COLLECTIVE_ROW}"]`
   const groupSel = `.helper-group[data-group-id="${COLLECTIVE_MY_SHARES_GROUP}"]`
   // The panel's own contribution row can carry the same saved group the
@@ -569,7 +569,7 @@ if (SURFACE === 'discovery') {
   const control = await waitFor(`${panelGroupSel} button.helper-group-trigger`)
   if (!panel || !control) {
     await fail(`ERROR [grouped-helper-shoot.mjs] the ${SURFACE} panel never mounted at ${URL}.
-  What failed: no [data-testid="my-contributions-panel"] / "${panelGroupSel}" appeared.
+  What failed: no [data-testid="collective-yours"] / "${panelGroupSel}" appeared.
   Why: the served build still reads only the flat contributions, or the mock served no grouped my-shares page.
   Where: grouped-helper-shoot.mjs ${SURFACE}-arm readiness wait.
   Fix: restart the mock with MOCK_COLLECTIVE_MY_SHARES=1 (mock-rest-grouped-collective.mjs), rebuild from this worktree, and retry.`, 2)

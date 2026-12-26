@@ -432,7 +432,7 @@ rebuilt. Each composite header repeats that limit next to the recorded digest.
 The app side records its own proof in `grouped-helper-shoot.mjs`: the loaded
 bundle carrying the markers **that arm's own route must carry** — the
 `data-helper-group-owner` mount marker on every collective route, plus
-`my-contributions-panel` on the two arms whose route loads the contributions
+`collective-yours` on the two arms whose route loads the contributions
 panel (the review route does not load that chunk, so requiring it
 there would refuse an attributable build) — together with that bundle's sha256,
 and a refusal when the served build changes between arms of one theme.
@@ -523,7 +523,7 @@ while read -r chunk; do
   body=$(curl -s "http://localhost:$APP_PORT$chunk")
   case "$body" in
     *data-helper-group-owner*) case "$body" in
-      *my-contributions-panel*) echo "app provenance: $chunk carries both markers"; proven=1 ;;
+      *collective-yours*) echo "app provenance: $chunk carries both markers"; proven=1 ;;
     esac ;;
   esac
 done < /tmp/village-chunks.txt

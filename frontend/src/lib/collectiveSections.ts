@@ -6,10 +6,11 @@
  * GitHub App install return) can open the right one, and an unknown or
  * unavailable value falls back to the first, never to an empty page.
  */
+import { closed } from "@peasant-labs/fairtrade/closed-value";
 
 // ── the collective page's tabs ───────────────────────────────────────────────
 
-export type CollectiveTabId = "transcripts" | "waiting" | "members" | "repositories" | "stats";
+export type CollectiveTabId = "transcripts" | "members" | "stats";
 
 /** The query parameter that names the open tab. */
 export const TAB_PARAM = "tab";
@@ -22,21 +23,33 @@ export interface CollectiveTabDef {
 /** Every tab, in the order the page draws them. */
 export const COLLECTIVE_TABS: readonly CollectiveTabDef[] = [
   { id: "transcripts", label: "transcripts" },
-  { id: "waiting", label: "waiting for approval" },
   { id: "members", label: "members" },
-  { id: "repositories", label: "repositories" },
   { id: "stats", label: "stats" },
 ];
 
 /**
- * The tabs a viewer is offered. Only the owner of a curated collective has
- * sessions waiting on them: the pending queue is owner-only on the server, and
- * only a curated collective holds anything in it. The stats are for the people
- * who can read the collective's transcripts (`can_read`).
+ * The tabs a viewer is offered. The stats are for the people who can read the
+ * collective's transcripts (`can_read`).
  */
-export function collectiveTabsFor(viewer: { role: string; acceptanceMode: string; canRead: boolean }): CollectiveTabDef[] {
-  const reviews = viewer.role === "owner" && viewer.acceptanceMode === "curated";
-  return COLLECTIVE_TABS.filter((tab) => (tab.id !== "waiting" || reviews) && (tab.id !== "stats" || viewer.canRead));
+export function collectiveTabsFor(viewer: { canRead: boolean }): CollectiveTabDef[] {
+  return COLLECTIVE_TABS.filter((tab) => tab.id !== "stats" || viewer.canRead);
+}
+
+/**
+ * Tab names an older link can still carry. What they opened now lives behind
+ * the review page and the "repositories" menu entry, and the page takes such a
+ * link there.
+ */
+export const FormerCollectiveTab = {
+  Waiting: closed("waiting", "the transcripts waiting for the owner's approval"),
+  Repositories: closed("repositories", "the collective's linked repositories"),
+} as const;
+
+export type FormerCollectiveTabType = (typeof FormerCollectiveTab)[keyof typeof FormerCollectiveTab];
+
+/** The former tab the address asks for, or null. */
+export function formerCollectiveTabFrom(param: string | null): FormerCollectiveTabType | null {
+  return Object.values(FormerCollectiveTab).find((tab) => tab.wire === param) ?? null;
 }
 
 /** The tab the address asks for, when it is one this viewer is offered; else the first. */
