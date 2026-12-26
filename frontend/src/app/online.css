@@ -1013,8 +1013,8 @@
   font-size: var(--fs-body);
   font-weight: 700;
   line-height: 1.4;
-  letter-spacing: inherit;
-  word-spacing: inherit;
+  letter-spacing: var(--tracking-prose);
+  word-spacing: var(--word-spacing-prose);
   color: var(--ink-strong);
 }
 .on-waiting {
