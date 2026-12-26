@@ -1,0 +1,74 @@
+# What a re-publish writes as title and description, given the row it holds
+# under the lock.
+#
+# stored is the locked row; an absent key is SQL NULL. incoming_title is the
+# session's own title in the new publish. want_title and want_description are
+# what the update writes; an absent one is SQL NULL.
+
+- name: untouched_title_follows_the_session
+  stored: {title: Fix the login bug, generated: Fix the login bug}
+  incoming_title: Fix the login bug and its test
+  want_title: Fix the login bug and its test
+
+- name: changed_title_stays
+  stored: {title: Login bug write-up, generated: Fix the login bug}
+  incoming_title: Fix the login bug and its test
+  want_title: Login bug write-up
+
+- name: title_changed_only_in_spacing_stays
+  stored: {title: " Fix the login bug", generated: Fix the login bug}
+  incoming_title: Fix the login bug and its test
+  want_title: " Fix the login bug"
+
+- name: emptied_title_stays_empty
+  stored: {generated: Fix the login bug}
+  incoming_title: Fix the login bug and its test
+
+- name: title_set_back_to_the_original_follows_again
+  stored: {title: Fix the login bug, generated: Fix the login bug, description: Read the second half}
+  incoming_title: Fix the login bug and its test
+  want_title: Fix the login bug and its test
+  want_description: Read the second half
+
+- name: description_stays_beside_an_untouched_title
+  stored: {title: Fix the login bug, generated: Fix the login bug, description: Read the second half}
+  incoming_title: Fix the login bug
+  want_title: Fix the login bug
+  want_description: Read the second half
+
+# A row published before clients sent a generated title.
+- name: no_generated_title_project_and_model_follows
+  stored: {title: sample-app - Claude Opus 4.5 session, project: sample-app, harness: claude-code, model: claude-opus-4-5-20251101}
+  incoming_title: Fix the login bug
+  want_title: Fix the login bug
+
+- name: no_generated_title_changed_title_stays
+  stored: {title: Login bug write-up, project: sample-app, harness: claude-code, model: claude-opus-4-5-20251101}
+  incoming_title: Fix the login bug
+  want_title: Login bug write-up
+
+- name: no_generated_title_emptied_title_stays_empty
+  stored: {project: sample-app, harness: claude-code, model: claude-opus-4-5-20251101}
+  incoming_title: Fix the login bug
+
+- name: empty_generated_title_counts_as_absent
+  stored: {title: sample-app - Claude Opus 4.5 session, generated: "", project: sample-app, harness: claude-code, model: claude-opus-4-5-20251101}
+  incoming_title: Fix the login bug
+  want_title: Fix the login bug
+
+- name: row_that_never_had_a_title_gets_one
+  stored: {}
+  incoming_title: Fix the login bug
+  want_title: Fix the login bug
+
+# Rows whose title migration 007 filled in. It cut the project key after
+# "-GitHub-" and did not read the remote.
+- name: backfilled_title_that_matches_follows
+  stored: {title: sample-app - Claude Opus 4.5 session, project: -Users-developer-GitHub-sample-app, harness: claude-code, model: claude-opus-4-5-20251101}
+  incoming_title: Fix the login bug
+  want_title: Fix the login bug
+
+- name: backfilled_title_that_names_another_repository_is_kept
+  stored: {title: local-copy - Claude Opus 4.5 session, project: -Users-developer-GitHub-local-copy, remote: github.com/example-org/sample-app.git, harness: claude-code, model: claude-opus-4-5-20251101}
+  incoming_title: Fix the login bug
+  want_title: local-copy - Claude Opus 4.5 session

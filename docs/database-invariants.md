@@ -1696,6 +1696,19 @@ authenticating. Both are custom Postgres parameters read via
   advisory lock as the re-publish, so that condition is defensive: under the
   lock nothing else can have moved the row, and if a later decision were ever
   found there it would stand.
+- **Re-publish keeps the title and description the owner wrote online**
+  (`pinRepublishOwnerText`, on the FOR-UPDATE pre-image inside the replacement
+  transaction). The description is always kept, because a publish request
+  carries none. The title is kept when it differs from the title the stored row's
+  own session values make: `title_generated`, or project and model when that is
+  empty (`storedSessionTitle`). A publish writes `title` together with those
+  values and an owner PATCH writes only `title`, so a difference means the owner
+  changed or emptied it, and a match means the title follows the session. Keep
+  it that way: a writer that changes `title_generated`, `project_name`,
+  `git_remote`, `model_provider` or `model_name` on its own makes an untouched
+  title look like the owner's. A row without `title_generated` whose title came
+  from an older rule, migration 007 included, can differ too, and its title is
+  kept. Tags are not part of a publish request, so a re-publish leaves them.
 - **Content replacement is private-before-write, and the private window closes
   by outcome.** Publish, owner PATCH, sharing (single and whole-project), and
   the owner's unshare serialize on the owner/local-session advisory-lock key.

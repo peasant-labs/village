@@ -37,7 +37,8 @@ function DialogBody({
   initialTitle,
   initialVisibility,
 }: TranscriptEditDialogProps) {
-  const [title, setTitle] = useState(initialTitle ?? "");
+  const [openedTitle] = useState(initialTitle ?? "");
+  const [title, setTitle] = useState(openedTitle);
   const [visibility, setVisibility] = useState<Visibility>(initialVisibility);
   const mounted = useSyncExternalStore(
     subscribeToBrowser,
@@ -61,7 +62,9 @@ function DialogBody({
     update.mutate(
       {
         id: transcriptId,
-        title,
+        // An untouched title is left out, so a save that changes only the
+        // visibility can't write back a title the session has moved on from.
+        ...(title === openedTitle ? {} : { title }),
         // 'shared' is a server-managed state — only forward 'public'/'private'.
         ...(visibility === "shared" ? {} : { visibility }),
       },

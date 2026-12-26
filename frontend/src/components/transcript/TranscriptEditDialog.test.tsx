@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import TranscriptEditDialog from "./TranscriptEditDialog";
 import fixtures from "./testdata/edit-errors.json";
+import saveFixtures from "./testdata/edit-saves.json";
 
 type EditErrorFixture = {
   name: string;
@@ -14,7 +15,22 @@ type EditErrorFixture = {
   expected: string;
 };
 
-function MountedTranscriptEditAction() {
+type EditSaveFixture = {
+  name: string;
+  typedTitle: string | null;
+  pickedVisibility: string | null;
+  movedTitle: string | null;
+  sent: { title?: string; visibility: string };
+};
+
+const REQUIRED_SAVES = [
+  "changed_title_is_sent",
+  "emptied_title_is_sent",
+  "visibility_alone_leaves_the_title_out",
+  "title_that_moved_while_the_dialog_was_open_is_left_out",
+];
+
+function MountedTranscriptEditAction({ title = "safe title" }: { title?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -23,11 +39,23 @@ function MountedTranscriptEditAction() {
         open={open}
         onClose={() => setOpen(false)}
         transcriptId="30000000-0000-0000-0000-000000000003"
-        initialTitle="safe title"
+        initialTitle={title}
         initialVisibility="private"
       />
     </>
   );
+}
+
+type TestUser = ReturnType<typeof userEvent.setup>;
+
+/** Opens the dialog and returns its title field. */
+async function openDialog(user: TestUser): Promise<HTMLElement> {
+  await user.click(screen.getByRole("button", { name: "edit transcript" }));
+  return screen.findByPlaceholderText("untitled");
+}
+
+async function save(user: TestUser): Promise<void> {
+  await user.click(screen.getByRole("button", { name: "save" }));
 }
 
 afterEach(() => {
@@ -60,10 +88,9 @@ describe("mounted transcript edit errors", () => {
         </QueryClientProvider>,
       );
 
-      await user.click(screen.getByRole("button", { name: "edit transcript" }));
-      const title = await screen.findByPlaceholderText("untitled");
+      const title = await openDialog(user);
       fireEvent.change(title, { target: { value: fixture.title } });
-      await user.click(screen.getByRole("button", { name: "save" }));
+      await save(user);
 
       expect(await screen.findByRole("alert")).toHaveTextContent(fixture.expected);
       expect(fetchMock).toHaveBeenCalledOnce();
@@ -71,6 +98,42 @@ describe("mounted transcript edit errors", () => {
       expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(
         JSON.stringify({ title: fixture.title, visibility: "private" }),
       );
+    });
+  }
+});
+
+describe("what a save sends", () => {
+  const saves = saveFixtures as EditSaveFixture[];
+
+  it("keeps every required case", () => {
+    expect(saves.map(({ name }) => name).sort()).toEqual([...REQUIRED_SAVES].sort());
+  });
+
+  for (const fixture of saves) {
+    it(fixture.name, async () => {
+      const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } }),
+      );
+      const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+      const user = userEvent.setup();
+      const mounted = (title?: string) => (
+        <QueryClientProvider client={client}>
+          <MountedTranscriptEditAction title={title} />
+        </QueryClientProvider>
+      );
+      const { rerender } = render(mounted());
+
+      const title = await openDialog(user);
+      if (fixture.movedTitle !== null) rerender(mounted(fixture.movedTitle));
+      if (fixture.typedTitle !== null) fireEvent.change(title, { target: { value: fixture.typedTitle } });
+      if (fixture.pickedVisibility !== null) {
+        await user.click(screen.getByRole("button", { name: new RegExp(`^${fixture.pickedVisibility}`) }));
+      }
+      await save(user);
+
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual(fixture.sent);
     });
   }
 });

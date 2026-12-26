@@ -99,6 +99,28 @@ func pinRepublishGovernance(ctx context.Context, q Querier, id pgtype.UUID, para
 	return nil
 }
 
+// pinRepublishOwnerText keeps what the owner wrote online when their session is
+// published again. locked is the row the replacement transaction holds FOR
+// UPDATE, and an online edit takes the same publish lock, so the title compared
+// here is the one the replacement overwrites.
+//
+// The description is only ever written online: a publish request carries none.
+// The title needs no marker of its own. A publish stores the session's own
+// title and the values it is made from in one write, and an online edit changes
+// only the title, so a stored title that differs from what the stored values
+// make is the owner's, an emptied one included. A title that matches follows
+// the session.
+//
+// A row that keeps no generated title is compared with the title made from its
+// project and model. When an older rule made its title, the two can differ, and
+// the title is kept: the answer that cannot lose an owner's words.
+func pinRepublishOwnerText(locked sqlc.Transcript, params *sqlc.UpdateTranscriptByOwnerAndLocalIDParams) {
+	params.Description = locked.Description
+	if locked.Title.String != storedSessionTitle(locked).String {
+		params.Title = locked.Title
+	}
+}
+
 // republishRestoreTarget is the visibility a re-publish writes back, given the
 // value its narrowing removed and the value the row lock returns now. The
 // restore applies only while the row is still the private value the narrowing
