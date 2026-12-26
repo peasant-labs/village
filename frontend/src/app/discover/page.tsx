@@ -46,7 +46,7 @@ function DiscoverViews() {
           value={selection.view}
           onChange={select}
           tabs={[
-            { id: "transcripts", label: "transcripts", content: visited.has("transcripts") ? <ExplorePage embedded /> : null },
+            { id: "transcripts", label: "transcripts", content: visited.has("transcripts") ? <ExplorePage /> : null },
             { id: "collectives", label: "collectives", content: visited.has("collectives") ? <CollectivesDiscovery embedded /> : null },
           ]}
         />

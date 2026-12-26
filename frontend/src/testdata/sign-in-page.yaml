@@ -87,7 +87,7 @@ cases:
     why: >
       A signed-out visitor who arrives by a link to another page is sent to the
       log-in popup, which brings them back to that page once signed in.
-    path: "/explore"
+    path: "/discover?view=transcripts"
     signedIn: false
     expectStart: null
     expectRemembered: null

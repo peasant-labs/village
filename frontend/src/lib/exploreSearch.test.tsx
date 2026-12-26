@@ -6,10 +6,10 @@ import { searchAllTranscripts, useSearchRequest } from "@/lib/exploreSearch";
 // The palette's "search all transcripts" hands its words to Discover's own
 // search box, which types them in as a person would.
 
-function Explore({ hidden = false, drawn = true, enabled = true }: { hidden?: boolean; drawn?: boolean; enabled?: boolean }) {
+function Explore({ hidden = false, drawn = true }: { hidden?: boolean; drawn?: boolean }) {
   const root = useRef<HTMLDivElement>(null);
   const [text, setText] = useState("");
-  useSearchRequest(root, enabled);
+  useSearchRequest(root);
   return (
     <div ref={root} hidden={hidden}>
       {drawn && <input type="text" aria-label="search transcripts" value={text} onChange={(event) => setText(event.target.value)} />}
@@ -57,14 +57,6 @@ describe("a transcript search handed to discover", () => {
     });
     rerender(<Explore />);
     expect(getByRole("status")).toHaveTextContent("");
-  });
-
-  it("passes by the same surface at its other address, and is answered on discover", () => {
-    const leaving = render(<Explore enabled={false} />);
-    act(() => searchAllTranscripts(vi.fn(), "ingest"));
-    expect(leaving.getByRole("status")).toHaveTextContent("");
-    leaving.unmount();
-    expect(render(<Explore />).getByRole("status")).toHaveTextContent("ingest");
   });
 
   it("waits for a slow first list once discover is open", () => {

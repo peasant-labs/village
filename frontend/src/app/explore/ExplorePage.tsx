@@ -11,7 +11,6 @@ import { adaptExplore, exploreProfilePath } from "@/lib/adapters/explore";
 import {
   TRANSCRIPT_PAGE_SIZE,
   buildTranscriptListParams,
-  transcriptListFailureNote,
   type ExploreFilters,
 } from "@/lib/transcriptPageRequest";
 import type { TranscriptListResponse } from "@/lib/types";
@@ -20,13 +19,8 @@ import AgentSessionGroup from "@/components/transcript/AgentSessionGroup";
 import ScopedGroupedHelperSection from "@/components/transcript/ScopedGroupedHelperSection";
 import { groupChildSessions, visibleTranscriptTotal } from "@/lib/childSessions";
 import RequestFailureState from "@/components/RequestFailureState";
-import RetryButton from "@/components/RetryButton";
-import { useSearchRequest } from "@/lib/exploreSearch";
-import { OnHead, OnPage } from "@/components/online/Page";
-
-/** The page's title: fairtrade's explore surface heads the loaded page with
- *  it, and the loading and failure states head theirs with the same words. */
-const EXPLORE_TITLE = "explore transcripts";
+import { EXPLORE_HREF, useSearchRequest } from "@/lib/exploreSearch";
+import { useRequestFailure } from "@/lib/requestFailure";
 
 const DEFAULT_FILTERS: ExploreFilters = {
   query: "",
@@ -36,25 +30,17 @@ const DEFAULT_FILTERS: ExploreFilters = {
   page: 1,
 };
 
-export default function ExplorePage({ embedded = false }: { embedded?: boolean }) {
+export default function ExplorePage() {
   const router = useRouter();
   const [filters, setFilters] = useState<ExploreFilters>(DEFAULT_FILTERS);
-  // The search palette's "search all transcripts" lands on Discover, which
-  // embeds this page; at its own address the words pass it by.
+  // The search palette's "search all transcripts" lands here.
   const resultsRef = useRef<HTMLDivElement>(null);
-  useSearchRequest(resultsRef, embedded);
+  useSearchRequest(resultsRef);
 
   const params = useMemo(() => buildTranscriptListParams(filters), [filters]);
 
-  const {
-    data,
-    isLoading,
-    isError,
-    error,
-    isPlaceholderData,
-    isFetching,
-    refetch,
-  } = useTranscripts(params);
+  const transcripts = useTranscripts(params);
+  const { data, isLoading, isError, isPlaceholderData, isFetching } = transcripts;
   const { data: collData } = useSearchCollectives(filters.query);
   const { data: popularTags } = usePopularTags(15);
   // Corpus-wide counts for the provider rail; undefined until read or when a
@@ -128,54 +114,11 @@ export default function ExplorePage({ embedded = false }: { embedded?: boolean }
   // is false and the region is not announced as loading forever.
   const busy = isFetching;
 
-  // One surface owns failure announcement. `failureMessage` is that surface's
-  // text; it is never duplicated into the polite status region below.
-  //
-  // The failure has to OUTLIVE its own retry. With no rows to fall back on, a
-  // refetch puts the query back into its pending state, so `isError` goes false
-  // while the retry is in flight: reading it directly would drop this surface
-  // for a loading skeleton the moment the button was pressed, taking the alert,
-  // the focus and the control with it. The message is therefore remembered
-  // until a request actually succeeds.
-  // Said under the panel's heading ("the transcripts could not be loaded"),
-  // or, with rows still on screen, beside them: never the heading again, and
-  // a reason only when the person can act on it.
-  const failureNote = isError ? transcriptListFailureNote(error) : null;
-  const reportedFailure: string | null = isError
-    ? displayData != null
-      ? `this page could not be loaded; the transcripts below are the last ones loaded.` +
-        `${failureNote ? ` ${failureNote}.` : ""}`
-      : `${failureNote ? `${failureNote}. ` : ""}retry to load them again.`
-    : null;
-  // Remembered WITH the request it belongs to. Asking for a different page is
-  // not a retry of the one that failed, so the old message must not follow the
-  // reader onto it: that request gets its own loading state and its own answer.
-  const requestKey = JSON.stringify(params);
-  const [remembered, setRemembered] = useState<{ key: string; message: string } | null>(null);
-  // Recorded when EITHER the message or the request changes. Comparing the
-  // message alone would leave a stale key on the record, and the read below is
-  // keyed: during an outage every request fails with the same words, so a
-  // filter change would silently produce no alert and no retry at all, with the
-  // previous filters' rows still on screen as if they were the answer.
-  //
-  // The keyed READ is what stops a request that has merely not answered yet
-  // from inheriting the previous one's failure; `a-new-key-does-not-inherit-
-  // the-previous-key-failure` is the case that holds it.
-  if (
-    reportedFailure !== null &&
-    (reportedFailure !== remembered?.message || requestKey !== remembered?.key)
-  ) {
-    setRemembered({ key: requestKey, message: reportedFailure });
-  }
-  if (!isError && data != null && remembered !== null) {
-    setRemembered(null);
-  }
-  const failureMessage = remembered?.key === requestKey ? remembered.message : null;
-
-  // While a retry is in flight the control says so and refuses further presses.
-  // A retry that fails again renders the same words, so without this it cannot
-  // be told from a button that did nothing.
-  const retrying = failureMessage != null && isFetching;
+  // One surface owns failure announcement; it is never repeated in the polite
+  // status region below. A failure belongs to its own request, so asking for a
+  // different page or filter gets its own loading state and its own answer.
+  const failure = useRequestFailure(transcripts, JSON.stringify(params));
+  const retrying = failure?.retrying ?? false;
 
   // The concise transient loading text, shared by the sr-only announcer and the
   // visible cue so both stay identical. When prior rows remain visible during a
@@ -194,7 +137,7 @@ export default function ExplorePage({ embedded = false }: { embedded?: boolean }
     statusMessage = "loading session list";
   } else if (busy) {
     statusMessage = busyMessage;
-  } else if (failureMessage != null) {
+  } else if (failure) {
     // A retry in flight is already answered by the first branch, so this arm is
     // only ever the settled failure, which the alert surface owns.
     statusMessage = "";
@@ -204,38 +147,19 @@ export default function ExplorePage({ embedded = false }: { embedded?: boolean }
     statusMessage = "";
   }
 
-  // One label for both ways the same failure is offered: the full surface and
-  // the notice above retained rows. Written out in two places, it would drift
-  // the moment one of them is reworded.
-  const retryLabel = retrying ? "retrying" : "retry";
-
-  const retryButton = (
-    <RetryButton label={retryLabel} busy={retrying} onRetry={() => refetch()} />
-  );
-
   let content: ReactNode;
-  if (failureMessage != null && payload == null) {
-    // A failure with no rows to retain (initial-load error, or a first-response
-    // mismatch): the full error surface owns the announcement and offers an
-    // exact-key retry instead of stalling on an endless skeleton. It is the
-    // SHARED panel, so the home page cannot describe the same failure in
-    // different words.
+  if (failure && payload == null) {
+    // With no rows to keep, the notice stands where the list would.
     content = (
       <>
-        {embedded ? <h2 className="on-h2">transcripts</h2> : <OnHead title={EXPLORE_TITLE} />}
-        <RequestFailureState
-          title="the transcripts could not be loaded"
-          message={failureMessage}
-          onRetry={() => refetch()}
-          retryLabel={retryLabel}
-          retryDisabled={retrying}
-        />
+        <h2 className="on-h2">transcripts</h2>
+        <RequestFailureState title="the transcripts could not be loaded" failure={failure} />
       </>
     );
-  } else if ((isLoading && failureMessage == null) || !payload) {
+  } else if ((isLoading && !failure) || !payload) {
     content = (
       <div className="flex flex-col gap-6 animate-fade-up">
-        {embedded ? <h2 className="on-h2">transcripts</h2> : <OnHead title={EXPLORE_TITLE} />}
+        <h2 className="on-h2">transcripts</h2>
         <div className="h-4 w-96 max-w-full animate-shimmer" aria-hidden="true" />
         <div className="grid grid-cols-1 lg:grid-cols-[16rem_minmax(0,1fr)] gap-6">
           <div className="h-[420px] animate-shimmer" />
@@ -252,16 +176,13 @@ export default function ExplorePage({ embedded = false }: { embedded?: boolean }
   } else {
     content = (
       <>
-        {failureMessage != null && (
-          <div
-            className="border border-rule bg-surface px-4 py-3 mb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
-          >
-            {/* Only the sentence is the alert. The control sits outside it
-                because its label changes while a retry is in flight, and an
-                alert is atomic: wrapping the button would re-announce the whole
-                failure assertively on every press. */}
-            <p role="alert" className="text-[length:var(--fs-body)] text-ink-3">{failureMessage}</p>
-            {retryButton}
+        {failure && (
+          <div className="mb-4">
+            <RequestFailureState
+              title="this page could not be loaded"
+              note="the transcripts below are the last ones loaded."
+              failure={failure}
+            />
           </div>
         )}
         {busy && (
@@ -283,9 +204,9 @@ export default function ExplorePage({ embedded = false }: { embedded?: boolean }
         )}
         <div ref={resultsRef} aria-busy={busy} data-testid="session-list-results">
           <Explore
-            headingLevel={embedded ? 2 : 1}
-            title={embedded ? null : undefined}
-            defaultLayout={embedded ? "list" : "grid"}
+            headingLevel={2}
+            title={null}
+            defaultLayout="list"
             resultsFooter={
               <>
                 <AgentSessionGroup agentTotal={agentTotal} baseParams={params} />
@@ -295,7 +216,7 @@ export default function ExplorePage({ embedded = false }: { embedded?: boolean }
             data={payload}
             onFiltersChange={setFilters}
             transcriptHref={(transcript) => `/transcripts/${transcript.id}`}
-            profileHref={(owner) => exploreProfilePath(owner) ?? "/explore"}
+            profileHref={(owner) => exploreProfilePath(owner) ?? EXPLORE_HREF}
             collectiveHref={(collective) => `/collectives/${collective.id}`}
             onOpenTranscript={(transcript) => router.push(`/transcripts/${transcript.id}`)}
             onOpenProfile={(owner) => {
@@ -313,9 +234,8 @@ export default function ExplorePage({ embedded = false }: { embedded?: boolean }
   // The polite status region is mounted persistently across every render branch
   // (loading, error, and results) so a live region always exists before its
   // content changes, which reliable announcement requires.
-  const Frame = embedded ? "div" : OnPage;
   return (
-    <Frame>
+    <div>
       <p
         role="status"
         aria-live="polite"
@@ -325,6 +245,6 @@ export default function ExplorePage({ embedded = false }: { embedded?: boolean }
         {statusMessage}
       </p>
       {content}
-    </Frame>
+    </div>
   );
 }

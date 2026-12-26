@@ -3,7 +3,7 @@
    One script, every surface, because the answers are one design and a reviewer
    has to read them together:
 
-     explore  /explore. The started session is folded away and the grid keeps
+     explore  /discover?view=transcripts, as cards. The started session is folded away and the grid keeps
               the parent card alone. NO control reveals it here: a browse card
               names no parent, so a count hanging off one would ask a visitor to
               guess whose it was. Captures: cex-explore-child-folded.
@@ -76,6 +76,7 @@
 */
 import { mkdirSync, statSync } from 'node:fs'
 import { SurfaceGate } from './surface-gate.mjs'
+import { EXPLORE_PATH, showExploreCards } from './explore-grid.mjs'
 import { applyDeterminism } from './determinism.mjs'
 import { ChildSessionDisclosureTestId } from '../../src/components/transcript/childSessionDisclosureTestId.ts'
 const puppeteer = (await import(process.env.PUPPETEER_CORE || 'puppeteer-core')).default
@@ -85,7 +86,7 @@ const GROUP_ID = process.env.MOCK_GROUP_ID || '9a11e000-0000-4000-8000-000000000
 
 const SURFACES = {
   explore: {
-    path: '/explore',
+    path: EXPLORE_PATH,
     // The explore mock's row whose parent it does not carry.
     unmatched: 'c1a099',
   },
@@ -392,6 +393,7 @@ const shoot = async (name) => {
 // ── explore: the fold, and no control ────────────────────────────────────────
 
 if (surface === 'explore') {
+  await showExploreCards(page)
   if (!(await waitFor('.cex-tcard'))) {
     await stop(2, 'the Explore browse cards never mounted.',
       'the browse payload is missing, or NEXT_PUBLIC_API_URL points at a backend that does not serve the explore fixtures.',

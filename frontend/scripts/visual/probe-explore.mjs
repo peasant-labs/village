@@ -6,10 +6,11 @@
    env: VILLAGE_URL (default http://localhost:3000/), CHROME_PATH (required),
         PUPPETEER_CORE (optional explicit module path to puppeteer-core if a bare import won't resolve).
 */
+import { EXPLORE_PATH } from './explore-grid.mjs'
 const puppeteer = (await import(process.env.PUPPETEER_CORE || 'puppeteer-core')).default
 
 const CHROME = process.env.CHROME_PATH
-const URL = process.env.VILLAGE_URL || 'http://localhost:3000/explore'
+const URL = process.env.VILLAGE_URL || `http://localhost:3000${EXPLORE_PATH}`
 const theme = process.argv[2] || 'dark'
 
 if (!CHROME) {

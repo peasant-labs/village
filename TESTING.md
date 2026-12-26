@@ -438,7 +438,8 @@ column) layout and that connector are proven by
 app and the routes beside it: `/` is the signed-in person's home page and, for
 everybody else, a hand-off to the marketing site's log-in popup; `/login` is
 the address the app's sign-in links use and hands the visitor on to that popup;
-and the public discovery list keeps its own address at `/explore` for both. The
+and the discovery list is at `/discover?view=transcripts` for both (`/explore`, its old
+address, redirects there). The
 file carries five groups.
 `routeCases` pin WHICH surface each (path, visitor) pair lands on, and are
 consumed by `frontend/src/homePage.test.tsx`, which mounts the REAL routes

@@ -3,7 +3,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 import { AuthProvider } from "@/providers/AuthProvider";
 import RootPage from "@/app/page";
-import ExploreRoute from "@/app/explore/page";
+import DiscoverRoute from "@/app/discover/page";
 import LoginPage from "@/app/login/LoginPage";
 import SignInStart from "@/app/auth/start/SignInStart";
 import { PrivacyNotice } from "@/app/privacy/PrivacyNotice";
@@ -24,7 +24,7 @@ import { asTranscriptListRow } from "@/test/transcriptRowFixture";
 
 /**
  * Support for tests that mount the REAL root route (`/`), the REAL sign-in
- * route (`/login`) and the REAL explore route (`/explore`), each inside the
+ * route (`/login`) and the REAL discover route (`/discover`), each inside the
  * real `AuthProvider`, optionally inside the REAL app chrome (`AppFrame`: the
  * signed-in sidebar, the public bar, or none).
  *
@@ -415,7 +415,7 @@ function routeElement(path: string): React.ReactElement {
   const [route, query = ""] = path.split("?");
   const params = new URLSearchParams(query);
   if (route === "/") return <RootPage />;
-  if (route === "/explore") return <ExploreRoute />;
+  if (route === "/discover") return <DiscoverRoute />;
   if (route === "/login") return <LoginPage next={params.get("next")} />;
   if (route === "/auth/start") return <SignInStart provider={params.get("provider")} next={params.get("next")} />;
   if (route === "/privacy") return <PrivacyNotice />;

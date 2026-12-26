@@ -244,7 +244,8 @@ The Explore gate is a separate browse-focused harness for the shared `Explore` s
 - **Reference (left):** Fairtrade in-use demo capture `app-2-village.png` from
   the matching source checkout's `scripts/shootdemo.mjs`.
 - **Subject (right):** the village explore route capture `cex-explore.png` from
-  `frontend/scripts/visual/explore-shoot.mjs` (point `VILLAGE_URL` at `/explore`;
+  `frontend/scripts/visual/explore-shoot.mjs` (point `VILLAGE_URL` at
+  `/discover?view=transcripts`;
   the root route serves home to a signed-in visitor and the sign-in page to
   everybody else, so discovery is only at its own address).
 - **Boot arm:** `frontend/scripts/visual/boot-explore.mjs` against
