@@ -457,11 +457,11 @@ function HomeBody({ username }: { username: string }) {
         // server contract violation: it is still listed, and its project is
         // named but not linked, never folded into a made-up project.
         return t.project_hash ? (
-          <Link href={projectHref(t.project_hash)} className="on-cell-link on-cell-name">
+          <Link href={projectHref(t.project_hash)} className="on-cell-link libt-name">
             {t.project_display_name}
           </Link>
         ) : (
-          <span className="on-cell-name">{t.project_display_name}</span>
+          <span className="libt-name">{t.project_display_name}</span>
         );
       },
     },

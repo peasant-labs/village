@@ -88,14 +88,12 @@
 .on-home-library > .on-tools { flex-wrap: nowrap; }
 /* the search field fills the line up to the view button */
 .on-home-library > .on-tools .on-search { max-width: none; }
-/* beside a long title, who can read a transcript keeps its line */
-@container (width >= 44rem) {
+/* beside a long title, who can read a transcript keeps its line. em, not rem: the shared table
+   moves the width it stacks at with its own font size */
+@container (width >= 44em) {
   .on-home-library .on-readers { min-width: 22ch; }
   .on-home-library .tbl-td .on-none { white-space: nowrap; }
 }
-/* a long title takes no room from a project's name, which keeps its own width up to a cap and breaks after that */
-.on-cell-name { display: block; width: max-content; max-width: 20ch; overflow-wrap: anywhere; }
-@container (width < 44rem) { .on-cell-name { max-width: 100%; } }
 /* the search field is as tall as the view button beside it, which grows only for a phone or a finger */
 @media (min-width: 768px) and (pointer: fine) {
   .on-home-library > .on-tools .on-search input { min-height: calc(var(--control-h) - 2px); }
