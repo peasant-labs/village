@@ -20,5 +20,4 @@ export const CollectivePageTestId = {
   HeadActions: closed("collective-header-actions", "the actions beside the collective's name, or under it"),
   Restricted: closed("collective-restricted", "what stands in the list's place for a viewer who may not read it"),
   RowFacts: closed("collective-row-facts", "who published a row and when, under its title in a narrow column"),
-  RootChildCount: closed("collective-root-child-count", "the count of root sessions and the sessions they started, drawn as 4 | 8 and named in words"),
 } as const;

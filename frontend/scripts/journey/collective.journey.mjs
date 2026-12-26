@@ -129,7 +129,7 @@ test.describe('collectives', () => {
       /^public can join and publish/,
     ])
     // An invite in an earlier journey adds to the member list the mock's reset starts from, so the tab counts whoever is there.
-    await expect(page.getByRole('tab')).toHaveText([/^transcripts\s*247 \| 1/, /^members \d+$/, 'stats'])
+    await expect(page.getByRole('tab')).toHaveText([/^transcripts\s*247$/, /^members \d+$/, 'stats'])
     await expect(page.getByRole('table', { name: TRANSCRIPTS_TABLE })).toContainText('Fix flaky ingest test')
     await expect(page.getByRole('link', { name: 'invite people' })).toHaveAttribute('href', `/collectives/${OWNER.id}/settings?section=members`)
     await expectComputedTokens(page, '.on-page', { fontFamilyIncludes: 'atkinson', borderRadius: '0px', minFontSize: 16 })

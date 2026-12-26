@@ -343,7 +343,6 @@ export default function GroupDetailPage({
           id: def.id,
           label: def.label,
           count: canRead ? counts.roots : undefined,
-          childCount: canRead ? counts.children : undefined,
           panel: transcriptsPanel,
         };
       case "members":

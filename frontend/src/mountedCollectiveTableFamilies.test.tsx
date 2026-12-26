@@ -178,14 +178,11 @@ describe("a collective's transcripts table, paged by root session", () => {
     await waitFor(() => expect(pagerStatus()).toBe(want.secondPage));
   });
 
-  it("tab-and-caption-state-roots-and-children", async () => {
-    const want = expectationOf<{ text: string; spoken: string }>("tab-and-caption-state-roots-and-children");
+  it("tab-shows-roots-and-caption-says-both", async () => {
+    const want = expectationOf<{ tab: string; caption: string }>("tab-shows-roots-and-caption-says-both");
     await renderWorld();
-    const tab = screen.getByRole("tab", { name: `transcripts ${want.spoken}` });
-    expect(tab.querySelector('[aria-hidden="true"]')?.textContent, want.why).toBe(want.text);
-    const caption = table().querySelector("caption")!;
-    expect(caption.querySelector('[aria-hidden="true"]')?.textContent).toBe(want.text);
-    expect(screen.getByRole("table", { name: `transcripts ${want.spoken}` })).toBe(table());
+    expect(screen.getByRole("tab", { name: want.tab }).textContent, want.why).toBe(want.tab);
+    expect(screen.getByRole("table", { name: want.caption })).toBe(table());
   });
 
   it("children-hidden-until-expanded-by-keyboard", async () => {
@@ -228,11 +225,11 @@ describe("a collective's transcripts table, paged by root session", () => {
   });
 
   it("absent-stats-still-lists-the-page", async () => {
-    const want = expectationOf<{ firstPage: string; text: string }>("absent-stats-still-lists-the-page");
+    const want = expectationOf<{ firstPage: string; caption: string }>("absent-stats-still-lists-the-page");
     await renderWorld({ omitStats: true });
     expect(table().querySelectorAll("tbody tr:not([data-child-of])"), want.why).toHaveLength(fixture.pageSize);
     expect(pagerStatus()).toBe(want.firstPage);
-    expect(table().querySelector("caption [aria-hidden='true']")?.textContent).toBe(want.text);
+    expect(table().querySelector("caption")?.textContent).toBe(want.caption);
   });
 
   for (const name of [
