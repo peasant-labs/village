@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Pagination, ProviderName, TranscriptRowTitle, formatInteger } from "@/lib/ft-ui";
 import RequestFailureState from "@/components/RequestFailureState";
 import { isHarness } from "@/lib/harness";
-import { childStatesContributor, type CollectiveTableRow } from "@/lib/adapters/collective";
+import { childStatesContributor, rootChildCountWords, type CollectiveTableRow } from "@/lib/adapters/collective";
 import { transcriptHref } from "@/lib/transcriptContext";
 import type { TranscriptRow } from "@/lib/types";
 import type { TranscriptRowSelection } from "@/components/transcript/TranscriptList";
@@ -13,7 +13,6 @@ import {
   ChildSessionDisclosureControl,
   useChildSessionDisclosure,
 } from "@/components/transcript/ChildSessionDisclosure";
-import RootChildCount from "./RootChildCount";
 import { CollectivePageTestId } from "./collectiveHeadLabel";
 import type { RequestFailure } from "@/lib/requestFailure";
 
@@ -75,9 +74,7 @@ export default function CollectiveTranscriptsTable({
   return (
       <div className="on-tbl" aria-busy={loading}>
         <table className="on-ctable">
-          <caption>
-            transcripts <RootChildCount roots={rootCount} childCount={childCount} />
-          </caption>
+          <caption>transcripts {rootChildCountWords(rootCount, childCount)}</caption>
           <thead>
             <tr>
               <th scope="col">transcript</th>

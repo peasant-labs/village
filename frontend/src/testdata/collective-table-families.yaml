@@ -13,7 +13,7 @@
 # was contributed, so a "when" read from the publish time cannot pass.
 requiredNames:
   - two-pages-count-root-sessions
-  - tab-and-caption-state-roots-and-children
+  - tab-shows-roots-and-caption-says-both
   - children-hidden-until-expanded-by-keyboard
   - child-rows-have-five-cells-and-contributed-when
   - same-owner-child-contributor-is-blank
@@ -40,9 +40,9 @@ cases:
   - name: two-pages-count-root-sessions
     why: The pager counts roots from the stats, so 21 roots with 4 children are two pages, and page two is read at offset 20.
     expect: {firstPage: "showing 1 to 20 of 21", secondOffset: 20, secondPage: "showing 21 to 21 of 21"}
-  - name: tab-and-caption-state-roots-and-children
-    why: The tab and the caption draw roots then children, and name both in words.
-    expect: {text: "21 | 4", spoken: "21 sessions, 4 child sessions"}
+  - name: tab-shows-roots-and-caption-says-both
+    why: The tab shows one number, the roots. The caption, which only a screen reader meets, says both counts in words.
+    expect: {tab: "transcripts 21", caption: "transcripts 21 sessions, 4 child sessions"}
   - name: children-hidden-until-expanded-by-keyboard
     why: A root's children are not rows until its control is opened, and the control opens and closes from the keyboard.
     expect: {root: root-01, children: [child-same, child-other]}
@@ -60,4 +60,4 @@ cases:
     expect: {root: root-02, child: child-anon, contributor: anon}
   - name: absent-stats-still-lists-the-page
     why: A response without stats still lists its rows; the counts describe the page it holds instead of an empty collective.
-    expect: {firstPage: "showing 1 to 20 of 20", text: "20 | 4"}
+    expect: {firstPage: "showing 1 to 20 of 20", caption: "transcripts 20 sessions, 4 child sessions"}

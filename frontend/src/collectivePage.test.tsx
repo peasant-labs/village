@@ -260,10 +260,7 @@ describe("the collective page", () => {
     await renderCollectivePage(world);
 
     expect(textOf(document.querySelector(".on-pager > span"))).toBe(`showing 1 to ${world.transcripts.length} of 30`);
-    // Every world transcript is a root, so the tab reads 30 roots and no child
-    // session, drawn as "30 | 0" and named in words.
-    const tab = screen.getByRole("tab", { name: "transcripts 30 sessions, 0 child sessions" });
-    expect(textOf(tab.querySelector('[aria-hidden="true"]'))).toBe("30 | 0");
+    expect(screen.getByRole("tab", { name: "transcripts 30" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "next page" }));
 
     await waitFor(() => {
@@ -486,10 +483,7 @@ describe("collective read and create recovery", () => {
 });
 
 
-/** A tab's label without its count: a plain count, or the root and child count
- *  with its words for screen readers. */
+/** A tab's label without its count. */
 function tabLabel(tab: HTMLElement): string {
-  const copy = tab.cloneNode(true) as HTMLElement;
-  within(copy).queryAllByTestId(CollectivePageTestId.RootChildCount.wire).forEach((count) => count.remove());
-  return textOf(copy).replace(/\s*[\d,]+$/, "");
+  return textOf(tab).replace(/\s*[\d,]+$/, "");
 }

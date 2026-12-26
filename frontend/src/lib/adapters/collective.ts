@@ -332,16 +332,12 @@ export function rootChildCounts(stats: { total_transcripts: number; total_root_t
 }
 
 /**
- * The one statement of a root and child count: the text drawn (`4 | 8`) and
- * the words a screen reader reads instead ("4 sessions, 8 child sessions"). The
- * tab and the table caption both use it, so the two cannot drift.
+ * A root and child count in words ("4 sessions, 8 child sessions"), for the
+ * name of the transcripts table. The tab shows the root count alone.
  */
-export function rootChildCountText(roots: number, children: number): { text: string; spoken: string } {
+export function rootChildCountWords(roots: number, children: number): string {
   const n = (count: number) => count.toLocaleString("en-US");
-  return {
-    text: `${n(roots)} | ${n(children)}`,
-    spoken: `${n(roots)} ${roots === 1 ? "session" : "sessions"}, ${n(children)} child ${children === 1 ? "session" : "sessions"}`,
-  };
+  return `${n(roots)} ${roots === 1 ? "session" : "sessions"}, ${n(children)} child ${children === 1 ? "session" : "sessions"}`;
 }
 
 // ── the github org and the repo picker ───────────────────────────────────────
