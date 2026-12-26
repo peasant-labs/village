@@ -482,6 +482,9 @@ export { providerDisplayName } from "@peasant-labs/fairtrade/ui";
 /** One button for how a list is shown; its parts are native radios or checkboxes. */
 export { ViewMenu, ViewMenuMany, ViewMenuOne } from "@peasant-labs/fairtrade/ui";
 
+/** A row's title behind its harness's mark. */
+export { TranscriptRowTitle } from "@peasant-labs/fairtrade/ui";
+
 /**
  * The shared transcript library table and the two host contracts that come with
  * it. The table is controlled: it renders the rows, page, and saved view the

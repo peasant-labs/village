@@ -34,5 +34,17 @@ pages:
   - { name: privacy, path: "/privacy", ready: "main h1" }
   - { name: not-found, path: "/no/such/page", ready: "h1" }
 
-# A home row whose title can't fit two lines in any column.
+# Both lists of a collective's page, each with the long title below on its first row.
+#   menu      the name of the button that opens the show menu, where the list needs it.
+#   show      the member of that menu that opens the list.
+#   answer    the request (after the collective's address) that carries the titles.
+#   row       a selector of one row.
+collectiveLists:
+  - { name: everyone's transcripts, answer: "", row: "[data-collective-family]" }
+  - { name: the viewer's own, menu: 'show: all', show: you, answer: /my-shares, row: ".on-yours-item" }
+
+# The id of the row added under the viewer's own one, which keeps its short title.
+secondOwn: 5ec0d000-0000-4000-8000-000000000002
+
+# A row whose title can't fit two lines in any column.
 longTitle: Investigate why the tokenizer benchmark reproduces on the shared runner but not on a laptop, then write the migration notes for every pipeline that reads its cached results, including the nightly comparison against last quarter's published numbers and the one-off export the collaborators asked for in the review

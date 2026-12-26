@@ -28,6 +28,16 @@ if (JSON.stringify(cases.widths) !== JSON.stringify(REQUIRED_WIDTHS)
   throw new Error('narrow-pages widths or pages differ from the required names')
 }
 
+const REQUIRED_COLLECTIVE_LISTS = ["everyone's transcripts", "the viewer's own"]
+if (JSON.stringify(cases.collectiveLists.map((row) => row.name)) !== JSON.stringify(REQUIRED_COLLECTIVE_LISTS)) {
+  throw new Error('the collective lists differ from the required names')
+}
+
+// the button of fairtrade's row title, whose name ends in the title it belongs to
+const SHOW_ANY_FULL_TITLE = 'show full title'
+const SHOW_FULL_TITLE = `${SHOW_ANY_FULL_TITLE}: ${cases.longTitle}`
+const SHORTEN_TITLE = `shorten title: ${cases.longTitle}`
+
 const PLACES = {
   viewer: HOME_VIEWER,
   owned: JOURNEY_COLLECTIVES.owner.id,
@@ -107,5 +117,58 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await less.press('Enter')
       expect(await lines()).toBe(2)
     })
+  })
+}
+
+for (const viewport of [{ width: 1024, height: 800 }, { width: 390, height: 844 }]) {
+  test.describe(`a long title on a collective's page, ${viewport.width}`, () => {
+    const touch = viewport.width < 768
+    test.use({ viewport, hasTouch: touch })
+    for (const list of cases.collectiveLists) {
+      test(list.name, async ({ page, request, theme }, testInfo) => {
+        await setScenario(request, 'default')
+        await hideDevelopmentButtons(page)
+        await page.route((url) => apiPath(url) === `/collectives/${PLACES.owned}${list.answer}` && !url.searchParams.has('view'), async (route) => {
+          const response = await route.fetch()
+          const body = await response.json()
+          const [first, ...rest] = body.transcripts ?? body
+          const rows = [{ ...first, title: cases.longTitle }, ...rest]
+          // the demo's viewer has one transcript here, so a second one, with its own short title, stands under it
+          await answerJson(route, body.transcripts ? { ...body, transcripts: rows } : [...rows, { ...first, id: cases.secondOwn, local_id: cases.secondOwn }])
+        })
+        await page.goto(address('/collectives/{owned}'))
+        await expectTheme(page, theme)
+        if (list.show) {
+          await page.getByRole('button', { name: list.menu }).click()
+          await page.getByRole('radio', { name: list.show, exact: true }).click()
+          await page.keyboard.press('Escape')
+        }
+        const row = page.locator(list.row).filter({ has: page.getByRole('link', { name: cases.longTitle, exact: true }) })
+        const title = row.getByRole('link', { name: cases.longTitle, exact: true })
+        await expect(title).toBeVisible()
+        await page.evaluate(() => document.fonts.ready)
+        const lines = () => title.evaluate((element) => Math.round(element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight)))
+        await expect.poll(lines).toBe(2)
+        // only the title that needs the button has one, and there is a title that doesn't need it
+        expect(await page.locator(list.row).count()).toBeGreaterThan(1)
+        await expect(page.getByRole('button', { name: SHOW_ANY_FULL_TITLE })).toHaveCount(1)
+        // the title starts where the titles under it start
+        const starts = await page.locator(`${list.row} .trow-title`).evaluateAll((titles) => titles.map((element) => Math.round(element.getBoundingClientRect().left)))
+        expect(new Set(starts).size, `the titles start at ${starts}`).toBe(1)
+        await expectNoSidewaysScroll(page, 'main')
+        const path = testInfo.outputPath('long-title.png')
+        await page.screenshot({ path })
+        await testInfo.attach('long-title.png', { path, contentType: 'image/png' })
+
+        const more = row.getByRole('button', { name: SHOW_FULL_TITLE })
+        await expectInReach(more, { touch })
+        await more.press('Enter')
+        expect(await lines()).toBeGreaterThan(2)
+        const blocking = seriousViolations(await scanAxe(page))
+        expect(blocking, JSON.stringify(blocking, null, 2)).toEqual([])
+        await row.getByRole('button', { name: SHORTEN_TITLE }).press('Enter')
+        expect(await lines()).toBe(2)
+      })
+    }
   })
 }

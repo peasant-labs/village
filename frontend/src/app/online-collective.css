@@ -501,8 +501,10 @@ section.on-choices {
     margin-block: calc(-1 * (var(--sp-5) + var(--control-h) + var(--sp-5))) calc(var(--sp-5) + var(--sp-4) - var(--sp-3));
   }
 }
-.on-ctable-pick { display: inline-flex; align-items: baseline; gap: var(--sp-3); }
+.on-ctable-pick { display: flex; align-items: baseline; gap: var(--sp-3); }
 .on-ctable-pick .check-box { flex: none; align-self: center; }
+/* these lists name the harness in a column or not at all, so a title keeps no place for its mark */
+.on-bare-title .trow-mark { display: none; }
 .on-removing { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); padding-inline-start: var(--sp-3); }
 .on-removing-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 /* one way to answer the question at a time */
@@ -527,7 +529,6 @@ section.on-choices {
   .on-yours-row:has(> .on-yours-act .rr-confirm--open) { flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); }
   .on-yours-row:has(> .on-yours-act .rr-confirm--open) > * { flex-basis: 100%; }
 }
-.on-yours-text > .on-title-link { font-weight: 700; color: var(--ink-strong); text-decoration: none; }
 .on-yours-item > [data-parent-transcript-id] { margin-block-start: var(--sp-2); }
 .on-yours-text { display: grid; gap: var(--sp-1); min-width: 0; }
 .on-yours-line { display: flex; flex-wrap: wrap; gap: 0 var(--sp-4); font-family: var(--font-mono); font-size: var(--fs-sm); color: var(--ink-3); }
