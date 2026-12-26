@@ -37,7 +37,7 @@ export default function TranscriptDetailPage({
   useDeclareSignedOutReadable(openSignedOut);
   const metadata = useTranscript(id);
   const { data, isLoading } = metadata;
-  const metadataFailure = useRequestFailure(metadata);
+  const metadataFailure = useRequestFailure(metadata, id);
   // The reader is chosen once, before either mounts: the positioned reader
   // when the server advertises it, otherwise the whole document. A failure of
   // the positioned reader after it mounts is shown there, never answered by

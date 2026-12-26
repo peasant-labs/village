@@ -8,6 +8,8 @@ import type { VillageUserCollectiveShare } from "@peasant-labs/schema";
 import ConfirmContributeDialog from "./ConfirmContributeDialog";
 import { PublicAudience } from "@/lib/publicAudience";
 import IntegrityDisclosure from "./IntegrityDisclosure";
+import RequestFailureState from "@/components/RequestFailureState";
+import { joinFailures, joinReads, nameList, useRequestFailure } from "@/lib/requestFailure";
 import { ManageAccessLabel } from "./transcriptHeaderActionsNames";
 import { AccessList, CollectivePicker, Dialog } from "@/lib/ft-ui";
 import { useTranscriptCollectives } from "@/lib/queries/collectives";
@@ -215,15 +217,22 @@ export default function ManageAccessDialog({ open, onClose, transcriptId }: Mana
   }
 
   const visibility = transcript.data?.transcript.visibility;
-  const readFailed = collectives.isError || contributions.isError || transcript.isError || submissions.some((q) => q.isError);
+  // Who can read it, and what could be added, are two answers. When both fail
+  // there is one notice, with one `retry` for both.
+  const readersFailure = useRequestFailure(joinReads([collectives, contributions, transcript, ...submissions]), transcriptId);
+  const groupsFailure = useRequestFailure(groups, transcriptId);
+  const failure = joinFailures(readersFailure, groupsFailure);
+  const failureNotice = failure && (
+    <RequestFailureState
+      title={`${nameList([
+        ...(readersFailure ? ["the collectives it is shared with"] : []),
+        ...(groupsFailure ? ["your collectives"] : []),
+      ])} could not be loaded`}
+      failure={failure}
+    />
+  );
   const loading = collectives.isLoading || contributions.isLoading || transcript.isLoading || submissions.some((q) => q.isLoading);
-  const ready = !readFailed && !loading;
-  function retryReads() {
-    void collectives.refetch();
-    void contributions.refetch();
-    void transcript.refetch();
-    for (const read of submissions) void read.refetch();
-  }
+  const ready = !readersFailure && !loading;
 
   return (
     <>
@@ -244,14 +253,7 @@ export default function ManageAccessDialog({ open, onClose, transcriptId }: Mana
           who can read it
         </h4>
         {visibility === "public" && <p className="pub-line">{PublicAudience.Can.wire}.</p>}
-        {readFailed ? (
-          <p className="pub-line pub-line-alert" role="alert">
-            the collectives could not load.{" "}
-            <button type="button" className="btn btn-ghost btn-sm" onClick={retryReads}>
-              retry
-            </button>
-          </p>
-        ) : loading ? (
+        {readersFailure ? failureNotice : loading ? (
           <p className="pub-line" role="status">
             loading who can read it…
           </p>
@@ -268,12 +270,7 @@ export default function ManageAccessDialog({ open, onClose, transcriptId }: Mana
             <AccessList items={heldItems} onRemove={remove} label={ManageAccessLabel.HeldList.wire} />
           </>
         )}
-        {groups.isError ? (
-          <p className="pub-line pub-line-alert" role="alert">
-            your collectives could not load.{" "}
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => void groups.refetch()}>retry</button>
-          </p>
-        ) : groups.isLoading ? (
+        {groupsFailure ? (readersFailure ? null : failureNotice) : groups.isLoading ? (
           <p className="pub-line" role="status">loading your collectives…</p>
         ) : ready && !busy ? <CollectivePicker
           suggestions={suggestions}

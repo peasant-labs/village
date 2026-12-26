@@ -36,6 +36,9 @@ var collectiveInvitationsYAML []byte
 //go:embed testdata/invitation-answers.yaml
 var invitationAnswersYAML []byte
 
+//go:embed testdata/invitation-before-signup.yaml
+var invitationBeforeSignupYAML []byte
+
 //go:embed testdata/creator-membership.yaml
 var creatorMembershipYAML []byte
 
@@ -104,6 +107,16 @@ var requiredInvitationAnswerCases = []string{
 	"decline_keeps_the_row_for_the_owner",
 	"decline_by_someone_else_is_not_found",
 	"decline_twice_is_not_found",
+}
+
+type invitationBeforeSignupCase struct {
+	Name    string `yaml:"name"`
+	SignsUp string `yaml:"signs_up"`
+}
+
+var requiredInvitationBeforeSignupCases = []string{
+	"the_name_is_their_github_login",
+	"the_name_is_the_one_they_choose",
 }
 
 func loadNamedFixture[T any](t *testing.T, data []byte, fixture string, name func(T) string, required []string) []T {
@@ -262,6 +275,7 @@ func invitationRouter(h *Handler) http.Handler {
 	r.Delete("/users/me/email", h.RemoveMyNotificationEmail)
 	r.Post("/email/unsubscribe", h.UnsubscribeInvitationEmails)
 	r.Get("/users/{username}", h.GetUserPublicProfile)
+	r.Patch("/auth/me/username", h.SetMyUsername)
 	return r
 }
 
@@ -430,6 +444,85 @@ func TestCreateGroupInvitationAnswersAlike(t *testing.T) {
 		if string(body) != "{\"status\":\"invited\"}\n" {
 			t.Fatalf("a 202 answered %q; every invite must answer the same bytes", body)
 		}
+	}
+}
+
+// TestInvitationBeforeSignup drives every row of
+// testdata/invitation-before-signup.yaml through the production invite, sign-in
+// and answer handlers.
+func TestInvitationBeforeSignup(t *testing.T) {
+	ctx := context.Background()
+	pool := govTestPool(t)
+	defer pool.Close()
+	cases := loadNamedFixture(t, invitationBeforeSignupYAML, "invitation-before-signup", func(c invitationBeforeSignupCase) string { return c.Name }, requiredInvitationBeforeSignupCases)
+	for _, c := range cases {
+		t.Run(c.Name, func(t *testing.T) {
+			w := newInvitationWorld(t, ctx, pool, "curated")
+			defer w.cleanup(t, ctx)
+			name := "inv-new-" + w.suffix
+			invite := func() {
+				t.Helper()
+				if status, body := w.call(t, w.owner, http.MethodPost, "/groups/"+pgIDString(w.group)+"/invitations", map[string]string{"username": name}); status != http.StatusAccepted {
+					t.Fatalf("invite: %d %s", status, body)
+				}
+			}
+			invite()
+
+			login := name
+			switch c.SignsUp {
+			case "github_login":
+			case "chosen_handle":
+				login = "inv-login-" + w.suffix
+			default:
+				t.Fatalf("unknown sign-up %q", c.SignsUp)
+			}
+			account, err := w.h.signInGitHubUser(ctx, githubProfile{ID: randomGitHubID(t), Login: login})
+			if err != nil {
+				t.Fatal(err)
+			}
+			w.people = append(w.people, account.ID)
+			person := &AuthUser{ID: uuid.UUID(account.ID.Bytes)}
+			if c.SignsUp == "chosen_handle" {
+				if status, body := w.call(t, person, http.MethodPatch, "/auth/me/username", map[string]string{"username": name}); status != http.StatusOK {
+					t.Fatalf("choose the handle: %d %s", status, body)
+				}
+			}
+			if handle := w.handle(t, ctx, account.ID); handle != name {
+				t.Fatalf("the new account holds %q, want the invited name %q", handle, name)
+			}
+
+			rows := readInvitationRows(t, ctx, pool, w.group, name)
+			if len(rows) != 1 {
+				t.Fatalf("rows %+v, want the one invitation", rows)
+			}
+			invitation := pgIDString(rows[0].ID)
+			invitations := func() []schema.VillageCollectiveInvitation {
+				t.Helper()
+				status, body := w.call(t, person, http.MethodGet, "/users/me/invitations", nil)
+				if status != http.StatusOK {
+					t.Fatalf("own invitations: %d %s", status, body)
+				}
+				var received schema.VillageMyInvitationsResponse
+				if err := json.Unmarshal(body, &received); err != nil {
+					t.Fatal(err)
+				}
+				return received.Invitations
+			}
+
+			if got := invitations(); len(got) != 0 {
+				t.Fatalf("a new account sees %+v, want nothing before it is invited again", got)
+			}
+			for _, answer := range []string{"accept", "decline"} {
+				if status, body := w.call(t, person, http.MethodPost, "/users/me/invitations/"+invitation+"/"+answer, nil); status != http.StatusNotFound {
+					t.Fatalf("%s before being invited again: %d %s, want 404", answer, status, body)
+				}
+			}
+
+			invite()
+			if got := invitations(); len(got) != 1 || string(got[0].ID) != invitation {
+				t.Fatalf("after being invited again the account sees %+v, want invitation %s", got, invitation)
+			}
+		})
 	}
 }
 

@@ -61,7 +61,7 @@ export default function UserProfilePage({
   const { user, isLoggedIn } = useAuth();
   const profileRead = usePublicProfile(username);
   const { data: profile, isError: isProfileError } = profileRead;
-  const profileFailure = useRequestFailure(profileRead);
+  const profileFailure = useRequestFailure(profileRead, username);
   // The organizations this person has linked. The server sends only the
   // visible ones, and answers the same way for an owner and a visitor.
   const { data: linkedOrgs } = usePublicOrgs(username);

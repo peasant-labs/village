@@ -65,7 +65,7 @@ export default function UserProjectPage({
   const { user, isLoggedIn } = useAuth();
   const projectRead = useUserProject(username, projectHash);
   const { data, isLoading, error } = projectRead;
-  const failure = useRequestFailure(projectRead);
+  const failure = useRequestFailure(projectRead, `${username}/${projectHash}`);
   // The server's own helper-group fold, scoped to this project and owner. It
   // rides beside the flat project list, whose rows, child chip and pagination
   // are unchanged; a grouped read that fails contributes no groups. The read

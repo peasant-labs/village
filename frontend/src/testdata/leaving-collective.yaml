@@ -93,6 +93,18 @@ leave:
     ask: true
     button: leave and take them out
     retract: true
+  - name: a-count-that-can-not-be-read-still-says-whose-come-out
+    mode: verified_only
+    org: acme
+    policy: mandatory
+    count: null
+    body: >-
+      you stop being a member of AI Research. you can join again while you're in the acme github org.
+      your transcripts come out of AI Research when you leave. you keep them. public ones stay public.
+    offers_choice: false
+    ask: false
+    button: leave and take them out
+    retract: true
 
 remove:
   - name: the-transcripts-stay

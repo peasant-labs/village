@@ -251,5 +251,6 @@
   .on-chiprows { flex-wrap: nowrap; flex-direction: column; align-items: stretch; }
   .on-chiprow { flex-wrap: nowrap; overflow-x: auto; }
   .on-chiprow > *, .on-chips > li { flex: none; }
-  .on-chiprow-private { flex-wrap: wrap; overflow-x: visible; }
+  .on-chiprow-private, .on-chiprow-failed { flex-wrap: wrap; overflow-x: visible; }
+  .on-chiprow-failed > * { flex: 0 1 auto; }
 }

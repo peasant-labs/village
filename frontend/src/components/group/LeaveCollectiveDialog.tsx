@@ -54,7 +54,8 @@ function OpenLeaveCollectiveDialog({
           {shareCount !== null && shareCount > 0 && <p>{ownTranscriptsHere(shareCount)}</p>}
           {shareCount !== 0 && mandatory && (
             <p>
-              they come out of {name} when you leave. you keep them. {PUBLIC_STAYS_PUBLIC}
+              {/* "they" needs the sentence above, which isn't said without a count. */}
+              {shareCount === null ? "your transcripts" : "they"} come out of {name} when you leave. you keep them. {PUBLIC_STAYS_PUBLIC}
             </p>
           )}
         </>

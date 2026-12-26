@@ -41,6 +41,24 @@ export function useRequestFailure(read: FailableRead, key = ""): RequestFailure 
 }
 
 /**
+ * Several reads that answer one question together, as one read: it fails when
+ * any of them does, holds data once all of them do, and asks again only for
+ * the ones that failed. For a list of reads whose length changes, where each
+ * can't have a `useRequestFailure` of its own.
+ */
+export function joinReads(reads: readonly FailableRead[]): FailableRead {
+  const failed = reads.filter((read) => read.isError);
+  return {
+    data: reads.every((read) => read.data != null) ? true : null,
+    error: failed[0]?.error,
+    isError: failed.length > 0,
+    // Another read still on its first answer is not a retry of the failed one.
+    isFetching: (failed.length > 0 ? failed : reads).some((read) => read.isFetching),
+    refetch: () => failed.forEach((read) => void read.refetch()),
+  };
+}
+
+/**
  * One failure for several that a page shows together, so an outage has one
  * notice and one `retry`, which asks again for everything that failed. Null
  * when nothing did.

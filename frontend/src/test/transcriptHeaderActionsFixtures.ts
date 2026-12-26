@@ -69,7 +69,7 @@ export interface TranscriptHeaderActionsFixtures {
   cases: HeaderCase[];
   manageAccessCases: ManageAccessCase[];
   download: DownloadCase;
-  readRecovery: Array<{ name: string; path: string; message: string }>;
+  readRecovery: Array<{ name: string; paths: string[]; message: string }>;
   consentCancel: { name: string; collective: string };
   departedCollective: { name: string; id: string; collective: string };
   rawDownloads: Array<{ name: string; format: "json" | "jsonl"; expectFileName: string }>;
@@ -169,8 +169,9 @@ export function loadTranscriptHeaderActionsFixtures(): TranscriptHeaderActionsFi
   assertNamesMatch(fixtures.readRecovery.map((c) => c.name), [
     "approved-audience-read-failure-is-retryable", "owner-contribution-read-failure-is-retryable",
     "owner-submission-read-failure-is-retryable", "picker-membership-read-failure-is-retryable",
+    "one-notice-and-one-retry-when-both-lists-fail",
   ], "read recovery");
-  for (const c of fixtures.readRecovery) assertExactKeys(c, ["name", "path", "message"], c.name);
+  for (const c of fixtures.readRecovery) assertExactKeys(c, ["name", "paths", "message"], c.name);
   assertExactKeys(fixtures.consentCancel, ["name", "collective"], "consent cancellation");
   assertNamesMatch([fixtures.consentCancel.name], ["cancelling-private-sharing-sends-no-request"], "consent cancellation");
   assertExactKeys(fixtures.departedCollective, ["name", "id", "collective"], "departed collective");

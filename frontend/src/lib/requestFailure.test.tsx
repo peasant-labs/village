@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import RequestFailureState from "@/components/RequestFailureState";
 import { ApiError } from "@/lib/api";
-import { joinFailures, nameList, requestAdvice, useRequestFailure } from "@/lib/requestFailure";
+import { joinFailures, joinReads, nameList, requestAdvice, useRequestFailure } from "@/lib/requestFailure";
 import { testdataPath } from "@/test/testdataPath";
 import { RequestFailureLabel } from "@/components/requestFailureLabel";
 
@@ -36,6 +36,8 @@ function thrown(error: Thrown): unknown {
   return "not an error";
 }
 
+afterEach(cleanup);
+
 describe("a load that failed", () => {
   it("covers every named case", () => {
     for (const section of Object.keys(REQUIRED) as (keyof Fixtures)[]) {
@@ -46,30 +48,34 @@ describe("a load that failed", () => {
   for (const c of fixtures.advice) it(`advice: ${c.name}`, () => expect(requestAdvice(thrown(c.error))).toBe(c.expect));
   for (const c of fixtures.names) it(`names: ${c.name}`, () => expect(nameList(c.given)).toBe(c.expect));
 
-  for (const c of fixtures.outages) {
-    it(`outage: ${c.name}`, async () => {
+  // A page that knows its reads joins their failures; one whose list of reads
+  // changes length joins the reads. A person sees the same either way.
+  for (const [how, c] of fixtures.outages.flatMap((c) => [["failures", c], ["reads", c]] as const)) {
+    it(`outage, joined ${how}: ${c.name}`, async () => {
       const failing = new Map(Object.entries(c.reads).map(([name, answers]) => [name, !answers]));
       const asked: string[] = [];
       let release = () => {};
       let held: Promise<void> | null = null;
       const useRead = (name: string) =>
-        useRequestFailure(
-          useQuery({
-            queryKey: [name],
-            retry: false,
-            queryFn: async () => {
-              asked.push(name);
-              await held;
-              if (failing.get(name)) throw new Error("down");
-              return name;
-            },
-          }),
-        );
+        useQuery({
+          queryKey: [name],
+          retry: false,
+          queryFn: async () => {
+            asked.push(name);
+            await held;
+            if (failing.get(name)) throw new Error("down");
+            return name;
+          },
+        });
       const names = Object.keys(c.reads);
       function Page() {
         // The same reads on every render, in the fixture's order.
-        // eslint-disable-next-line react-hooks/rules-of-hooks
-        const failure = joinFailures(...names.map((name) => useRead(name)));
+        /* eslint-disable react-hooks/rules-of-hooks */
+        const reads = names.map((name) => useRead(name));
+        const failure = how === "failures"
+          ? joinFailures(...reads.map((read) => useRequestFailure(read)))
+          : useRequestFailure(joinReads(reads));
+        /* eslint-enable react-hooks/rules-of-hooks */
         return failure ? <RequestFailureState title="this could not be loaded" failure={failure} /> : <p role="status">loaded</p>;
       }
       render(
