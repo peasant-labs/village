@@ -29,7 +29,7 @@ beforeEach(() => {
   sessionStorage.clear();
 });
 
-describe("the providers peasant online offers", () => {
+describe("the providers village offers", () => {
   it("is exactly the corpus's closed set", () => {
     expect(SIGN_IN_PROVIDERS.map((p) => p.id).sort()).toEqual([...fixtures.offeredProviders].sort());
   });

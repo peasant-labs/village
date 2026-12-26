@@ -25,8 +25,16 @@ function noticeSurface(): HTMLElement {
 describe("the /privacy route", () => {
   it("is titled and headed 'privacy notice'", () => {
     render(<PrivacyPage />);
-    expect(metadata.title).toBe("privacy notice | peasant");
+    expect(metadata.title).toBe("privacy notice | village");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("privacy notice");
+  });
+
+  it("puts the notice under the product in its trail", () => {
+    render(<PrivacyPage />);
+    const trail = noticeSurface().querySelector("nav");
+    if (!trail) throw new Error("the privacy notice rendered no trail");
+    const crumbs = [...trail.querySelectorAll(":scope > span > a, :scope > span > span:not([aria-hidden])")].map((crumb) => crumb.textContent);
+    expect(crumbs).toEqual(fixtures.breadcrumb);
   });
 
   it("names the operator and a contact address", () => {

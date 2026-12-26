@@ -809,7 +809,6 @@ rules:
     frontend/src/components/home/HomeWaiting.tsx: 2
     frontend/src/components/home/PullRequestCell.tsx: 2
     frontend/src/components/session-detail/v2/SessionDetailV2.tsx: 2
-    frontend/src/components/shell/PublicTopBar.tsx: 1
     frontend/src/components/transcript/AgentSessionGroup.tsx: 1
     frontend/src/components/transcript/ScopedGroupedContinuation.tsx: 1
     frontend/src/components/transcript/ScopedGroupedHelperSection.tsx: 1

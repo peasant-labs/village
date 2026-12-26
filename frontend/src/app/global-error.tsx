@@ -28,7 +28,7 @@ export default function GlobalError({ reset }: { error: Error & { digest?: strin
         {/* The same fixed head script the root layout runs, for a document the
             server draws; on the client useTheme applies the theme instead. */}
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
-        <title>something went wrong | peasant</title>
+        <title>something went wrong | village</title>
       </head>
       <body className="min-h-screen bg-canvas text-ink antialiased">
         <main id="main" className="on-login" data-testid="global-error">

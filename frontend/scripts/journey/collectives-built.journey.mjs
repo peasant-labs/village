@@ -30,7 +30,7 @@ test('built collective navigation and every legacy inbound link', async ({ page,
   // names the place each page belongs to. The page body is asserted apart from
   // it, so a control that moved into or out of the chrome cannot pass for the
   // other.
-  const nav = page.getByRole('navigation', { name: 'peasant sections' })
+  const nav = page.getByRole('navigation', { name: 'village sections' })
   const main = page.getByRole('main')
   const link = nav.getByRole('link', { name: 'collectives', exact: true })
   await expect(link).toHaveAttribute('href', '/collectives')

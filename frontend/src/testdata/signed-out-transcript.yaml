@@ -120,7 +120,7 @@ frameCases:
 # page; `pullRequests` are the pull requests the API serves this anonymous
 # reader (only ones on public repositories). `owner` is how the server names
 # the transcript's owner to this reader: `profile` (alice, with the project
-# `village`) or `anonymous` (an owner hidden from other readers: the server
+# `widgets`) or `anonymous` (an owner hidden from other readers: the server
 # withholds the project and the repository fields too).
 #
 # A page the server marked open (`expectLeaving: false`) is read in the public
@@ -139,7 +139,7 @@ pageCases:
     search: ""
     pullRequests: []
     expectLeaving: false
-    expectCrumbs: ["home", "village", "Fix flaky ingest test"]
+    expectCrumbs: ["home", "widgets", "Fix flaky ingest test"]
   - name: opened-from-a-collective
     why: a link copied inside a collective keeps its place; signed out it names it without linking it.
     openSignedOut: true
@@ -167,7 +167,7 @@ pageCases:
     pullRequests:
       - { owner: acme, name: widgets, number: 7, title: Fix flaky ingest test, head_ref: fix/flaky-ingest, state: attached }
     expectLeaving: false
-    expectCrumbs: ["home", "village", "Fix flaky ingest test"]
+    expectCrumbs: ["home", "widgets", "Fix flaky ingest test"]
   - name: not-marked-open-is-left-for-sign-in
     why: >-
       the real page passes on the server's answer: a transcript it did not

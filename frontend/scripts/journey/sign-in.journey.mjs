@@ -144,7 +144,7 @@ test.describe('sign-in', () => {
       // The product's home is the marketing site: https, its own host, the root
       // path, and nothing extra carried in the address. Until the session check
       // answers, the bar links the app's own root, so wait for the settled link.
-      const home = bar.getByRole('link', { name: 'peasant home' })
+      const home = bar.getByRole('link', { name: 'village home' })
       await expect(home).toHaveAttribute('href', /^https:/)
       const homeHref = await home.getAttribute('href')
       const homeUrl = new URL(homeHref)
@@ -157,7 +157,7 @@ test.describe('sign-in', () => {
       // the page's own link home the way a reader does, inside the app.
       await page.waitForLoadState('networkidle')
       await page.waitForTimeout(500)
-      await page.getByRole('navigation', { name: 'breadcrumb' }).getByRole('link', { name: 'peasant' }).click()
+      await page.getByRole('navigation', { name: 'breadcrumb' }).getByRole('link', { name: 'village' }).click()
       // The root page sends a signed-out reader on to the marketing log-in popup.
       await expectMarketingLogin(page, null)
       expect(problems).toEqual([])
@@ -356,7 +356,7 @@ test.describe('sign-in', () => {
     await page.goto('/')
     await expectTheme(page, theme)
 
-    const nav = page.getByRole('navigation', { name: 'peasant sections' })
+    const nav = page.getByRole('navigation', { name: 'village sections' })
     const links = nav.getByRole('link')
     await expect(links.nth(0)).toHaveText('home')
     await expect(links.nth(1)).toHaveText('discover')

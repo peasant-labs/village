@@ -8,9 +8,13 @@
 # `sectionHeadings` and `linkCases` are guarded by required-NAME manifests in
 # the loader, never by a count.
 
+# `breadcrumb` is the trail above the notice, root first. Its root names the
+# product this page belongs to.
+breadcrumb: [village, privacy notice]
+
 sectionHeadings:
   - name: operator
-    heading: who operates peasant online
+    heading: who operates village
   - name: contributions
     heading: public contributions
 

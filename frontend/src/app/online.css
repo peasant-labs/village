@@ -1488,11 +1488,6 @@ textarea.on-input {
   padding: calc(var(--sp-2) + 2px) var(--sp-6);
   box-sizing: border-box;
 }
-@media (max-width: 767px) {
-  .on-top-inner {
-    padding-inline: var(--sp-4);
-  }
-}
 .on-top nav {
   display: flex;
   flex-wrap: wrap;
@@ -1517,6 +1512,21 @@ textarea.on-input {
 @media (hover: hover) and (pointer: fine) {
   .on-top nav a:not(.btn):hover {
     color: var(--ink);
+  }
+}
+
+/* Below 768px the bar is one row: the name, the theme toggle and the way in.
+   The privacy link leaves the bar for lack of room. */
+@media (max-width: 767px) {
+  .on-top-inner {
+    flex-wrap: nowrap;
+    padding-inline: var(--sp-4);
+  }
+  .on-top nav {
+    flex-wrap: nowrap;
+  }
+  .on-top nav a.on-top-privacy {
+    display: none;
   }
 }
 

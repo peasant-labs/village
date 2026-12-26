@@ -5,7 +5,7 @@ import { OnEmpty, OnPage } from "@/components/online/Page";
 import { HOME_SECTION } from "@/lib/nav/sections";
 
 export const metadata: Metadata = {
-  title: "page not found | peasant",
+  title: "page not found | village",
 };
 
 /**

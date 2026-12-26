@@ -362,7 +362,7 @@ export default function GroupSettingsPage({
           }}
         />
         <p id={inviteHintId} className="text-[length:var(--fs-body)] text-ink-2">
-          they see the invitation if they have already signed in to peasant online. if they sign up later, invite
+          they see the invitation if they have already signed in to village. if they sign up later, invite
           them again. they join only if they accept.
         </p>
         {invite.isError && (

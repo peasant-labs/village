@@ -28,6 +28,7 @@ export type LicenseChoiceCase = {
 export type NoticeLinkCase = { name: string; viewerUsername: string | null };
 
 export type PrivacyNoticeFixtures = {
+  breadcrumb: string[];
   sectionHeadings: SectionHeadingCase[];
   licenseChoices: LicenseChoiceCase[];
   linkCases: NoticeLinkCase[];
@@ -39,7 +40,11 @@ const REQUIRED_LINK_CASES = ["publish-signed-out", "publish-signed-in"] as const
 export function loadPrivacyNoticeFixtures(): PrivacyNoticeFixtures {
   const path = resolve(__dirname, "../testdata/privacy-notice.yaml");
   const raw = parse(readFileSync(path, "utf8")) as PrivacyNoticeFixtures;
-  assertExactKeys(raw, ["sectionHeadings", "licenseChoices", "linkCases"], "privacy-notice.yaml");
+  assertExactKeys(raw, ["breadcrumb", "sectionHeadings", "licenseChoices", "linkCases"], "privacy-notice.yaml");
+
+  if (!Array.isArray(raw.breadcrumb) || raw.breadcrumb.length === 0 || raw.breadcrumb.some((c) => typeof c !== "string")) {
+    throw new Error("privacy-notice.yaml: breadcrumb must be a non-empty list of crumb labels, root first");
+  }
 
   raw.sectionHeadings.forEach((c, i) =>
     assertExactKeys(c, ["name", "heading"], `sectionHeadings[${i}]`),

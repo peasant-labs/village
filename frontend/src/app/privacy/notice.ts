@@ -6,14 +6,14 @@ import { AllLicenses, type License } from "@peasant-labs/schema";
  * The notice is the text every publish consent control points at, so it must
  * describe every license choice the product offers. The license menu is the
  * schema contract's closed set (`AllLicenses`) plus the "no license" choice
- * peasant adds. `LICENSE_TERMS` is keyed by that union, so widening the
+ * village adds. `LICENSE_TERMS` is keyed by that union, so widening the
  * contract fails type-checking here until the notice covers the new choice,
  * and the mounted-route test asserts exact membership on the rendered page.
  *
  * The wording is the operator's. Edit it only on the operator's instruction.
  */
 
-/** Publish with all rights retained: the choice peasant offers beyond the contract menu. */
+/** Publish with all rights retained: the choice village offers beyond the contract menu. */
 export const NO_LICENSE = "none" as const;
 
 export type LicenseChoice = License | typeof NO_LICENSE;

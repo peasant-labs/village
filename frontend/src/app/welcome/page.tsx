@@ -95,7 +95,7 @@ export default function WelcomePage() {
           onSubmit={handleSubmit}
         />
         <p className="on-muted m-0 max-w-[44ch] text-center" data-testid="welcome-handle-note">
-          your handle names your profile on peasant online, at{" "}
+          your handle names your profile on village, at{" "}
           <span className="font-mono">/users/your-handle</span>. you can change it later in your
           settings.
         </p>

@@ -31,7 +31,7 @@ beforeEach(() => {
 /** The one collective every signed-in case belongs to. */
 const ACME: HomeCollectiveCase = { id: "c011ec71-0000-4000-8000-000000000001", name: "Acme Platform", role: "owner", members: 12 };
 
-const SECTIONS_NAV = "peasant sections";
+const SECTIONS_NAV = "village sections";
 
 /** A transcript page whose server did not mark it public, as it declares itself to the frame. */
 function TranscriptNotMarkedPublic() {
