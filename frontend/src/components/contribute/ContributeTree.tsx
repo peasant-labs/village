@@ -15,6 +15,7 @@ import { ContributeRowTestId } from "./contributeTestId";
 import SessionMarks from "./SessionMarks";
 import { ChildSessionDisclosureTestId } from "@/components/transcript/childSessionDisclosureTestId";
 import { TreeRail, useTreeRail, type RailRow } from "./treeRail";
+import { harnessName } from "@/lib/harnessName";
 
 interface ContributeTreeProps {
   tree: ProjectNode<TreeRowFacts>[];
@@ -443,7 +444,7 @@ export default function ContributeTree({
           <option value="">{ContributeLabel.EveryHarness.wire}</option>
           {[...harnessCounts.entries()].map(([harness, count]) => (
             <option key={harness} value={harness}>
-              {harness} ({count})
+              {harnessName(harness)} ({count})
             </option>
           ))}
         </Select>
