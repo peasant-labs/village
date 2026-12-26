@@ -8,6 +8,7 @@ import {
 } from "@/test/mountedHomeRoute";
 import { loadHomePageFixtures, type HomeCollectiveCase } from "@/test/homePageFixtures";
 import { pushedRoutes, resetNextNavigation } from "@/test/nextNavigationMock";
+import { DiscoverLabel } from "@/app/explore/discoverLabel";
 import { DOCS_URL } from "@/lib/appLinks";
 import { leaveForSignIn } from "@/lib/marketing";
 import { isTranscriptPage } from "@/lib/signIn";
@@ -151,7 +152,7 @@ describe("mounted sidebar: the search", () => {
   it("heads discover's transcripts with one title", async () => {
     installHomeRouteREST({ viewerUsername: "alice-dev", transcripts: [] });
     await renderAppRoute("/discover?view=transcripts", { header: true });
-    await screen.findByRole("textbox", { name: /^search transcripts/ });
+    await screen.findByRole("searchbox", { name: DiscoverLabel.Search.wire });
     expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual(["discover"]);
   });
 });

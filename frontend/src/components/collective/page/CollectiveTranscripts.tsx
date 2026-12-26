@@ -1,10 +1,10 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { FileStack, SlidersHorizontal } from "lucide-react";
+import { FileStack } from "lucide-react";
 import { Button, Checkbox, ConfirmInline } from "@/lib/ft-ui";
 import { OnEmpty } from "@/components/online/Page";
-import PartsMenu, { menuPart } from "@/components/online/PartsMenu";
+import { ViewMenu, ViewMenuOne } from "@/lib/ft-ui";
 import RequestFailureState from "@/components/RequestFailureState";
 import CollectiveRepos from "@/components/group/CollectiveRepos";
 import { ScopedOwnerHelperGroups, ScopedUnownedHelperGroups, helperGroupsByTranscript, unownedGroupedItems } from "@/components/transcript/ScopedHelperGroups";
@@ -22,16 +22,20 @@ import CollectiveTranscriptsTable, { CollectivePager } from "./CollectiveTranscr
 import CollectiveYours from "./CollectiveYours";
 import { CollectivePageTestId } from "./collectiveHeadLabel";
 import {
+  ALL_COLLECTIVE_GROUP_BYS,
   CollectiveGroupBy,
   DEFAULT_COLLECTIVE_VIEW,
   PublishedBy,
   collectiveViewLabel,
+  parseCollectiveGroupBy,
   pickedPerson,
   type CollectiveView,
   type PublishedByChoice,
 } from "./collectiveView";
 import { useCollectiveRemoval } from "./useCollectiveRemoval";
 import type { CollectiveYoursRead } from "./useCollectiveYours";
+
+const GROUP_BY_OPTIONS = ALL_COLLECTIVE_GROUP_BYS.map((by) => ({ value: by.wire, label: by.label }));
 
 /** How many root transcripts one page of the list holds. */
 export const COLLECTIVE_PAGE_SIZE = 20;
@@ -128,32 +132,34 @@ export default function CollectiveTranscripts({
     setIndex(next - 1);
   };
 
-  const choices: { key: string; value: PublishedByChoice; label: string; ownCase?: boolean }[] = [
-    { key: PublishedBy.Everyone.wire, value: PublishedBy.Everyone, label: PublishedBy.Everyone.label },
-    ...(yours.any || view.by === PublishedBy.You ? [{ key: PublishedBy.You.wire, value: PublishedBy.You, label: PublishedBy.You.label }] : []),
+  const choices: { value: string; by: PublishedByChoice; label: string; ownCase?: boolean }[] = [
+    { value: PublishedBy.Everyone.wire, by: PublishedBy.Everyone, label: PublishedBy.Everyone.label },
+    ...(yours.any || view.by === PublishedBy.You ? [{ value: PublishedBy.You.wire, by: PublishedBy.You, label: PublishedBy.You.label }] : []),
     // A person picked on another page stays a choice here, so the button's
     // name and the menu always agree.
     ...[...(person ? new Map(people).set(person.profileID, person.label) : people)].map(([profileID, label]) => ({
-      key: profileID,
-      value: person?.profileID === profileID ? person : { profileID, label },
+      value: profileID,
+      by: person?.profileID === profileID ? person : { profileID, label },
       label: `@${label}`,
       ownCase: true,
     })),
   ];
+  const pickPublisher = (value: string) => {
+    const by = choices.find((choice) => choice.value === value)?.by ?? PublishedBy.Everyone;
+    onView({ by, groupBy: by === PublishedBy.You ? CollectiveGroupBy.Nothing : view.groupBy });
+  };
   const menu = (
-    <PartsMenu
-      icon={<SlidersHorizontal aria-hidden="true" />}
-      label="show"
-      value={collectiveViewLabel(shown)}
-      align="end"
-      testId={CollectivePageTestId.Show.wire}
-      parts={[
-        menuPart({ id: "by", label: "published by", choose: "one", options: choices, value: shown.by, onChange: (by) => onView({ by, groupBy: by === PublishedBy.You ? CollectiveGroupBy.Nothing : view.groupBy }) }),
-        ...(shown.by === PublishedBy.You
-          ? []
-          : [menuPart({ id: "group", label: "group by", choose: "one", options: Object.values(CollectiveGroupBy).map((groupBy) => ({ key: groupBy.wire, value: groupBy, label: groupBy.label })), value: shown.groupBy, onChange: (groupBy) => onView({ ...view, groupBy }) })]),
-      ]}
-    />
+    <ViewMenu label="show" value={collectiveViewLabel(shown)} alignEnd>
+      <ViewMenuOne label="published by" options={choices} value={choices.find(({ by }) => by === shown.by)?.value ?? PublishedBy.Everyone.wire} onChange={pickPublisher} />
+      {shown.by !== PublishedBy.You && (
+        <ViewMenuOne
+          label="group by"
+          options={GROUP_BY_OPTIONS}
+          value={shown.groupBy.wire}
+          onChange={(wire) => onView({ ...view, groupBy: parseCollectiveGroupBy(wire) })}
+        />
+      )}
+    </ViewMenu>
   );
 
   const helperThreads = (

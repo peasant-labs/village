@@ -14,7 +14,7 @@ height: 740
 pages:
   - { name: home, path: "/", ready: "[data-testid=home-transcripts]" }
   - { name: home-loading, path: "/", held: /transcripts, ready: "[data-testid=home-list-loading]" }
-  - { name: discover-transcripts, path: "/discover?view=transcripts", ready: .cex-explore-body }
+  - { name: discover-transcripts, path: "/discover?view=transcripts", ready: .cex-discover table }
   - { name: discover-transcripts-loading, path: "/discover?view=transcripts", held: /transcripts, ready: "[data-testid=discover-page]" }
   - { name: discover-collectives, path: "/discover?view=collectives", ready: "[data-testid=discover-page]" }
   - { name: discover-collectives-loading, path: "/discover?view=collectives", held: /collectives/visible, ready: "[data-testid=discover-page]" }

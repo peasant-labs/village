@@ -120,7 +120,6 @@ rules:
     frontend/src/homeView.test.tsx: 1
     frontend/src/hooks/useTheme.ts: 2
     frontend/src/lib/adapters/collective.ts: 17
-    frontend/src/lib/adapters/exploreProfilePath.test.ts: 2
     frontend/src/lib/childSessions.ts: 1
     frontend/src/lib/collectivePolicyCopy.ts: 8
     frontend/src/lib/collectiveSections.ts: 3
@@ -143,7 +142,6 @@ rules:
     frontend/src/lib/server/shareCardImage.test.tsx: 7
     frontend/src/lib/transcriptContext.ts: 5
     frontend/src/lib/transcriptExport.ts: 2
-    frontend/src/lib/transcriptPageRequest.ts: 1
     frontend/src/lowercaseChrome.test.tsx: 10
     frontend/src/manageAccessAccount.test.tsx: 2
     frontend/src/mountedAgentSessionGrouping.test.tsx: 3
@@ -205,7 +203,7 @@ rules:
     frontend/scripts/journey/collective.journey.mjs: 30
     frontend/scripts/journey/collectives-built.journey.mjs: 16
     frontend/scripts/journey/discover.journey.mjs: 25
-    frontend/scripts/journey/explore.journey.mjs: 12
+    frontend/scripts/journey/explore.journey.mjs: 7
     frontend/scripts/journey/home.journey.mjs: 12
     frontend/scripts/journey/pull-request.journey.mjs: 8
     frontend/scripts/journey/sign-in.journey.mjs: 21
@@ -219,7 +217,7 @@ rules:
     frontend/src/app/collectives/[id]/review/page.test.tsx: 7
     frontend/src/app/collectives/collectivesList.test.tsx: 7
     frontend/src/app/discover/discover.test.tsx: 14
-    frontend/src/app/discover/unifiedDiscover.test.tsx: 6
+    frontend/src/app/discover/unifiedDiscover.test.tsx: 4
     frontend/src/app/sessionPageOrchestration.test.tsx: 4
     frontend/src/collectivePage.test.tsx: 40
     frontend/src/collectivePagination.test.tsx: 6
@@ -244,7 +242,7 @@ rules:
     frontend/src/mountedCollectiveGroupedFallback.test.tsx: 2
     frontend/src/mountedCollectiveGroupedMyShares.test.tsx: 4
     frontend/src/mountedGroupedHelperSurfaces.test.tsx: 1
-    frontend/src/mountedSessionListPagination.test.tsx: 2
+    frontend/src/mountedSessionListPagination.test.tsx: 1
     frontend/src/myInvitations.test.tsx: 2
     frontend/src/privacyLinks.test.tsx: 1
     frontend/src/privacyNoticeRoute.test.tsx: 1
@@ -253,7 +251,7 @@ rules:
     frontend/src/pullRequestPage.test.tsx: 5
     frontend/src/pullsIndex.test.tsx: 1
     frontend/src/repoPicker.test.tsx: 6
-    frontend/src/sidebar.test.tsx: 16
+    frontend/src/sidebar.test.tsx: 15
     frontend/src/signInPage.test.tsx: 2
     frontend/src/signedOutTranscript.test.tsx: 7
     frontend/src/test/mountedCollectivePages.tsx: 2
@@ -281,7 +279,6 @@ rules:
     frontend/src/collectivePagination.test.tsx: 1
     frontend/src/components/AppShellGeometry.test.ts: 1
     frontend/src/homePage.test.tsx: 1
-    frontend/src/lib/adapters/exploreProfilePath.test.ts: 1
     frontend/src/lib/contentHashHeader.test.ts: 1
     frontend/src/lib/contractTypes.test.ts: 1
     frontend/src/lib/contribute/collectiveGroupedSelection.test.ts: 1
@@ -909,13 +906,12 @@ rules:
     frontend/src/transcriptHeaderActions.test.tsx: 2
   textcontent-locator:
     frontend/scripts/journey/collective.journey.mjs: 1
-    frontend/scripts/visual/child-session-shoot.mjs: 3
+    frontend/scripts/visual/child-session-shoot.mjs: 2
     frontend/scripts/visual/integrity-shoot.mjs: 3
     frontend/scripts/visual/manage-shoot.mjs: 1
     frontend/scripts/visual/profile-collectives-shoot.mjs: 2
     frontend/scripts/visual/project-page-shoot.mjs: 1
     frontend/scripts/visual/village-shoot.mjs: 1
-    frontend/src/mountedChildSessionGrouping.test.tsx: 1
     frontend/src/projectPage.test.tsx: 3
   ts-enum:
     frontend/src/lib/transcriptPageRequest.ts: 1

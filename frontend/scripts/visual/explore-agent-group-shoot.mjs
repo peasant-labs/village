@@ -16,7 +16,7 @@
 */
 import { mkdirSync, statSync } from 'node:fs'
 import { SurfaceGate } from './surface-gate.mjs'
-import { EXPLORE_PATH, showExploreCards } from './explore-grid.mjs'
+import { EXPLORE_PATH, ROW_LINK } from './discover-list.mjs'
 import { applyDeterminism } from './determinism.mjs'
 const puppeteer = (await import(process.env.PUPPETEER_CORE || 'puppeteer-core')).default
 
@@ -78,10 +78,9 @@ const waitFor = async (sel, timeoutMs = 12000) => {
   return null
 }
 
-await showExploreCards(page)
-if (!(await waitFor('.cex-tcard'))) {
+if (!(await waitFor(ROW_LINK))) {
   await browser.close()
-  die(2, 'the Explore browse cards never mounted.',
+  die(2, 'the Explore rows never mounted.',
     'the browse payload is missing, or NEXT_PUBLIC_API_URL points at a backend that does not serve the explore fixtures.',
     'the capture would be blank or a loading skeleton.',
     'start the explore mock REST server, point NEXT_PUBLIC_API_URL at it, and retry.')

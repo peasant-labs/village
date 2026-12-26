@@ -533,12 +533,3 @@ section.on-choices {
 .on-yours-line { display: flex; flex-wrap: wrap; gap: 0 var(--sp-4); font-family: var(--font-mono); font-size: var(--fs-sm); color: var(--ink-3); }
 .on-yours-started { padding-inline-start: var(--sp-5); }
 .on-yours-alert { margin: 0; font-size: var(--fs-body); color: var(--danger); }
-
-/* ---------- a menu of named parts ---------- */
-
-.on-parts { display: grid; gap: var(--sp-2); min-width: 16rem; max-height: min(60vh, 32rem); overflow-y: auto; }
-.on-part { display: grid; }
-.on-part + .on-part { border-top: var(--bd); padding-top: var(--sp-2); }
-.on-parts .on-mi input { flex: none; }
-/* the parts name themselves; the panel's own name stays for a screen reader */
-.on-menu:has(.on-parts) > .on-mlabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

@@ -1,38 +1,35 @@
 "use client";
 
 import { useMemo, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranscripts } from "@/lib/queries/transcripts";
 import { useSearchCollectives } from "@/lib/queries/groups";
 import { usePopularTags } from "@/lib/queries/tags";
 import { useHarnessFacets } from "@/lib/queries/harnessFacets";
-import { adaptExplore, exploreProfilePath } from "@/lib/adapters/explore";
+import { DiscoverLabel } from "./discoverLabel";
+import { discoverRow } from "@/lib/adapters/explore";
 import {
   TRANSCRIPT_PAGE_SIZE,
   buildTranscriptListParams,
-  type ExploreFilters,
 } from "@/lib/transcriptPageRequest";
 import type { TranscriptListResponse } from "@/lib/types";
-import { Explore } from "@peasant-labs/fairtrade/commons";
+import { DEFAULT_DISCOVER_FILTERS, DiscoverList, type DiscoverFilters } from "@peasant-labs/fairtrade/commons";
+import { OverflowList } from "@/lib/ft-ui";
 import AgentSessionGroup from "@/components/transcript/AgentSessionGroup";
 import ScopedGroupedHelperSection from "@/components/transcript/ScopedGroupedHelperSection";
 import { groupChildSessions, visibleTranscriptTotal } from "@/lib/childSessions";
 import RequestFailureState from "@/components/RequestFailureState";
-import { EXPLORE_HREF, useSearchRequest } from "@/lib/exploreSearch";
+import { useSearchRequest } from "@/lib/exploreSearch";
 import { useRequestFailure } from "@/lib/requestFailure";
 
-const DEFAULT_FILTERS: ExploreFilters = {
-  query: "",
-  provider: "all",
-  topics: [],
-  order: "recent",
-  page: 1,
-};
+/** How many collectives a search names before the rest fold behind `+N`. */
+const COLLECTIVES_SHOWN = 3;
 
 export default function ExplorePage() {
   const router = useRouter();
-  const [filters, setFilters] = useState<ExploreFilters>(DEFAULT_FILTERS);
+  const [filters, setFilters] = useState<DiscoverFilters>(DEFAULT_DISCOVER_FILTERS);
   // The search palette's "search all transcripts" lands here.
   const resultsRef = useRef<HTMLDivElement>(null);
   useSearchRequest(resultsRef);
@@ -43,8 +40,8 @@ export default function ExplorePage() {
   const { data, isLoading, isError, isPlaceholderData, isFetching } = transcripts;
   const { data: collData } = useSearchCollectives(filters.query);
   const { data: popularTags } = usePopularTags(15);
-  // Corpus-wide counts for the provider rail; undefined until read or when a
-  // read fails, which keeps the rail counting the rows on screen.
+  // Corpus-wide counts for the harness filter; undefined until read or when a
+  // read fails, and then the menu offers no harness.
   const harnessFacets = useHarnessFacets();
 
   // `filters.page` is the requested navigation intent. The query function is the
@@ -66,11 +63,11 @@ export default function ExplorePage() {
   // A session that a harness started from inside another session arrives in
   // this same response and would otherwise sit beside the session that started
   // it. Discovery shows the session a person ran, so a started session is
-  // folded away under it and the browse grid keeps the parent row alone.
+  // folded away under it and the list keeps the parent row alone.
   //
-  // Discovery offers no control to reveal what was folded, by design: a browse
-  // card names no parent, so a count of rows hanging off one card here would
-  // ask a visitor to guess which card it belonged to. The rows are listed where
+  // Discovery offers no control to reveal what was folded, by design: a row
+  // names no parent, so a count of rows hanging off one here would ask a
+  // visitor to guess which row it belonged to. The rows are listed where
   // that question has an answer -- under their own parent row on the home page
   // and on the project page.
   //
@@ -85,7 +82,7 @@ export default function ExplorePage() {
     [displayData],
   );
 
-  // The count above the grid and the pager beneath it both read this one total.
+  // The count under the list and the pager beside it both read this one total.
   // It is corrected for the rows this page folded away only when this response
   // is the whole result set; on a longer one the server's own total stands, so
   // the pager cannot end early (see `visibleTranscriptTotal`).
@@ -93,20 +90,18 @@ export default function ExplorePage() {
     ? visibleTranscriptTotal(displayData.total, displayData.transcripts.length, grouping)
     : 0;
 
-  const payload = useMemo(() => {
-    if (!displayData) return null;
-    return adaptExplore(
-      { ...displayData, transcripts: grouping.rootItems, total: visibleTotal },
-      collData ?? { collectives: [] },
-      popularTags ?? [],
-      harnessFacets,
-    );
-  }, [collData, displayData, grouping, harnessFacets, popularTags, visibleTotal]);
+  const rows = useMemo(() => grouping.rootItems.map(discoverRow), [grouping]);
+  const profiles = useMemo(() => new Map(rows.map((row) => [row.id, row.profileHref])), [rows]);
+  const topics = useMemo(
+    () => (popularTags ?? []).map((tag) => ({ name: tag.name, count: tag.usage_count })),
+    [popularTags],
+  );
+  const collectives = collData?.collectives ?? [];
 
   const confirmedPage = displayData?.page ?? null;
   const agentTotal = displayData?.agent_total ?? 0;
   // The page count the status text reports describes the same visible set the
-  // grid and the pager describe.
+  // list and the pager describe.
   const totalPages = Math.max(1, Math.ceil(visibleTotal / TRANSCRIPT_PAGE_SIZE));
 
   // aria-busy reflects active work only. On a terminal error, or on a settled
@@ -148,29 +143,16 @@ export default function ExplorePage() {
   }
 
   let content: ReactNode;
-  if (failure && payload == null) {
+  if (failure && displayData == null) {
     // With no rows to keep, the notice stands where the list would.
     content = (
-      <>
-        <h2 className="on-h2">transcripts</h2>
-        <RequestFailureState title="the transcripts could not be loaded" failure={failure} />
-      </>
+      <RequestFailureState title="the transcripts could not be loaded" failure={failure} />
     );
-  } else if ((isLoading && !failure) || !payload) {
+  } else if ((isLoading && !failure) || !displayData) {
     content = (
-      <div className="flex flex-col gap-6 animate-fade-up">
-        <h2 className="on-h2">transcripts</h2>
-        <div className="h-4 w-full max-w-96 animate-shimmer" aria-hidden="true" />
-        <div className="grid grid-cols-1 lg:grid-cols-[16rem_minmax(0,1fr)] gap-6">
-          <div className="h-[420px] animate-shimmer" />
-          <div className="flex flex-col gap-4">
-            <div className="h-24 animate-shimmer" />
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="h-48 animate-shimmer" />
-              <div className="h-48 animate-shimmer" />
-            </div>
-          </div>
-        </div>
+      <div className="flex flex-col gap-4 animate-fade-up" aria-hidden="true">
+        <div className="h-12 w-full max-w-96 animate-shimmer" />
+        <div className="h-[420px] animate-shimmer" />
       </div>
     );
   } else {
@@ -203,28 +185,38 @@ export default function ExplorePage() {
           </div>
         )}
         <div ref={resultsRef} aria-busy={busy} data-testid="session-list-results">
-          <Explore
-            headingLevel={2}
-            title={null}
-            defaultLayout="list"
-            resultsFooter={
+          <DiscoverList
+            transcripts={rows}
+            total={visibleTotal}
+            pageSize={TRANSCRIPT_PAGE_SIZE}
+            filters={filters}
+            onFiltersChange={setFilters}
+            harnesses={harnessFacets}
+            topics={topics}
+            transcriptHref={(row) => `/transcripts/${row.id}`}
+            publisherHref={(row) => profiles.get(row.id) ?? null}
+            onNavigate={(href) => router.push(href)}
+            beforeList={
+              collectives.length > 0 && (
+                <section className="on-found" aria-label={DiscoverLabel.Collectives.wire}>
+                  <span>collectives</span>
+                  <OverflowList
+                    items={collectives.map(({ id, name }) => (
+                      <Link key={id} href={`/collectives/${encodeURIComponent(id)}`}>{name}</Link>
+                    ))}
+                    limit={COLLECTIVES_SHOWN}
+                    label={DiscoverLabel.Collectives.wire}
+                    noun={["collective", "collectives"]}
+                  />
+                </section>
+              )
+            }
+            afterList={
               <>
                 <AgentSessionGroup agentTotal={agentTotal} baseParams={params} />
                 <ScopedGroupedHelperSection params={params} />
               </>
             }
-            data={payload}
-            onFiltersChange={setFilters}
-            transcriptHref={(transcript) => `/transcripts/${transcript.id}`}
-            profileHref={(owner) => exploreProfilePath(owner) ?? EXPLORE_HREF}
-            collectiveHref={(collective) => `/collectives/${collective.id}`}
-            onOpenTranscript={(transcript) => router.push(`/transcripts/${transcript.id}`)}
-            onOpenProfile={(owner) => {
-              // An anonymous owner has no profile to open.
-              const path = exploreProfilePath(owner);
-              if (path) router.push(path);
-            }}
-            onOpenCollective={(collective) => router.push(`/collectives/${collective.id}`)}
           />
         </div>
       </>

@@ -1,3 +1,4 @@
+import { DiscoverLabel } from "@/app/explore/discoverLabel";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import {
@@ -51,7 +52,7 @@ it("keeps both discovery searches reachable, retains filters, and takes a search
   fireEvent.change(collectiveSearch, { target: { value: navigation.collectiveQuery } });
 
   fireEvent.click(transcriptTab);
-  const transcriptSearch = await screen.findByRole("textbox", { name: /^search transcripts/ });
+  const transcriptSearch = await screen.findByRole("searchbox", { name: DiscoverLabel.Search.wire });
   fireEvent.change(transcriptSearch, { target: { value: navigation.transcriptQuery } });
   expect(replacedRoutes).toContain(navigation.transcriptPath);
   act(() => searchAllTranscripts(vi.fn(), navigation.handedQuery));
@@ -67,6 +68,6 @@ it("keeps both discovery searches reachable, retains filters, and takes a search
   expect(collectiveSearch).toHaveValue(navigation.collectiveQuery);
 
   fireEvent.click(transcriptTab);
-  await waitFor(() => expect(screen.getByRole("textbox", { name: /^search transcripts/ })).toHaveValue(navigation.transcriptQuery));
+  await waitFor(() => expect(screen.getByRole("searchbox", { name: DiscoverLabel.Search.wire })).toHaveValue(navigation.transcriptQuery));
   expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
 });

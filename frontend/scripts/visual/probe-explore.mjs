@@ -6,7 +6,7 @@
    env: VILLAGE_URL (default http://localhost:3000/), CHROME_PATH (required),
         PUPPETEER_CORE (optional explicit module path to puppeteer-core if a bare import won't resolve).
 */
-import { EXPLORE_PATH } from './explore-grid.mjs'
+import { EXPLORE_PATH } from './discover-list.mjs'
 const puppeteer = (await import(process.env.PUPPETEER_CORE || 'puppeteer-core')).default
 
 const CHROME = process.env.CHROME_PATH
@@ -42,21 +42,14 @@ const report = await page.evaluate(() => {
     boxes: {
       body: box('body'),
       main: box('main'),
-      exploreRoot: box('.cex-root'),
-      exploreHead: box('.cex-explore-head'),
-      exploreBody: box('.cex-explore-body'),
-      rail: box('.cex-rail'),
-      results: box('.cex-results'),
-      grid: box('.cex-grid'),
-      list: box('.cex-list'),
-      empty: box('.cex-empty'),
+      list: box('.cex-discover'),
+      tools: box('.cex-discover-tools'),
+      table: box('.cex-discover table'),
     },
     counts: {
-      cards: count('.cex-tcard'),
-      rows: count('.cex-trow'),
-      collectives: count('.cex-ccard'),
-      topics: count('.cex-topic'),
-      pagination: count('.cex-pgn'),
+      rows: count('.cex-discover tbody tr'),
+      collectives: count('.on-found a'),
+      pagination: count('.cex-discover-pages nav'),
     },
     pageScroll: { scrollHeight: document.documentElement.scrollHeight, innerHeight: window.innerHeight },
   }

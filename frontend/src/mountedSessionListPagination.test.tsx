@@ -6,6 +6,7 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ExplorePage from "@/app/explore/ExplorePage";
+import { DiscoverLabel } from "@/app/explore/discoverLabel";
 import type { TranscriptListItem, TranscriptListResponse } from "@/lib/types";
 import {
   loadSessionListPaginationFixtures,
@@ -19,19 +20,19 @@ import { asTranscriptListRow } from "@/test/transcriptRowFixture";
 /**
  * Mounted `/` session-pagination evidence.
  *
- * This test mounts the REAL Explore route (src/app/page.tsx), the REAL discovery
+ * This test mounts the REAL transcripts page (src/app/explore/ExplorePage.tsx), the REAL discovery
  * query hook (useTranscripts → TanStack Query → api → fetch), and the REAL
- * published Explore component from @peasant-labs/fairtrade/commons. The ONLY
+ * published DiscoverList from @peasant-labs/fairtrade/commons. The ONLY
  * thing controlled by the test is the HTTP schedule: fetch is replaced by a
  * per-request deferred so page responses settle in a chosen order (never a
  * timer/sleep). Every interaction goes through the actual accessible pager and
  * order controls, so the assertions describe what a keyboard/AT user observes.
  *
  * The permutations live entirely in src/testdata/session-list-pagination.yaml;
- * this file is the interpreter. Against a released Fairtrade whose Explore copies
+ * this file is the interpreter. Against a list that copies
  * the response page back into navigation intent, the intent-preservation and
  * request-bound assertions fail closed (the documented red-before-fix state);
- * against the corrected Explore they pass.
+ * against one that keeps them apart they pass.
  */
 
 const PAGE_SIZE = 25;
@@ -179,7 +180,7 @@ function visibleIds(): string[] {
 
 /** The pagination landmark that owns the pager controls (never the top-nav). */
 function pager(): HTMLElement {
-  return screen.getByRole("navigation", { name: "pagination" });
+  return screen.getByRole("navigation", { name: DiscoverLabel.Pages.wire });
 }
 
 function currentPageMarker(): number | null {
@@ -253,6 +254,7 @@ async function performAction(user: ReturnType<typeof userEvent.setup>, schedule:
       // additional queued work has had another chance to commit.
       break;
     case "changeOrder":
+      if (screen.queryByRole("radio", { name: action.order }) === null) await user.click(screen.getByRole("button", { name: DiscoverLabel.Filters.wire }));
       await user.click(screen.getByRole("radio", { name: action.order }));
       break;
   }

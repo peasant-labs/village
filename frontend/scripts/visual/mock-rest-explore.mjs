@@ -350,6 +350,7 @@ const toListItem = (row, sessionOrigin) => ({
     project_hash: null,
     project_path: null,
     project_name: withheld(row) ? null : row.project_name,
+    project_display_name: withheld(row) ? '' : row.project_name,
     tool_call_count: row.tool_call_count,
     subagent_count: 0,
     duration_ms: row.duration_ms,

@@ -6,7 +6,7 @@ paramBuilds:
   - name: defaults-page-one
     filters:
       query: ""
-      provider: all
+      harness: null
       topics: []
       order: recent
       page: 1
@@ -18,7 +18,7 @@ paramBuilds:
   - name: deeper-page-keeps-size
     filters:
       query: ""
-      provider: all
+      harness: null
       topics: []
       order: recent
       page: 3
@@ -30,7 +30,7 @@ paramBuilds:
   - name: query-is-trimmed
     filters:
       query: "  auth middleware  "
-      provider: all
+      harness: null
       topics: []
       order: recent
       page: 1
@@ -40,10 +40,10 @@ paramBuilds:
       per_page: "25"
       q: auth middleware
 
-  - name: whitespace-query-and-all-provider-omitted
+  - name: whitespace-query-and-every-harness-omitted
     filters:
       query: "   "
-      provider: all
+      harness: null
       topics: []
       order: recent
       page: 2
@@ -52,10 +52,10 @@ paramBuilds:
       page: "2"
       per_page: "25"
 
-  - name: provider-tags-and-order
+  - name: harness-topics-and-order
     filters:
       query: ""
-      provider: claude-code
+      harness: claude-code
       topics:
         - debugging
         - greenfield

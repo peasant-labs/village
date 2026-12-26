@@ -12,7 +12,6 @@ export const CollectiveHeadLabel = {
 /** The collective page's own test ids. */
 export const CollectivePageTestId = {
   List: closed("collective-transcripts", "the collective's one list of transcripts"),
-  Show: closed("collective-show", "the menu that picks whose transcripts show and how they are grouped"),
   Waiting: closed("collective-waiting", "the line saying how many transcripts wait for approval"),
   HelperThreads: closed("grouped-helper-fallback", "saved helper threads that belong under no row on screen"),
   Yours: closed("collective-yours", "the viewer's own transcripts in this collective"),
