@@ -3,9 +3,11 @@
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { GitPullRequest } from "lucide-react";
-import RequestFailureState from "@/components/RequestFailureState";
+import RetryButton from "@/components/RetryButton";
+import { RequestFailureLabel } from "@/components/requestFailureLabel";
 import type { RequestFailure } from "@/lib/requestFailure";
 import { pullPath } from "@/lib/queries/pulls";
+import { cn } from "@/lib/utils";
 import { VillagePullRequestAttachmentState, type VillageTranscriptPullRequest } from "@peasant-labs/schema";
 
 /** How many pull requests show before `+N`. */
@@ -13,7 +15,9 @@ export const PULL_REQUESTS_SHOWN = 3;
 
 interface TranscriptPullRequestsProps {
   pullRequests: VillageTranscriptPullRequest[];
-  /** The read failed: the notice takes the row's place instead of showing nothing. */
+  /** The read failed: say so and offer a retry instead of showing nothing. One
+   *  quiet line rather than a page's failure notice, because the transcript is
+   *  the content here and these are a detail about it. */
   failure?: RequestFailure | null;
   /** Each chip opens village's page for its pull request. False for a reader
    *  without a session, who cannot open that page: the chip is then plain text. */
@@ -44,56 +48,76 @@ export default function TranscriptPullRequests({
   const shown = all ? pullRequests : pullRequests.slice(0, PULL_REQUESTS_SHOWN);
   const more = total - shown.length;
 
-  if (failure) {
-    return (
-      <RequestFailureState title="the pull requests could not be loaded" failure={failure} testId="transcript-pull-requests" />
-    );
-  }
+  const lead = (
+    <>
+      <GitPullRequest aria-hidden="true" />
+      {total === 1 && !failure ? "pull request" : "pull requests"}
+    </>
+  );
 
   return (
-    <section className="on-chiprow" aria-labelledby={titleId} data-testid="transcript-pull-requests">
-      <span className="on-chiprow-lead" id={titleId}>
-        <GitPullRequest aria-hidden="true" />
-        {total === 1 ? "pull request" : "pull requests"}
-      </span>
-      <ul className="on-chips" ref={listRef}>
-        {shown.map((pr) => {
-          const name = `${pr.owner}/${pr.name}#${pr.number}`;
-          const chip = (
-            <>
-              {name}
-              {pr.state === VillagePullRequestAttachmentState.Detached && <span className="on-chip-note">detached</span>}
-            </>
-          );
-          return (
-            <li key={name} data-testid="transcript-pull-request">
-              {linked ? (
-                <Link className="chip" href={pullPath(pr.owner, pr.name, pr.number)} title={pr.title ?? undefined}>
-                  {chip}
-                </Link>
-              ) : (
-                // Focusable from script only, so `+N` can still move focus
-                // to the first chip it revealed.
-                <span className="chip" tabIndex={-1} title={pr.title ?? undefined}>
-                  {chip}
-                </span>
-              )}
-            </li>
-          );
-        })}
-        {more > 0 && (
-          <li>
-            <button
-              type="button"
-              className="chip tabular-nums"
-              aria-label={`show ${more} more ${more === 1 ? "pull request" : "pull requests"}`}
-              onClick={() => setAll(true)}
-            >
-              +{more}
-            </button>
-          </li>
-        )}
-      </ul>
+    <section
+      className={cn("on-chiprow", failure && "on-chiprow-failed")}
+      aria-labelledby={titleId}
+      data-testid="transcript-pull-requests"
+    >
+      {failure ? (
+        <>
+          {/* The words are the alert; the control is not, so its changing label
+              does not announce the failure again. */}
+          <p role="alert" className="on-chiprow-note" id={titleId}>
+            <span className="on-chiprow-lead">{lead}</span> could not be loaded
+          </p>
+          <RetryButton
+            label={(failure.retrying ? RequestFailureLabel.Retrying : RequestFailureLabel.Retry).wire}
+            busy={failure.retrying}
+            onRetry={failure.retry}
+            describedBy={titleId}
+          />
+        </>
+      ) : (
+        <>
+          <span className="on-chiprow-lead" id={titleId}>{lead}</span>
+          <ul className="on-chips" ref={listRef}>
+            {shown.map((pr) => {
+              const name = `${pr.owner}/${pr.name}#${pr.number}`;
+              const chip = (
+                <>
+                  {name}
+                  {pr.state === VillagePullRequestAttachmentState.Detached && <span className="on-chip-note">detached</span>}
+                </>
+              );
+              return (
+                <li key={name} data-testid="transcript-pull-request">
+                  {linked ? (
+                    <Link className="chip" href={pullPath(pr.owner, pr.name, pr.number)} title={pr.title ?? undefined}>
+                      {chip}
+                    </Link>
+                  ) : (
+                    // Focusable from script only, so `+N` can still move focus
+                    // to the first chip it revealed.
+                    <span className="chip" tabIndex={-1} title={pr.title ?? undefined}>
+                      {chip}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+            {more > 0 && (
+              <li>
+                <button
+                  type="button"
+                  className="chip tabular-nums"
+                  aria-label={`show ${more} more ${more === 1 ? "pull request" : "pull requests"}`}
+                  onClick={() => setAll(true)}
+                >
+                  +{more}
+                </button>
+              </li>
+            )}
+          </ul>
+        </>
+      )}
     </section>
   );
 }

@@ -67,11 +67,13 @@ describe("mounted transcript route: pull request list", () => {
       // A signed-in reader, whose rows open the pull request's page (signed
       // out they are plain text: `signed-out-transcript.yaml`).
       const reader = { id: "fixture-reader", github_username: "fixture-reader", orgs: [] };
-      const fetchMock = installRESTFixture(transcriptID, metadata, detail, "transcript-pull-requests", reader, (url) =>
-        c.status !== 200 && url.endsWith(`/transcripts/${transcriptID}/pulls`)
-          ? new Response(JSON.stringify({ error: "read failed" }), { status: c.status })
-          : undefined,
-      );
+      // While set, a read of the list waits for it: a retry still on its way.
+      let held: Promise<void> | null = null;
+      const fetchMock = installRESTFixture(transcriptID, metadata, detail, "transcript-pull-requests", reader, async (url) => {
+        if (c.status === 200 || !url.endsWith(`/transcripts/${transcriptID}/pulls`)) return undefined;
+        await held;
+        return new Response(JSON.stringify({ error: "read failed" }), { status: c.status });
+      });
       await renderProductionRoute(transcriptID, "", { signedIn: true });
       await waitFor(() => expect(document.querySelector(".txn-title")).not.toBeNull());
       await waitFor(() =>
@@ -80,11 +82,28 @@ describe("mounted transcript route: pull request list", () => {
 
       if (c.status !== 200) {
         const section = await screen.findByTestId("transcript-pull-requests");
-        expect(within(section).getByRole("alert")).toHaveTextContent("the pull requests could not be loaded");
+        const alert = within(section).getByRole("alert");
+        expect(alert).toHaveTextContent("pull requests could not be loaded");
+        // A line in the header, not the notice a page shows for its own content.
+        expect(section).not.toHaveClass("on-notice");
         const reads = () => fetchMock.mock.calls.filter((call) => String(call[0]).endsWith("/pulls")).length;
         const before = reads();
-        fireEvent.click(within(section).getByRole("button", { name: RequestFailureLabel.Retry.wire }));
+        const retry = within(section).getByRole("button", { name: RequestFailureLabel.Retry.wire });
+        expect(retry).toHaveAccessibleDescription("pull requests could not be loaded");
+        let answer = () => {};
+        held = new Promise((resolve) => { answer = resolve; });
+        retry.focus();
+        fireEvent.click(retry);
         await waitFor(() => expect(reads()).toBeGreaterThan(before));
+        // The line, its words and the focus stay while the answer is on its way,
+        // and after it fails again.
+        await waitFor(() => expect(retry).toHaveTextContent(RequestFailureLabel.Retrying.wire));
+        expect(alert).toBeInTheDocument();
+        expect(retry).toHaveFocus();
+        answer();
+        await waitFor(() => expect(retry).toHaveTextContent(new RegExp(`^${RequestFailureLabel.Retry.wire}$`)));
+        expect(alert).toBeInTheDocument();
+        expect(retry).toHaveFocus();
         return;
       }
 
