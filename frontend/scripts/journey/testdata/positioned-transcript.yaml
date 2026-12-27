@@ -14,12 +14,6 @@ advertisement: {segmentedReadVersion: '0.2.0', minSegmentedReadVersion: '0.1.0'}
 # The actions Fairtrade's positioned failure states offer, as a reader meets them.
 failureActions: {retry: try again, reload: reload transcript}
 
-# The trace canvas's view toggles, as a reader meets them.
-viewButtons: {list: list, graphs: graphs}
-
-# The tab of the graphs that holds village's own trajectory graph.
-flowTab: flow
-
 # What a reader meets while turns are on their way, and in a graph: the bar that counts the turns
 # that are here, the reading switch, a graph that has marks to pick, and the list a pick opens.
 loadingBar: loaded turns
