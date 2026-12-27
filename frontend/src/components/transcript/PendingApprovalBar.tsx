@@ -43,10 +43,10 @@ export default function PendingApprovalBar({
     <div className="border-b border-warning/40 bg-warning-soft" data-testid={TranscriptApprovalTestId.Bar.wire}>
       <div className="max-w-[1600px] mx-auto px-6 py-2.5 flex flex-col gap-2">
         {pending.map((r) => (
-          <div key={r.groupId} className="flex items-center justify-between gap-3">
+          <div key={r.groupId} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
             <div className="flex items-center gap-2 min-w-0">
               <Clock className="size-3.5 text-warning shrink-0" />
-              <span className="text-[length:var(--fs-body)] text-ink truncate">
+              <span className="min-w-0 text-[length:var(--fs-body)] text-ink [overflow-wrap:anywhere]">
                 pending review in{" "}
                 <span className="font-mono text-warning">{r.groupName}</span>
               </span>
