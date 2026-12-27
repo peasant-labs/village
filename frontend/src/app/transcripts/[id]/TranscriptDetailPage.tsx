@@ -189,6 +189,7 @@ export default function TranscriptDetailPage({
         transcriptId={t.id}
         transcriptVisibility={t.visibility}
         heldBy={heldCollectives(data.enriched_shares ?? [])}
+        accessFailure={metadataFailure}
         transcriptTitle={t.title}
         transcriptDescription={t.description}
         owner={data.owner}

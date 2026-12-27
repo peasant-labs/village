@@ -11,6 +11,8 @@ import {
   loadFinalContractCompatibilityFixtures,
   type ObservedModelSessionFixture,
 } from "@/test/finalContractCompatibilityFixtures";
+import { TranscriptView } from "@/test/transcriptViewerNames";
+import { pickTranscriptView } from "@/test/transcriptViews";
 
 const fixtures = loadFinalContractCompatibilityFixtures();
 
@@ -80,7 +82,6 @@ describe("mounted production transcript route observed-model compatibility", () 
 
       await waitFor(() => expect(document.querySelectorAll(".txn-turnwrap")).toHaveLength(fixture.turns.length));
       const renderedTurns = [...document.querySelectorAll<HTMLElement>(".txn-turnwrap")];
-      expect(document.querySelector(".txn-meta")?.textContent).toContain(fixture.sessionModel);
       expect(document.querySelectorAll(".txn-turnmodel")).toHaveLength(0);
       // The transition as a reader hears it: the arrow is drawn for the eye and
       // spoken as "to".
@@ -95,6 +96,9 @@ describe("mounted production transcript route observed-model compatibility", () 
       const requested = fetchMock.mock.calls.map(([input]) => String(input));
       expect(requested.some((url) => url.endsWith(`/transcripts/${transcriptID}`))).toBe(true);
       expect(requested.some((url) => url.endsWith(`/transcripts/${transcriptID}/content`))).toBe(true);
+      // The session's own model is one of its records, beside the graphs.
+      pickTranscriptView(TranscriptView.Graphs);
+      await waitFor(() => expect(document.querySelector(".txn-ov-records")?.textContent).toContain(fixture.sessionModel));
     });
   }
 });

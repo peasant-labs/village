@@ -39,8 +39,7 @@ export interface HeaderCase {
   name: string;
   viewer: HeaderViewer;
   expectEntries: HeaderEntry[];
-  expectReadableBy: string[];
-  readsCollectives: boolean;
+  expectAudience: string | null;
   visibility?: "private" | "shared" | "public";
 }
 
@@ -53,7 +52,7 @@ export interface ManageAccessCase {
   reopen?: boolean;
   expectRequest: string;
   expectAccess: string[];
-  expectReadableBy: string[];
+  expectAudience: string;
   expectMessage: string | null;
 }
 
@@ -133,7 +132,7 @@ export function loadTranscriptHeaderActionsFixtures(): TranscriptHeaderActionsFi
 
   assertNamesMatch(fixtures.cases.map((c) => c.name), requiredCaseNames, "transcript-header-actions cases");
   for (const c of fixtures.cases) {
-    assertExactKeys(c, ["name", "viewer", "expectEntries", "expectReadableBy", "readsCollectives"].concat("visibility" in c ? ["visibility"] : []), `case ${c.name}`);
+    assertExactKeys(c, ["name", "viewer", "expectEntries", "expectAudience"].concat("visibility" in c ? ["visibility"] : []), `case ${c.name}`);
     if (!VIEWERS.includes(c.viewer)) throw new Error(`case ${c.name}: unknown viewer ${c.viewer}`);
     for (const e of c.expectEntries) {
       if (!HEADER_ENTRIES.includes(e)) throw new Error(`case ${c.name}: unknown header entry ${e}`);
@@ -142,8 +141,8 @@ export function loadTranscriptHeaderActionsFixtures(): TranscriptHeaderActionsFi
     if (ownerOnly !== (c.viewer === "owner")) {
       throw new Error(`case ${c.name}: only the owner may be offered manage access and edit title`);
     }
-    if ((c.expectReadableBy.length > 0) !== c.expectEntries.includes("manage access")) {
-      throw new Error(`case ${c.name}: readers are stated exactly when manage access shows`);
+    if ((c.expectAudience !== null) !== c.expectEntries.includes("manage access")) {
+      throw new Error(`case ${c.name}: who can read it is stated exactly when manage access shows`);
     }
   }
 
@@ -155,7 +154,7 @@ export function loadTranscriptHeaderActionsFixtures(): TranscriptHeaderActionsFi
   for (const c of fixtures.manageAccessCases) {
     assertExactKeys(
       c,
-      ["name", "action", "collective", "answer", "expectRequest", "expectAccess", "expectReadableBy", "expectMessage"].concat(["visibility", "reopen"].filter((key) => key in c)),
+      ["name", "action", "collective", "answer", "expectRequest", "expectAccess", "expectAudience", "expectMessage"].concat(["visibility", "reopen"].filter((key) => key in c)),
       `manage access case ${c.name}`,
     );
     if (!fixtures.content.groups.some((g) => g.name === c.collective)) {

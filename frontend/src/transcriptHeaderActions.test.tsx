@@ -18,6 +18,7 @@ import {
   loadTranscriptHeaderActionsFixtures,
   type HeaderViewer,
 } from "@/test/transcriptHeaderActionsFixtures";
+import { audience, audienceWords } from "@/test/transcriptAudienceMenu";
 
 // The transcript page's header actions, mounted through the real route with
 // only the REST layer faked: which entries each viewer is offered, what the
@@ -50,6 +51,10 @@ function sessionDetail(): SessionDetailPayload {
   };
 }
 
+const shareOf = (g: { id: string; name: string }, status: VillageShareStatus) => ({
+  transcript_id: content.transcriptId, group_id: g.id, group_name: g.name, acceptance_mode: "open", status, shared_at: "2026-08-22T00:00:00.000Z",
+});
+
 function metadata(visibility: "shared" | "private" | "public" = "shared"): MountedRouteTranscriptMetadata {
   return {
     transcript: {
@@ -61,7 +66,7 @@ function metadata(visibility: "shared" | "private" | "public" = "shared"): Mount
       project_name: "village",
     },
     owner: { id: content.ownerId, github_username: content.ownerUsername },
-    enriched_shares: [],
+    enriched_shares: content.collectives.map((c) => shareOf(c, VillageShareStatus.Approved)),
     viewer_collectives: content.collectives.map((c) => ({ ...c })),
   };
 }
@@ -80,14 +85,11 @@ const json = (body: unknown, status = 200) =>
  *  way the server's own reads would answer afterwards. */
 function audienceRoutes(served: MountedRouteTranscriptMetadata, answer: number, log: string[]): MountedRouteHandler {
   const pending = new Set<string>();
-  const share = (g: { id: string; name: string }, status: VillageShareStatus) => ({
-    transcript_id: content.transcriptId, group_id: g.id, group_name: g.name, acceptance_mode: "open", status, shared_at: "2026-08-22T00:00:00.000Z",
-  });
   // The detail read serves the author every submission with its status.
   const serveShares = () => {
     served.enriched_shares = [
-      ...served.viewer_collectives!.map((c) => share(c, VillageShareStatus.Approved)),
-      ...content.groups.filter((g) => pending.has(g.id)).map((g) => share(g, VillageShareStatus.Pending)),
+      ...served.viewer_collectives!.map((c) => shareOf(c, VillageShareStatus.Approved)),
+      ...content.groups.filter((g) => pending.has(g.id)).map((g) => shareOf(g, VillageShareStatus.Pending)),
     ];
   };
   serveShares();
@@ -214,12 +216,6 @@ async function readHeaderEntries(): Promise<string[]> {
   return entries;
 }
 
-/** The header's `readable by` chips, as text. */
-function readableBy(): string[] {
-  const readers = screen.queryByTestId("transcript-readers");
-  return readers ? within(readers).getAllByRole("listitem").map((chip) => chip.textContent ?? "") : [];
-}
-
 function accessRows(name = "who can read it"): string[] {
   const list = screen.queryByRole("list", { name });
   if (!list) return [];
@@ -250,7 +246,7 @@ describe("mounted transcript route: header actions per viewer", () => {
     it(c.name, async () => {
       const fetchMock = await mount(c.viewer, metadata(c.visibility));
       if (c.viewer === "preview") {
-        await waitFor(() => expect(screen.getByTestId("preview-header")).toBeInTheDocument());
+        expect(await screen.findByTestId("preview-open-full-link")).toBeInTheDocument();
       }
 
       if (c.viewer !== "preview") {
@@ -261,11 +257,11 @@ describe("mounted transcript route: header actions per viewer", () => {
       expect(entries).toEqual(c.expectEntries);
 
       // The composite's own share/more tail and its outcome chip stay off.
-      const actionRow = document.querySelector<HTMLElement>(".txn-actions");
-      expect(actionRow?.querySelector(".menu-trigger:not([aria-label='more'])") ?? null).toBeNull();
-      expect(document.querySelector(".txn-meta")?.textContent ?? "").not.toMatch(/resolved/);
+      const menus = [...document.querySelectorAll<HTMLElement>(".txn-actions .menu-trigger:not([aria-label='more'])")];
+      expect(menus.filter((menu) => !audience()?.contains(menu))).toEqual([]);
+      expect(document.body.textContent).not.toMatch(/resolved/);
 
-      await waitFor(() => expect(readableBy()).toEqual(c.expectReadableBy));
+      await waitFor(() => expect(audienceWords()).toBe(c.expectAudience));
 
       // The address is copied, never spelled out in the header.
       expect(document.querySelector('[data-testid="transcript-header-actions"] a')).toBeNull();
@@ -279,7 +275,7 @@ describe("mounted transcript route: header actions per viewer", () => {
       const collectiveReads = fetchMock.mock.calls.filter((call) =>
         String(call[0]).endsWith(`/transcripts/${content.transcriptId}/collectives`),
       );
-      expect(collectiveReads.length > 0).toBe(c.readsCollectives);
+      expect(collectiveReads, "the state comes from the transcript's own answer").toEqual([]);
     });
   }
 });
@@ -331,7 +327,7 @@ describe("mounted transcript route: the owner's manage access popup", () => {
 
       fireEvent.click(within(screen.getByRole("dialog", { name: "manage access" })).getByRole("button", { name: "done" }));
       await waitFor(() => expect(screen.queryByRole("dialog", { name: "manage access" })).toBeNull());
-      await waitFor(() => expect(readableBy()).toEqual(c.expectReadableBy));
+      await waitFor(() => expect(audienceWords()).toBe(c.expectAudience));
       if (c.reopen) {
         const menu = await openMore();
         fireEvent.click(within(menu).getByRole("menuitem", { name: "manage access" }));

@@ -69,46 +69,39 @@ content:
       member_count: 9
       takes: skipped
 
-# One case per viewer. `expectReadableBy` is the header's `readable by` chips
-# (names keep their case), none for anybody but the owner. `readsCollectives`
-# says whether the page asks for the collectives at all: only the owner is
-# shown them, so nobody else's page may ask.
+# One case per viewer. `expectAudience` is the header's state of who can read the
+# transcript (names keep their case), null for anybody but the owner.
 cases:
   - name: the-owner-sees-every-entry
     viewer: owner
     expectEntries: [more, copy link, manage access, edit title, download markdown, download json, download jsonl]
-    expectReadableBy: [Acme Platform, Acme Company]
-    readsCollectives: true
+    expectAudience: 2 collectives
 
   - name: a-public-transcript-is-readable-by-anyone
     viewer: owner
     visibility: public
     expectEntries: [more, copy link, manage access, edit title, download markdown, download json, download jsonl]
-    expectReadableBy: [anyone]
-    readsCollectives: true
+    expectAudience: public
 
   - name: a-signed-in-reader-can-copy-and-download-only
     viewer: reader
     expectEntries: [more, copy link, download markdown, download json, download jsonl]
-    expectReadableBy: []
-    readsCollectives: false
+    expectAudience: null
 
   - name: a-signed-out-reader-can-copy-and-download-only
     viewer: signed-out
     expectEntries: [more, copy link, download markdown, download json, download jsonl]
-    expectReadableBy: []
-    readsCollectives: false
+    expectAudience: null
 
   - name: the-preview-column-shows-no-header-entries
     viewer: preview
     expectEntries: []
-    expectReadableBy: []
-    readsCollectives: false
+    expectAudience: null
 
 # The owner's `manage access` popup. Each case opens it from the `more` menu,
 # makes one change, and reads the list again after the request settles.
 # `answer` is the HTTP status the fake server gives the change;
-# `expectReadableBy` is the header's `readable by` chips once the popup closes.
+# `expectAudience` is the header's state once the popup closes.
 manageAccessCases:
   - name: removing-a-collective-withdraws-it-and-rereads-the-list
     action: remove
@@ -116,7 +109,7 @@ manageAccessCases:
     answer: 200
     expectRequest: DELETE /transcripts/{transcriptId}/share/22222222-2222-4222-8222-222222222222
     expectAccess: [Acme Platform]
-    expectReadableBy: [Acme Platform]
+    expectAudience: Acme Platform
     expectMessage: null
 
   - name: a-failed-removal-keeps-the-collective-and-says-so
@@ -125,7 +118,7 @@ manageAccessCases:
     answer: 500
     expectRequest: DELETE /transcripts/{transcriptId}/share/22222222-2222-4222-8222-222222222222
     expectAccess: [Acme Platform, Acme Company]
-    expectReadableBy: [Acme Platform, Acme Company]
+    expectAudience: 2 collectives
     expectMessage: "could not remove Acme Company. review the list and try again."
 
   - name: adding-an-open-collective-lists-it
@@ -134,7 +127,7 @@ manageAccessCases:
     answer: 200
     expectRequest: POST /transcripts/{transcriptId}/share {"group_ids":["33333333-3333-4333-8333-333333333333"]}
     expectAccess: [Acme Platform, Acme Company, Infra Guild]
-    expectReadableBy: [Acme Platform, Acme Company, "+1"]
+    expectAudience: 3 collectives
     expectMessage: null
 
   - name: adding-a-curated-collective-waits-for-its-approval
@@ -144,7 +137,7 @@ manageAccessCases:
     answer: 200
     expectRequest: POST /transcripts/{transcriptId}/share {"group_ids":["44444444-4444-4444-8444-444444444444"]}
     expectAccess: [Acme Platform, Acme Company, "ML Reading Group · adding, waits for approval"]
-    expectReadableBy: [Acme Platform, Acme Company]
+    expectAudience: 2 collectives, 1 waiting
     expectMessage: null
 
   - name: adding-a-private-transcript-requires-consent
@@ -154,7 +147,7 @@ manageAccessCases:
     answer: 200
     expectRequest: POST /transcripts/{transcriptId}/share {"group_ids":["33333333-3333-4333-8333-333333333333"]}
     expectAccess: [Acme Platform, Acme Company, Infra Guild]
-    expectReadableBy: [Acme Platform, Acme Company, "+1"]
+    expectAudience: 3 collectives
     expectMessage: "submitted to Infra Guild."
 
   - name: a-collective-that-skips-the-submission-says-it-was-not-recorded
@@ -163,7 +156,7 @@ manageAccessCases:
     answer: 200
     expectRequest: POST /transcripts/{transcriptId}/share {"group_ids":["55555555-5555-4555-8555-555555555555"]}
     expectAccess: [Acme Platform, Acme Company]
-    expectReadableBy: [Acme Platform, Acme Company]
+    expectAudience: 2 collectives
     expectMessage: "Verified Makers did not record a submission."
 
 # `download markdown` for a signed-out reader: the file's name and lines the

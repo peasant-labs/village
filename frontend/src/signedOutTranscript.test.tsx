@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { AudienceTestId } from "@/components/transcript/audienceState";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { SessionDetailPayload } from "@peasant-labs/schema";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -202,13 +203,9 @@ describe("the transcript page, signed out", () => {
 
       // Each pull request is named, as text.
       if (c.pullRequests.length > 0) {
-        await waitFor(() =>
-          expect(screen.getAllByTestId("transcript-pull-request")).toHaveLength(c.pullRequests.length),
-        );
-        for (const row of screen.getAllByTestId("transcript-pull-request")) {
-          expect(row.querySelector("a"), row.textContent ?? "").toBeNull();
-        }
-        expect(screen.getByTestId("transcript-pull-request")).toHaveTextContent("acme/widgets#7");
+        const facts = await screen.findByTestId("transcript-pull-requests");
+        expect(facts.querySelector("a"), facts.textContent ?? "").toBeNull();
+        expect(facts).toHaveTextContent("acme/widgets#7");
       }
 
       // Nothing links to a page that needs a session.
@@ -221,7 +218,7 @@ describe("the transcript page, signed out", () => {
       // No owner or member action: no labels, no contributing, and the menu
       // offers downloads only.
       expect(screen.queryByRole("button", { name: "Add label" })).toBeNull();
-      expect(screen.queryByTestId("transcript-readers")).toBeNull();
+      expect(screen.queryByTestId(AudienceTestId.Root.wire)).toBeNull();
       const actions = screen.getByTestId("transcript-header-actions");
       fireEvent.click(within(actions).getByRole("button", { name: "more" }));
       const items = await screen.findAllByRole("menuitem");
