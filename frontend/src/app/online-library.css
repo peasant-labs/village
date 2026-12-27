@@ -258,6 +258,7 @@
 .on-audience .menu-trigger > svg { flex: none; }
 .on-audience-who { min-width: 0; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .on-audience-waiting { flex: none; color: var(--ink-3); white-space: pre; }
+.on-audience-heading { display: block; margin-block-start: var(--sp-3); font-size: var(--fs-label); color: var(--ink-3); }
 .on-audience-words { display: inline-flex; min-width: 0; }
 /* a menu lowercases its rows, and a collective or a repository keeps the case of its name */
 :is(.on-audience, .on-fact) .menu-text { overflow-wrap: anywhere; text-transform: none; }

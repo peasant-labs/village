@@ -3,8 +3,8 @@
 #
 # A private transcript, to its author. `accepted` and `waiting` are the
 # collectives that hold it, `left` the ones the author no longer belongs to and
-# `public` the ones anyone can read. `expectState` is the state in the header and
-# `expectClosedTo` the collectives its menu names.
+# `public` the ones anyone can read. `expectState` is the state in the header: a
+# waiting collective is not in it, and `expectClosedTo` is where the menu names it.
 # Sharing again opens it to every collective that holds it, so the confirmation
 # names the one it is sent to and `expectReopened` the others. A null target
 # means the author belongs to none, and `manage access` opens instead.
@@ -37,7 +37,7 @@ cases:
     public: []
     owned: []
     answer: 200
-    expectState: only you, 1 waiting
+    expectState: only you
     expectClosedTo: ["ML Reading Group, waiting"]
     expectTarget: ML Reading Group
     expectReaders: its owners can read it now, to review it. once one approves, its members can read it.
@@ -50,7 +50,7 @@ cases:
     public: []
     owned: []
     answer: 200
-    expectState: only you, 1 waiting
+    expectState: only you
     expectClosedTo: [Acme Platform, Acme Company, "ML Reading Group, waiting"]
     expectTarget: Acme Platform
     expectReaders: its members can read it.
@@ -128,7 +128,7 @@ cases:
     public: []
     owned: [ML Reading Group]
     answer: 200
-    expectState: only you, 1 waiting
+    expectState: only you
     expectClosedTo: ["ML Reading Group, waiting"]
     expectTarget: ML Reading Group
     expectReaders: its owners can read it now, to review it. once one approves, its members can read it.

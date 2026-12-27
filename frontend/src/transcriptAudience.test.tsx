@@ -2,6 +2,8 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import {
   Harness,
   VillageCollectiveAcceptanceMode,
+  VillageCollectiveDataAccess,
+  VillageCollectiveViewerRole,
   VillageShareStatus,
   type SessionDetailPayload,
 } from "@peasant-labs/schema";
@@ -82,6 +84,15 @@ async function mount(c: TranscriptAudienceCase, viewer: typeof OWNER | null = OW
     const path = url.replace(/^.*\/api\/v1/, "");
     if (server.down && path === `/transcripts/${fx.transcriptId}`) {
       return json({ error: "read failed" }, 500);
+    }
+    if (path === "/collectives") {
+      return json(fx.collectives.map((g) => ({
+        ...g,
+        acceptance_mode: VillageCollectiveAcceptanceMode.Open,
+        data_access: VillageCollectiveDataAccess.MembersOnly,
+        member_count: 3,
+        role: c.left.includes(g.name) ? null : VillageCollectiveViewerRole.Member,
+      })));
     }
     if (path === "/users/me/collectives/contributions") return json({ collectives: [] });
     return undefined;

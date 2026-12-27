@@ -139,6 +139,9 @@ describe("a private transcript, to its author", () => {
       ...(c.expectClosedTo.length > 0 ? [AudienceLabel.ShareAgain.wire] : []),
       ManageAccessLabel.Title.wire,
     ]);
+    // The heading is a line of its own, never the end of the sentence before it.
+    const heading = within(audience()!).queryByText(AudienceLabel.ClosedTo.wire);
+    expect(heading !== null).toBe(c.expectClosedTo.length > 0);
     if (c.expectClosedTo.length === 0) return;
     expect(screen.queryByTestId(TranscriptApprovalTestId.Bar.wire)).toBeNull();
     await chooseShareAgain();

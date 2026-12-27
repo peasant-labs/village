@@ -11,6 +11,8 @@ export interface TranscriptAudienceCase {
   visibility: string;
   accepted: string[];
   waiting: string[];
+  /** Of those, the ones the owner no longer belongs to. */
+  left: string[];
   everyTab: boolean;
   expectState: string | null;
   expectSays: string | null;
@@ -32,6 +34,7 @@ const requiredCaseNames = [
   "public-says-anyone",
   "public-still-says-what-waits",
   "one-collective-goes-by-its-name",
+  "a-collective-the-owner-left-is-still-named",
   "several-collectives-are-a-count",
   "a-waiting-share-says-so-in-the-state",
   "a-waiting-share-beside-an-accepted-one-is-counted",
@@ -51,10 +54,10 @@ export function loadTranscriptAudienceFixtures(): TranscriptAudienceFixtures {
   for (const c of fixtures.cases) {
     assertExactKeys(
       c,
-      ["name", "visibility", "accepted", "waiting", "everyTab", "expectState", "expectSays", "expectRows"],
+      ["name", "visibility", "accepted", "waiting", "left", "everyTab", "expectState", "expectSays", "expectRows"],
       `transcript-audience case ${c.name}`,
     );
-    for (const name of [...c.accepted, ...c.waiting]) {
+    for (const name of [...c.accepted, ...c.waiting, ...c.left]) {
       if (!known.has(name)) throw new Error(`transcript-audience case ${c.name}: unknown collective ${name}`);
     }
   }

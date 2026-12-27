@@ -45,8 +45,8 @@ interface TranscriptAudienceProps {
 
 /**
  * Who can read the transcript, for its owner, in the page's header: `public`, a collective's name,
- * how many collectives, or `only you`, with what waits for a decision. Its menu names the
- * collectives and leads to `manage access`.
+ * how many collectives, or `only you`, and what waits for a decision unless it is private. Its menu
+ * names the collectives and leads to `manage access`.
  *
  * `share again`, on a private transcript, asks for consent and shares it to a collective the author
  * still belongs to, which opens it to all that hold it. An author who belongs to none of them picks
@@ -123,7 +123,12 @@ export default function TranscriptAudience({
         size="sm"
         align="end"
         ariaLabel={`who can read it: ${words}`}
-        caption={state.says}
+        caption={
+          <>
+            {state.says}
+            {state.heading && <span className="on-audience-heading">{state.heading}</span>}
+          </>
+        }
         label={
           <>
             <Sign aria-hidden="true" />

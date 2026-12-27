@@ -2,7 +2,8 @@
 # as its owner reads it in the page's header, through the real
 # `/transcripts/[id]` route.
 #
-# `accepted` and `waiting` are the collectives that hold it. `expectState` is the
+# `accepted` and `waiting` are the collectives that hold it, `left` the ones its
+# owner no longer belongs to: they can still read it. `expectState` is the
 # state in the header, `expectSays` the sentence that opens its menu and
 # `expectRows` the menu's rows. A null `expectState` means the page cannot say
 # who can read it: it then says so, and never guesses.
@@ -22,6 +23,7 @@ cases:
     visibility: public
     accepted: [Acme Platform]
     waiting: []
+    left: []
     everyTab: true
     expectState: public
     expectSays: anyone can find and read it.
@@ -31,6 +33,7 @@ cases:
     visibility: public
     accepted: []
     waiting: [ML Reading Group]
+    left: []
     everyTab: false
     expectState: public, 1 waiting
     expectSays: anyone can find and read it.
@@ -40,7 +43,18 @@ cases:
     visibility: shared
     accepted: [Acme Platform]
     waiting: []
+    left: []
     everyTab: true
+    expectState: Acme Platform
+    expectSays: readable by
+    expectRows: [Acme Platform, manage access]
+
+  - name: a-collective-the-owner-left-is-still-named
+    visibility: shared
+    accepted: [Acme Platform]
+    waiting: []
+    left: [Acme Platform]
+    everyTab: false
     expectState: Acme Platform
     expectSays: readable by
     expectRows: [Acme Platform, manage access]
@@ -49,6 +63,7 @@ cases:
     visibility: shared
     accepted: [Acme Platform, Acme Company]
     waiting: []
+    left: []
     everyTab: false
     expectState: 2 collectives
     expectSays: readable by
@@ -58,6 +73,7 @@ cases:
     visibility: shared
     accepted: []
     waiting: [ML Reading Group]
+    left: []
     everyTab: false
     expectState: ML Reading Group, waiting
     expectSays: waiting for approval
@@ -67,6 +83,7 @@ cases:
     visibility: shared
     accepted: [Acme Platform]
     waiting: [ML Reading Group]
+    left: []
     everyTab: false
     expectState: Acme Platform, 1 waiting
     expectSays: readable by
@@ -76,6 +93,7 @@ cases:
     visibility: shared
     accepted: [Acme Platform, Acme Company, Infra Guild, ML Reading Group, Verified Makers, Slow Software]
     waiting: []
+    left: []
     everyTab: false
     expectState: 6 collectives
     expectSays: readable by
@@ -85,6 +103,7 @@ cases:
     visibility: shared
     accepted: []
     waiting: []
+    left: []
     everyTab: false
     expectState: shared
     expectSays: no collective holds it.
@@ -94,6 +113,7 @@ cases:
     visibility: private
     accepted: []
     waiting: []
+    left: []
     everyTab: true
     expectState: only you
     expectSays: only you can read it.
@@ -103,6 +123,7 @@ cases:
     visibility: listed
     accepted: [Acme Platform]
     waiting: []
+    left: []
     everyTab: false
     expectState: null
     expectSays: null
