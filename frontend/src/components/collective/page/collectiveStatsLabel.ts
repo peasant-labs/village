@@ -10,3 +10,7 @@ export const CollectiveStatsLabel = {
 
 /** The name of the row of totals over the charts. */
 export const collectiveTotalsLabel = (collective: string): string => `${collective} in numbers`;
+
+/** Every number on the tab counts these too, while the transcripts tab counts the sessions people started. */
+export const includesChildSessions = (count: number): string =>
+  `includes ${count.toLocaleString("en-US")} child ${count === 1 ? "session" : "sessions"}`;
