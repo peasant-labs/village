@@ -154,7 +154,9 @@ test.describe('positioned transcript reader', () => {
     release()
     await expect(stream(page).getByText(rowText(MAIN.farTurn))).toBeVisible()
     await expect(bar).toHaveCount(0)
-    await expect(page.getByText(`${MAIN.rowsPerSegment * 2} of ${total} turns`, { exact: true })).toBeVisible()
+    // The count is the first line of the conversation.
+    await stream(page).evaluate((node) => { node.scrollTop = 0 })
+    await expect(page.getByText(`${MAIN.rowsPerSegment * 2} of ${total} turns are loaded.`)).toBeVisible()
   })
 
   test('journey-graph-lists-the-picked-turns', async ({ page }) => {

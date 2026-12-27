@@ -45,7 +45,7 @@ if (parity.first_screens.map((c) => c.name).sort().join('|') !== requiredFirstSc
 }
 
 /** Who can read the transcript, in the header: the control its owner opens. */
-const audienceOf = (page) => page.getByTestId(AudienceTestId.Root.wire).getByRole('button')
+const audienceOf = (page) => page.getByTestId(AudienceTestId.Root.wire).locator('[aria-haspopup="menu"]')
 
 test.describe('transcript context parity', () => {
   test.beforeEach(async ({ page, request }, testInfo) => {
@@ -174,10 +174,11 @@ test.describe('transcript context parity', () => {
     })
   }
 
-  test('an unverified pull request leads to the original call from the graphs', async ({ page }) => {
+  test('an unverified pull request leads to the original call from another tab', async ({ page }) => {
     await page.goto(`/transcripts/${OWNED_TRANSCRIPT.id}?in=home`)
     await expect(page.locator('.txn-stream')).toBeVisible()
-    await page.getByRole('tab', { name: viewName(TranscriptView.Graphs) }).click()
+    await page.getByRole('button', { name: ViewerLabel.MoreViews.wire }).click()
+    await page.getByRole('menuitem', { name: viewName(TranscriptView.Files) }).click()
     await expect(page.locator('.txn-stream')).toHaveCount(0)
     await page.getByRole('button', { name: ViewerLabel.NotVerified.wire }).click()
     await page.getByRole('menuitem', { name: ViewerLabel.ShowSource.wire }).click()
