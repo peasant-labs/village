@@ -1,0 +1,152 @@
+# Case corpus for `src/transcriptAudience.test.tsx`: who can read a transcript,
+# as its owner reads it in the page's header, through the real
+# `/transcripts/[id]` route.
+#
+# `accepted` and `waiting` are the collectives that hold it, `left` the ones its
+# owner no longer belongs to: they can still read it. `expectState` is the
+# state in the header, `expectSays` the sentence that opens its menu and
+# `expectRows` the menu's rows. A null `expectState` means the page cannot say
+# who can read it: it then says so, and never guesses.
+# `everyTab` marks one case for each visibility, whose state must also stand on
+# every other tab.
+transcriptId: 3f9c0a17-5b2e-4c1d-9a8f-2d6e7b40e21a
+collectives:
+  - {id: 11111111-1111-4111-8111-111111111111, name: Acme Platform}
+  - {id: 22222222-2222-4222-8222-222222222222, name: Acme Company}
+  - {id: 33333333-3333-4333-8333-333333333333, name: Infra Guild}
+  - {id: 44444444-4444-4444-8444-444444444444, name: ML Reading Group}
+  - {id: 55555555-5555-4555-8555-555555555555, name: Verified Makers}
+  - {id: 66666666-6666-4666-8666-666666666666, name: Slow Software}
+
+cases:
+  - name: public-says-anyone
+    visibility: public
+    accepted: [Acme Platform]
+    waiting: []
+    left: []
+    everyTab: true
+    expectState: public
+    expectSays: anyone can find and read it.
+    expectRows: [manage access]
+
+  - name: public-still-says-what-waits
+    visibility: public
+    accepted: []
+    waiting: [ML Reading Group]
+    left: []
+    everyTab: false
+    expectState: public, 1 waiting
+    expectSays: anyone can find and read it.
+    expectRows: ["ML Reading Group, waiting", manage access]
+
+  - name: one-collective-goes-by-its-name
+    visibility: shared
+    accepted: [Acme Platform]
+    waiting: []
+    left: []
+    everyTab: true
+    expectState: Acme Platform
+    expectSays: readable by
+    expectRows: [Acme Platform, manage access]
+
+  - name: a-collective-the-owner-left-is-still-named
+    visibility: shared
+    accepted: [Acme Platform]
+    waiting: []
+    left: [Acme Platform]
+    everyTab: false
+    expectState: Acme Platform
+    expectSays: readable by
+    expectRows: [Acme Platform, manage access]
+
+  - name: several-collectives-are-a-count
+    visibility: shared
+    accepted: [Acme Platform, Acme Company]
+    waiting: []
+    left: []
+    everyTab: false
+    expectState: 2 collectives
+    expectSays: readable by
+    expectRows: [Acme Platform, Acme Company, manage access]
+
+  - name: a-waiting-share-says-so-in-the-state
+    visibility: shared
+    accepted: []
+    waiting: [ML Reading Group]
+    left: []
+    everyTab: false
+    expectState: ML Reading Group, waiting
+    expectSays: waiting for approval
+    expectRows: ["ML Reading Group, waiting", manage access]
+
+  - name: a-waiting-share-beside-an-accepted-one-is-counted
+    visibility: shared
+    accepted: [Acme Platform]
+    waiting: [ML Reading Group]
+    left: []
+    everyTab: false
+    expectState: Acme Platform, 1 waiting
+    expectSays: readable by
+    expectRows: [Acme Platform, "ML Reading Group, waiting", manage access]
+
+  - name: more-collectives-than-the-menu-names
+    visibility: shared
+    accepted: [Acme Platform, Acme Company, Infra Guild, ML Reading Group, Verified Makers, Slow Software]
+    waiting: []
+    left: []
+    everyTab: false
+    expectState: 6 collectives
+    expectSays: readable by
+    expectRows: [Acme Platform, Acme Company, Infra Guild, ML Reading Group, Verified Makers, 1 more, manage access]
+
+  - name: shared-with-no-collective
+    visibility: shared
+    accepted: []
+    waiting: []
+    left: []
+    everyTab: false
+    expectState: shared
+    expectSays: no collective holds it.
+    expectRows: [manage access]
+
+  - name: private-says-only-you
+    visibility: private
+    accepted: []
+    waiting: []
+    left: []
+    everyTab: true
+    expectState: only you
+    expectSays: only you can read it.
+    expectRows: [manage access]
+
+  - name: a-visibility-the-page-does-not-know
+    visibility: listed
+    accepted: [Acme Platform]
+    waiting: []
+    left: []
+    everyTab: false
+    expectState: null
+    expectSays: null
+    expectRows: []
+
+# The owner takes the transcript out of its collectives in `manage access`, one
+# after the other, from the case named `from`. After each one the header shows
+# the state the server then answers with: a shared transcript that no collective
+# holds any more is private, and a public one stays public.
+removals:
+  - name: down-to-the-one-that-remains-and-then-to-nobody
+    from: several-collectives-are-a-count
+    steps:
+      - {remove: Acme Company, expectState: Acme Platform}
+      - {remove: Acme Platform, expectState: only you}
+
+  - name: an-accepted-one-taken-out-leaves-the-waiting-one
+    from: a-waiting-share-beside-an-accepted-one-is-counted
+    steps:
+      - {remove: Acme Platform, expectState: "ML Reading Group, waiting"}
+      - {remove: ML Reading Group, expectState: only you}
+
+  - name: a-public-one-stays-public
+    from: public-says-anyone
+    steps:
+      - {remove: Acme Platform, expectState: public}

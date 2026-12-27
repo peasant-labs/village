@@ -251,23 +251,31 @@
   .on-palette .cp-meta { max-width: 8rem; }
 }
 
-/* The transcript header's second row: what the session is linked to on the
-   left, who can read it on the right, each a short row of chips. */
-.on-chiprows { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-5); }
-.on-chiprow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; }
-.on-chiprow-lead { display: inline-flex; align-items: center; gap: var(--sp-2); margin-inline-end: var(--sp-1); font-family: var(--font-mono); font-size: var(--fs-label); color: var(--ink-3); }
-.on-chiprow-lead > svg { width: var(--ic-sm); height: var(--ic-sm); }
-.on-chiprow-private { flex-wrap: wrap; overflow-x: visible; }
-.on-chiprow-private .chip { gap: var(--sp-2); }
-.on-chiprow-note { margin: 0; color: var(--ink-3); }
-.on-chips { display: contents; list-style: none; }
-.on-chips > li { display: inline-flex; min-width: 0; }
-.on-chips .chip { max-width: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: none; color: var(--ink); text-decoration: none; text-transform: none; }
-.on-chips button.chip { cursor: pointer; }
-.on-chips :is(a, button).chip:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: var(--focus-ring-offset); }
-@media (hover: hover) { .on-chips :is(a, button).chip:hover { background: var(--surface-hover); } }
-.on-chip-note { color: var(--ink-3); }
-@media (pointer: coarse) { .on-chips :is(a, button).chip { height: var(--target-comfortable); } }
+/* Who can read the transcript, for its owner: one button beside the page's menu. A collective's
+   name may be cut, never what waits for a decision. */
+.on-audience, .on-audience-failed { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; font-family: var(--font-mono); font-size: var(--fs-label); color: var(--ink-2); }
+.on-audience .menu-trigger { max-width: 100%; text-transform: none; }
+.on-audience .menu-trigger > svg { flex: none; }
+.on-audience-who { min-width: 0; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.on-audience-waiting { flex: none; color: var(--ink-3); white-space: pre; }
+.on-audience-heading { display: block; margin-block-start: var(--sp-3); font-size: var(--fs-label); color: var(--ink-3); }
+.on-audience-words { display: inline-flex; min-width: 0; }
+/* a menu lowercases its rows, and a collective or a repository keeps the case of its name */
+:is(.on-audience, .on-fact) .menu-text { overflow-wrap: anywhere; text-transform: none; }
+.on-fact .menu-pop { width: max-content; max-width: min(26rem, 90vw); }
+@media (width < 768px) { .on-audience-who { max-width: 9rem; } }
+
+/* What village adds to the viewer's one line of facts: plain words, and a line under what can be
+   pressed. */
+.on-facts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-5); min-width: 0; }
+.on-fact { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.on-fact > svg { flex: none; width: var(--ic-sm); height: var(--ic-sm); }
+.on-fact-link, .on-fact-text { display: inline-flex; align-items: center; min-width: 0; min-height: var(--target-min); }
+.on-fact-link { padding: 0; border: 0; background: none; font: inherit; color: var(--ink-2); text-decoration: underline; text-underline-offset: var(--sp-1); cursor: pointer; }
+.on-fact-link:hover, .on-fact-link[aria-expanded="true"] { color: var(--ink-strong); }
+.on-fact-link:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+.on-fact-name { min-width: 0; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (pointer: coarse) { .on-fact-link { min-height: var(--target-comfortable); margin-block: calc(-1 * var(--sp-2)); } }
 
 /* The confirm before publishing to a collective: each row leads with its file
    mark, and the ones only their owner can read now say so at the end. */
@@ -278,12 +286,3 @@
 .on-confirm-private { display: inline-flex; align-items: center; gap: var(--sp-2); }
 .on-confirm-private > svg { width: var(--ic-sm); height: var(--ic-sm); }
 
-/* On a phone each row of chips is one line that scrolls sideways, as the meta
-   row above it does, so the header keeps its height. */
-@media (width < 768px) {
-  .on-chiprows { flex-wrap: nowrap; flex-direction: column; align-items: stretch; }
-  .on-chiprow { flex-wrap: nowrap; overflow-x: auto; }
-  .on-chiprow > *, .on-chips > li { flex: none; }
-  .on-chiprow-private, .on-chiprow-failed { flex-wrap: wrap; overflow-x: visible; }
-  .on-chiprow-failed > * { flex: 0 1 auto; }
-}

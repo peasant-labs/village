@@ -17,7 +17,8 @@ import TranscriptPreview from "@/components/contribute/TranscriptPreview";
 import { TranscriptPreviewTestId } from "@/components/contribute/contributeTestId";
 import { TranscriptHeaderActionsLabel, TranscriptHeaderActionsTestId } from "@/components/transcript/TranscriptHeaderActions";
 import { RESTORE_OFFSET_MAX_FRAMES, SessionDetailV2TestId } from "@/components/session-detail/v2/SessionDetailV2";
-import { openFlowGraph, pickTranscriptView, TranscriptView } from "@/test/transcriptViews";
+import { TranscriptView } from "@/test/transcriptViewerNames";
+import { openFlowGraph, openGraph, pickTranscriptView } from "@/test/transcriptViews";
 import { TranscriptReadMode } from "@/lib/queries/segmentedReadCapability";
 import { emptyTranscriptReadState, readTranscriptReadState, writeTranscriptReadState } from "@/lib/transcriptReadState";
 import { NOTE_TYPE_ID } from "@peasant-labs/fairtrade/ui";
@@ -46,7 +47,7 @@ type DownloadRow = { name: string; label: string; file: string; type: string };
 /** What a graph case ends on: the drawn graph, the list alone, or the graph's failure state. */
 const GraphOutcome = Object.freeze({ Graph: "graph", List: "list", Failure: "failure" } as const);
 type GraphCase = {
-  name: string; views: TranscriptView[]; contentStatus: number; retry?: boolean; everyPart?: boolean; searches?: boolean; graphTab?: string; expectContentReads: number;
+  name: string; views: string[]; contentStatus: number; retry?: boolean; everyPart?: boolean; searches?: boolean; graphTab?: string; expectContentReads: number;
   expect: (typeof GraphOutcome)[keyof typeof GraphOutcome];
 };
 type SearchCase = { name: string; loadRest: boolean; expectContentReads: number; expectStatus?: string };
@@ -604,7 +605,7 @@ it("scroll-save-persists-after-stream-remounts", async () => {
   await waitFor(() => expect(document.querySelector(".react-flow")).not.toBeNull());
   expect(document.querySelector(".txn-stream")).toBeNull();
 
-  pickTranscriptView(TranscriptView.List);
+  pickTranscriptView(TranscriptView.Trace);
   const remountedStream = await waitFor(() => {
     const el = document.querySelector<HTMLElement>(".txn-stream");
     expect(el?.querySelector(".txn-turn.txn-active")).not.toBeNull();
@@ -981,8 +982,8 @@ describe("graph", () => {
       vi.stubGlobal("ResizeObserver", resizeObserver);
       await waitFor(() => expect(screen.getAllByText(opening).length).toBeGreaterThan(0));
       for (const view of row.views) {
-        if (view === TranscriptView.List) {
-          pickTranscriptView(view);
+        if (view === TranscriptView.Trace.wire) {
+          pickTranscriptView(TranscriptView.Trace);
           continue;
         }
         await openFlowGraph();
@@ -1000,15 +1001,13 @@ describe("graph", () => {
         fireEvent.change(await screen.findByRole("textbox", { name: fixture.search.box }), { target: { value: fixture.search.query } });
         await waitFor(() => expect(document.querySelectorAll(".txn-result").length).toBeGreaterThan(0));
       } else if (row.graphTab) {
-        pickTranscriptView(TranscriptView.Graphs);
-        const tab = await screen.findByRole("tab", { name: row.graphTab });
-        fireEvent.click(tab);
+        const tab = await openGraph(row.graphTab);
         await waitFor(() => expect(tab).toHaveAttribute("aria-selected", "true"));
       }
       if (row.expect === GraphOutcome.Failure) {
         await waitFor(() => expect(screen.getByText(fixture.graphFailureTitle)).toBeInTheDocument());
         // The list beside it stays positioned and keeps its rows.
-        pickTranscriptView(TranscriptView.List);
+        pickTranscriptView(TranscriptView.Trace);
         await waitFor(() => expect(screen.getAllByText(opening).length).toBeGreaterThan(0));
         expect(screen.getByTestId(SessionDetailV2TestId.ModePositioned.wire)).toBeInTheDocument();
       }

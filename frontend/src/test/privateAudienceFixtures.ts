@@ -12,6 +12,7 @@ export interface PrivateAudienceCase {
   public: string[];
   owned: string[];
   answer: number;
+  expectState: string;
   expectClosedTo: string[];
   expectTarget: string | null;
   expectReaders: string | null;
@@ -52,7 +53,7 @@ export function loadPrivateAudienceFixtures(): PrivateAudienceFixtures {
   for (const c of fixtures.cases) {
     assertExactKeys(
       c,
-      ["name", "accepted", "waiting", "left", "public", "owned", "answer", "expectClosedTo", "expectTarget", "expectReaders", "expectReopened"],
+      ["name", "accepted", "waiting", "left", "public", "owned", "answer", "expectState", "expectClosedTo", "expectTarget", "expectReaders", "expectReopened"],
       `private-audience case ${c.name}`,
     );
     for (const name of [...c.accepted, ...c.waiting, ...c.left, ...c.public, ...c.owned]) {

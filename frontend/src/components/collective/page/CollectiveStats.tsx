@@ -1,7 +1,8 @@
 "use client";
 
 import { MetricsBucket, MetricTotals, PeriodBars, RankedBars } from "@peasant-labs/fairtrade/analytics";
-import { CollectiveStatsLabel, collectiveTotalsLabel } from "@/components/collective/page/collectiveStatsLabel";
+import { CollectiveStatsLabel, collectiveTotalsLabel, includesChildSessions } from "@/components/collective/page/collectiveStatsLabel";
+import { rootChildCounts } from "@/lib/adapters/collective";
 import { collectiveTotals, contributionWeeks, contributorRows, harnessRows, WEEKS_SHOWN } from "@/lib/adapters/collectiveStats";
 import { formatInteger, ProviderIcon } from "@/lib/ft-ui";
 import { isHarness } from "@/lib/harness";
@@ -28,9 +29,11 @@ export default function CollectiveStats({
   // would be wrong, and a page that failed over it would hide the transcripts too.
   const weekly: GroupTranscriptStats["weekly_transcripts"] | undefined = stats.weekly_transcripts;
   const weeks = weekly && contributionWeeks(weekly, now);
+  const { children } = rootChildCounts(stats);
   return (
     <div className="on-section gan-m">
       <MetricTotals label={collectiveTotalsLabel(name)} items={collectiveTotals(stats)} />
+      {children > 0 && <p className="pub-line">{includesChildSessions(children)}</p>}
       {stats.total_transcripts > 0 && (
         <>
           {weeks && (

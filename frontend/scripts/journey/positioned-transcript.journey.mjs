@@ -14,6 +14,7 @@ import { JOURNEY_COLLECTIVES } from './lib/collective-fixtures.mjs'
 import { OWNED_TRANSCRIPT } from './lib/transcript-fixtures.mjs'
 import { RelationshipNavigationStatus, SessionRelationshipKind, TranscriptSegmentPartitionKind } from '@peasant-labs/schema'
 import { SessionDetailV2TestId } from '../../src/components/session-detail/v2/readModeTestIds.ts'
+import { FLOW_GRAPH, TranscriptView, ViewerLabel, viewName } from '../../src/test/transcriptViewerNames.ts'
 import { TranscriptHeaderActionsLabel, TranscriptHeaderActionsTestId } from '../../src/components/transcript/transcriptHeaderActionsNames.ts'
 
 // The header's actions sit in the header row at a desktop width.
@@ -69,10 +70,25 @@ async function failRead(page, matches, answer, { once = true } = {}) {
   })
 }
 
-/** Opens the flow graph the way a reader does, and waits for it to be drawn. */
+const openView = (page, view) => page.getByRole('tablist', { name: ViewerLabel.Views.wire }).getByRole('tab', { name: viewName(view) }).click()
+
+/** Opens one graph the way a reader does: by its tab, or from the menu that holds the rest. */
+async function openGraph(page, name) {
+  await openView(page, TranscriptView.Graphs)
+  const tab = page.getByRole('tablist', { name: ViewerLabel.GraphTabs.wire }).getByRole('tab', { name, exact: true })
+  const more = page.getByRole('button', { name: ViewerLabel.MoreGraphs.wire, exact: true })
+  await expect(more).toBeVisible()
+  if (await tab.count()) await tab.click()
+  else {
+    await more.click()
+    await page.getByRole('menuitem', { name, exact: true }).click()
+  }
+  await expect(tab).toHaveAttribute('aria-selected', 'true')
+}
+
+/** Opens the flow graph, and waits for it to be drawn. */
 async function openFlow(page) {
-  await page.getByRole('button', { name: POSITIONED.viewButtons.graphs, exact: true }).click()
-  await page.getByRole('tab', { name: POSITIONED.flowTab, exact: true }).click()
+  await openGraph(page, FLOW_GRAPH.wire)
   await expect(page.locator('.react-flow')).toBeVisible()
 }
 
@@ -104,7 +120,7 @@ test.describe('positioned transcript reader', () => {
     // Opening the graphs is a reader action that reads the whole stored copy, exactly once.
     await openFlow(page)
     await expect.poll(() => contentReads(log).length).toBe(1)
-    await page.getByRole('button', { name: POSITIONED.viewButtons.list, exact: true }).click()
+    await openView(page, TranscriptView.Trace)
     await openFlow(page)
     expect(contentReads(log)).toHaveLength(1)
   })
@@ -138,14 +154,15 @@ test.describe('positioned transcript reader', () => {
     release()
     await expect(stream(page).getByText(rowText(MAIN.farTurn))).toBeVisible()
     await expect(bar).toHaveCount(0)
-    await expect(page.getByText(`${MAIN.rowsPerSegment * 2} of ${total} turns`, { exact: true })).toBeVisible()
+    // The count is the first line of the conversation.
+    await stream(page).evaluate((node) => { node.scrollTop = 0 })
+    await expect(page.getByText(`${MAIN.rowsPerSegment * 2} of ${total} turns are loaded.`)).toBeVisible()
   })
 
   test('journey-graph-lists-the-picked-turns', async ({ page }) => {
     await page.goto(page_())
     await expect(stream(page).getByText(rowText(0))).toBeVisible()
-    await page.getByRole('button', { name: POSITIONED.viewButtons.graphs, exact: true }).click()
-    await page.getByRole('tab', { name: POSITIONED.pickTab, exact: true }).click()
+    await openGraph(page, POSITIONED.pickTab)
     const drawing = page.getByRole('tabpanel', { name: POSITIONED.pickTab, exact: true })
     await drawing.locator('[data-mark]').first().click()
     const list = page.getByRole('region', { name: POSITIONED.pickedList, exact: true })

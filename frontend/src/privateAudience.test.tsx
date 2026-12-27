@@ -13,10 +13,9 @@ import { ConfirmContributeTestId } from "@/components/transcript/confirmContribu
 import { confirmLabel, consentLabel } from "@/components/transcript/confirmContributeLabel";
 import {
   ManageAccessLabel,
-  PrivateAudienceLabel,
   TranscriptApprovalTestId,
-  TranscriptReadersTestId,
 } from "@/components/transcript/transcriptHeaderActionsNames";
+import { AudienceLabel } from "@/components/transcript/audienceState";
 import {
   installMountedRouteTeardown,
   installRESTFixture,
@@ -24,11 +23,12 @@ import {
   type MountedRouteTranscriptMetadata,
 } from "@/test/mountedProductionRoute";
 import { loadPrivateAudienceFixtures, type PrivateAudienceCase } from "@/test/privateAudienceFixtures";
+import { audience, audienceTrigger, audienceWords, openAudience, rowsOf } from "@/test/transcriptAudienceMenu";
 
 /**
  * The transcript page of a private transcript, to its author, mounted through
- * its real route with only REST faked: it says nobody else can read it, names
- * the collectives that hold it, and asks before opening it to them again.
+ * its real route with only REST faked: its header says nobody else can read it,
+ * names the collectives that hold it, and asks before opening it to them again.
  */
 
 const fx = loadPrivateAudienceFixtures();
@@ -119,22 +119,32 @@ async function mount(world: World): Promise<string[]> {
   return writes;
 }
 
+/** Presses `share again` in the state's menu once the author's collectives are read. */
+async function chooseShareAgain(): Promise<void> {
+  const row = () => within(audience()!).getByRole("menuitem", { name: AudienceLabel.ShareAgain.wire });
+  await openAudience();
+  await waitFor(() => expect(row()).not.toHaveAttribute("aria-disabled"));
+  fireEvent.click(row());
+}
+
 describe("a private transcript, to its author", () => {
   it.each(fx.cases.map((c) => [c.name, c] as const))("%s", async (_name, c) => {
     const writes = await mount(c);
-    const line = await screen.findByTestId(TranscriptReadersTestId.Private.wire);
-    expect(line).toHaveTextContent(PrivateAudienceLabel.OnlyYou.wire);
-    expect(within(line).queryAllByRole("listitem").map((chip) => chip.textContent)).toEqual(c.expectClosedTo);
-    expect(screen.queryByTestId(TranscriptReadersTestId.Root.wire)).toBeNull();
-
-    const again = () => within(line).queryByRole("button", { name: PrivateAudienceLabel.ShareAgain.wire });
-    if (c.expectClosedTo.length === 0) {
-      expect(again()).toBeNull();
-      return;
-    }
-    await waitFor(() => expect(again()).toBeEnabled());
+    await waitFor(() => expect(audienceWords()).toBe(c.expectState));
+    const trigger = audienceTrigger();
+    trigger.focus();
+    const menu = await openAudience();
+    expect(rowsOf(menu)).toEqual([
+      ...c.expectClosedTo,
+      ...(c.expectClosedTo.length > 0 ? [AudienceLabel.ShareAgain.wire] : []),
+      ManageAccessLabel.Title.wire,
+    ]);
+    // The heading is a line of its own, never the end of the sentence before it.
+    const heading = within(audience()!).queryByText(AudienceLabel.ClosedTo.wire);
+    expect(heading !== null).toBe(c.expectClosedTo.length > 0);
+    if (c.expectClosedTo.length === 0) return;
     expect(screen.queryByTestId(TranscriptApprovalTestId.Bar.wire)).toBeNull();
-    fireEvent.click(again()!);
+    await chooseShareAgain();
     if (c.expectTarget === null) {
       // The author belongs to none of them, so they choose where to share it.
       expect(await screen.findByRole("dialog", { name: ManageAccessLabel.Title.wire })).toBeInTheDocument();
@@ -153,12 +163,16 @@ describe("a private transcript, to its author", () => {
     await waitFor(() => expect(writes).toEqual([
       `POST /transcripts/${fx.transcriptId}/share ${JSON.stringify({ group_ids: [idOf(c.expectTarget!)] })}`,
     ]));
+    await waitFor(() => expect(screen.queryByTestId(ConfirmContributeTestId.Readers.wire)).toBeNull());
     if (c.answer !== 200) {
-      expect(await within(line).findByRole("alert")).toBeInTheDocument();
-      expect(line).toHaveTextContent(PrivateAudienceLabel.OnlyYou.wire);
+      expect(await screen.findByText(AudienceLabel.NotShared.wire)).toBeInTheDocument();
+      expect(audienceWords()).toBe(c.expectState);
+      await waitFor(() => expect(trigger).toHaveFocus());
       return;
     }
-    await waitFor(() => expect(screen.queryByTestId(TranscriptReadersTestId.Private.wire)).toBeNull());
+    await waitFor(() => expect(audienceWords()).not.toContain(AudienceLabel.OnlyYou.wire));
+    // The state changed its words, not its place: whoever pressed it is still on it.
+    await waitFor(() => expect(trigger).toHaveFocus());
     // Shared again, an owner of a collective it waits in may decide it.
     const decides = c.owned.some((name) => c.waiting.includes(name));
     expect(screen.queryAllByTestId(TranscriptApprovalTestId.Bar.wire)).toHaveLength(decides ? 1 : 0);
@@ -167,9 +181,8 @@ describe("a private transcript, to its author", () => {
   it(fx.withdrawal.name, async () => {
     const { collective } = fx.withdrawal;
     const writes = await mount({ accepted: [], waiting: [collective], left: [collective], public: [], owned: [], answer: 200 });
-    const again = await screen.findByRole("button", { name: PrivateAudienceLabel.ShareAgain.wire });
-    await waitFor(() => expect(again).toBeEnabled());
-    fireEvent.click(again);
+    await waitFor(() => expect(audience()).not.toBeNull());
+    await chooseShareAgain();
     const held = await screen.findByRole("list", { name: ManageAccessLabel.HeldList.wire });
     fireEvent.click(within(held).getByRole("button", { name: `remove ${collective}` }));
     await waitFor(() => expect(writes).toEqual([`DELETE /transcripts/${fx.transcriptId}/share/${idOf(collective)}`]));

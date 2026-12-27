@@ -3,7 +3,8 @@
 #
 # A private transcript, to its author. `accepted` and `waiting` are the
 # collectives that hold it, `left` the ones the author no longer belongs to and
-# `public` the ones anyone can read. `expectClosedTo` is the line's chips.
+# `public` the ones anyone can read. `expectState` is the state in the header: a
+# waiting collective is not in it, and `expectClosedTo` is where the menu names it.
 # Sharing again opens it to every collective that holds it, so the confirmation
 # names the one it is sent to and `expectReopened` the others. A null target
 # means the author belongs to none, and `manage access` opens instead.
@@ -23,6 +24,7 @@ cases:
     public: []
     owned: []
     answer: 200
+    expectState: only you
     expectClosedTo: [Acme Platform]
     expectTarget: Acme Platform
     expectReaders: its members can read it.
@@ -35,7 +37,8 @@ cases:
     public: []
     owned: []
     answer: 200
-    expectClosedTo: [ML Reading Groupwaiting]
+    expectState: only you
+    expectClosedTo: ["ML Reading Group, waiting"]
     expectTarget: ML Reading Group
     expectReaders: its owners can read it now, to review it. once one approves, its members can read it.
     expectReopened: null
@@ -47,7 +50,8 @@ cases:
     public: []
     owned: []
     answer: 200
-    expectClosedTo: [Acme Platform, Acme Company, "+1"]
+    expectState: only you
+    expectClosedTo: [Acme Platform, Acme Company, "ML Reading Group, waiting"]
     expectTarget: Acme Platform
     expectReaders: its members can read it.
     expectReopened: everyone who reads in Acme Company can read it again too. the owners of ML Reading Group can read it again too, to review it.
@@ -59,6 +63,7 @@ cases:
     public: [Acme Platform]
     owned: []
     answer: 200
+    expectState: only you
     expectClosedTo: [Acme Platform]
     expectTarget: Acme Platform
     expectReaders: "anyone can read what you share here, signed in or not."
@@ -71,6 +76,7 @@ cases:
     public: []
     owned: []
     answer: 200
+    expectState: only you
     expectClosedTo: [Acme Platform, Acme Company]
     expectTarget: Acme Company
     expectReaders: its members can read it.
@@ -83,6 +89,7 @@ cases:
     public: []
     owned: []
     answer: 200
+    expectState: only you
     expectClosedTo: [Acme Platform]
     expectTarget: null
     expectReaders: null
@@ -95,6 +102,7 @@ cases:
     public: []
     owned: []
     answer: 500
+    expectState: only you
     expectClosedTo: [Acme Platform]
     expectTarget: Acme Platform
     expectReaders: its members can read it.
@@ -107,6 +115,7 @@ cases:
     public: []
     owned: []
     answer: 200
+    expectState: only you
     expectClosedTo: []
     expectTarget: null
     expectReaders: null
@@ -119,7 +128,8 @@ cases:
     public: []
     owned: [ML Reading Group]
     answer: 200
-    expectClosedTo: [ML Reading Groupwaiting]
+    expectState: only you
+    expectClosedTo: ["ML Reading Group, waiting"]
     expectTarget: ML Reading Group
     expectReaders: its owners can read it now, to review it. once one approves, its members can read it.
     expectReopened: null

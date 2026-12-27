@@ -6,7 +6,9 @@
 # on Monday 2026-12-07 and the first of the twelve shown on 2026-09-21.
 # `weekly` is the server's own list: oldest first, empty weeks left out.
 # `bars` are the twelve bars' values in order, `barNames` the spoken name of some
-# of them by place, and each list of rows is [name, count].
+# of them by place, and each list of rows is [name, count]. `roots` is how many of
+# the transcripts are not a session another one started: all of them when left out.
+# `note` is the line under the totals, and no line is expected when it is left out.
 now: 2026-12-10T12:00:00Z
 # Browsers on both sides of UTC name the same Monday, also in the hours when it
 # is already Monday in one of them and still Sunday in UTC.
@@ -23,6 +25,7 @@ requiredNames:
   - a-server-that-states-no-weeks
   - one-of-each
   - nothing-contributed-yet
+  - child-sessions-are-said-to-be-counted
 cases:
   - name: totals-weeks-and-rows
     why: The totals are the collective's, a week with nothing is a zero bar, and a harness goes by its name.
@@ -94,3 +97,14 @@ cases:
     contributors: []
     expect:
       totals: [0 transcripts, 0 contributors, 0m in sessions, 0 turns, 0 pull requests]
+  - name: child-sessions-are-said-to-be-counted
+    why: The totals count the sessions other sessions started, and one line says how many.
+    stats: {transcripts: 70, roots: 6, contributors: 1, durationMs: 3600000, turns: 900, pullRequests: 0}
+    weekly: null
+    models: [[claude-code, 70]]
+    contributors: [[alice-dev, 70]]
+    expect:
+      totals: [70 transcripts, 1 contributor, 1h in sessions, 900 turns, 0 pull requests]
+      note: includes 64 child sessions
+      harnesses: [[Claude Code, 70]]
+      people: [["@alice-dev", 70]]

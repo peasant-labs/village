@@ -20,13 +20,13 @@ type Row = [name: string, count: number];
 interface StatsCase {
   name: string;
   why: string;
-  stats: { transcripts: number; contributors: number; durationMs: number; turns: number; pullRequests: number };
+  stats: { transcripts: number; roots?: number; contributors: number; durationMs: number; turns: number; pullRequests: number };
   /** null for a server that does not state them. */
   weekly: Row[] | null;
   models: Row[];
   contributors: Row[];
   /** No charts are expected when only the totals are stated. */
-  expect: { totals: string[]; aside?: string; bars?: number[]; barNames?: Record<string, string>; harnesses?: Row[]; people?: Row[] };
+  expect: { totals: string[]; note?: string; aside?: string; bars?: number[]; barNames?: Record<string, string>; harnesses?: Row[]; people?: Row[] };
 }
 const fixture = parse(readFileSync(testdataPath("collective-stats.yaml"), "utf8")) as {
   now: string;
@@ -57,7 +57,7 @@ async function openStats(c: StatsCase): Promise<{ panel: HTMLElement; collective
   world.counts = {
     stats: {
       total_transcripts: c.stats.transcripts,
-      total_root_transcripts: c.stats.transcripts,
+      total_root_transcripts: c.stats.roots ?? c.stats.transcripts,
       contributor_count: c.stats.contributors,
       total_turns: c.stats.turns,
       total_duration_ms: c.stats.durationMs,
@@ -83,6 +83,7 @@ describe("the collective's stats", () => {
   it.each(fixture.cases.map((c) => [c.name, c] as const))("%s", async (_name, c) => {
     const { panel, collective } = await openStats(c);
     expect(within(within(panel).getByRole("list", { name: collectiveTotalsLabel(collective) })).getAllByRole("listitem").map(textOf), c.why).toEqual(c.expect.totals);
+    expect(panel.querySelector(".pub-line")?.textContent, c.why).toBe(c.expect.note);
     if (c.expect.harnesses === undefined) {
       expect(within(panel).queryAllByRole("region")).toEqual([]);
       return;

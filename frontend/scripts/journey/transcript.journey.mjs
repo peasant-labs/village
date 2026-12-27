@@ -6,15 +6,21 @@
  * accessibility tree and axe report for agent review.
  *
  * The owner's header is its own group: a transcript the signed-in viewer owns
- * (lib/transcript-fixtures.mjs), its link, copy button and `more` menu, the
- * `manage access` popup, and its pull request list collapsed and expanded.
+ * (lib/transcript-fixtures.mjs), its link, copy button and `more` menu, who can
+ * read it, the `manage access` popup, and its pull requests.
  * Each test ends on the state its screenshot shows.
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { parse } from 'yaml'
+import { VillagePullRequestAttachmentState, VillageTranscriptVisibility } from '@peasant-labs/schema'
 import { test, expect } from './lib/fixtures.mjs'
 import { setScenario } from './lib/scenario.mjs'
 import { OWNED_TRANSCRIPT, OWNED_PULL_REQUESTS } from './lib/transcript-fixtures.mjs'
+import { AudienceLabel, AudienceTestId } from '../../src/components/transcript/audienceState.ts'
+import { confirmLabel, consentLabel } from '../../src/components/transcript/confirmContributeLabel.ts'
+import { ManageAccessLabel } from '../../src/components/transcript/transcriptHeaderActionsNames.ts'
+import { TranscriptView, VIEWS_BEHIND_MORE, ViewerLabel, viewName } from '../../src/test/transcriptViewerNames.ts'
+import { HttpMethod } from '../visual/httpMethod.mjs'
 import { scanAxe, seriousViolations, expectTheme, expectComputedTokens } from './lib/assertions.mjs'
 
 const parity = parse(readFileSync(new URL('./testdata/transcript-context-parity.yaml', import.meta.url), 'utf8'))
@@ -32,6 +38,14 @@ const requiredCompactCases = ['compact-home', 'compact-pending-collective']
 if (parity.compact_cases.map((c) => c.name).sort().join('|') !== requiredCompactCases.sort().join('|')) {
   throw new Error('compact transcript fixture has missing or duplicate required case names')
 }
+
+const requiredFirstScreens = ['desktop', 'laptop', 'tablet', 'phone']
+if (parity.first_screens.map((c) => c.name).sort().join('|') !== requiredFirstScreens.sort().join('|')) {
+  throw new Error('first screen fixture has missing or duplicate required case names')
+}
+
+/** Who can read the transcript, in the header: the control its owner opens. */
+const audienceOf = (page) => page.getByTestId(AudienceTestId.Root.wire).locator('[aria-haspopup="menu"]')
 
 test.describe('transcript context parity', () => {
   test.beforeEach(async ({ page, request }, testInfo) => {
@@ -83,7 +97,11 @@ test.describe('transcript context parity', () => {
       await page.setViewportSize(parity.desktop_viewport)
       await page.goto(`/transcripts/${OWNED_TRANSCRIPT.id}${c.search}`)
       await expect(page.locator('.txn-stream')).toBeVisible()
-      await expect(page.getByRole('navigation', { name: 'breadcrumb' })).toContainText(OWNED_TRANSCRIPT.title)
+      // The title is on the page once: big at the top, and in the trail after that has scrolled away.
+      const trail = page.getByRole('navigation', { name: 'breadcrumb' })
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(OWNED_TRANSCRIPT.title)
+      await expect(trail).not.toContainText(OWNED_TRANSCRIPT.title)
+      await expect(audienceOf(page)).toHaveText(c.audience)
       if (c.expected === 'collective') await expect(page).toHaveURL(/in=collective/)
       else await expect(page).toHaveURL(/in=home/)
       const sidebar = page.getByRole('complementary', { name: 'peasant' })
@@ -102,6 +120,8 @@ test.describe('transcript context parity', () => {
         return !!document.querySelector('.txn-app-condensed')
       })
       expect(condensed).toBe(true)
+      await expect(trail).toContainText(OWNED_TRANSCRIPT.title)
+      await expect(audienceOf(page)).toBeInViewport({ ratio: 1 })
       const restored = await stream.evaluate(async (el) => {
         el.scrollTop = 0
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
@@ -137,7 +157,7 @@ test.describe('transcript context parity', () => {
       await page.keyboard.press('Escape')
       await expect(tools).toBeFocused()
       expect(await viewer.locator('.txn-body:visible').first().evaluate((e) => e.getBoundingClientRect().width)).toBeGreaterThanOrEqual(c.min_prose_width)
-      const tabs = viewer.getByRole('tablist', { name: 'session views' })
+      const tabs = viewer.getByRole('tablist', { name: ViewerLabel.Views.wire })
       await tabs.getByRole('tab').first().evaluate((e) => e.focus({ preventScroll: true }))
       const position = await page.evaluate(() => ({ x: scrollX, y: scrollY }))
       await page.keyboard.press('End')
@@ -154,11 +174,14 @@ test.describe('transcript context parity', () => {
     })
   }
 
-  test('unverified source opens the original call from another tab', async ({ page }) => {
+  test('an unverified pull request leads to the original call from another tab', async ({ page }) => {
     await page.goto(`/transcripts/${OWNED_TRANSCRIPT.id}?in=home`)
     await expect(page.locator('.txn-stream')).toBeVisible()
-    await page.getByRole('tab', { name: /^files/ }).click()
-    await page.getByRole('button', { name: /source/i }).click()
+    await page.getByRole('button', { name: ViewerLabel.MoreViews.wire }).click()
+    await page.getByRole('menuitem', { name: viewName(TranscriptView.Files) }).click()
+    await expect(page.locator('.txn-stream')).toHaveCount(0)
+    await page.getByRole('button', { name: ViewerLabel.NotVerified.wire }).click()
+    await page.getByRole('menuitem', { name: ViewerLabel.ShowSource.wire }).click()
     const stream = page.locator('.txn-stream')
     await expect(stream.getByRole('button', { name: `Bash ${parity.command}` })).toHaveAttribute('aria-expanded', 'true')
     await expect(stream.getByText(parity.result, { exact: false })).toBeVisible()
@@ -178,6 +201,8 @@ test.describe('transcript context parity', () => {
       }, { rejected: !!c.copy_rejected })
       await page.goto(`/transcripts/${OWNED_TRANSCRIPT.id}${c.search}`)
       await expect(page.locator('.txn-stream')).toBeVisible()
+      // Who can read it is not behind the tools: it is in view from the start.
+      await expect(audienceOf(page)).toBeInViewport({ ratio: 1 })
       await page.getByRole('button', { name: 'transcript tools' }).click()
       const actions = page.getByTestId('transcript-header-actions')
       const footer = page.locator('.txn-footer')
@@ -199,10 +224,10 @@ test.describe('transcript context parity', () => {
       await actions.getByRole('button', { name: 'more', exact: true }).click()
       const menu = page.getByRole('menu')
       await expect(menu.getByRole('menuitem')).toHaveText(['copy link', 'manage access', 'edit title', 'download markdown', 'download json', 'download jsonl'])
-      await menu.getByRole('menuitem', { name: 'manage access' }).click()
-      await expect(page.getByRole('dialog', { name: 'manage access' })).toBeVisible()
+      await menu.getByRole('menuitem', { name: ManageAccessLabel.Title.wire }).click()
+      await expect(page.getByRole('dialog', { name: ManageAccessLabel.Title.wire })).toBeVisible()
       await page.keyboard.press('Escape')
-      await expect(page.getByRole('dialog', { name: 'manage access' })).toBeHidden()
+      await expect(page.getByRole('dialog', { name: ManageAccessLabel.Title.wire })).toBeHidden()
       if (c.pending) {
         await expect(page.getByRole('button', { name: 'approve' })).toBeVisible()
         await expect(page.getByRole('button', { name: 'reject' })).toBeVisible()
@@ -264,7 +289,6 @@ test.describe('transcript viewer', () => {
     expect(blocking, JSON.stringify(blocking, null, 2)).toEqual([])
   })
 })
-const SHOWN_BEFORE_MORE = 3
 
 async function recordAxe(page, testInfo) {
   const axe = await scanAxe(page)
@@ -342,17 +366,109 @@ test.describe('transcript page, as its owner', () => {
     await recordAxe(page, testInfo)
   })
 
-  test('who can read it, beside the pull requests', async ({ page }) => {
-    const chips = page.getByTestId('transcript-readers').getByRole('listitem')
-    await expect(chips).toHaveText(['Acme Platform', 'Acme Company'])
+  for (const c of parity.first_screens) {
+    test(`the conversation starts on the first screen: ${c.name}`, async ({ page }) => {
+      await page.setViewportSize(c.viewport)
+      const first = page.locator('.txn-stream .txn-turnwrap').first()
+      await expect(first).toBeVisible()
+      await expect(audienceOf(page)).toBeInViewport({ ratio: 1 })
+      // In the upper half of the window, so its words are read without scrolling.
+      const top = async () => (await first.boundingBox()).y
+      await expect.poll(top).toBeLessThan(c.viewport.height / 2)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1)
+    })
+  }
+
+  test('who can read it, open', async ({ page }, testInfo) => {
+    const audience = audienceOf(page)
+    await expect(audience).toHaveText('2 collectives')
+    await audience.click()
+    const rows = page.getByRole('menu').getByRole('menuitem')
+    await expect(rows).toHaveText(['Acme Platform', 'Acme Company', 'manage access'])
     // The names are user content, so they keep their own case.
-    await expect(chips.first().locator('.chip')).toHaveCSS('text-transform', 'none')
+    await expect(rows.first().locator('.menu-text')).toHaveCSS('text-transform', 'none')
+    await recordAxe(page, testInfo)
+  })
+
+  test('who can read it, on every tab', async ({ page }) => {
+    const tabs = page.getByRole('tablist', { name: ViewerLabel.Views.wire }).getByRole('tab')
+    const stays = async () => {
+      await expect(audienceOf(page)).toHaveText('2 collectives')
+      await expect(audienceOf(page)).toBeInViewport({ ratio: 1 })
+    }
+    for (const tab of await tabs.all()) {
+      await tab.click()
+      await stays()
+    }
+    for (const view of VIEWS_BEHIND_MORE) {
+      await page.getByRole('button', { name: ViewerLabel.MoreViews.wire }).click()
+      await page.getByRole('menuitem', { name: viewName(view) }).click()
+      await expect(page.getByRole('tab', { name: viewName(view) })).toHaveAttribute('aria-selected', 'true')
+      await stays()
+    }
+  })
+
+  test('who can read it, from the keyboard', async ({ page }) => {
+    const audience = audienceOf(page)
+    await audience.focus()
+    await page.keyboard.press('Enter')
+    const rows = page.getByRole('menu').getByRole('menuitem')
+    await expect(rows.first()).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(audience).toBeFocused()
+    await page.keyboard.press('ArrowUp')
+    await expect(rows.last()).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('dialog', { name: ManageAccessLabel.Title.wire })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog', { name: ManageAccessLabel.Title.wire })).toBeHidden()
+    await expect(audience).toBeFocused()
+  })
+
+  test('a private transcript is shared again only after consent', async ({ page }) => {
+    // The author made it private while two collectives held it. A share opens it to both again.
+    let shared = null
+    const base = `**/api/v1/transcripts/${OWNED_TRANSCRIPT.id}`
+    await page.route(base, async (route) => {
+      const response = await route.fetch()
+      const data = await response.json()
+      if (!shared) data.transcript.visibility = VillageTranscriptVisibility.Private
+      await route.fulfill({ response, json: data })
+    })
+    await page.route(`${base}/share`, async (route) => {
+      if (route.request().method() === HttpMethod.Post) shared = route.request().postDataJSON()
+      await route.continue()
+    })
+    await page.reload()
+    const audience = audienceOf(page)
+    await expect(audience).toHaveText(AudienceLabel.OnlyYou.wire)
+    await audience.focus()
+    await page.keyboard.press('Enter')
+    await page.getByRole('menuitem', { name: AudienceLabel.ShareAgain.wire }).click()
+    const confirm = page.getByRole('dialog', { name: 'publish 1 transcript to Acme Platform?' })
+    await expect(confirm).toContainText('Acme Company')
+    const publish = confirm.getByRole('button', { name: confirmLabel(1) })
+    await expect(publish).toBeDisabled()
+    // Leaving the question sends nothing and changes nothing.
+    await page.keyboard.press('Escape')
+    await expect(confirm).toBeHidden()
+    await expect(audience).toBeFocused()
+    await expect(audience).toHaveText(AudienceLabel.OnlyYou.wire)
+    expect(shared).toBeNull()
+
+    await page.keyboard.press('Enter')
+    await page.getByRole('menuitem', { name: AudienceLabel.ShareAgain.wire }).click()
+    await confirm.getByRole('checkbox', { name: consentLabel(1) }).check()
+    await publish.click()
+    await expect(audience).toHaveText('2 collectives')
+    expect(shared).toEqual({ group_ids: ['11111111-1111-4111-8111-111111111111'] })
+    await expect(audience).toBeFocused()
   })
 
   test('manage access, open', async ({ page }, testInfo) => {
     await page.getByRole('button', { name: 'more', exact: true }).click()
-    await page.getByRole('menuitem', { name: 'manage access' }).click()
-    const dialog = page.getByRole('dialog', { name: 'manage access' })
+    await page.getByRole('menuitem', { name: ManageAccessLabel.Title.wire }).click()
+    const dialog = page.getByRole('dialog', { name: ManageAccessLabel.Title.wire })
     await expect(dialog).toBeVisible()
     await expect.poll(() => dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true)
     const readers = dialog.getByRole('list', { name: 'who can read it' })
@@ -364,19 +480,14 @@ test.describe('transcript page, as its owner', () => {
     await recordAxe(page, testInfo)
   })
 
-  test('pull requests, collapsed', async ({ page }) => {
-    const section = page.getByTestId('transcript-pull-requests')
-    await expect(section).toBeVisible()
-    await expect(section.getByTestId('transcript-pull-request')).toHaveCount(SHOWN_BEFORE_MORE)
-    await expect(section.getByRole('button', { name: `show ${OWNED_PULL_REQUESTS.length - SHOWN_BEFORE_MORE} more pull requests` })).toBeVisible()
-  })
-
-  test('pull requests, expanded', async ({ page }) => {
-    const section = page.getByTestId('transcript-pull-requests')
-    await section.getByRole('button', { name: `show ${OWNED_PULL_REQUESTS.length - SHOWN_BEFORE_MORE} more pull requests` }).click()
-    await expect(section.getByTestId('transcript-pull-request')).toHaveCount(OWNED_PULL_REQUESTS.length)
-    // Focus moves to the first chip the count revealed.
-    await expect(section.getByRole('link', { name: 'acme/ingest-api#51' })).toBeFocused()
-    await expect(section.getByRole('button', { name: /more pull request/ })).toHaveCount(0)
+  test('pull requests, open', async ({ page }, testInfo) => {
+    const facts = page.getByTestId('transcript-pull-requests')
+    await facts.getByRole('button', { name: `${OWNED_PULL_REQUESTS.length} pull requests` }).click()
+    const rows = page.getByRole('menu').getByRole('menuitem')
+    await expect(rows).toHaveText(OWNED_PULL_REQUESTS.map((pr) => `${pr.owner}/${pr.name}#${pr.number}${pr.state === VillagePullRequestAttachmentState.Detached ? ', detached' : ''}`))
+    await recordAxe(page, testInfo)
+    await rows.nth(1).click()
+    const [, second] = OWNED_PULL_REQUESTS
+    await expect(page).toHaveURL(new RegExp(`/pulls/${second.owner}/${second.name}/${second.number}$`))
   })
 })
