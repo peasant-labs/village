@@ -128,3 +128,25 @@ cases:
     expectState: null
     expectSays: null
     expectRows: []
+
+# The owner takes the transcript out of its collectives in `manage access`, one
+# after the other, from the case named `from`. After each one the header shows
+# the state the server then answers with: a shared transcript that no collective
+# holds any more is private, and a public one stays public.
+removals:
+  - name: down-to-the-one-that-remains-and-then-to-nobody
+    from: several-collectives-are-a-count
+    steps:
+      - {remove: Acme Company, expectState: Acme Platform}
+      - {remove: Acme Platform, expectState: only you}
+
+  - name: an-accepted-one-taken-out-leaves-the-waiting-one
+    from: a-waiting-share-beside-an-accepted-one-is-counted
+    steps:
+      - {remove: Acme Platform, expectState: "ML Reading Group, waiting"}
+      - {remove: ML Reading Group, expectState: only you}
+
+  - name: a-public-one-stays-public
+    from: public-says-anyone
+    steps:
+      - {remove: Acme Platform, expectState: public}

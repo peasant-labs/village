@@ -19,10 +19,18 @@ export interface TranscriptAudienceCase {
   expectRows: string[];
 }
 
+export interface TranscriptAudienceRemoval {
+  name: string;
+  /** The case the transcript starts from. */
+  from: string;
+  steps: { remove: string; expectState: string }[];
+}
+
 export interface TranscriptAudienceFixtures {
   transcriptId: string;
   collectives: { id: string; name: string }[];
   cases: TranscriptAudienceCase[];
+  removals: TranscriptAudienceRemoval[];
 }
 
 // Vite rewrites a literal `new URL(…, import.meta.url)` to an http address in
@@ -44,10 +52,16 @@ const requiredCaseNames = [
   "a-visibility-the-page-does-not-know",
 ] as const;
 
+const requiredRemovalNames = [
+  "down-to-the-one-that-remains-and-then-to-nobody",
+  "an-accepted-one-taken-out-leaves-the-waiting-one",
+  "a-public-one-stays-public",
+] as const;
+
 export function loadTranscriptAudienceFixtures(): TranscriptAudienceFixtures {
   const parsed: unknown = parse(readFileSync(CASES, "utf8"), { strict: true });
   if (parsed == null || typeof parsed !== "object") throw new Error("transcript-audience fixture root must be an object");
-  assertExactKeys(parsed, ["transcriptId", "collectives", "cases"], "transcript-audience root");
+  assertExactKeys(parsed, ["transcriptId", "collectives", "cases", "removals"], "transcript-audience root");
   const fixtures = parsed as TranscriptAudienceFixtures;
   assertNamesMatch(fixtures.cases.map((c) => c.name), requiredCaseNames, "transcript-audience cases");
   const known = new Set(fixtures.collectives.map((c) => c.name));
@@ -66,5 +80,17 @@ export function loadTranscriptAudienceFixtures(): TranscriptAudienceFixtures {
     Object.values(VillageTranscriptVisibility),
     "visibilities checked on every tab",
   );
+  assertNamesMatch(fixtures.removals.map((r) => r.name), requiredRemovalNames, "transcript-audience removals");
+  for (const r of fixtures.removals) {
+    assertExactKeys(r, ["name", "from", "steps"], `transcript-audience removal ${r.name}`);
+    const from = fixtures.cases.find((c) => c.name === r.from);
+    if (!from) throw new Error(`transcript-audience removal ${r.name}: unknown case ${r.from}`);
+    for (const step of r.steps) {
+      assertExactKeys(step, ["remove", "expectState"], `transcript-audience removal ${r.name} step`);
+      if (![...from.accepted, ...from.waiting].includes(step.remove)) {
+        throw new Error(`transcript-audience removal ${r.name}: ${step.remove} does not hold the transcript`);
+      }
+    }
+  }
   return fixtures;
 }

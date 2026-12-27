@@ -5,9 +5,11 @@ import {
   VillageCollectiveDataAccess,
   VillageCollectiveViewerRole,
   VillageShareStatus,
+  VillageTranscriptVisibility,
   type SessionDetailPayload,
 } from "@peasant-labs/schema";
 import { describe, expect, it } from "vitest";
+import { HttpMethod } from "../scripts/visual/httpMethod.mjs";
 import { RequestFailureLabel } from "@/components/requestFailureLabel";
 import { AudienceLabel } from "@/components/transcript/audienceState";
 import { ManageAccessLabel, TranscriptHeaderActionsLabel } from "@/components/transcript/transcriptHeaderActionsNames";
@@ -57,14 +59,20 @@ const detail: SessionDetailPayload = {
 /** Mounts the page. While `server.down`, the transcript's own read fails. */
 async function mount(c: TranscriptAudienceCase, viewer: typeof OWNER | null = OWNER) {
   const server = { down: false };
+  const idOf = (name: string) => fx.collectives.find((g) => g.name === name)!.id;
+  let { accepted, waiting } = c;
   const share = (name: string, status: VillageShareStatus) => ({
     transcript_id: fx.transcriptId,
-    group_id: fx.collectives.find((g) => g.name === name)!.id,
+    group_id: idOf(name),
     group_name: name,
     acceptance_mode: VillageCollectiveAcceptanceMode.Open,
     status,
     shared_at: AT,
   });
+  const shares = () => [
+    ...accepted.map((name) => share(name, VillageShareStatus.Approved)),
+    ...waiting.map((name) => share(name, VillageShareStatus.Pending)),
+  ];
   const served: MountedRouteTranscriptMetadata = {
     transcript: {
       id: fx.transcriptId,
@@ -75,15 +83,33 @@ async function mount(c: TranscriptAudienceCase, viewer: typeof OWNER | null = OW
       project_name: "village",
     },
     owner: { id: OWNER.id, github_username: OWNER.github_username },
-    enriched_shares: [
-      ...c.accepted.map((name) => share(name, VillageShareStatus.Approved)),
-      ...c.waiting.map((name) => share(name, VillageShareStatus.Pending)),
-    ],
+    enriched_shares: shares(),
+    viewer_collectives: accepted.map((name) => ({ id: idOf(name), name })),
   };
-  installRESTFixture(fx.transcriptId, served, detail, "transcript-audience", viewer ?? undefined, (url) => {
+  /** What the server answers after the owner takes the transcript out: a shared one that nobody
+   *  holds any more is private. */
+  const takeOut = (id: string) => {
+    accepted = accepted.filter((name) => idOf(name) !== id);
+    waiting = waiting.filter((name) => idOf(name) !== id);
+    served.enriched_shares = shares();
+    served.viewer_collectives = accepted.map((name) => ({ id: idOf(name), name }));
+    if (shares().length === 0 && served.transcript.visibility === VillageTranscriptVisibility.Shared) {
+      served.transcript.visibility = VillageTranscriptVisibility.Private;
+    }
+  };
+  installRESTFixture(fx.transcriptId, served, detail, "transcript-audience", viewer ?? undefined, (url, init) => {
     const path = url.replace(/^.*\/api\/v1/, "");
     if (server.down && path === `/transcripts/${fx.transcriptId}`) {
       return json({ error: "read failed" }, 500);
+    }
+    const [, taken] = path.match(new RegExp(`^/transcripts/${fx.transcriptId}/share/(.+)$`)) ?? [];
+    if (taken && init?.method === HttpMethod.Delete) {
+      takeOut(taken);
+      return json({ status: "unshared" });
+    }
+    const [, mine] = path.match(/^\/collectives\/(.+)\/my-shares$/) ?? [];
+    if (mine) {
+      return json(shares().filter((s) => s.group_id === mine).map((s) => ({ id: fx.transcriptId, status: s.status })));
     }
     if (path === "/collectives") {
       return json(fx.collectives.map((g) => ({
@@ -94,7 +120,19 @@ async function mount(c: TranscriptAudienceCase, viewer: typeof OWNER | null = OW
         role: c.left.includes(g.name) ? null : VillageCollectiveViewerRole.Member,
       })));
     }
-    if (path === "/users/me/collectives/contributions") return json({ collectives: [] });
+    if (path === "/users/me/collectives/contributions") {
+      return json({
+        collectives: fx.collectives.map((g) => ({
+          ...g,
+          description: null,
+          linked_github_org: null,
+          approved_count: accepted.includes(g.name) ? 1 : 0,
+          pending_count: waiting.includes(g.name) ? 1 : 0,
+          rejected_attempt_count: 0,
+          withdrawn_attempt_count: 0,
+        })),
+      });
+    }
     return undefined;
   });
   const client = await renderProductionRoute(fx.transcriptId, "", { signedIn: viewer !== null });
@@ -139,6 +177,21 @@ describe("who can read the transcript, to its owner", () => {
       }
     },
   );
+
+  it.each(fx.removals.map((r) => [r.name, r] as const))("follows a removal in manage access: %s", async (_name, r) => {
+    await mount(caseNamed(r.from));
+    fireEvent.click(within(await openAudience()).getByRole("menuitem", { name: ManageAccessLabel.Title.wire }));
+    const dialog = await screen.findByRole("dialog", { name: ManageAccessLabel.Title.wire });
+    for (const step of r.steps) {
+      fireEvent.click(await within(dialog).findByRole("button", { name: `remove ${step.remove}` }));
+      await waitFor(() => expect(within(dialog).queryByRole("button", { name: `remove ${step.remove}` })).toBeNull());
+      await waitFor(() => expect(audienceWords()).toBe(step.expectState));
+    }
+    // The menu names what still holds it, and no longer what was taken out.
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: ManageAccessLabel.Title.wire })).toBeNull());
+    expect(rowsOf(await openAudience())).toEqual([ManageAccessLabel.Title.wire]);
+  });
 
   it("nobody else is shown a state", async () => {
     await mount(caseNamed("one-collective-goes-by-its-name"), READER);
