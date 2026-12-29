@@ -84,7 +84,8 @@ export type HomeSurface =
 export type HomeCollectiveCase = {
   id: string;
   name: string;
-  role: "owner" | "member" | "contributor";
+  /** `pending` is an invitation: the server lists it, and it is no membership. */
+  role: "owner" | "member" | "contributor" | "pending";
   members: number;
 };
 
@@ -92,6 +93,9 @@ export type HomeContributionCase = {
   id: string;
   name: string;
   pending: number;
+  /** Transcripts the collective holds. One when left out. */
+  approved?: number;
+  withdrawn?: number;
 };
 
 /** What the pull requests column does past the numbers it shows. */

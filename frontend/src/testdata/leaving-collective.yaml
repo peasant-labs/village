@@ -10,6 +10,11 @@
 # `setting` is the row on the settings page. `remove` mounts the settings page and opens the remove dialog; `body` is its
 # whole sentence.
 #
+# `remember` leaves from the collective's own page, on which `published` of the
+# leaver's transcripts are listed (null when that can't be read). `ask` presses the
+# same box. `hidden` is what this device then keeps for home: the number of
+# transcripts somebody chose to leave there, or null when home should speak up.
+#
 # Cases are guarded by a required-NAME manifest in the test, never by a count.
 
 collective: AI Research
@@ -24,6 +29,9 @@ setting:
     what happens to the transcripts they published here. the transcripts stay theirs,
     and they can take back any that stay.
   choices: [they stay, they come out]
+
+# What opens the dialog, in the page's menu.
+menu: leave
 
 leave:
   - name: an-open-collective-with-nothing-of-theirs
@@ -117,3 +125,30 @@ remove:
     body: >-
       they stop being a member of Acme Platform. the transcripts they published here come out of the collective,
       and so does anything waiting for approval. the transcripts stay theirs.
+
+remember:
+  - name: leaving-them-there-counts-as-hidden
+    policy: user_choice
+    published: 2
+    ask: false
+    hidden: 2
+  - name: taking-them-out-hides-nothing
+    policy: user_choice
+    published: 2
+    ask: true
+    hidden: null
+  - name: a-collective-that-takes-them-out-hides-nothing
+    policy: mandatory
+    published: 2
+    ask: false
+    hidden: null
+  - name: nothing-published-hides-nothing
+    policy: user_choice
+    published: 0
+    ask: false
+    hidden: null
+  - name: an-unread-number-hides-nothing
+    policy: user_choice
+    published: null
+    ask: false
+    hidden: null

@@ -10,6 +10,9 @@ import { closed } from "@peasant-labs/fairtrade/closed-value";
 const HomeTestIdValues = {
   Transcripts: closed("home-transcripts", "the region that holds the transcript table"),
   TranscriptRow: closed("home-transcript-row", "the title cell of one transcript row"),
+  CollectiveLines: closed("home-waiting", "the lines about the viewer's own transcripts in collectives"),
+  WaitingLine: closed("home-waiting-collective", "the line about transcripts that wait for one collective's approval"),
+  LeftLine: closed("home-left-collective", "the line about transcripts still in a collective the viewer is not a member of"),
 } as const;
 
 export type HomeTestId = (typeof HomeTestIdValues)[keyof typeof HomeTestIdValues];

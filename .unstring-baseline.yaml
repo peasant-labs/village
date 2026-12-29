@@ -795,7 +795,6 @@ rules:
     frontend/src/components/contribute/TranscriptPreview.test.tsx: 1
     frontend/src/components/contribute/TranscriptPreview.tsx: 1
     frontend/src/components/home/HomeRecent.tsx: 1
-    frontend/src/components/home/HomeWaiting.tsx: 2
     frontend/src/components/home/PullRequestCell.tsx: 2
     frontend/src/components/session-detail/v2/SessionDetailV2.tsx: 1
     frontend/src/components/shell/PublicTopBar.tsx: 1
@@ -811,7 +810,7 @@ rules:
     frontend/scripts/journey/collective-settings.journey.mjs: 3
     frontend/scripts/journey/collective.journey.mjs: 7
     frontend/scripts/journey/discover.journey.mjs: 1
-    frontend/scripts/journey/home.journey.mjs: 11
+    frontend/scripts/journey/home.journey.mjs: 9
     frontend/scripts/journey/project.journey.mjs: 4
     frontend/scripts/journey/pull-request.journey.mjs: 21
     frontend/scripts/journey/sign-in.journey.mjs: 9

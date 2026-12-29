@@ -219,6 +219,9 @@ export function useRemoveGroupMember() {
       qc.invalidateQueries({ queryKey: ["visible-groups"] });
       qc.invalidateQueries({ queryKey: ["transcripts"] });
       qc.invalidateQueries({ queryKey: ["group-my-shares", vars.groupId] });
+      // Leaving can take the person's transcripts out. Home compares this read with the
+      // memberships, so it is read again now and not when home next opens.
+      qc.invalidateQueries({ queryKey: ["my-collective-contributions"], exact: true, refetchType: "all" });
     },
   });
 }

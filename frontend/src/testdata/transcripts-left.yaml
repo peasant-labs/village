@@ -1,0 +1,176 @@
+# Cases behind src/transcriptsLeft.test.tsx: the line on home about transcripts
+# still in a collective their owner is not a member of.
+#
+# Each visit mounts home again on the same device, so what an earlier visit hid
+# is remembered. `holds` is what GET /users/me/collectives/contributions counts,
+# `in` is what GET /collectives answers, by collective. `hide` presses hide on the
+# line that contains it, and `then` is what is left right after. `lines` is the
+# whole text of each line, `links` where each link in them leads.
+#
+# `waiting` is the text of the lines about transcripts that wait for approval.
+# `storageBlocked` is a device that refuses every read and write.
+# `stored` is what the device already holds, as text.
+#
+# Cases are guarded by a required-NAME manifest in the test, never by a count.
+
+viewer: alice-dev
+collectives:
+  field-notes: { id: 44444444-4444-4444-8444-444444444444, name: Field Notes }
+  slow-software: { id: 55555555-5555-4555-8555-555555555555, name: Slow Software }
+  reading-group: { id: 33333333-3333-4333-8333-333333333333, name: ML Reading Group }
+  long: { id: 66666666-6666-4666-8666-666666666666, name: Distributed Systems Reading and Review Group of the Northern Coast }
+
+cases:
+  - name: transcripts-left-in-a-collective-have-a-line
+    visits:
+      - holds: { field-notes: { approved: 3 } }
+        lines: [you are not a member of Field Notes. 3 of your transcripts are still there. hide]
+        links: [/collectives/44444444-4444-4444-8444-444444444444]
+
+  - name: one-transcript-is-singular
+    visits:
+      - holds: { field-notes: { approved: 1 } }
+        lines: [you are not a member of Field Notes. 1 of your transcripts is still there. hide]
+        links: [/collectives/44444444-4444-4444-8444-444444444444]
+
+  - name: a-waiting-transcript-is-in-this-line-and-not-in-the-waiting-one
+    visits:
+      - holds: { field-notes: { approved: 1, pending: 2 } }
+        lines: [you are not a member of Field Notes. 3 of your transcripts are still there. hide]
+        links: [/collectives/44444444-4444-4444-8444-444444444444]
+        waiting: []
+
+  - name: only-waiting-ones-have-a-line-too
+    visits:
+      - holds: { field-notes: { pending: 1 } }
+        lines: [you are not a member of Field Notes. 1 of your transcripts is still there. hide]
+        links: [/collectives/44444444-4444-4444-8444-444444444444]
+        waiting: []
+
+  - name: transcripts-that-came-out-leave-no-line
+    visits:
+      - holds: { field-notes: { withdrawn: 3 } }
+        lines: []
+
+  - name: a-member-has-no-line
+    visits:
+      - holds: { field-notes: { approved: 3, pending: 1 } }
+        in: { field-notes: member }
+        lines: []
+        waiting: ["1 transcript waiting for the owner's approval in Field Notes view"]
+
+  - name: an-invited-person-is-not-a-member-yet
+    visits:
+      - holds: { field-notes: { approved: 2 } }
+        in: { field-notes: pending }
+        lines: [you are not a member of Field Notes. 2 of your transcripts are still there. hide]
+        links: [/collectives/44444444-4444-4444-8444-444444444444]
+
+  - name: a-member-again-loses-the-line
+    visits:
+      - holds: { field-notes: { approved: 3 } }
+        lines: [you are not a member of Field Notes. 3 of your transcripts are still there. hide]
+      - holds: { field-notes: { approved: 3 } }
+        in: { field-notes: member }
+        lines: []
+
+  - name: a-long-name-is-said-whole
+    visits:
+      - holds: { long: { approved: 1204 } }
+        lines: ["you are not a member of Distributed Systems Reading and Review Group of the Northern Coast. 1,204 of your transcripts are still there. hide"]
+        links: [/collectives/66666666-6666-4666-8666-666666666666]
+
+  - name: two-collectives-have-a-line-each
+    visits:
+      - holds: { field-notes: { approved: 3 }, slow-software: { approved: 1 } }
+        lines:
+          - you are not a member of Field Notes. 3 of your transcripts are still there. hide
+          - you are not a member of Slow Software. 1 of your transcripts is still there. hide
+        links: [/collectives/44444444-4444-4444-8444-444444444444, /collectives/55555555-5555-4555-8555-555555555555]
+
+  - name: more-than-two-share-a-line-and-one-hide
+    visits:
+      - holds: { field-notes: { approved: 3 }, slow-software: { approved: 1 }, long: { approved: 2 } }
+        lines: [you are not a member of 3 collectives that still have transcripts of yours. hide]
+        links: ["/users/alice-dev#contributions"]
+        hide: 3 collectives
+        then: []
+      - holds: { field-notes: { approved: 3 }, slow-software: { approved: 1 }, long: { approved: 2 } }
+        lines: []
+
+  - name: a-hidden-line-returns-when-the-number-grows
+    visits:
+      - holds: { field-notes: { approved: 3 } }
+        lines: [you are not a member of Field Notes. 3 of your transcripts are still there. hide]
+        hide: Field Notes
+        then: []
+      - holds: { field-notes: { approved: 3 } }
+        lines: []
+      - holds: { field-notes: { approved: 2 } }
+        lines: []
+      - holds: { field-notes: { approved: 3, pending: 1 } }
+        lines: [you are not a member of Field Notes. 4 of your transcripts are still there. hide]
+
+  - name: hiding-one-collective-keeps-the-other
+    visits:
+      - holds: { field-notes: { approved: 3 }, slow-software: { approved: 1 } }
+        lines:
+          - you are not a member of Field Notes. 3 of your transcripts are still there. hide
+          - you are not a member of Slow Software. 1 of your transcripts is still there. hide
+        hide: Field Notes
+        then: [you are not a member of Slow Software. 1 of your transcripts is still there. hide]
+      - holds: { field-notes: { approved: 3 }, slow-software: { approved: 1 } }
+        lines: [you are not a member of Slow Software. 1 of your transcripts is still there. hide]
+        hide: Slow Software
+        then: []
+      - holds: { field-notes: { approved: 3 }, slow-software: { approved: 1 } }
+        lines: []
+
+  - name: hidden-for-one-account-is-not-hidden-for-another
+    visits:
+      - holds: { field-notes: { approved: 3 } }
+        lines: [you are not a member of Field Notes. 3 of your transcripts are still there. hide]
+        hide: Field Notes
+        then: []
+      - viewer: bob-ai
+        holds: { field-notes: { approved: 3 } }
+        lines: [you are not a member of Field Notes. 3 of your transcripts are still there. hide]
+
+  - name: blocked-storage-hides-until-the-page-is-left
+    storageBlocked: true
+    visits:
+      - holds: { field-notes: { approved: 3 } }
+        lines: [you are not a member of Field Notes. 3 of your transcripts are still there. hide]
+        hide: Field Notes
+        then: []
+      - holds: { field-notes: { approved: 3 } }
+        lines: [you are not a member of Field Notes. 3 of your transcripts are still there. hide]
+
+  - name: unreadable-storage-hides-nothing
+    stored: "{not json"
+    visits:
+      - holds: { field-notes: { approved: 3 } }
+        lines: [you are not a member of Field Notes. 3 of your transcripts are still there. hide]
+        hide: Field Notes
+        then: []
+      - holds: { field-notes: { approved: 3 } }
+        lines: []
+
+  - name: storage-of-another-shape-hides-nothing
+    stored: '{"user-alice-dev":{"44444444-4444-4444-8444-444444444444":"many"}}'
+    visits:
+      - holds: { field-notes: { approved: 3 } }
+        lines: [you are not a member of Field Notes. 3 of your transcripts are still there. hide]
+
+  - name: unread-memberships-claim-nothing
+    visits:
+      - holds: { field-notes: { approved: 1, pending: 2 } }
+        refused: /collectives
+        lines: []
+        waiting: ["2 transcripts waiting for the owner's approval in Field Notes view"]
+
+  - name: unread-contributions-claim-nothing
+    visits:
+      - holds: { field-notes: { approved: 3 } }
+        refused: /users/me/collectives/contributions
+        lines: []

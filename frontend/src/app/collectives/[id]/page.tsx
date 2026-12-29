@@ -15,6 +15,7 @@ import { usePendingShares } from "@/lib/queries/groupReview";
 import { githubInstallURL } from "@/lib/githubInstall";
 import { isApiErrorStatus } from "@/lib/api";
 import { loginHref } from "@/lib/signIn";
+import { saveHiddenLeft } from "@/lib/transcriptsLeft";
 import { useAuth } from "@/providers/AuthProvider";
 import {
   collectiveMembers,
@@ -458,7 +459,11 @@ export default function GroupDetailPage({
             removeMember.mutate(
               { groupId: id, userId: user.id, retract },
               {
-                onSuccess: () => setConfirmingLeave(false),
+                onSuccess: () => {
+                  // Whoever chose to let them stay needs no line on home about it.
+                  if (!retract && yours.rows?.length) saveHiddenLeft(user.id, [{ collectiveID: id, count: yours.rows.length }]);
+                  setConfirmingLeave(false);
+                },
                 onError: (error) => {
                   setConfirmingLeave(false);
                   setNotice({ ok: false, title: "could not leave", detail: error.message });
