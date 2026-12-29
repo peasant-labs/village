@@ -196,14 +196,20 @@ test.describe('home', () => {
       expect(new Set(phone.between).size).toBe(1)
       expect(phone.sideways).toBeLessThanOrEqual(0)
       await page.screenshot({ path: testInfo.outputPath('home-transcripts-left-phone.png') })
-      await page.setViewportSize({ width: 1440, height: 900 })
 
       // The link opens the collective, which lists the viewer's own with a way to take each back.
+      // The first one is on the screen without scrolling, in the height a phone's browser leaves.
+      await page.setViewportSize({ width: 390, height: 664 })
       await line.getByRole('link').click()
       await expect(page).toHaveURL(`/collectives/${JOURNEY_LEFT.id}`)
       const yours = page.getByTestId(CollectivePageTestId.Yours.wire)
       const taken = JOURNEY_LEFT.transcripts[0].title
-      await yours.getByRole('button', { name: `${WithdrawLabel.Action.wire} ${taken}` }).click()
+      const withdraw = yours.getByRole('button', { name: `${WithdrawLabel.Action.wire} ${taken}` })
+      await expect(withdraw).toBeInViewport({ ratio: 1 })
+      expect(await page.evaluate(() => window.scrollY)).toBe(0)
+      await page.screenshot({ path: testInfo.outputPath('collective-transcripts-left-phone.png') })
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await withdraw.click()
       await yours.getByRole('button', { name: WithdrawLabel.Yes.wire, exact: true }).click()
       await expect(yours.getByRole('link', { name: taken })).toHaveCount(0)
 

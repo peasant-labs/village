@@ -307,33 +307,45 @@ export default function GroupDetailPage({
     />
   );
 
-  const transcriptsPanel = (
+  const ownTranscripts = !listed && yours.any && (
+    <section className="on-section" aria-labelledby="collective-own-title">
+      <h3 className="on-label" id="collective-own-title">your transcripts here</h3>
+      <CollectiveYours groupID={id} yours={yours} />
+    </section>
+  );
+
+  // Somebody who can't read the list may still have transcripts here, and those
+  // come before what they can't read. Nothing is drawn until it is known whether
+  // there are any, so the box never moves down under them.
+  const ownKnown = !user || yours.answered;
+
+  const transcriptsPanel = !canRead ? (
+    <div className="on-section on-cpanel" aria-busy={!ownKnown || undefined}>
+      {ownKnown && (
+        <>
+          {ownTranscripts}
+          {restricted}
+        </>
+      )}
+    </div>
+  ) : (
     <div className="on-section on-cpanel">
-      {!canRead ? (
-        restricted
-      ) : (
-        <CollectiveTranscripts
-          key={listScope}
-          groupID={id}
-          viewerID={user?.id}
-          firstPage={firstPage}
-          stats={stats}
-          empty={empty}
-          view={view}
-          onView={(next) => showList({ view: next })}
-          yours={yours}
-          removing={removing && isOwner}
-          onRemovingDone={() => showList({ removing: false })}
-          action={listAction}
-          narrow={narrow}
-        />
-      )}
-      {!listed && yours.any && (
-        <section className="on-section" aria-labelledby="collective-own-title">
-          <h3 className="on-label" id="collective-own-title">your transcripts here</h3>
-          <CollectiveYours groupID={id} yours={yours} />
-        </section>
-      )}
+      <CollectiveTranscripts
+        key={listScope}
+        groupID={id}
+        viewerID={user?.id}
+        firstPage={firstPage}
+        stats={stats}
+        empty={empty}
+        view={view}
+        onView={(next) => showList({ view: next })}
+        yours={yours}
+        removing={removing && isOwner}
+        onRemovingDone={() => showList({ removing: false })}
+        action={listAction}
+        narrow={narrow}
+      />
+      {ownTranscripts}
     </div>
   );
 

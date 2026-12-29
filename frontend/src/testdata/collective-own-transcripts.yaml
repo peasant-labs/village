@@ -1,0 +1,105 @@
+# Cases behind src/collectiveOwnTranscripts.test.tsx: what a collective's page
+# draws of the reader's own transcripts there, and in which order.
+#
+# `role` is the reader's place in the collective, null when they are signed out.
+# `mine` is how many transcripts of theirs it holds, `others` how many it lists.
+# The page asks for its reader's own transcripts twice, `flat` and `grouped`:
+# `failing` names the reads that fail once, `held` the ones that don't answer yet.
+#
+# `drawn` is what stands in the transcripts tab, from top to bottom. `afterwards`
+# is the same once the held reads have answered, or once `retry` was pressed and
+# the failed ones answered. Nothing moves while the retry is on its way.
+#
+# Cases are guarded by a required-NAME manifest in the test, never by a count.
+
+cases:
+  - name: own-transcripts-stand-above-the-restricted-box
+    role: ""
+    canRead: false
+    mine: 2
+    drawn: [own, own, restricted]
+
+  - name: a-contributor-who-cannot-read-finds-their-own-first
+    role: contributor
+    canRead: false
+    mine: 1
+    drawn: [own, restricted]
+
+  - name: nothing-of-theirs-leaves-the-box-alone
+    role: ""
+    canRead: false
+    mine: 0
+    drawn: [restricted]
+
+  - name: a-signed-out-reader-gets-the-box-without-waiting
+    role: null
+    canRead: false
+    mine: 0
+    drawn: [restricted]
+
+  - name: a-failed-read-says-so-first
+    role: ""
+    canRead: false
+    mine: 1
+    failing: [flat]
+    drawn: [failure, restricted]
+    afterwards: [own, restricted]
+
+  - name: a-failed-read-of-the-helper-threads-says-so-first-too
+    role: ""
+    canRead: false
+    mine: 1
+    failing: [grouped]
+    drawn: [failure, own, restricted]
+    afterwards: [own, restricted]
+
+  - name: neither-is-drawn-while-their-own-are-loading
+    role: ""
+    canRead: false
+    mine: 1
+    held: [flat, grouped]
+    drawn: []
+    afterwards: [own, restricted]
+
+  - name: neither-is-drawn-while-one-read-is-loading
+    role: ""
+    canRead: false
+    mine: 1
+    held: [grouped]
+    drawn: []
+    afterwards: [own, restricted]
+
+  - name: neither-is-drawn-while-one-read-is-loading-and-the-other-failed
+    role: ""
+    canRead: false
+    mine: 1
+    failing: [grouped]
+    held: [flat]
+    drawn: []
+    afterwards: [failure, own, restricted]
+
+  - name: the-box-comes-alone-once-nothing-of-theirs-is-found
+    role: ""
+    canRead: false
+    mine: 0
+    held: [flat]
+    drawn: []
+    afterwards: [restricted]
+
+  - name: a-reader-of-the-list-does-not-wait
+    role: member
+    canRead: true
+    mine: 1
+    others: 2
+    held: [flat, grouped]
+    drawn: [list]
+    afterwards: [list]
+
+  - name: a-member-of-an-empty-collective-keeps-their-own-below
+    role: member
+    canRead: true
+    mine: 1
+    others: 0
+    held: [flat, grouped]
+    drawn: [list]
+    afterwards: [list, own]
