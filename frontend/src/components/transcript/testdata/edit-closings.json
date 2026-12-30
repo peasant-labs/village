@@ -1,0 +1,7 @@
+[
+  { "name": "escape", "key": "{Escape}", "button": null, "outside": false },
+  { "name": "cancel", "key": null, "button": "cancel", "outside": false },
+  { "name": "close_button", "key": null, "button": "close dialog", "outside": false },
+  { "name": "click_outside", "key": null, "button": null, "outside": true },
+  { "name": "save", "key": null, "button": "save", "outside": false }
+]
