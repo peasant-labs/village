@@ -84,6 +84,8 @@ export type SubmissionPairCase = {
    * case serves at least one pair.
    */
   pairs: SubmissionPairFixture[] | null;
+  /** What each pair's link is called, in the SAME order as `pairs`. */
+  expectedNames: string[];
   /** The chip text expected for each pair, in the SAME order as `pairs`. */
   expectedChips: string[];
 };
@@ -145,7 +147,7 @@ const contributionCaseKeys = [
 ];
 const expectedCounterKeys = ["approved", "pending", "rejectedAttempts", "withdrawnAttempts"];
 const submissionPairKeys = ["transcriptId", "title", "status", "eventNum", "recordedAt"];
-const submissionPairCaseKeys = ["name", "pairs", "expectedChips"];
+const submissionPairCaseKeys = ["name", "pairs", "expectedNames", "expectedChips"];
 const eventKeys = [
   "eventNum",
   "status",
@@ -452,6 +454,9 @@ export function loadProfileCollectivesFixtures(): ProfileCollectivesFixtures {
       );
     }
     const pairs = c.pairs ?? [];
+    if (pairs.length !== c.expectedNames.length) {
+      throw new Error(`submission-pair case ${c.name} names ${c.expectedNames.length} of its ${pairs.length} pairs`);
+    }
     if (pairs.length !== c.expectedChips.length) {
       throw new Error(
         `submission-pair case ${c.name}: every served pair must have exactly one expected chip, ` +

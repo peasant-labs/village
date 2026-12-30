@@ -16,6 +16,7 @@ import { usePendingShares, useBatchReview } from "@/lib/queries/groupReview";
 import { useGroupedPendingShares } from "@/lib/queries/groupedCollectives";
 import { GROUPED_TOP_LEVEL_PAGE_SIZE } from "@/lib/queries/helperGroups";
 import { buildReviewTree, toReviewRows } from "@/lib/review/tree";
+import { distinctTranscriptTitle } from "@/lib/untitledTranscript";
 import type { ReviewDecision } from "@/lib/review/types";
 import { sessionRows, toggleNode } from "@/lib/contribute/selection";
 import { groupedReviewSelection } from "@/lib/contribute/groupedSelection";
@@ -345,7 +346,7 @@ export default function GroupReviewPage({
       ) : (
         <>
           {tree.length > 0 && (
-            <div className="on-contribute-workspace on-review-workspace" data-testid="review-panel">
+            <div className="on-contribute-workspace on-review-workspace" data-testid={ReviewPageTestId.Panel.wire}>
               <div className="on-contribute-columns">
                 <div className="on-contribute-browser">
                   <ContributeTree
@@ -379,10 +380,10 @@ export default function GroupReviewPage({
                       <div className="on-review-row-actions">
                         <Button size="sm" variant="secondary" disabled={deciding || listing.isFetching || session.locked}
                           loading={deciding && quickDecisionID === session.id && review.variables?.status === VillageReviewDecision.Approved}
-                          aria-label={`approve ${session.label}`} onClick={() => void decide("approved", session.id)}>approve</Button>
+                          aria-label={`approve ${distinctTranscriptTitle(session.row.title, session.id)}`} onClick={() => void decide("approved", session.id)}>approve</Button>
                         <Button size="sm" variant="ghost" disabled={deciding || listing.isFetching || session.locked}
                           loading={deciding && quickDecisionID === session.id && review.variables?.status === VillageReviewDecision.Rejected}
-                          aria-label={`reject ${session.label}`} onClick={() => void decide("rejected", session.id)}>reject</Button>
+                          aria-label={`reject ${distinctTranscriptTitle(session.row.title, session.id)}`} onClick={() => void decide("rejected", session.id)}>reject</Button>
                         {review.isError && quickDecisionID === session.id && <p role="alert" className="on-review-error">
                           {review.error instanceof Error ? review.error.message : "the decision could not be applied. try again."}
                         </p>}

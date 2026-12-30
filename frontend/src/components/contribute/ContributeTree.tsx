@@ -12,6 +12,8 @@ import TriStateCheckbox from "./TriStateCheckbox";
 import MetaItems from "@/components/MetaItems";
 import { ContributeLabel, countOf } from "./contributeLabel";
 import { ContributeRowTestId } from "./contributeTestId";
+import TranscriptName from "@/components/transcript/TranscriptName";
+import { distinctTranscriptTitle } from "@/lib/untitledTranscript";
 import SessionMarks from "./SessionMarks";
 import { ChildSessionDisclosureTestId } from "@/components/transcript/childSessionDisclosureTestId";
 import { TreeRail, useTreeRail, type RailRow } from "./treeRail";
@@ -109,7 +111,7 @@ function SessionRow({
         state={state}
         contributed={session.locked}
         onChange={() => onToggleNode(session)}
-        label={`select transcript ${session.label}`}
+        label={`select transcript ${distinctTranscriptTitle(session.row.title, session.id)}`}
       />
       {/* A narrow pane puts marks below the title so they cannot consume its
           reading space. Metadata keeps its own line in either presentation. */}
@@ -121,7 +123,7 @@ function SessionRow({
             onClick={() => onPreview(session.id)}
             className="min-w-0 flex-1 text-sm text-ink truncate text-left cursor-pointer focus-mono"
           >
-            {session.label}
+            <TranscriptName title={session.row.title} id={session.id} />
           </button>
           <SessionMarks mark={session.mark} privateHere={session.privateHere} transcriptId={session.id} title={session.label} />
         </div>

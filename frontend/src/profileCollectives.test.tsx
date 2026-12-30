@@ -1,4 +1,4 @@
-import { act, waitFor } from "@testing-library/react";
+import { act, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import {
@@ -222,6 +222,7 @@ describe("mounted profile route: the submissions panel reads the pairs endpoint"
         expect(row.dataset.transcriptId).toBe(c.pairs![i].transcriptId);
         const chip = row.querySelector<HTMLElement>('[data-testid="collective-submission-status"]');
         expect(chip?.textContent?.trim()).toBe(c.expectedChips[i]);
+        expect(within(row).getByRole("link", { name: c.expectedNames[i] })).toBeVisible();
       });
 
       // Every pair — including a fully-withdrawn one — keeps its history

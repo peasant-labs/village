@@ -401,6 +401,9 @@ eventHistoryCases:
 # must render as. retracted and revoked both chip as "withdrawn"; the loader
 # checks this against the production chip labeller so a case cannot encode
 # wording the app does not produce.
+# `expectedNames` is what each pair's link is called: its title, or the name of
+# a transcript without one with a short id, since the row shows nothing else that
+# tells two of them apart.
 submissionPairCases:
   - name: a-fully-withdrawn-pair-renders-as-a-row-not-empty-copy
     pairs:
@@ -409,11 +412,14 @@ submissionPairCases:
         status: retracted
         eventNum: 4
         recordedAt: "2026-08-06T08:20:00Z"
+    expectedNames:
+      - Chasing a refusal loop in Strict Curators
     expectedChips:
       - withdrawn
 
   - name: a-genuinely-empty-pairs-list-shows-the-none-on-record-copy
     pairs: null
+    expectedNames: []
     expectedChips: []
 
   - name: a-mixed-collective-renders-every-pair-with-its-own-chip
@@ -443,6 +449,12 @@ submissionPairCases:
         status: revoked
         eventNum: 2
         recordedAt: "2026-07-25T09:00:00Z"
+    expectedNames:
+      - untitled transcript c1a2b3c4
+      - Measuring push latency across regions
+      - A first pass at the pull contract
+      - untitled transcript f3a4b5c6
+      - Notes on the redaction category split
     expectedChips:
       - pending
       - approved

@@ -12,6 +12,7 @@ import {
 } from "@/test/groupsReviewPageFixtures";
 import { profileOwner } from "@/test/publicOwnerFixture";
 import { makeTranscriptFixture } from "@/test/transcriptRowFixture";
+import { ContributeLabel } from "@/components/contribute/contributeLabel";
 import { ContributeRowTestId } from "@/components/contribute/contributeTestId";
 import { ChildSessionDisclosureTestId } from "@/components/transcript/childSessionDisclosureTestId";
 import type { VillageErrorResponse } from "@peasant-labs/schema";
@@ -189,6 +190,28 @@ describe("/collectives/{id}/review", () => {
     }
     for (const id of testCase.expect.sessionIds as string[]) {
       expect(screen.getByTestId(ContributeRowTestId.session(id))).toBeTruthy();
+    }
+  });
+
+  it("names a submission without a title, and tells several apart", async () => {
+    const testCase = reviewCaseByName(cases, "submissions_without_a_title_have_a_name_and_a_short_id");
+    await mountReviewRoute(testCase);
+
+    await screen.findByTestId(ReviewPageTestId.Panel.wire);
+    for (const [id, name] of Object.entries(testCase.expect.names as Record<string, string>)) {
+      const row = within(screen.getByTestId(ContributeRowTestId.session(id)));
+      expect(row.getByRole("button", { name })).toBeVisible();
+      expect(row.getByRole("checkbox", { name: `select transcript ${name}` })).toBeVisible();
+      for (const action of ["approve", "reject"]) {
+        expect(row.getByRole("button", { name: `${action} ${name}` })).toBeVisible();
+      }
+    }
+    const search = screen.getByRole("textbox", { name: ContributeLabel.Search.wire });
+    for (const [text, ids] of Object.entries(testCase.expect.found as Record<string, string[]>)) {
+      fireEvent.change(search, { target: { value: text } });
+      await waitFor(() => expect(
+        testCase.pending.map((row) => row.transcript_id).filter((id) => screen.queryByTestId(ContributeRowTestId.session(id)) !== null),
+      ).toEqual(ids));
     }
   });
 

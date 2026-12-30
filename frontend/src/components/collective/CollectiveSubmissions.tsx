@@ -5,6 +5,7 @@ import Link from "next/link";
 import { History } from "lucide-react";
 import { DataState } from "@/lib/ft-ui";
 import { useMyCollectiveSubmissions } from "@/lib/queries/collectives";
+import TranscriptName from "@/components/transcript/TranscriptName";
 import { submissionPairChip } from "@/lib/shareEvents";
 import { ProfileCollectivesLabel, ProfileCollectivesTestId } from "./profileCollectivesLabel";
 import ShareEventLog from "./ShareEventLog";
@@ -76,7 +77,7 @@ export default function CollectiveSubmissions({
                   href={`/transcripts/${pair.transcript_id}`}
                   className="text-[length:var(--fs-body)] text-ink hover:text-ink-2 transition-colors focus-mono cursor-pointer"
                 >
-                  {pair.title ?? pair.transcript_id.slice(0, 8)}
+                  <TranscriptName title={pair.title} id={pair.transcript_id} />
                 </Link>
                 <span
                   data-testid="collective-submission-status"
