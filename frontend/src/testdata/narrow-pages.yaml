@@ -63,6 +63,14 @@ collectiveHeads:
   - { name: member, collective: joined }
   - { name: somebody who can join, collective: visited, closed: true }
 
+# The search box names its keys only where there is a keyboard to press them on.
+#   touch  whether the screen is a touch screen.
+#   keys   whether the keys are named.
+searchKeys:
+  - { name: a phone, width: 390, height: 844, touch: true, keys: false }
+  - { name: a phone held sideways, width: 844, height: 390, touch: true, keys: false }
+  - { name: a desktop, width: 1440, height: 900, touch: false, keys: true }
+
 # The menu that opens the list by repository, and a repository in it.
 showMenu: { button: 'show: all', panel: show, group: repository, repository: acme/ingest-api }
 

@@ -19,7 +19,7 @@ export default function RouteError({ reset }: { error: Error & { digest?: string
         headingLevel={1}
         icon={<AlertTriangle aria-hidden="true" />}
         title="this page could not load"
-        body="something went wrong while drawing it. try again, or go back to home."
+        body="something went wrong while drawing it."
         actions={
           <>
             <button type="button" className="btn btn-primary" onClick={() => reset()}>

@@ -42,6 +42,8 @@ for (const row of loadHeaderLogoutRecoveryFixtures().cases) {
       }
       const dialog = await screen.findByRole("dialog", { name: "could not log out" });
       expect(within(dialog).getByRole("alert")).toHaveTextContent(row.error);
+      // the button says it, so the sentence beside it doesn't
+      expect(dialog.textContent?.split("try again")).toHaveLength(2);
       expect(account).toBeInTheDocument();
       if (row.mode === "failed") {
         fireEvent.click(within(dialog).getByRole("button", { name: "try again" }));
