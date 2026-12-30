@@ -116,12 +116,16 @@ function DialogBody({
               desc={PublicAudience.Can.wire}
             />
           </div>
-          {visibility !== "private" && <div className="mt-1.5"><IntegrityDisclosure /></div>}
-          {initialVisibility === "shared" && visibility === "shared" && (
-            <p className="mt-1.5 text-[11.5px] text-ink-3">
-              shared with one or more collectives. choose private or public to
-              override.
-            </p>
+          {visibility !== "private" && (
+            <div className="mt-1.5 flex flex-col gap-1.5">
+              <IntegrityDisclosure />
+              {initialVisibility === "shared" && visibility === "shared" && (
+                <p className="pub-hint">
+                  shared with one or more collectives. choose private or public to
+                  override.
+                </p>
+              )}
+            </div>
           )}
         </div>
 
