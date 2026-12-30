@@ -1709,6 +1709,11 @@ authenticating. Both are custom Postgres parameters read via
   title look like the owner's. A row without `title_generated` whose title came
   from an older rule, migration 007 included, can differ too, and its title is
   kept. Tags are not part of a publish request, so a re-publish leaves them.
+- **The title backfill leaves a title its owner emptied empty**
+  (`OwnerEmptiedTitle`, read by `server -backfill-titles`). It is the same rule:
+  an empty `title` beside stored session values that make one is the owner's
+  choice. `title_generated` is still cleaned there. A row whose stored values
+  make no title never had one, and the backfill gives it one.
 - **Content replacement is private-before-write, and the private window closes
   by outcome.** Publish, owner PATCH, sharing (single and whole-project), and
   the owner's unshare serialize on the owner/local-session advisory-lock key.
