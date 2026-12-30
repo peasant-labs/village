@@ -55,7 +55,6 @@ const requiredAllowed = [
 ];
 const requiredWalked = [
   "src/components/transcript/TranscriptEditDialog.tsx",
-  "src/components/transcript/ContributePicker.tsx",
   "src/components/transcript/TranscriptList.tsx",
   "src/components/collective/page/CollectiveYours.tsx",
   "src/components/group/CommitTimeline.tsx",

@@ -47,7 +47,6 @@ import { buildSavedLabelsByEntry } from '@/lib/annotations';
 import type { TranscriptContext } from '@/lib/transcriptContext';
 import TranscriptEditDialog from '@/components/transcript/TranscriptEditDialog';
 import TurnLabelPopover from '@/components/transcript/TurnLabelPopover';
-import ContributePicker from '@/components/transcript/ContributePicker';
 import TranscriptHeaderActions from '@/components/transcript/TranscriptHeaderActions';
 import TranscriptPullRequests from '@/components/transcript/TranscriptPullRequests';
 import TranscriptAudience from '@/components/transcript/TranscriptAudience';
@@ -342,7 +341,6 @@ function SessionDetailV2Content({
   // Host-owned action dialogs, opened from the header's `more` menu.
   const [editOpen, setEditOpen] = useState(false);
   const [accessOpen, setAccessOpen] = useState(false);
-  const [contributeOpen, setContributeOpen] = useState(false);
 
   // The pull requests this transcript is bound to that this viewer may read.
   // The preview column shows none.
@@ -948,14 +946,10 @@ function SessionDetailV2Content({
             canLabel,
             canEdit: false,
             canChangeVisibility: false,
-            canContribute: !isPreview && !!user && !!transcriptId,
+            canContribute: false,
             canExport: false,
           }}
           callbacks={{
-            // The contribute picker stays: it is the transcript page's way to
-            // share this session to a collective, and nothing in the new header
-            // replaces it.
-            onContribute: isPreview ? undefined : () => setContributeOpen(true),
             // Village owns the route to the current source/starter target and
             // the read-state restoration on Back. The adapter only reports a
             // target the viewer is authorized to open.
@@ -1056,16 +1050,6 @@ function SessionDetailV2Content({
         />
       )}
 
-      {!isPreview && transcriptId && (
-        <ContributePicker
-          open={contributeOpen}
-          onClose={() => setContributeOpen(false)}
-          transcriptId={transcriptId}
-          transcriptTitle={transcriptTitle ?? null}
-          transcriptVisibility={visibility}
-          held={heldBy}
-        />
-      )}
     </div>
   );
 }
