@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { VillageShareStatus, VillageTranscriptVisibility, type SessionDetailPayload } from "@peasant-labs/schema";
 import { RequestFailureLabel } from "@/components/requestFailureLabel";
-import { ManageAccessLabel } from "@/components/transcript/transcriptHeaderActionsNames";
+import { ManageAccessLabel, TranscriptHeaderActionsLabel } from "@/components/transcript/transcriptHeaderActionsNames";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import TranscriptPreview from "@/components/contribute/TranscriptPreview";
 import {
@@ -443,6 +443,10 @@ it(fx.consentCancel.name, async () => {
   await waitFor(() => expect(restored.contains(document.activeElement)).toBe(true));
   expect(log).toEqual([]);
   expect(served.transcript.visibility).toBe("private");
+  // The question came in between, and the button that opened the dialog still gets the focus back.
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(screen.getByRole("button", { name: TranscriptHeaderActionsLabel.More.wire })).toHaveFocus());
 });
 
 it(fx.departedCollective.name, async () => {

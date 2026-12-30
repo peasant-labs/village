@@ -23,6 +23,7 @@ import { loadTranscriptAudienceFixtures, type TranscriptAudienceCase } from "@/t
 import { audience, audienceTrigger, audienceWords, openAudience, rowsOf } from "@/test/transcriptAudienceMenu";
 import { VIEWS_BEHIND_MORE, viewName } from "@/test/transcriptViewerNames";
 import { pickViewBehindMore, viewTabs } from "@/test/transcriptViews";
+import { holdFrames } from "@/test/heldFrames";
 
 /**
  * Who can read a transcript, in the header of its owner's page, mounted through
@@ -240,6 +241,29 @@ describe("who can read the transcript, to its owner", () => {
     await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog", { name: ManageAccessLabel.Title.wire })).toBeNull());
+    await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
+  // A slow browser draws a frame after the dialog is on the page and before its effects ran.
+  it("gives the focus back when a frame comes before the dialog has settled", async () => {
+    await mount(caseNamed("one-collective-goes-by-its-name"));
+    const trigger = audienceTrigger();
+    const row = within(await openAudience()).getByRole("menuitem", { name: ManageAccessLabel.Title.wire });
+    const name = { name: ManageAccessLabel.Title.wire };
+    const frames = holdFrames(() => screen.queryByRole("dialog", name) !== null);
+    try {
+      fireEvent.click(row);
+      expect(trigger).toHaveFocus();
+      frames.draw();
+      frames.draw();
+      await waitFor(() => expect(frames.drawnEarly()).toBe(true));
+    } finally {
+      frames.stop();
+    }
+    const dialog = await screen.findByRole("dialog", name);
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", name)).toBeNull());
     await waitFor(() => expect(trigger).toHaveFocus());
   });
 });
