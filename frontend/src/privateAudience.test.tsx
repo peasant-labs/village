@@ -158,7 +158,11 @@ describe("a private transcript, to its author", () => {
     expect(within(confirm).queryByTestId(ConfirmContributeTestId.Reopened.wire)?.textContent ?? null).toBe(c.expectReopened);
     expect(writes, "nothing is sent before consent").toEqual([]);
 
-    fireEvent.click(within(confirm).getByRole("checkbox", { name: consentLabel(1) }));
+    // The question starts unticked, which it settles when it takes the focus. A tick before that is undone.
+    await waitFor(() => expect(confirm).toContainElement(document.activeElement as HTMLElement));
+    const consent = within(confirm).getByRole("checkbox", { name: consentLabel(1) });
+    fireEvent.click(consent);
+    expect(consent).toBeChecked();
     fireEvent.click(within(confirm).getByRole("button", { name: confirmLabel(1) }));
     await waitFor(() => expect(writes).toEqual([
       `POST /transcripts/${fx.transcriptId}/share ${JSON.stringify({ group_ids: [idOf(c.expectTarget!)] })}`,
