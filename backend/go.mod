@@ -1,6 +1,6 @@
 module github.com/peasant-labs/village/backend
 
-go 1.26.0
+go 1.26.12
 
 require (
 	github.com/aws/aws-sdk-go-v2 v1.41.5
