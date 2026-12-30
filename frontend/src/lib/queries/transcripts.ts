@@ -387,33 +387,6 @@ function invalidateTranscriptAudience(
 }
 
 /**
- * Share several owned transcripts to one collective at once, for the
- * transcript page's contribute picker. Each share settles on its own, so one
- * refusal does not hide the others' outcomes; the caller reads the results.
- */
-export function useBulkShareTranscripts() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ transcriptIds, groupId }: { transcriptIds: string[]; groupId: string }) => {
-      const results = await Promise.allSettled(
-        transcriptIds.map((tid) =>
-          api(`/transcripts/${tid}/share`, {
-            method: "POST",
-            body: JSON.stringify({ group_ids: [groupId] }),
-          })
-        )
-      );
-      return results;
-    },
-    onSuccess: (_, vars) => {
-      qc.invalidateQueries({ queryKey: ["transcripts"] });
-      qc.invalidateQueries({ queryKey: ["group", vars.groupId] });
-      qc.invalidateQueries({ queryKey: ["groups-public"] });
-    },
-  });
-}
-
-/**
  * Withdraw one owned transcript from one collective. The reads refresh when the
  * request settles, not only when it succeeds: after a failure the lists show
  * what the server holds, never what the page hoped it would hold.

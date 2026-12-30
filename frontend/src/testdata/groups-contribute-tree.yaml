@@ -445,7 +445,7 @@ cases:
     kind: preview
     why: >-
       the preview variant must hide the trajectory graph slot, the edit
-      dialog trigger, the contribute picker, and every owner-only capability
+      dialog trigger, and every owner-only capability
       -- a viewer previewing someone else's session must never see or reach
       an owner action from inside the preview column.
     rows:

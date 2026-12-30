@@ -105,7 +105,6 @@ rules:
     frontend/src/components/session-detail/v2/transcriptChrome.ts: 2
     frontend/src/components/shell/OnlineSidebar.tsx: 2
     frontend/src/components/shell/PublicTopBar.tsx: 2
-    frontend/src/components/transcript/ContributePicker.tsx: 1
     frontend/src/components/transcript/ManageAccessDialog.tsx: 6
     frontend/src/components/transcript/PendingApprovalBar.tsx: 2
     frontend/src/components/transcript/ScopedHelperGroups.test.tsx: 4
@@ -140,7 +139,7 @@ rules:
     frontend/src/lib/server/shareCardImage.test.tsx: 7
     frontend/src/lib/transcriptContext.ts: 5
     frontend/src/lib/transcriptExport.ts: 2
-    frontend/src/lowercaseChrome.test.tsx: 10
+    frontend/src/lowercaseChrome.test.tsx: 9
     frontend/src/manageAccessAccount.test.tsx: 2
     frontend/src/mountedAgentSessionGrouping.test.tsx: 3
     frontend/src/mountedChildSessionGroupingCollective.test.tsx: 1
@@ -232,7 +231,7 @@ rules:
     frontend/src/homePage.test.tsx: 7
     frontend/src/homeView.test.tsx: 2
     frontend/src/homeWaitingActions.test.tsx: 1
-    frontend/src/lowercaseChrome.test.tsx: 26
+    frontend/src/lowercaseChrome.test.tsx: 24
     frontend/src/manageAccessAccount.test.tsx: 6
     frontend/src/manageAccessDisclosure.test.tsx: 4
     frontend/src/mountedChildSessionGroupingCollective.test.tsx: 13
@@ -388,7 +387,7 @@ rules:
     frontend/src/lib/queries/pulls.ts: 3
     frontend/src/lib/queries/repositories.ts: 6
     frontend/src/lib/queries/tags.ts: 1
-    frontend/src/lib/queries/transcripts.ts: 11
+    frontend/src/lib/queries/transcripts.ts: 10
     frontend/src/lib/server/loadShareCard.test.ts: 3
     frontend/src/lib/server/shareCardImage.test.tsx: 1
     frontend/src/lib/transcriptPageRequest.ts: 1
@@ -762,7 +761,7 @@ rules:
     frontend/src/lib/queries/publishedGroupedContribution.test.tsx: 1
     frontend/src/lib/queries/repositories.ts: 1
     frontend/src/lib/queries/transcriptPaging.test.tsx: 1
-    frontend/src/lib/queries/transcripts.ts: 4
+    frontend/src/lib/queries/transcripts.ts: 3
     frontend/src/onlineHint.test.tsx: 2
     frontend/src/projectPage.test.tsx: 1
     frontend/src/signInRoute.test.ts: 1

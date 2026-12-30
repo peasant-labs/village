@@ -7,9 +7,6 @@ import { PublishedBy } from "@/components/collective/page/collectiveView";
 import { AuthProvider } from "@/providers/AuthProvider";
 import { providerDisplayName } from "@peasant-labs/fairtrade/ui";
 import LinkedRepositories from "@/components/group/LinkedRepositories";
-import { VillageCollectiveDataAccess } from "@peasant-labs/schema";
-import ContributePicker from "@/components/transcript/ContributePicker";
-import { PublicReadNotice, PublicReadTestId } from "@/components/collective/publicReadNotice";
 import PendingApprovalBar from "@/components/transcript/PendingApprovalBar";
 import {
   installHomeRouteREST,
@@ -431,71 +428,6 @@ async function mountSurface(c: LowercaseChromeCase): Promise<Element> {
       if (c.state === "delete-confirm") {
         fireEvent.click(screen.getByRole("button", { name: "delete collective" }));
         await screen.findByRole("dialog");
-      }
-      return document.body;
-    }
-
-    case "contribute-picker": {
-      const shared: string[] = [];
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-          const url = String(input);
-          if (url.endsWith("/collectives")) {
-            return json(
-              c.state === "no-collectives"
-                ? []
-                : [
-                    {
-                      id: GROUP_ID,
-                      name: content.collective,
-                      description: null,
-                      linked_github_org: null,
-                      display_members: true,
-                      transcript_deletion_policy: "user_choice",
-                      creator: profileOwner({ id: "user-owner", github_username: "collective-owner" }),
-                      created_at: WHEN,
-                      updated_at: WHEN,
-                      acceptance_mode: "open",
-                      data_access: c.state === "public-selected" ? VillageCollectiveDataAccess.Public : VillageCollectiveDataAccess.MembersOnly,
-                      role: "member",
-                      member_since: WHEN,
-                    },
-                  ],
-            );
-          }
-          if (url.endsWith(`/transcripts/${TRANSCRIPT_ID}/share`) && init?.method === "POST") {
-            shared.push(String(init.body));
-            return json({ ok: true });
-          }
-          throw new Error(`contribute-picker fixture received an unexpected request to ${url}`);
-        }),
-      );
-      await mount(
-        <ContributePicker
-          open
-          onClose={() => {}}
-          transcriptId={TRANSCRIPT_ID}
-          transcriptTitle={content.transcript}
-          transcriptVisibility="shared" held={[]}
-        />,
-      );
-      if (c.state === "no-collectives") {
-        await screen.findByText(/joined any collectives yet/);
-        return document.body;
-      }
-      await screen.findByText(content.collective);
-      if (c.state === "public-selected") {
-        expect(screen.queryByTestId(PublicReadTestId.ContributePicker.wire)).toBeNull();
-        fireEvent.click(screen.getByRole("button", { name: new RegExp(content.collective) }));
-        expect(screen.getByTestId(PublicReadTestId.ContributePicker.wire).textContent).toBe(PublicReadNotice.Line.wire);
-        expect(shared).toEqual([]);
-      }
-      if (c.state === "contributed") {
-        fireEvent.click(screen.getByRole("button", { name: new RegExp(content.collective) }));
-        fireEvent.click(screen.getByRole("button", { name: "publish" }));
-        await screen.findByText(`published to ${content.collective}.`);
-        expect(shared).toEqual([JSON.stringify({ group_ids: [GROUP_ID] })]);
       }
       return document.body;
     }
