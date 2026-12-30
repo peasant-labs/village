@@ -2,7 +2,7 @@
 
 import { VillageCollectiveViewerRole, VillageShareStatus, type VillageCollectiveAcceptanceMode, type VillageCollectiveDataAccess } from "@peasant-labs/schema";
 
-import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import type { VillageUserCollectiveShare } from "@peasant-labs/schema";
 import ConfirmContributeDialog from "./ConfirmContributeDialog";
@@ -87,6 +87,15 @@ export default function ManageAccessDialog({ open, onClose, transcriptId }: Mana
   const [failed, setFailed] = useState<Change | null>(null);
   const [consent, setConsent] = useState<Consent | null>(null);
   const [recorded, setRecorded] = useState<boolean | null>(null);
+
+  // The button that opened it, read before either modal takes the focus. Left to
+  // itself, a modal remembers what has the focus when its own effect runs: that can
+  // be its own close button when a frame below comes first, and it is nothing once
+  // the consent question was in between.
+  const openerRef = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (open) openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }, [open]);
 
   // Replacing one modal with the other runs its focus-return frame. Move focus
   // after that frame, and only when it ended outside the current modal.
@@ -242,6 +251,7 @@ export default function ManageAccessDialog({ open, onClose, transcriptId }: Mana
       title={ManageAccessLabel.Title.wire}
       labelId="manage-access-title"
       className="pub-dialog"
+      returnFocusRef={openerRef}
       footer={
         <button type="button" className="btn btn-primary btn-sm" ref={doneRef} onClick={onClose}>
           done
