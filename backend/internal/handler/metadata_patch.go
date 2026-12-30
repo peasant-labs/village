@@ -121,6 +121,13 @@ func pinRepublishOwnerText(locked sqlc.Transcript, params *sqlc.UpdateTranscript
 	}
 }
 
+// OwnerEmptiedTitle reports whether a stored row has an empty title because its
+// owner emptied it: the values its last publish stored still make a title. A row
+// whose values make none never had one.
+func OwnerEmptiedTitle(row sqlc.Transcript) bool {
+	return row.Title.String == "" && storedSessionTitle(row).String != ""
+}
+
 // republishRestoreTarget is the visibility a re-publish writes back, given the
 // value its narrowing removed and the value the row lock returns now. The
 // restore applies only while the row is still the private value the narrowing

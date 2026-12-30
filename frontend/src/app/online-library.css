@@ -233,6 +233,8 @@
   .on-palette .cp-search > .on-palette-close { display: grid; place-items: center; width: var(--target-comfortable); height: var(--target-comfortable); border: 0; }
   .on-palette-close > span { display: none; }
   .on-palette-close > svg { display: block; }
+  /* nor the keys the foot names */
+  .on-palette .cp-foot { display: none; }
 }
 .on-palette .cp-results { max-height: min(34rem, 62vh); }
 .on-palette .cp-group:not(:first-child) { border-top: 0; }

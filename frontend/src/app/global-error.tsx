@@ -38,7 +38,7 @@ export default function GlobalError({ reset }: { error: Error & { digest?: strin
               <h1 id="global-error-heading">peasant could not load</h1>
             </header>
             <div className="on-login-body">
-              <p className="on-muted">something went wrong before the page could draw. try again in a moment.</p>
+              <p className="on-muted">something went wrong before the page could draw.</p>
               <button type="button" className="btn btn-primary" onClick={() => reset()}>
                 try again
               </button>

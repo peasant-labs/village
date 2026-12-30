@@ -1,5 +1,6 @@
 -- name: ListTranscriptTitleBackfillBatch :many
-SELECT id, title, title_generated, updated_at, model_provider, project_path,
+SELECT id, title, title_generated, updated_at, model_provider, model_name,
+       project_path, project_name, git_remote,
        blob_key, blob_size_bytes, content_hash, wrapped_data_key,
        encryption_algorithm, key_version
 FROM transcripts

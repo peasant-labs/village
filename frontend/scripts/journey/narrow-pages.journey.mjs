@@ -13,6 +13,7 @@ import { JOURNEY_PROJECT } from './lib/project-fixtures.mjs'
 import { OWNED_TRANSCRIPT } from './lib/transcript-fixtures.mjs'
 import { CollectiveHeadLabel, CollectivePageTestId } from '../../src/components/collective/page/collectiveHeadLabel.ts'
 import { HomeTestId } from '../../src/app/homeTestId.ts'
+import { SearchPaletteLabel } from '../../src/components/shell/searchPaletteNames.ts'
 import { testdataPath } from '../../src/test/testdataPath.ts'
 
 const cases = parse(readFileSync(testdataPath('narrow-pages.yaml'), 'utf8'))
@@ -38,6 +39,11 @@ const REQUIRED_COLLECTIVE_HEADS = ['owner', 'owner without a github org', 'membe
 if (JSON.stringify(cases.collectiveColumns.map((row) => row.name)) !== JSON.stringify(REQUIRED_COLLECTIVE_COLUMNS)
   || JSON.stringify(cases.collectiveHeads.map((row) => row.name)) !== JSON.stringify(REQUIRED_COLLECTIVE_HEADS)) {
   throw new Error('the collective columns or heads differ from the required names')
+}
+
+const REQUIRED_SEARCH_SCREENS = ['a phone', 'a phone held sideways', 'a desktop']
+if (JSON.stringify(cases.searchKeys.map((row) => row.name)) !== JSON.stringify(REQUIRED_SEARCH_SCREENS)) {
+  throw new Error('the screens of the search box differ from the required names')
 }
 
 // the button of fairtrade's row title, whose name ends in the title it belongs to
@@ -92,6 +98,32 @@ for (const width of cases.widths) {
         await testInfo.attach(`${row.name}.png`, { path, contentType: 'image/png' })
       })
     }
+  })
+}
+
+for (const screen of cases.searchKeys) {
+  test.describe(`the keys in the search box, ${screen.name}`, () => {
+    test.use({ viewport: { width: screen.width, height: screen.height }, hasTouch: screen.touch })
+    test(screen.keys ? 'are named' : 'are not named', async ({ page, request, theme }, testInfo) => {
+      await setScenario(request, 'default')
+      await hideDevelopmentButtons(page)
+      await page.goto('/')
+      await expectTheme(page, theme)
+      await expect(page.locator('main h1').first()).toBeVisible()
+      await page.keyboard.press('Control+k')
+      const palette = page.getByRole('dialog', { name: SearchPaletteLabel.Dialog.wire })
+      await expect(palette).toBeVisible()
+      // every key the box draws, by the word on it
+      const named = await palette.locator('.kbd').evaluateAll((keys) => keys
+        .filter((key) => key.checkVisibility())
+        .map((key) => key.innerText.trim())
+        .filter((word) => word !== ''))
+      if (screen.keys) expect(named).toEqual(['esc', '↑', '↓', '↵', '⌘k'])
+      else expect(named).toEqual([])
+      const path = testInfo.outputPath('search-box.png')
+      await page.screenshot({ path })
+      await testInfo.attach('search-box.png', { path, contentType: 'image/png' })
+    })
   })
 }
 

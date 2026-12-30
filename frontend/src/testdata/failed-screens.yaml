@@ -1,0 +1,6 @@
+# The screens in place of a page that could not be drawn. Each offers a second
+# try with a button, and says so once.
+#   reason   the sentence above the button, whole.
+screens:
+  - { name: a page that failed, reason: something went wrong while drawing it. }
+  - { name: the whole app failed, reason: something went wrong before the page could draw. }

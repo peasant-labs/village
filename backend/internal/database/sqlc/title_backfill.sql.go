@@ -47,7 +47,8 @@ func (q *Queries) CompareAndSwapTranscriptTitles(ctx context.Context, arg Compar
 }
 
 const listTranscriptTitleBackfillBatch = `-- name: ListTranscriptTitleBackfillBatch :many
-SELECT id, title, title_generated, updated_at, model_provider, project_path,
+SELECT id, title, title_generated, updated_at, model_provider, model_name,
+       project_path, project_name, git_remote,
        blob_key, blob_size_bytes, content_hash, wrapped_data_key,
        encryption_algorithm, key_version
 FROM transcripts
@@ -67,7 +68,10 @@ type ListTranscriptTitleBackfillBatchRow struct {
 	TitleGenerated      pgtype.Text        `db:"title_generated" json:"title_generated"`
 	UpdatedAt           pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
 	ModelProvider       string             `db:"model_provider" json:"model_provider"`
+	ModelName           pgtype.Text        `db:"model_name" json:"model_name"`
 	ProjectPath         pgtype.Text        `db:"project_path" json:"project_path"`
+	ProjectName         pgtype.Text        `db:"project_name" json:"project_name"`
+	GitRemote           pgtype.Text        `db:"git_remote" json:"git_remote"`
 	BlobKey             string             `db:"blob_key" json:"blob_key"`
 	BlobSizeBytes       pgtype.Int8        `db:"blob_size_bytes" json:"blob_size_bytes"`
 	ContentHash         pgtype.Text        `db:"content_hash" json:"content_hash"`
@@ -91,7 +95,10 @@ func (q *Queries) ListTranscriptTitleBackfillBatch(ctx context.Context, arg List
 			&i.TitleGenerated,
 			&i.UpdatedAt,
 			&i.ModelProvider,
+			&i.ModelName,
 			&i.ProjectPath,
+			&i.ProjectName,
+			&i.GitRemote,
 			&i.BlobKey,
 			&i.BlobSizeBytes,
 			&i.ContentHash,

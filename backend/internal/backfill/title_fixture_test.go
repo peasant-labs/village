@@ -106,7 +106,7 @@ var requiredTitleBackfillCaseNames = []string{
 	"safe_manual_preserved",
 	"unsafe_manual_sanitized",
 	"unsafe_generated_sanitized",
-	"missing_title_uses_generated",
+	"placeholder_title_uses_generated",
 	"shared_project_path_parity",
 	"caveat_then_prose",
 	"bare_command_then_prose",

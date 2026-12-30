@@ -64,7 +64,7 @@ export function useAccountMenu(user: { github_username: string } | null): { item
     >
       <p role={logout.isError ? "alert" : "status"} style={{ fontSize: "var(--fs-body)" }}>
         {logout.isError
-          ? `the log-out request failed: ${logout.error instanceof Error ? logout.error.message : "an unknown error"}. try again.`
+          ? `the log-out request failed: ${logout.error instanceof Error ? logout.error.message : "an unknown error"}.`
           : "waiting for the log-out request."}
       </p>
     </Dialog>

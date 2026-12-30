@@ -13,10 +13,10 @@
   mode: apply
   title: "claude session"
   generated: "Fix /Users/developer/work/sample-app/src/auth.go"
-- name: missing_title_uses_generated
+- name: placeholder_title_uses_generated
   arm: generated-candidate
   mode: apply
-  title: null
+  title: "claude session"
   generated: "Repair auth flow"
 - name: shared_project_path_parity
   arm: derive-current
@@ -115,7 +115,7 @@
 - name: markup_generated_not_promoted
   arm: derive-markup-title
   mode: apply
-  title: null
+  title: "claude session"
   generated: "<environment_context source=\"session\">cwd data</environment_context>"
   first_user_turns:
     - "<local-command-caveat>Caveat: the messages below were generated during local commands</local-command-caveat>"
