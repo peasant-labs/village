@@ -807,7 +807,7 @@
   word-spacing: var(--word-spacing-prose);
   color: var(--ink-strong);
 }
-/* what waits for approval on home: one line each, ending in its link */
+/* home's lines about the viewer's own transcripts in collectives: one each, ending in what to do */
 .on-waiting {
   display: grid;
   gap: var(--sp-1);
@@ -818,10 +818,21 @@
 }
 .on-waiting li {
   max-width: none;
+  overflow-wrap: anywhere;
 }
 .on-waiting .on-link {
-  margin-inline-start: var(--sp-2);
   color: inherit;
+}
+/* after the sentence, so what to do starts at the edge when it wraps alone */
+.on-waiting li > span {
+  margin-inline-end: var(--sp-2);
+}
+.on-waiting button.on-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
 }
 
 /* ---------- choices, fields, settings ---------- */

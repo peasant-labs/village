@@ -13,7 +13,11 @@ import { setScenario } from './lib/scenario.mjs'
 import { scanAxe, seriousViolations, expectTheme, expectComputedTokens } from './lib/assertions.mjs'
 import { HomeTestId } from '../../src/app/homeTestId.ts'
 import { HomeFirstRunLabel, HomeFirstRunTestId } from '../../src/components/home/homeFirstRunNames.ts'
+import { HomeWaitingLabel } from '../../src/components/home/homeWaitingNames.ts'
+import { CollectivePageTestId } from '../../src/components/collective/page/collectiveHeadLabel.ts'
+import { WithdrawLabel } from '../../src/components/collective/page/withdrawLabel.ts'
 import { HOME_ROWS } from './lib/home-fixtures.mjs'
+import { JOURNEY_LEFT } from './lib/collective-fixtures.mjs'
 
 async function evidence(page, testInfo, name, locator) {
   const aria = await locator.ariaSnapshot()
@@ -100,8 +104,8 @@ test.describe('home', () => {
     await expect(first.getByRole('link', { name: '2 more pull requests on the transcript page' })).toHaveText('+2')
 
     // What is waiting for a collective's approval.
-    await expect(page.getByTestId('home-waiting')).toContainText('ML Reading Group')
-    await expect(page.getByTestId('home-waiting')).toContainText('1 transcript waiting for the owner\'s approval in ML Reading Group')
+    await expect(page.getByTestId(HomeTestId.CollectiveLines.wire)).toContainText('ML Reading Group')
+    await expect(page.getByTestId(HomeTestId.CollectiveLines.wire)).toContainText('1 transcript waiting for the owner\'s approval in ML Reading Group')
 
     await expectComputedTokens(page, '[data-testid="home-page"]', {
       fontFamilyIncludes: 'atkinson',
@@ -166,6 +170,63 @@ test.describe('home', () => {
     expect(await tableBox.evaluate((box) => box.scrollWidth - box.clientWidth)).toBeLessThanOrEqual(0)
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
     expect(overflow).toBeLessThanOrEqual(0)
+  })
+
+  test('leads from transcripts left in a collective to taking one back, and puts the line away', async ({ page, request, theme }, testInfo) => {
+    await setScenario(request, 'transcripts-left')
+    try {
+      const line = page.getByTestId(HomeTestId.LeftLine.wire)
+      await page.goto('/')
+      await expectTheme(page, theme)
+      await expect(line).toHaveText(`you are not a member of ${JOURNEY_LEFT.name}. 3 of your transcripts are still there. ${HomeWaitingLabel.Hide.wire}`)
+      // A collective the viewer is in keeps its own line.
+      await expect(page.getByTestId(HomeTestId.WaitingLine.wire)).toHaveCount(1)
+      await expectNoSeriousAxe(page, testInfo)
+      await evidence(page, testInfo, 'home-transcripts-left', page.getByRole('main'))
+
+      // On a phone every gap between two lines is the same, and nothing scrolls sideways.
+      await page.setViewportSize({ width: 390, height: 844 })
+      const phone = await page.getByTestId(HomeTestId.CollectiveLines.wire).evaluate((list) => {
+        const lines = [...list.children].map((item) => item.getBoundingClientRect())
+        return {
+          between: lines.slice(1).map((box, i) => box.top - lines[i].bottom),
+          sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        }
+      })
+      expect(new Set(phone.between).size).toBe(1)
+      expect(phone.sideways).toBeLessThanOrEqual(0)
+      await page.screenshot({ path: testInfo.outputPath('home-transcripts-left-phone.png') })
+
+      // The link opens the collective, which lists the viewer's own with a way to take each back.
+      // The first one is on the screen without scrolling, in the height a phone's browser leaves.
+      await page.setViewportSize({ width: 390, height: 664 })
+      await line.getByRole('link').click()
+      await expect(page).toHaveURL(`/collectives/${JOURNEY_LEFT.id}`)
+      const yours = page.getByTestId(CollectivePageTestId.Yours.wire)
+      const taken = JOURNEY_LEFT.transcripts[0].title
+      const withdraw = yours.getByRole('button', { name: `${WithdrawLabel.Action.wire} ${taken}` })
+      await expect(withdraw).toBeInViewport({ ratio: 1 })
+      expect(await page.evaluate(() => window.scrollY)).toBe(0)
+      await page.screenshot({ path: testInfo.outputPath('collective-transcripts-left-phone.png') })
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await withdraw.click()
+      await yours.getByRole('button', { name: WithdrawLabel.Yes.wire, exact: true }).click()
+      await expect(yours.getByRole('link', { name: taken })).toHaveCount(0)
+
+      await page.goBack()
+      await expect(line).toContainText('2 of your transcripts are still there.')
+
+      // Hidden with the keyboard, which stays where the line was, and still hidden after a reload.
+      await line.getByRole('button').focus()
+      await page.keyboard.press('Enter')
+      await expect(line).toHaveCount(0)
+      await expect(page.getByText(HomeWaitingLabel.Hidden.wire)).toBeFocused()
+      await page.reload()
+      await expect(page.getByTestId(HomeTestId.WaitingLine.wire)).toHaveCount(1)
+      await expect(line).toHaveCount(0)
+    } finally {
+      await setScenario(request, 'default')
+    }
   })
 
   test('opens from the address the publishing page had', async ({ page, request }) => {

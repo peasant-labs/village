@@ -154,10 +154,10 @@ function contributionRow(c: HomeContributionCase) {
     name: c.name,
     description: null,
     linked_github_org: null,
-    approved_count: 1,
+    approved_count: c.approved ?? 1,
     pending_count: c.pending,
     rejected_attempt_count: 0,
-    withdrawn_attempt_count: 0,
+    withdrawn_attempt_count: c.withdrawn ?? 0,
   };
 }
 

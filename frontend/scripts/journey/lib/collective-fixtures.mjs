@@ -503,7 +503,7 @@ export function handleCollectiveRequest(req, res) {
 
 // ── a collective's own page: its waiting queue and its public reading ───────
 //
-// Kept apart from the list world above. Two scenarios reshape the world after
+// Kept apart from the list world above. These scenarios reshape the world after
 // `resetCollectiveWorld` (scripts/journey/mock.mjs calls `applyCollectivePageScenario`):
 //   curated-owner                - the viewer's own collective is curated, and two
 //                                  sessions wait for their approval
@@ -512,12 +512,33 @@ export function handleCollectiveRequest(req, res) {
 //                                  sent to sign in by the app
 //   public-collective-nonmember  - the same public collective, read by the
 //                                  signed-in viewer, who is not a member
+//   transcripts-left             - a members-only collective the viewer is not a
+//                                  member of still holds transcripts of theirs
 
 /** What waits for the owner of the curated collective, as `GET /collectives/{id}/pending` answers it. */
 export const JOURNEY_PENDING = [
   { transcript_id: '7b000000-0000-4000-8000-000000000001', title: 'Add retries to the webhook', owner: 'user-dan', login: 'dan-ops', provider: 'codex', project: 'ingest-api', branch: 'retries', minutes: 40 },
   { transcript_id: '7b000000-0000-4000-8000-000000000002', title: 'Trim the onboarding copy', owner: 'user-carol', login: 'carol-ml', provider: 'claude-code', project: 'web', branch: 'main', minutes: 60 * 5 },
 ]
+
+/** The collective of the `transcripts-left` scenario, and what it holds of the viewer's. */
+export const JOURNEY_LEFT = {
+  id: 'c011ec71-0000-4000-8000-000000000021',
+  name: 'Field Notes',
+  transcripts: [
+    { id: '1ef70000-0000-4000-8000-000000000001', title: 'Sort the reading list by date', minutes: 60 * 24 * 9 },
+    { id: '1ef70000-0000-4000-8000-000000000002', title: 'Name the export after its month', minutes: 60 * 24 * 12 },
+    { id: '1ef70000-0000-4000-8000-000000000003', title: 'Draw the tide chart', minutes: 60 * 24 * 20 },
+  ],
+}
+
+/** What `GET /users/me/collectives/contributions` counts there now: a withdrawal lowers it,
+ *  and the row goes with the last one. Empty in every other scenario. */
+export function leftContributions() {
+  const held = (world.collectives[JOURNEY_LEFT.id]?.myShares ?? []).length
+  if (held === 0) return []
+  return [{ id: JOURNEY_LEFT.id, name: JOURNEY_LEFT.name, description: null, linked_github_org: null, approved_count: held, pending_count: 0, rejected_attempt_count: 0, withdrawn_attempt_count: JOURNEY_LEFT.transcripts.length - held }]
+}
 
 /** Reshape the world for a collective-page scenario; any other scenario leaves it as it started. */
 export function applyCollectivePageScenario(name) {
@@ -543,6 +564,18 @@ export function applyCollectivePageScenario(name) {
     const entry = world.collectives[visitor.id]
     entry.group.data_access = 'public'
     entry.transcripts = PLATFORM_TRANSCRIPTS.slice(2, 5)
+  }
+  if (name === 'transcripts-left') {
+    world.collectives[JOURNEY_LEFT.id] = {
+      group: group(JOURNEY_LEFT.id, JOURNEY_LEFT.name, 'Notes from small tools.', { creatorID: 'user-carol' }),
+      role: '',
+      members: [person('user-carol', 'carol-ml', 'Carol Mendes', 'owner'), person('user-dan', 'dan-ops', 'Dan Okafor', 'member')],
+      transcripts: [],
+      myShares: JOURNEY_LEFT.transcripts.map((row) => ({ id: row.id, title: row.title, model_provider: 'claude-code', owner: personRef(VIEWER_ID), local_id: `local-${row.id.slice(-4)}`, parent_session_id: null, parent_transcript_id: null, visibility: 'private', status: 'approved', shared_at: ago(row.minutes) })),
+      stats: { total_transcripts: 26, contributor_count: 4, total_turns: 900, total_duration_ms: 3_600_000 * 9, total_tokens: 8_000_000, pull_request_count: 0 },
+      linked: [],
+      memberSince: null,
+    }
   }
 }
 

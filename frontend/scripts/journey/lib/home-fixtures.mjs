@@ -12,12 +12,16 @@
  *   empty       no transcripts at all (the composed mock's own empty scenario)
  *               and no pull requests waiting
  *   no-keys     as default, but peasant is signed in nowhere
+ *   transcripts-left  as default, and a collective she is not a member of still
+ *               holds transcripts of hers (collective-fixtures.mjs)
  *
  * `handleHomeRequest` composes into `scripts/journey/mock.mjs` the way
  * `handleExploreRequest` does: it answers true when it served the request. It
  * only claims the OWNER-scoped transcript list; the browse list stays with the
  * explore half.
  */
+
+import { leftContributions } from './collective-fixtures.mjs'
 
 const PORT = Number(process.env.JOURNEY_MOCK_PORT || 8799)
 
@@ -325,6 +329,7 @@ export async function handleHomeRequest(req, res, scenario) {
       collectives: [
         { id: COLLECTIVES[2].id, name: COLLECTIVES[2].name, description: null, linked_github_org: null, approved_count: 3, pending_count: scenario === 'empty' ? 0 : 1, rejected_attempt_count: 0, withdrawn_attempt_count: 0 },
         { id: COLLECTIVES[0].id, name: COLLECTIVES[0].name, description: null, linked_github_org: 'acme', approved_count: 30, pending_count: 0, rejected_attempt_count: 0, withdrawn_attempt_count: 0 },
+        ...leftContributions(),
       ],
     })
     return true
