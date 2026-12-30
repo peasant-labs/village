@@ -59,7 +59,7 @@ export function toPendingShare(spec: PendingShareSpec, _index?: number, queue: r
   );
   return {
     transcript_id: spec.transcript_id,
-    title: spec.title ?? spec.transcript_id,
+    title: spec.title === undefined ? spec.transcript_id : spec.title,
     model_provider: spec.model_provider ?? "claude-code",
     // A queue can hold several publishers' rows, so the owner defaults to one
     // derived from the username rather than a single shared constant: two rows
@@ -130,6 +130,7 @@ const CASE_KEYS = [
  */
 const requiredCaseNames = [
   "owner_reads_sessions_with_inline_project_context",
+  "submissions_without_a_title_have_a_name_and_a_short_id",
   "child_session_folds_under_its_parent",
   "two_publishers_sharing_a_session_id_do_not_fold",
   "hidden_child_selection_is_never_invisible",

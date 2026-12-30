@@ -1,3 +1,4 @@
+import { listedTranscriptTitle } from "@/lib/untitledTranscript";
 import { groupSessionRows, namedParent, namesAParent, type SessionIdentity } from "@/lib/childSessions";
 import { VillageTranscriptVisibility } from "@peasant-labs/schema";
 import type { ContributableTranscript } from "./types";
@@ -191,7 +192,7 @@ export function buildSessionTree<Row extends TreeRowFacts>(
     return {
       kind: "session",
       id: row.id,
-      label: row.title ?? row.id,
+      label: listedTranscriptTitle(row.title),
       row,
       ...present(row),
       children: children.map((child) => sessionNode(child, [])),

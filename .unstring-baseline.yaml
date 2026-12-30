@@ -774,7 +774,7 @@ rules:
     frontend/src/app/HomePage.tsx: 7
     frontend/src/app/auth/start/SignInStart.tsx: 1
     frontend/src/app/collectives/[id]/page.tsx: 2
-    frontend/src/app/collectives/[id]/review/page.tsx: 4
+    frontend/src/app/collectives/[id]/review/page.tsx: 3
     frontend/src/app/collectives/[id]/settings/page.tsx: 1
     frontend/src/app/explore/ExplorePage.tsx: 3
     frontend/src/app/global-error.tsx: 1

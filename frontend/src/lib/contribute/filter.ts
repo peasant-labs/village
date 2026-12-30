@@ -1,7 +1,8 @@
+import { listedTranscriptTitle, untitledShortID } from "@/lib/untitledTranscript";
+
 /** The facts the search + harness filter reads from ONE row. Both the
  *  contribute list and the review queue state them, so the filter is written
- *  once rather than once per list. `title` falls back to `id` so a search
- *  never hides an untitled row a viewer typed its short id for. */
+ *  once rather than once per list. */
 export interface FilterableRow {
   id: string;
   title: string | null;
@@ -10,8 +11,8 @@ export interface FilterableRow {
 
 /** The search + harness facet state the contribute page's filter bar drives.
  *  `harness` is `null` for "every harness"; `search` matches case-insensitively
- *  against a row's title (falling back to its id when untitled, so a search
- *  never hides an untitled row a viewer typed its short id for). */
+ *  against a row's title. A row without one is found by the name it is shown
+ *  under and by its id. */
 export interface ContributeFilters {
   search: string;
   harness: string | null;
@@ -20,7 +21,10 @@ export interface ContributeFilters {
 function matchesSearch(row: FilterableRow, search: string): boolean {
   const needle = search.trim().toLowerCase();
   if (needle === "") return true;
-  const haystack = (row.title ?? row.id).toLowerCase();
+  const haystack = (untitledShortID(row.title, row.id) === null
+    ? listedTranscriptTitle(row.title)
+    : `${listedTranscriptTitle(row.title)} ${row.id}`
+  ).toLowerCase();
   return haystack.includes(needle);
 }
 
