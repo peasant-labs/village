@@ -7,6 +7,7 @@ import { Pencil, Trash2 } from "lucide-react";
 import { Avatar, Button, formatCount, ProviderName, Tag, VisibilityEye } from "@/lib/ft-ui";
 import { isHarness } from "@/lib/harness";
 import TranscriptEditDialog from "./TranscriptEditDialog";
+import { EditTranscriptLabel } from "./editTranscriptLabel";
 import ChildSessionDisclosure from "./ChildSessionDisclosure";
 import { deleteQuestionLabel, openTranscriptLabel, TranscriptRowLabel, TranscriptRowTestId } from "./transcriptRowLabel";
 import type { Transcript, TranscriptRow } from "@/lib/types";
@@ -511,7 +512,7 @@ function Row({
               <button
                 type="button"
                 title="edit"
-                aria-label="edit transcript"
+                aria-label={EditTranscriptLabel.Dialog.wire}
                 onClick={(e) => {
                   e.preventDefault();
                   setEditOpen(true);

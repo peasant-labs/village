@@ -3,6 +3,7 @@
 import { useSyncExternalStore, type ComponentProps } from "react";
 import { Download, Eye, Link2, MoreHorizontal, Pencil } from "lucide-react";
 import { Menu } from "@/lib/ft-ui";
+import { EditTranscriptLabel } from "./editTranscriptLabel";
 import { TranscriptHeaderActionsLabel, TranscriptHeaderActionsTestId } from "./transcriptHeaderActionsNames";
 
 export { TranscriptHeaderActionsLabel, TranscriptHeaderActionsTestId };
@@ -55,7 +56,7 @@ export default function TranscriptHeaderActions({
     ...(owner
       ? [
           { label: "manage access", icon: Eye, onSelect: afterMenuCloses(owner.onManageAccess) },
-          { label: "edit title", icon: Pencil, onSelect: afterMenuCloses(owner.onEditTitle) },
+          { label: EditTranscriptLabel.Open.wire, icon: Pencil, onSelect: afterMenuCloses(owner.onEditTitle) },
         ]
       : []),
   ];

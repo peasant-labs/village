@@ -18,7 +18,8 @@ import { setScenario } from './lib/scenario.mjs'
 import { OWNED_TRANSCRIPT, OWNED_PULL_REQUESTS } from './lib/transcript-fixtures.mjs'
 import { AudienceLabel, AudienceTestId } from '../../src/components/transcript/audienceState.ts'
 import { confirmLabel, consentLabel } from '../../src/components/transcript/confirmContributeLabel.ts'
-import { ManageAccessLabel } from '../../src/components/transcript/transcriptHeaderActionsNames.ts'
+import { EditTranscriptLabel } from '../../src/components/transcript/editTranscriptLabel.ts'
+import { ManageAccessLabel, TranscriptHeaderActionsLabel, TranscriptHeaderActionsTestId } from '../../src/components/transcript/transcriptHeaderActionsNames.ts'
 import { TranscriptView, VIEWS_BEHIND_MORE, ViewerLabel, viewName } from '../../src/test/transcriptViewerNames.ts'
 import { HttpMethod } from '../visual/httpMethod.mjs'
 import { scanAxe, seriousViolations, expectTheme, expectComputedTokens } from './lib/assertions.mjs'
@@ -423,6 +424,30 @@ test.describe('transcript page, as its owner', () => {
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog', { name: ManageAccessLabel.Title.wire })).toBeHidden()
     await expect(audience).toBeFocused()
+  })
+
+  test('edit the title, from the keyboard', async ({ page }) => {
+    const more = page.getByTestId(TranscriptHeaderActionsTestId.Root.wire).getByRole('button', { name: TranscriptHeaderActionsLabel.More.wire, exact: true })
+    await more.focus()
+    await page.keyboard.press('Enter')
+    await page.getByRole('menuitem', { name: EditTranscriptLabel.Open.wire }).press('Enter')
+    const dialog = page.getByRole('dialog', { name: EditTranscriptLabel.Dialog.wire })
+    const title = dialog.getByRole('textbox', { name: EditTranscriptLabel.Title.wire })
+    await expect(title).toBeFocused()
+    const focusInside = () => dialog.evaluate((node) => node.contains(document.activeElement))
+    // Once around in each direction ends on the title again, and never outside.
+    for (const key of ['Tab', 'Shift+Tab']) {
+      const stops = []
+      do {
+        await page.keyboard.press(key)
+        expect(await focusInside(), `${key}, stop ${stops.length + 1}`).toBe(true)
+        stops.push(key)
+      } while (stops.length < 20 && !(await title.evaluate((node) => node === document.activeElement)))
+      await expect(title).toBeFocused()
+    }
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(more).toBeFocused()
   })
 
   test('a private transcript is shared again only after consent', async ({ page }) => {
