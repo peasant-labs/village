@@ -57,7 +57,14 @@ const detail: SessionDetailPayload = {
   turns: [],
 };
 
-type World = Pick<PrivateAudienceCase, "accepted" | "waiting" | "left" | "public" | "owned" | "answer">;
+const member = (id: string, username: string, display_name: string | null) => ({
+  role: VillageCollectiveViewerRole.Member,
+  joined_at: SHARED_AT,
+  github_orgs: [],
+  member: { kind: "profile", id, username, display_name, avatar_url: null },
+});
+
+type World = Pick<PrivateAudienceCase, "accepted" | "waiting" | "left" | "public" | "owned" | "answer" | "curated" | "contributors">;
 
 /** Mounts the page and returns the requests that changed something, as
  *  `METHOD path body`. A share opens the transcript, as the server's does. */
@@ -100,12 +107,20 @@ async function mount(world: World): Promise<string[]> {
       served.enriched_shares = shares();
       return json([]);
     }
+    const policies = ({ name }: { name: string }) => ({
+      acceptance_mode: world.curated?.includes(name) ? VillageCollectiveAcceptanceMode.Curated : VillageCollectiveAcceptanceMode.Open,
+      data_access: world.public.includes(name) ? VillageCollectiveDataAccess.Public
+        : world.contributors?.includes(name) ? VillageCollectiveDataAccess.Contributors : VillageCollectiveDataAccess.MembersOnly,
+    });
+    const listed = fx.collectives.find((c) => world.contributors?.includes(c.name) && path.startsWith(`/collectives/${c.id}?`));
+    if (listed) {
+      return json({ group: { ...listed, ...policies(listed), display_members: true }, your_role: VillageCollectiveViewerRole.Member, members: [member(AUTHOR.id, AUTHOR.github_username, null), member("maya-1", "maya", "Maya")] });
+    }
     if (path === "/collectives") {
       return json(fx.collectives.map((c) => ({
         ...c,
-        acceptance_mode: VillageCollectiveAcceptanceMode.Open,
-        data_access: world.public.includes(c.name) ? VillageCollectiveDataAccess.Public : VillageCollectiveDataAccess.MembersOnly,
-        member_count: 3,
+        ...policies(c),
+        member_count: world.contributors?.includes(c.name) ? 2 : 3,
         role: world.owned.includes(c.name) ? VillageCollectiveViewerRole.Owner
           : world.left.includes(c.name) ? null : VillageCollectiveViewerRole.Member,
       })));
@@ -154,7 +169,8 @@ describe("a private transcript, to its author", () => {
     const readers = await screen.findByTestId(ConfirmContributeTestId.Readers.wire);
     const confirm = readers.closest<HTMLElement>('[role="dialog"]')!;
     expect(confirm).toHaveAccessibleName(`publish 1 transcript to ${c.expectTarget}?`);
-    expect(readers.textContent).toBe(c.expectReaders);
+    // The names arrive after the question does.
+    await waitFor(() => expect(readers.textContent).toBe(c.expectReaders));
     expect(within(confirm).queryByTestId(ConfirmContributeTestId.Reopened.wire)?.textContent ?? null).toBe(c.expectReopened);
     expect(writes, "nothing is sent before consent").toEqual([]);
 

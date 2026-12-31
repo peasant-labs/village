@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { readContentHashHeader } from "@/lib/contentHashHeader";
 import { ApiError, api, API_URL_BASE, getAuthHeaders } from "../api";
-import { PageSize, type VillageTranscriptShare } from "@peasant-labs/schema";
+import { PageSize, type VillageTranscriptShare, type VillageUserCollectiveShare } from "@peasant-labs/schema";
 import type {
   ResolvedProject,
   TranscriptDetailResponse,
@@ -20,7 +20,7 @@ import type {
 } from "../annotations";
 import { TRANSCRIPT_LIST_ENDPOINT, TranscriptListQueryErrorCode } from "../transcriptPageRequest";
 import { AGENT_ORIGIN } from "../sessionOrigin";
-import { countSubagentTranscripts, type TranscriptParent } from "../subagentTranscripts";
+import { subagentTranscriptsUnder, type TranscriptParent } from "../subagentTranscripts";
 import { useAuth } from "@/providers/AuthProvider";
 import { parseTranscriptRead } from "./transcriptContent";
 import { adaptTranscriptPaging } from "./transcriptPaging";
@@ -267,10 +267,12 @@ export function useCreateTranscriptAnnotation() {
 export function useUpdateTranscript() {
   const qc = useQueryClient();
   return useMutation({
+    // Making it private changes its subagent transcripts too, so every
+    // transcript's own reads refresh.
     mutationFn: ({ id, ...data }: { id: string; title?: string; description?: string; visibility?: string; tags?: string[] }) =>
       api(`/transcripts/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
-    onSuccess: (_, vars) => {
-      qc.invalidateQueries({ queryKey: ["transcript", vars.id] });
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["transcript"] });
       qc.invalidateQueries({ queryKey: ["transcripts"] });
     },
   });
@@ -288,26 +290,26 @@ export function useDeleteTranscript() {
     onSettled: () => Promise.all([
       qc.invalidateQueries({ queryKey: ["transcripts"] }),
       qc.invalidateQueries({ queryKey: ["user-project"] }),
-      qc.invalidateQueries({ queryKey: [SUBAGENT_COUNT_KEY] }),
+      qc.invalidateQueries({ queryKey: [SUBAGENTS_KEY] }),
     ]),
   });
 }
 
-const SUBAGENT_COUNT_KEY = "subagent-transcript-count";
+const SUBAGENTS_KEY = "subagent-transcripts-under";
 
 /**
- * How many subagent transcripts go when the viewer deletes their transcript
- * `id`. No read answers that for one transcript, so this reads the viewer's own
- * list to the end, each row with the parent the server resolved for it. A list
- * that changed while it was read is an error: a count is shown only when every
- * row was there.
+ * The ids of the subagent transcripts that go when the viewer deletes their
+ * transcript `id`. No read answers that for one transcript, so this reads the
+ * viewer's own list to the end, each row with the parent the server resolved for
+ * it. A list that changed while it was read is an error: a number is shown only
+ * when every row was there.
  */
-export function useSubagentTranscriptCount(id: string) {
+export function useSubagentTranscripts(id: string) {
   const { user } = useAuth();
   const qc = useQueryClient();
   const username = user?.github_username;
   return useQuery({
-    queryKey: [SUBAGENT_COUNT_KEY, user?.id, id],
+    queryKey: [SUBAGENTS_KEY, user?.id, id],
     queryFn: async ({ signal }) => {
       const list = { owner: username!, per_page: PageSize.P100 };
       const listed = await readWholeList(list, signal);
@@ -321,7 +323,7 @@ export function useSubagentTranscriptCount(id: string) {
         void qc.invalidateQueries({ queryKey: ["user-project"] });
         throw new Error("the transcript is not in its owner's list; read it again");
       }
-      return countSubagentTranscripts(rows, id);
+      return subagentTranscriptsUnder(rows, id);
     },
     enabled: !!username,
     staleTime: 0,
@@ -423,10 +425,9 @@ export function useClearProjectDisplayName() {
 }
 
 /**
- * The query keys a change to one transcript's audience moves: the transcript's
- * own metadata (its visibility flips between private and shared, and its
- * title and visibility stay current), the collectives read, the
- * lists that show it, and the collective's own pages.
+ * The query keys a change to one transcript's audience moves: every
+ * transcript's own metadata and collectives, because its subagent transcripts
+ * can change with it, the lists that show it, and the collective's own pages.
  *
  * The returned promise resolves once the reads on screen have been fetched
  * again. A mutation that returns it from `onSettled` stays pending until then,
@@ -435,34 +436,75 @@ export function useClearProjectDisplayName() {
  */
 function invalidateTranscriptAudience(
   qc: ReturnType<typeof useQueryClient>,
-  transcriptId: string,
   groupId: string,
 ): Promise<unknown> {
   return Promise.all([
     qc.invalidateQueries({ queryKey: ["transcripts"] }),
-    qc.invalidateQueries({ queryKey: ["transcript", transcriptId] }),
-    qc.invalidateQueries({ queryKey: ["transcript-collectives", transcriptId] }),
+    qc.invalidateQueries({ queryKey: ["transcript"] }),
+    qc.invalidateQueries({ queryKey: ["transcript-collectives"] }),
     qc.invalidateQueries({ queryKey: ["group", groupId] }),
     qc.invalidateQueries({ queryKey: ["group-my-shares", groupId] }),
     qc.invalidateQueries({ queryKey: ["my-collective-contributions"] }),
   ]);
 }
 
+interface TranscriptInCollective {
+  transcriptId: string;
+  groupId: string;
+}
+
+const withdrawTranscript = ({ transcriptId, groupId }: TranscriptInCollective) =>
+  api(
+    `/transcripts/${encodeURIComponent(transcriptId)}/share/${encodeURIComponent(groupId)}`,
+    { method: "DELETE" },
+  );
+
 /**
- * Withdraw one owned transcript from one collective. The reads refresh when the
- * request settles, not only when it succeeds: after a failure the lists show
- * what the server holds, never what the page hoped it would hold.
+ * Withdraw one owned transcript from one collective, and with it, on the server,
+ * its subagent transcripts. The reads refresh when the request settles, not only
+ * when it succeeds: after a failure the lists show what the server holds, never
+ * what the page hoped it would hold.
  */
 export function useUnshareTranscript() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ transcriptId, groupId }: { transcriptId: string; groupId: string }) =>
-      api(
-        `/transcripts/${encodeURIComponent(transcriptId)}/share/${encodeURIComponent(groupId)}`,
-        { method: "DELETE" },
-      ),
-    onSettled: (_data, _error, vars) => invalidateTranscriptAudience(qc, vars.transcriptId, vars.groupId),
+    mutationFn: withdrawTranscript,
+    onSettled: (_data, _error, vars) => invalidateTranscriptAudience(qc, vars.groupId),
   });
+}
+
+/**
+ * The same withdrawal, resolving to how many subagent transcripts left with the
+ * transcript. The answer does not carry that number, so this compares what the
+ * viewer holds in the collective before and after it. It is null when either
+ * read fails, or when something else left at the same moment: the withdrawal
+ * never depends on it, and no number that may be wrong is said.
+ */
+export function useWithdrawWithSubagents() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (vars: TranscriptInCollective): Promise<number | null> => {
+      const before = await ownInCollective(vars.groupId);
+      await withdrawTranscript(vars);
+      const after = before && await ownInCollective(vars.groupId);
+      if (!before || !after) return null;
+      const still = new Set(after.map((row) => row.id));
+      const left = before.filter((row) => row.id !== vars.transcriptId && !still.has(row.id));
+      const under = new Set(subagentTranscriptsUnder(before, vars.transcriptId));
+      return left.every((row) => under.has(row.id)) ? left.length : null;
+    },
+    onSettled: (_data, _error, vars) => invalidateTranscriptAudience(qc, vars.groupId),
+  });
+}
+
+/** The viewer's own transcripts in the collective, or null when they cannot be read. */
+async function ownInCollective(groupId: string): Promise<TranscriptParent[] | null> {
+  try {
+    const shares = await api<VillageUserCollectiveShare[]>(`/collectives/${encodeURIComponent(groupId)}/my-shares`);
+    return shares.map((share) => ({ id: share.id, parentId: share.parent_transcript_id }));
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -481,7 +523,7 @@ export function useShareTranscript() {
       }),
     onSettled: (_data, _error, vars) =>
       Promise.all([
-        invalidateTranscriptAudience(qc, vars.transcriptId, vars.groupId),
+        invalidateTranscriptAudience(qc, vars.groupId),
         qc.invalidateQueries({ queryKey: ["groups-public"] }),
       ]),
   });

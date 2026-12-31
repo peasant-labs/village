@@ -2124,6 +2124,16 @@ three owner checks on its own, a client that hangs up before the content is
 removed, and the content cache. `attachment-deletion.yaml` also checks in every
 case that the attachment of someone else is left alone.
 
+`unshare-subagents.yaml` states what happens to a transcript and its subagents when
+the owner takes it out of a collective, makes it private or leaves the collective
+with their transcripts. Each case checks the visibility, the collectives (by the
+ledger and by the derived rows) and the recorded changes of every session, those
+that must stay as they were included, and repeats the act.
+`unshare_subagents_integration_test.go` also covers a failure half way, two acts at
+once, a stranger, a subagent that appears while the act waits for its locks, a
+review of a waiting subagent during the act or a deletion, a batch review of the
+same subagents at the same moment, the content cache, and the check of a pull request that has a subagent attached.
+
 `attachment-legacy-operations.yaml` protects release-under-publish-lock, a stale
 already-released binding and the older marked binding cleared by a reattach,
 including the second pull request's actual repost. `attachment-actor-lookup.yaml`

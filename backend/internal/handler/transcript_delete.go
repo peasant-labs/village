@@ -8,7 +8,6 @@ import (
 	"log"
 	"log/slog"
 	"net/http"
-	"slices"
 	"sync"
 	"time"
 
@@ -25,9 +24,6 @@ import (
 )
 
 const (
-	// deleteLockRounds bounds how often one deletion starts over because a
-	// subagent was published while it took its locks.
-	deleteLockRounds = 5
 	// deleteCleanupWorkers is how many transcripts' objects are removed at once.
 	deleteCleanupWorkers = 8
 	// deleteCleanupTimeout bounds the object removal that follows a commit. It
@@ -35,10 +31,6 @@ const (
 	// leave their content behind.
 	deleteCleanupTimeout = time.Minute
 )
-
-// errSubagentsNotLocked rolls a deletion back when it finds a subagent whose
-// publish lock it does not hold.
-var errSubagentsNotLocked = errors.New("a subagent was published while the deletion took its locks")
 
 // transcriptRemoval is one row of a deletion: what was read under its row lock,
 // which is only evidence, and what the DELETE returned, which names the objects.
@@ -108,24 +100,17 @@ func (h *Handler) DeleteTranscript(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var deletion transcriptDeletion
-	for round := 1; ; round++ {
-		err = h.withPublishLocksMany(r.Context(), user.PgID(), localIDs, func(conn *pgxpool.Conn) error {
-			deletion = h.deleteTranscriptLocked(r.Context(), conn, user, pgID, localIDs)
-			return nil
-		})
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "Failed to serialize transcript deletion; restore PostgreSQL access and retry")
-			return
-		}
-		if len(deletion.notLocked) == 0 {
-			break
-		}
-		if round == deleteLockRounds {
-			writeError(w, http.StatusInternalServerError, "Nothing was deleted because subagent transcripts are being published right now; wait until the publish is done and retry")
-			return
-		}
-		// The locks are taken in one sorted order, so a wider set starts over.
-		localIDs = append(localIDs, deletion.notLocked...)
+	err = h.withWideningPublishLocks(r.Context(), user.PgID(), localIDs, func(conn *pgxpool.Conn, localIDs []string) ([]string, error) {
+		deletion = h.deleteTranscriptLocked(r.Context(), conn, user, pgID, localIDs)
+		return deletion.notLocked, nil
+	})
+	if errors.Is(err, errSubagentsKeepAppearing) {
+		writeError(w, http.StatusInternalServerError, "Nothing was deleted because subagent transcripts are being published right now; wait until the publish is done and retry")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Failed to serialize transcript deletion; restore PostgreSQL access and retry")
+		return
 	}
 
 	for _, removed := range deletion.removed {
@@ -183,28 +168,14 @@ func (h *Handler) deleteTranscriptLocked(ctx context.Context, conn *pgxpool.Conn
 	var affected []sqlc.PullRequestAttachment
 	var notLocked []string
 	result := h.inEncryptedTxAsOnConn(ctx, conn, user.PgID(), func(q Querier) error {
-		// From here to the commit nobody can publish a session of this owner,
-		// so the subagents listed below are all there are.
-		if err := q.LockOwnerPublishes(ctx, user.PgID()); err != nil {
-			return err
-		}
 		// An account cascade does not take the publish lock. Hold the rows
 		// while collecting dependent state and deleting them, or observe that
 		// the account deletion won before making any changes.
-		if _, err := lockOwnedTranscript(ctx, q, user.PgID(), id); err != nil {
-			return err
-		}
-		subagents, err := q.ListOwnedSubagentTranscripts(ctx, sqlc.ListOwnedSubagentTranscriptsParams{TranscriptID: id, OwnerID: user.PgID()})
+		var subagents []sqlc.ListOwnedSubagentTranscriptsRow
+		var err error
+		subagents, notLocked, err = lockTranscriptAndListSubagents(ctx, q, user.PgID(), id, localIDs)
 		if err != nil {
 			return err
-		}
-		for _, subagent := range subagents {
-			if !slices.Contains(localIDs, subagent.LocalID) {
-				notLocked = append(notLocked, subagent.LocalID)
-			}
-		}
-		if len(notLocked) > 0 {
-			return errSubagentsNotLocked
 		}
 		removals = []transcriptRemoval{root}
 		ids := []pgtype.UUID{id}

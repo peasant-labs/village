@@ -10,13 +10,13 @@ import { PublicAudience } from "@/lib/publicAudience";
 import PrivacyPolicyLink from "./PrivacyPolicyLink";
 import RequestFailureState from "@/components/RequestFailureState";
 import { joinFailures, joinReads, nameList, useRequestFailure } from "@/lib/requestFailure";
-import { ManageAccessLabel } from "./transcriptHeaderActionsNames";
+import { ManageAccessLabel, removedCollective } from "./transcriptHeaderActionsNames";
 import { AccessList, CollectivePicker, Dialog } from "@/lib/ft-ui";
 import { useTranscriptCollectives } from "@/lib/queries/collectives";
 import { useCollectiveReadBinding } from "@/lib/queries/groups";
 import { heldCollectives, heldConsentTarget } from "@/lib/transcriptAudience";
 import type { ContributedCollective, Group } from "@/lib/types";
-import { useShareTranscript, useTranscript, useUnshareTranscript } from "@/lib/queries/transcripts";
+import { useShareTranscript, useTranscript, useWithdrawWithSubagents } from "@/lib/queries/transcripts";
 import { PublicReadNotice, readsPublicly } from "@/components/collective/publicReadNotice";
 
 type AccessItem = ComponentProps<typeof AccessList>["items"][number];
@@ -34,7 +34,7 @@ const HELD_NOTE = "holds it: add it to share it again";
 
 type Change = { kind: "add" | "remove"; id: string; name: string };
 /** An `add` waiting for consent, with the policies the consent is about. */
-type Consent = Change & { dataAccess: VillageCollectiveDataAccess; acceptanceMode: VillageCollectiveAcceptanceMode };
+type Consent = Change & { dataAccess: VillageCollectiveDataAccess; acceptanceMode: VillageCollectiveAcceptanceMode; waits?: boolean };
 
 interface ManageAccessDialogProps {
   open: boolean;
@@ -55,7 +55,8 @@ interface ManageAccessDialogProps {
  *   submissions). Owner-only contribution reads supply recorded pending and
  *   accepted submissions, including collectives the owner has left.
  * - add: `POST /transcripts/{id}/share` with one collective.
- * - remove: `DELETE /transcripts/{id}/share/{groupID}`; its members lose access.
+ * - remove: `DELETE /transcripts/{id}/share/{groupID}`; its members lose access,
+ *   to its subagent transcripts too.
  */
 export default function ManageAccessDialog({ open, onClose, transcriptId }: ManageAccessDialogProps) {
   const collectives = useTranscriptCollectives(transcriptId);
@@ -80,7 +81,7 @@ export default function ManageAccessDialog({ open, onClose, transcriptId }: Mana
     })),
   });
   const share = useShareTranscript();
-  const unshare = useUnshareTranscript();
+  const unshare = useWithdrawWithSubagents();
   const doneRef = useRef<HTMLButtonElement>(null);
   const [query, setQuery] = useState("");
   const [change, setChange] = useState<Change | null>(null);
@@ -195,7 +196,7 @@ export default function ManageAccessDialog({ open, onClose, transcriptId }: Mana
     if (!group) return;
     const next: Change = { kind: "add", id, name: group.name };
     const heldHere = held.find((c) => c.id === id);
-    if (heldHere) setConsent({ ...next, ...heldConsentTarget(heldHere, group.data_access) });
+    if (heldHere) setConsent({ ...next, ...heldConsentTarget(heldHere, group) });
     else if (isPrivate) setConsent({ ...next, dataAccess: group.data_access, acceptanceMode: group.acceptance_mode });
     else submit(next);
   }
@@ -219,7 +220,7 @@ export default function ManageAccessDialog({ open, onClose, transcriptId }: Mana
     status = change.kind === "add" ? `adding ${change.name}…` : `removing ${change.name}…`;
   } else if (change && !failed) {
     status = change.kind === "remove"
-      ? `removed ${change.name}.`
+      ? removedCollective(change.name, unshare.data ?? 0)
       : recorded === false
         ? `${change.name} did not record a submission.`
         : recorded === true ? `submitted to ${change.name}.` : null;

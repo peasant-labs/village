@@ -1305,26 +1305,40 @@ func (q *Queries) ListTranscriptsByOwnerLocalIDs(ctx context.Context, arg ListTr
 }
 
 const lockOwnerPublishes = `-- name: LockOwnerPublishes :exec
-SELECT id FROM users WHERE id = $1 FOR UPDATE
+WITH account AS MATERIALIZED (
+    SELECT id FROM users WHERE id = $1 FOR KEY SHARE
+)
+SELECT pg_advisory_xact_lock(hashtextextended('village:owner-publishes:' || account.id::text, 0))
+FROM account
 `
 
 // Waits for the owner's publish transactions that are running, and keeps new
 // ones out until this transaction ends: each of them takes LockPublishOwner
 // first. A deletion takes it before it looks for subagents, so none can be
 // published, or gain its parent, between that read and the commit.
+//
+// What keeps publishes out is an advisory lock. The account's row is held only
+// as a publish holds it: any write that names the person, such as the decision
+// of a review, also locks that row, and would wait here while it holds a row
+// this transaction still needs.
 func (q *Queries) LockOwnerPublishes(ctx context.Context, ownerID pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, lockOwnerPublishes, ownerID)
 	return err
 }
 
 const lockPublishOwner = `-- name: LockPublishOwner :exec
-SELECT id FROM users WHERE id = $1 FOR KEY SHARE
+WITH account AS MATERIALIZED (
+    SELECT id FROM users WHERE id = $1 FOR KEY SHARE
+)
+SELECT pg_advisory_xact_lock_shared(hashtextextended('village:owner-publishes:' || account.id::text, 0))
+FROM account
 `
 
 // Holds the publisher's account for the rest of the transaction. An account
 // deletion locks the account first and its transcripts and uploads after, so a
 // publish takes this lock before any of those. An account that is gone locks
-// nothing, and the statements that follow find its rows gone.
+// nothing, and the statements that follow find its rows gone. It also takes the
+// owner's publish lock, shared, which LockOwnerPublishes waits for.
 func (q *Queries) LockPublishOwner(ctx context.Context, ownerID pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, lockPublishOwner, ownerID)
 	return err

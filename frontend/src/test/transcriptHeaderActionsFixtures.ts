@@ -50,6 +50,9 @@ export interface ManageAccessCase {
   answer: number;
   visibility?: "private" | "shared" | "public";
   reopen?: boolean;
+  alongside?: { leave: number; stay: number; othersLeave: number };
+  countFailsBefore?: boolean;
+  countFailsAfter?: boolean;
   expectRequest: string;
   expectAccess: string[];
   expectAudience: string;
@@ -98,6 +101,12 @@ const requiredCaseNames = [
 
 const requiredManageAccessCaseNames = [
   "removing-a-collective-withdraws-it-and-rereads-the-list",
+  "a-removal-says-how-many-subagents-left",
+  "a-removal-says-that-one-subagent-left",
+  "a-removal-without-subagents-names-none",
+  "a-removal-names-no-number-when-another-subagent-leaves-at-the-same-moment",
+  "a-removal-goes-on-when-the-subagents-cannot-be-counted-before",
+  "a-removal-names-no-number-when-the-subagents-cannot-be-counted-after",
   "a-failed-removal-keeps-the-collective-and-says-so",
   "adding-an-open-collective-lists-it",
   "adding-a-curated-collective-waits-for-its-approval",
@@ -154,7 +163,7 @@ export function loadTranscriptHeaderActionsFixtures(): TranscriptHeaderActionsFi
   for (const c of fixtures.manageAccessCases) {
     assertExactKeys(
       c,
-      ["name", "action", "collective", "answer", "expectRequest", "expectAccess", "expectAudience", "expectMessage"].concat(["visibility", "reopen"].filter((key) => key in c)),
+      ["name", "action", "collective", "answer", "expectRequest", "expectAccess", "expectAudience", "expectMessage"].concat(["visibility", "reopen", "alongside", "countFailsBefore", "countFailsAfter"].filter((key) => key in c)),
       `manage access case ${c.name}`,
     );
     if (!fixtures.content.groups.some((g) => g.name === c.collective)) {

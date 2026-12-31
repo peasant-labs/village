@@ -11,6 +11,8 @@ export interface PrivateAudienceCase {
   left: string[];
   public: string[];
   owned: string[];
+  curated?: string[];
+  contributors?: string[];
   answer: number;
   expectState: string;
   expectClosedTo: string[];
@@ -41,6 +43,9 @@ const requiredCaseNames = [
   "a-failed-share-keeps-saying-private",
   "private-with-no-collective-says-only-that",
   "an-author-who-owns-the-collective-is-not-offered-a-decision",
+  "sharing-again-to-an-invitation-only-collective-names-members-who-join",
+  "sharing-again-to-an-open-collective-names-anyone-who-joins",
+  "a-waiting-submission-to-a-collective-that-is-open-now",
 ] as const;
 
 export function loadPrivateAudienceFixtures(): PrivateAudienceFixtures {
@@ -53,10 +58,11 @@ export function loadPrivateAudienceFixtures(): PrivateAudienceFixtures {
   for (const c of fixtures.cases) {
     assertExactKeys(
       c,
-      ["name", "accepted", "waiting", "left", "public", "owned", "answer", "expectState", "expectClosedTo", "expectTarget", "expectReaders", "expectReopened"],
+      ["name", "accepted", "waiting", "left", "public", "owned", "answer", "expectState", "expectClosedTo", "expectTarget", "expectReaders", "expectReopened",
+        ...["curated", "contributors"].filter((key) => key in c)],
       `private-audience case ${c.name}`,
     );
-    for (const name of [...c.accepted, ...c.waiting, ...c.left, ...c.public, ...c.owned]) {
+    for (const name of [...c.accepted, ...c.waiting, ...c.left, ...c.public, ...c.owned, ...(c.curated ?? []), ...(c.contributors ?? [])]) {
       if (!known.has(name)) throw new Error(`private-audience case ${c.name}: unknown collective ${name}`);
     }
   }

@@ -1,4 +1,4 @@
-import { VillageCollectiveAcceptanceMode, VillageShareStatus, type VillageCollectiveDataAccess, type VillageEnrichedTranscriptShare } from "@peasant-labs/schema";
+import { VillageShareStatus, type VillageCollectiveAcceptanceMode, type VillageCollectiveDataAccess, type VillageEnrichedTranscriptShare } from "@peasant-labs/schema";
 
 /** A collective that holds a transcript its author has made private: nobody
  *  there can read it until the author shares it again. */
@@ -25,12 +25,13 @@ export function heldCollectives(shares: readonly VillageEnrichedTranscriptShare[
  * holds the transcript. Its earlier answer stands: an accepted one opens to its
  * readers at once, and a waiting one goes back to its owners.
  */
-export function heldConsentTarget(held: HeldCollective, dataAccess: VillageCollectiveDataAccess) {
+export function heldConsentTarget(held: HeldCollective, group: { data_access: VillageCollectiveDataAccess; acceptance_mode: VillageCollectiveAcceptanceMode }) {
   return {
     id: held.id,
     name: held.name,
-    dataAccess,
-    acceptanceMode: held.waiting ? VillageCollectiveAcceptanceMode.Curated : VillageCollectiveAcceptanceMode.Open,
+    dataAccess: group.data_access,
+    acceptanceMode: group.acceptance_mode,
+    waits: held.waiting,
   };
 }
 

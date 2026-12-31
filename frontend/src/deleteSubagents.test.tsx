@@ -33,7 +33,8 @@ assertNamesMatch(counts.map((c) => c.name), [
   "a-list-of-several-requests-is-read-to-its-end",
 ], "subagent counts");
 assertNamesMatch(changes.map((c) => c.name), [
-  "the-same-number-is-deleted",
+  "the-same-ones-are-deleted",
+  "another-one-in-its-place-is-asked-about-again",
   "one-more-is-asked-about-again",
   "none-left-is-asked-about-again",
   "a-count-that-fails-deletes-nothing",

@@ -1765,8 +1765,15 @@ func (h *Handler) UpdateTranscript(w http.ResponseWriter, r *http.Request) {
 	// serialized between them could make it stale — and the refresh below
 	// depends on knowing whether this change crossed anything.
 	var lockedVisibility string
-	err = h.withPublishLocks(r.Context(), user.PgID(), transcript.LocalID, nil, func(conn *pgxpool.Conn) error {
-		return h.inTxAsOnConn(r.Context(), conn, user.PgID(), func(q Querier) error {
+	// Making a transcript private takes its subagents along (followToPrivate).
+	family := &subagentFamily{h: h, owner: user.PgID(), transcript: transcript, follow: patch.Visibility != nil && *patch.Visibility == dbVisibilityPrivate}
+	var followed []pgtype.UUID
+	err = family.withPublishLocks(r.Context(), func(conn *pgxpool.Conn) error {
+		return family.inTx(r.Context(), conn, func(q Querier) error {
+			subagents, subagentsErr := family.lockSubagents(r.Context(), q)
+			if subagentsErr != nil {
+				return subagentsErr
+			}
 			pre, preErr := q.GetTranscriptGovernanceForUpdate(r.Context(), pgID)
 			if preErr != nil {
 				return preErr
@@ -1776,6 +1783,11 @@ func (h *Handler) UpdateTranscript(w http.ResponseWriter, r *http.Request) {
 			updated, txErr = applyMetadataPatch(r.Context(), q, pgID, patch)
 			if txErr != nil {
 				return txErr
+			}
+			if updated.Visibility != lockedVisibility {
+				if followed, txErr = subagentsFollowToPrivate(r.Context(), q, pgID, subagents); txErr != nil {
+					return txErr
+				}
 			}
 			if patch.Tags != nil {
 				if err := linkTagsWithQuerier(r.Context(), q, pgID, *patch.Tags); err != nil {
@@ -1812,8 +1824,11 @@ func (h *Handler) UpdateTranscript(w http.ResponseWriter, r *http.Request) {
 	if patch.Visibility != nil && updated.Visibility != lockedVisibility {
 		// The change committed; going public enters the checked set.
 		h.nudgeIntegrity()
-		h.purgeTranscriptContent(pgID, purgeVisibility)
-		if refreshErr := h.refreshAttachmentsForTranscriptVisibility(r.Context(), pgID); refreshErr != nil {
+		moved := append([]pgtype.UUID{pgID}, followed...)
+		for _, id := range moved {
+			h.purgeTranscriptContent(id, purgeVisibility)
+		}
+		if refreshErr := h.refreshAttachmentsForTranscripts(r.Context(), moved); refreshErr != nil {
 			log.Printf("pull request attachment refresh after a visibility change failed: %v", refreshErr)
 		}
 	}
@@ -2033,14 +2048,32 @@ func (h *Handler) UnshareTranscript(w http.ResponseWriter, r *http.Request) {
 	// The withdrawal and the visibility it implies are one transaction, under
 	// the same publish lock every other writer of this transcript's audience
 	// holds, so a concurrent share or republish cannot interleave between them.
-	var narrowed bool
-	err = h.withPublishLocks(r.Context(), user.PgID(), transcript.LocalID, nil, func(conn *pgxpool.Conn) error {
-		return h.inTxAsOnConn(r.Context(), conn, user.PgID(), func(q Querier) error {
-			var txErr error
-			narrowed, txErr = unshareAndNarrow(r.Context(), q, pgID, toPgUUID(groupID))
-			return txErr
+	// The subagents leave the collective with the transcript.
+	family := &subagentFamily{h: h, owner: user.PgID(), transcript: transcript, follow: true, groups: []pgtype.UUID{toPgUUID(groupID)}}
+	var withdrawn, narrowed []pgtype.UUID
+	err = family.withPublishLocks(r.Context(), func(conn *pgxpool.Conn) error {
+		return family.inTx(r.Context(), conn, func(q Querier) error {
+			subagents, txErr := family.lockSubagents(r.Context(), q)
+			if txErr != nil {
+				return txErr
+			}
+			withdrawn = append([]pgtype.UUID{pgID}, subagents...)
+			for _, id := range withdrawn {
+				isPrivateNow, txErr := unshareAndNarrow(r.Context(), q, id, toPgUUID(groupID))
+				if txErr != nil {
+					return txErr
+				}
+				if isPrivateNow {
+					narrowed = append(narrowed, id)
+				}
+			}
+			return nil
 		})
 	})
+	if errors.Is(err, errGenerationGone) {
+		writeError(w, http.StatusNotFound, "Transcript not found")
+		return
+	}
 	if err != nil {
 		slog.Error("transcript_unshare_failed",
 			"transcript_id", id.String(),
@@ -2052,15 +2085,17 @@ func (h *Handler) UnshareTranscript(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.purgeTranscriptContent(pgID, purgeUnshare)
+	for _, id := range withdrawn {
+		h.purgeTranscriptContent(id, purgeUnshare)
+	}
 
 	// A pull request's check says whether anyone besides the author can read
 	// what is attached, so the narrowing is what changes what the pull request
 	// may claim. The repost runs after the publish locks are released, because
 	// it may take them itself, and it never fails the unshare the owner asked
 	// for.
-	if narrowed {
-		if refreshErr := h.refreshAttachmentsForTranscriptVisibility(r.Context(), pgID); refreshErr != nil {
+	if len(narrowed) > 0 {
+		if refreshErr := h.refreshAttachmentsForTranscripts(r.Context(), narrowed); refreshErr != nil {
 			log.Printf("pull request attachment refresh after an unshare failed: %v", refreshErr)
 		}
 	}

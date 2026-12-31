@@ -393,7 +393,7 @@ func TestDeletionWaitsForAPublishThatIsRunning_RealPostgres(t *testing.T) {
 			t.Fatal("the deletion never waited for the publish")
 		case <-time.After(10 * time.Millisecond):
 		}
-		if err := w.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event <> 'advisory')`).Scan(&waiting); err != nil {
+		if err := w.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event = 'advisory')`).Scan(&waiting); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -16,6 +16,7 @@ import {
 } from "@/test/mountedProductionRoute";
 import {
   loadTranscriptHeaderActionsFixtures,
+  type ManageAccessCase,
   type HeaderViewer,
 } from "@/test/transcriptHeaderActionsFixtures";
 import { audience, audienceWords } from "@/test/transcriptAudienceMenu";
@@ -80,10 +81,30 @@ function viewerFor(viewer: HeaderViewer): MountedRouteViewer | undefined {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
+/** What else the owner holds in the collective a case removes, and whether the next read of it fails. */
+interface HeldAlongside {
+  leave: Array<{ id: string; parent_transcript_id: string | null }>;
+  stay: Array<{ id: string; parent_transcript_id: string | null }>;
+  failNext: boolean;
+  failAfterRemoval: boolean;
+}
+
+function heldAlongside({ alongside, countFailsAfter = false }: ManageAccessCase): HeldAlongside {
+  const { leave, stay, othersLeave } = alongside ?? { leave: 0, stay: 0, othersLeave: 0 };
+  const rows = (kind: string, count: number, parent: string | null) =>
+    Array.from({ length: count }, (_, i) => ({ id: `${kind}-${i}`, parent_transcript_id: parent }));
+  return {
+    leave: [...rows("subagent", leave, content.transcriptId), ...rows("leaving-too", othersLeave, "another-transcript")],
+    stay: rows("other-subagent", stay, "another-transcript"),
+    failNext: false,
+    failAfterRemoval: countFailsAfter,
+  };
+}
+
 /** The owner's side of the share routes: the collectives the owner belongs to,
  *  and a share or withdrawal that changes the served audience in place, the
  *  way the server's own reads would answer afterwards. */
-function audienceRoutes(served: MountedRouteTranscriptMetadata, answer: number, log: string[]): MountedRouteHandler {
+function audienceRoutes(served: MountedRouteTranscriptMetadata, answer: number, log: string[], held?: HeldAlongside): MountedRouteHandler {
   const pending = new Set<string>();
   // The detail read serves the author every submission with its status.
   const serveShares = () => {
@@ -117,7 +138,12 @@ function audienceRoutes(served: MountedRouteTranscriptMetadata, answer: number, 
     if (method === "GET" && ownShares) {
       const id = ownShares[1];
       const approved = served.viewer_collectives!.some((c) => c.id === id);
-      return json(approved || pending.has(id) ? [{ id: content.transcriptId, status: approved ? "approved" : "pending" }] : []);
+      if (held?.failNext) {
+        held.failNext = false;
+        return json({ error: "your shares could not be read" }, 500);
+      }
+      const own = approved || pending.has(id) ? [{ id: content.transcriptId, parent_transcript_id: null }, ...(held?.leave ?? [])] : [];
+      return json([...own, ...(held?.stay ?? [])].map((row) => ({ ...row, status: pending.has(id) ? "pending" : "approved" })));
     }
     if (method === "POST" && path === `/transcripts/${content.transcriptId}/share`) {
       log.push(`POST ${path} ${String(init?.body)}`);
@@ -143,6 +169,7 @@ function audienceRoutes(served: MountedRouteTranscriptMetadata, answer: number, 
       if (at >= 0) served.viewer_collectives!.splice(at, 1);
       pending.delete(unshare[1]);
       serveShares();
+      if (held) held.failNext = held.failAfterRemoval;
       return json({ status: "unshared" });
     }
     return undefined;
@@ -285,7 +312,8 @@ describe("mounted transcript route: the owner's manage access popup", () => {
     it(c.name, async () => {
       const served = metadata(c.visibility);
       const log: string[] = [];
-      const fetchMock = await mount("owner", served, audienceRoutes(served, c.answer, log));
+      const held = heldAlongside(c);
+      const fetchMock = await mount("owner", served, audienceRoutes(served, c.answer, log, held));
 
       const menu = await openMore();
       fireEvent.click(within(menu).getByRole("menuitem", { name: "manage access" }));
@@ -296,6 +324,7 @@ describe("mounted transcript route: the owner's manage access popup", () => {
       const readsBefore = fetchMock.mock.calls.filter((call) => String(call[0]).endsWith("/collectives")).length;
 
       if (c.action === "remove") {
+        held.failNext = c.countFailsBefore ?? false;
         fireEvent.click(within(dialog).getByRole("button", { name: `remove ${c.collective}` }));
       } else {
         await waitFor(() =>

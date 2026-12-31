@@ -15,8 +15,11 @@ export interface CollectiveTarget {
   name: string;
   /** Who the collective lets read what is published to it. */
   dataAccess: VillageCollectiveDataAccess;
-  /** Whether a submission is accepted at once or waits for an owner. */
+  /** How it takes submissions and people: a curated one is joined by invitation. */
   acceptanceMode: VillageCollectiveAcceptanceMode;
+  /** Whether this submission waits for an owner, when that is known already.
+   *  Otherwise it waits in a curated collective. */
+  waits?: boolean;
 }
 
 /**
@@ -27,22 +30,21 @@ export interface CollectiveTarget {
  * two policies say, and publishing never waits for it.
  */
 export default function CollectiveReadersLine({ collective, count }: { collective: CollectiveTarget; count: number }) {
-  const { id, dataAccess, acceptanceMode } = collective;
+  const { id, dataAccess, acceptanceMode, waits = acceptanceMode === VillageCollectiveAcceptanceMode.Curated } = collective;
   const readers = useCollectiveReaders(id, dataAccess);
-  const curated = acceptanceMode === VillageCollectiveAcceptanceMode.Curated;
   const all = count === 1 ? "it" : `all ${count}`;
   const them = count === 1 ? "it" : "them";
-  const what = curated ? them : all;
-  const review = curated && `its owners can read ${all} now, to review ${them}. `;
+  const what = waits ? them : all;
+  const review = waits && `its owners can read ${all} now, to review ${them}. `;
 
   let who: ReactNode;
   if (readers?.kind === "only_you") {
     const later = dataAccess === VillageCollectiveDataAccess.Contributors
       ? `${whoJoins(collective)}, or ${acceptanceMode === VillageCollectiveAcceptanceMode.Curated ? "publish" : "publishes"} to it,`
       : whoJoins(collective);
-    who = <>only you are in this collective. {curated && `once an owner approves ${them}, `}{later} can also read {what}.</>;
+    who = <>only you are in this collective. {waits && `once an owner approves ${them}, `}{later} can also read {what}.</>;
   } else {
-    who = <>{curated && "once one approves, "}{readers ? <People readers={readers} collective={collective} what={what} /> : whoReads(dataAccess, what)}</>;
+    who = <>{waits && "once one approves, "}{readers ? <People readers={readers} collective={collective} what={what} /> : whoReads(dataAccess, what)}</>;
   }
   return (
     <p data-testid={ConfirmContributeTestId.Readers.wire} aria-live="polite">
