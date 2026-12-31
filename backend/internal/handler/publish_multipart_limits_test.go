@@ -25,6 +25,9 @@ const publishLimitMetadataBase = `{"identity":{}}`
 // distinguishes a size refusal from a content refusal.
 const publishLimitTranscriptBase = `{"harness":"claude-code","turns":[]}`
 
+// publishLimitUnreadTail closes the transcript base with one unread part.
+const publishLimitUnreadTail = `,"retainedUnknown":[{"payload":"{}"}]}`
+
 //go:embed testdata/publish_multipart_limits.yaml
 var publishMultipartLimitFixtureYAML []byte
 
@@ -46,6 +49,7 @@ const (
 	publishLimitKindMetadata       = "metadata"
 	publishLimitKindMultipartTotal = "multipart_total"
 	publishLimitKindTranscriptFile = "transcript_file"
+	publishLimitKindUnreadTail     = "transcript_file_unread_tail"
 
 	publishLimitExpectReaches          = "reaches_metadata_scan"
 	publishLimitExpectMetadataRefused  = "refused_by_metadata_scan"
@@ -72,7 +76,7 @@ func TestPublishTranscriptMultipartLimits(t *testing.T) {
 			newTestHandler(&mockQuerier{}, nil).PublishTranscript(w, r)
 
 			wantStatus := http.StatusBadRequest
-			if testCase.Kind == publishLimitKindTranscriptFile {
+			if testCase.Kind == publishLimitKindTranscriptFile || testCase.Kind == publishLimitKindUnreadTail {
 				// The content boundary refusal is the handler's conflict answer.
 				wantStatus = http.StatusConflict
 			}
@@ -114,7 +118,7 @@ func TestPublishTranscriptMultipartLimits(t *testing.T) {
 				if !strings.Contains(body, "could not be decoded") {
 					t.Fatalf("case %q must read the transcript file and reach strict content validation, got %q", testCase.Name, body)
 				}
-				if strings.Contains(body, "document exceeds") {
+				if strings.Contains(body, "too large to publish") {
 					t.Fatalf("case %q was refused at the content size gate instead of reaching strict validation: %q", testCase.Name, body)
 				}
 			case publishLimitExpectTranscriptRefuse:
@@ -170,14 +174,17 @@ func publishLimitRequest(t *testing.T, testCase publishMultipartLimitCase) (io.R
 			&publishLimitFiller{remaining: pad, b: 'a'},
 			bytes.NewReader(suffix),
 		), boundary
-	case publishLimitKindTranscriptFile:
-		base, boundary := publishLimitMultipartTemplate(t, publishLimitValidMetadata(t), publishLimitTranscriptBase)
-		content := []byte(publishLimitTranscriptBase)
+	case publishLimitKindTranscriptFile, publishLimitKindUnreadTail:
+		content, tail := []byte(publishLimitTranscriptBase), []byte{}
+		if testCase.Kind == publishLimitKindUnreadTail {
+			content, tail = content[:len(content)-1], []byte(publishLimitUnreadTail)
+		}
+		base, boundary := publishLimitMultipartTemplate(t, publishLimitValidMetadata(t), string(content))
 		idx := bytes.Index(base, content)
 		if idx < 0 {
 			t.Fatalf("transcript template does not contain the base content")
 		}
-		pad := testCase.TargetBytes - int64(len(content))
+		pad := testCase.TargetBytes - int64(len(content)+len(tail))
 		if pad < 0 {
 			t.Fatalf("transcript target %d is shorter than the base content %d", testCase.TargetBytes, len(content))
 		}
@@ -185,6 +192,7 @@ func publishLimitRequest(t *testing.T, testCase publishMultipartLimitCase) (io.R
 			bytes.NewReader(base[:idx]),
 			bytes.NewReader(content),
 			&publishLimitFiller{remaining: pad, b: ' '},
+			bytes.NewReader(tail),
 			bytes.NewReader(base[idx+len(content):]),
 		), boundary
 	default:
@@ -288,9 +296,9 @@ func loadPublishMultipartLimitFixture(t *testing.T) publishMultipartLimitFixture
 			t.Fatalf("case %q target_bytes must be positive", testCase.Name)
 		}
 		switch testCase.Kind {
-		case publishLimitKindMetadata, publishLimitKindMultipartTotal, publishLimitKindTranscriptFile:
+		case publishLimitKindMetadata, publishLimitKindMultipartTotal, publishLimitKindTranscriptFile, publishLimitKindUnreadTail:
 		default:
-			t.Fatalf("case %q kind %q is not %s, %s or %s", testCase.Name, testCase.Kind, publishLimitKindMetadata, publishLimitKindMultipartTotal, publishLimitKindTranscriptFile)
+			t.Fatalf("case %q has an unknown kind %q", testCase.Name, testCase.Kind)
 		}
 		switch testCase.Expect {
 		case publishLimitExpectReaches, publishLimitExpectTranscriptReach:

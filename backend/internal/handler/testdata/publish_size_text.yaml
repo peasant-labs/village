@@ -1,0 +1,39 @@
+# How a publish refusal writes a size that is over its limit: whole MB, and one
+# decimal, rounded up, when whole MB would read as the limit itself.
+required_names:
+  - one_byte_over_general_limit
+  - just_below_the_next_half
+  - next_half
+  - far_over_general_limit
+  - one_byte_over_unread_parts_limit
+  - a_third_over_unread_parts_limit
+  - rounds_down_when_still_over
+cases:
+  - name: one_byte_over_general_limit
+    size: 134217729
+    limit: 134217728
+    text: 128.1 MB
+  - name: just_below_the_next_half
+    size: 134742015
+    limit: 134217728
+    text: 128.5 MB
+  - name: next_half
+    size: 134742016
+    limit: 134217728
+    text: 129 MB
+  - name: far_over_general_limit
+    size: 222298112
+    limit: 134217728
+    text: 212 MB
+  - name: one_byte_over_unread_parts_limit
+    size: 8388609
+    limit: 8388608
+    text: 8.1 MB
+  - name: a_third_over_unread_parts_limit
+    size: 8703180
+    limit: 8388608
+    text: 8.3 MB
+  - name: rounds_down_when_still_over
+    size: 12897485
+    limit: 8388608
+    text: 12 MB

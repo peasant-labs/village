@@ -14,7 +14,10 @@
 #   text          not a member: the member text quoted inside a turn's content
 #
 # `limit` is the limit the refusal must name; it is absent when the content is
-# accepted. `publish` also drives the case through the publish handler. The byte counts are literals, never derived from production constants.
+# accepted. `publish` also drives the case through the publish handler. A refused
+# one states the whole answer: `message` for one request, `message_in_parts` for a
+# publish whose parts were uploaded first. The byte counts are literals, never
+# derived from production constants.
 required_names:
   - partial_without_parts_one_byte_above_retained_limit
   - partial_without_parts_far_above_retained_limit
@@ -99,6 +102,8 @@ cases:
     limit: 8388608
   - name: part_in_turn_without_flag
     publish: true
+    message: This transcript is too large for your version of Peasant to publish (8.1 MB). Nothing was uploaded. Update Peasant, then try again.
+    message_in_parts: This transcript is too large for your version of Peasant to publish (8.1 MB). Nothing was published. Update Peasant, then try again.
     place: turn
     member: *part
     bytes: 8388609

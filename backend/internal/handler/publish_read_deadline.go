@@ -158,7 +158,7 @@ func isPublishReadTimeout(err error) bool {
 func classifyPublishBodyError(err error) (int, string) {
 	var maxBytesErr *http.MaxBytesError
 	if errors.As(err, &maxBytesErr) {
-		return http.StatusRequestEntityTooLarge, fmt.Sprintf("Request body too large: the publish request exceeds the %d-byte limit", maxPublishRequestBytes)
+		return http.StatusRequestEntityTooLarge, publishTooLargeUnmeasured
 	}
 	if errors.Is(err, multipart.ErrMessageTooLarge) {
 		return http.StatusRequestEntityTooLarge, "Request body too large: the publish multipart form parts exceed the parser's size or part-count limit; no transcript was written"

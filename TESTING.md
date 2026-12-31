@@ -1787,7 +1787,12 @@ limit follows the retained parts themselves: a non-empty `retainedUnknown` membe
 at any depth, with or without `diagnostics.partial`. An upload that only declares
 `diagnostics.partial` and carries no part keeps the general 128 MiB limit. Each
 case runs through the publish and stored-read boundaries on the same bytes, and
-the cases marked `publish` also run through the publish handler.
+the cases marked `publish` also run through the publish handler, where a refused
+one states the whole answer a person gets. `publish_size_text.yaml` pins how that
+answer writes a size: one that is over the limit never reads as the limit.
+A transcript over the general limit is refused before its unread parts are found,
+so the handler looks for them in the whole file and says to update Peasant when
+it finds one (`publish_multipart_limits.yaml`).
 
 `retained_unknown_boundaries.yaml` covers malformed/null evidence, source-order
 and pointer errors, metadata partial disagreement, document limits and escaped

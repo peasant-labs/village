@@ -207,30 +207,52 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 	if values := r.MultipartForm.Value["metadata"]; len(values) == 1 {
 		metadata = []byte(values[0])
 	}
-	h.publishDocuments(w, r, metadata, func() ([]byte, error) {
-		file, _, err := r.FormFile("transcript_file")
+	h.publishDocuments(w, r, metadata, func() (sentTranscript, error) {
+		file, header, err := r.FormFile("transcript_file")
 		if err != nil {
-			return nil, errPublishTranscriptMissing
+			return sentTranscript{}, errPublishTranscriptMissing
 		}
 		defer file.Close()
 		// Read one byte past the general transcript content boundary so an oversized
-		// file is refused by the boundary with its exact byte limit rather than
-		// silently truncated. The same contentWireLimitBytes bounds stored reads.
-		return io.ReadAll(io.LimitReader(file, (contentWireLimitBytes)+1))
+		// file is refused by the boundary rather than silently truncated. The same
+		// contentWireLimitBytes bounds stored reads. The header has the full size.
+		content, err := io.ReadAll(io.LimitReader(file, (contentWireLimitBytes)+1))
+		if err != nil {
+			return sentTranscript{}, err
+		}
+		sent := sentTranscript{content: content, size: header.Size}
+		if sent.size > contentWireLimitBytes {
+			// A transcript with unread parts gets its own answer, and those parts
+			// may lie past the bytes just read.
+			sent.unreadParts = largeTranscriptCarriesUnreadParts(file)
+		}
+		return sent, nil
 	}, nil)
 }
 
 // errPublishTranscriptMissing is a publish that carries no transcript document.
 var errPublishTranscriptMissing = errors.New("publish has no transcript document")
 
+// sentTranscript is the transcript document of one publish.
+type sentTranscript struct {
+	// content is the document, cut one byte past the general limit.
+	content []byte
+	// size is how many bytes were sent.
+	size int64
+	// unreadParts reports retained unread parts in a document over the general
+	// limit. The content boundary finds them in any other.
+	unreadParts bool
+}
+
 // publishDocuments runs one publish over its two documents and answers the
 // request. Every way to send a publish ends here, so the way the bytes arrived
-// changes no check, no receipt and no refusal. readTranscript is called once,
-// after the metadata is accepted. closeUpload, when it is not nil, ends the upload
+// changes no check, no receipt and no refusal, only the last sentence of a "too
+// large" answer. readTranscript is called once, after the metadata is accepted.
+// closeUpload, when it is not nil, ends the upload
 // the documents came from. It runs in the transaction that stores the
 // transcript, so an upload that ended meanwhile stops the publish: it answers
 // errUploadEnded, and the client gets a 404.
-func (h *Handler) publishDocuments(w http.ResponseWriter, r *http.Request, metadata []byte, readTranscript func() ([]byte, error), closeUpload func(context.Context, Querier) error) {
+func (h *Handler) publishDocuments(w http.ResponseWriter, r *http.Request, metadata []byte, readTranscript func() (sentTranscript, error), closeUpload func(context.Context, Querier) error) {
 	user := GetUser(r.Context())
 	if len(metadata) == 0 {
 		writeError(w, http.StatusBadRequest, "Missing metadata field")
@@ -337,7 +359,7 @@ func (h *Handler) publishDocuments(w http.ResponseWriter, r *http.Request, metad
 		schemaVersion = "2"
 	}
 
-	content, err := readTranscript()
+	sent, err := readTranscript()
 	if errors.Is(err, errPublishTranscriptMissing) {
 		writeError(w, http.StatusBadRequest, "Missing transcript_file")
 		return
@@ -346,6 +368,7 @@ func (h *Handler) publishDocuments(w http.ResponseWriter, r *http.Request, metad
 		writeError(w, http.StatusInternalServerError, "Failed to read file")
 		return
 	}
+	content := sent.content
 	// An out-of-menu sessionOrigin declaration is refused here, before the
 	// first content decode would turn the documented 400 into a 422.
 	if err := refuseOutOfMenuSessionOrigin(content); err != nil {
@@ -357,6 +380,11 @@ func (h *Handler) publishDocuments(w http.ResponseWriter, r *http.Request, metad
 	// disagreements (422). Keeping the boundary first preserves the published
 	// producer classifications it already pins.
 	if err := requireSupportedContentForHarness(content, string(req.Model.Harness), h.preservationProof(), h.provenanceProof(), h.thinkingLevelProof()); err != nil {
+		var tooLarge *contentTooLargeError
+		if errors.As(err, &tooLarge) {
+			writeError(w, http.StatusConflict, publishTooLargeMessage(sent.size, tooLarge.unreadParts || sent.unreadParts, closeUpload != nil))
+			return
+		}
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
