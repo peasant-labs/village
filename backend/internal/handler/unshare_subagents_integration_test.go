@@ -6,9 +6,11 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
+	"encoding/json"
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -403,13 +405,12 @@ func TestAReviewDoesNotDeadlockWithAChangeToTheFamily_RealPostgres(t *testing.T)
 
 			reviewed := make(chan *httptest.ResponseRecorder, 1)
 			go func() { reviewed <- w.act(w.owner, "approve", "child") }()
+			// A review may wait for the collective's authority, which a change to
+			// its shares holds, but not in a circle: both answer 200.
+			var review *httptest.ResponseRecorder
 			select {
-			case response := <-reviewed:
-				if response.Code != http.StatusOK {
-					t.Errorf("the review: status %d: %s", response.Code, response.Body.String())
-				}
-			case <-time.After(5 * time.Second):
-				t.Error("the review waits for the change")
+			case review = <-reviewed:
+			case <-time.After(500 * time.Millisecond):
 			}
 			if err := hold.Rollback(ctx); err != nil {
 				t.Fatal(err)
@@ -417,11 +418,100 @@ func TestAReviewDoesNotDeadlockWithAChangeToTheFamily_RealPostgres(t *testing.T)
 			if response := <-changed; response.Code != http.StatusOK {
 				t.Fatalf("the change: status %d: %s", response.Code, response.Body.String())
 			}
+			if review == nil {
+				review = <-reviewed
+			}
+			if review.Code != http.StatusOK {
+				t.Errorf("the review: status %d: %s", review.Code, review.Body.String())
+			}
 			if act == "delete_it" {
 				w.assertGone(t, []string{"root", "child", "grandchild"})
 			} else {
 				w.assertStates(t, unshareSubagentsSession.after)
 			}
+		})
+	}
+}
+
+// A batch review and the change write the same submissions, each in its own
+// order. The collective's authority lock keeps one waiting for the other.
+func TestAChangeAndABatchReviewOfTheFamilyDoNotCollide_RealPostgres(t *testing.T) {
+	for _, act := range []string{"take_out", "make_private"} {
+		t.Run(act, func(t *testing.T) {
+			for round := range 12 {
+				family := []unshareSubagentsSession{{ID: "root", Visibility: "shared", In: map[string]string{"lab": "approved"}}}
+				ids := []string{"root"}
+				// Taken out of the lab in both acts: the club holds it as well.
+				in := map[string]string{"lab": "pending", "club": "approved"}
+				for i := range 12 {
+					id := "child-" + string(rune('a'+i))
+					family = append(family, unshareSubagentsSession{ID: id, Parent: "root", Visibility: "shared", In: in,
+						Then: &unshareSubagentsState{Visibility: "shared", In: map[string]string{"club": "approved"}}})
+					ids = append(ids, id)
+				}
+				family[0].Then = &unshareSubagentsState{Visibility: "private", In: map[string]string{}}
+				if act == "make_private" {
+					family[0].Then.In = family[0].In
+				}
+				w := newUnshareSubagentsWorld(t, family)
+				if _, err := w.pool.Exec(context.Background(), `INSERT INTO group_members (group_id, user_id, role, origin) VALUES ($1, $2, 'owner', 'legacy')`, w.groups["lab"], w.stranger); err != nil {
+					t.Fatal(err)
+				}
+				var changed, reviewed *httptest.ResponseRecorder
+				start := make(chan struct{})
+				var both sync.WaitGroup
+				both.Add(2)
+				go func() { defer both.Done(); <-start; changed = w.act(w.owner, act, "root") }()
+				go func() { defer both.Done(); <-start; reviewed = w.batchApprove(ids[1:]) }()
+				close(start)
+				both.Wait()
+				if changed.Code != http.StatusOK || reviewed.Code != http.StatusOK {
+					t.Fatalf("round %d: the change %d %s, the review %d %s", round, changed.Code, changed.Body.String(), reviewed.Code, reviewed.Body.String())
+				}
+				w.assertStates(t, unshareSubagentsSession.after)
+			}
+		})
+	}
+}
+
+// batchApprove approves the sessions in the lab, last one first, as its owner.
+func (w *unshareSubagentsWorld) batchApprove(ids []string) *httptest.ResponseRecorder {
+	request := batchReviewRequest{Status: string(ShareStatusApproved)}
+	for _, id := range slices.Backward(ids) {
+		request.TranscriptIDs = append(request.TranscriptIDs, uuidFromPg(w.rows[id].ID).String())
+	}
+	body, err := json.Marshal(request)
+	if err != nil {
+		panic(err)
+	}
+	r := withChiURLParam(httptest.NewRequest(http.MethodPatch, "/", bytes.NewReader(body)), "id", uuidFromPg(w.groups["lab"]).String())
+	response := httptest.NewRecorder()
+	w.h.BatchReviewShares(response, r.WithContext(withUserID(r.Context(), uuidFromPg(w.stranger))))
+	return response
+}
+
+// The change waits for whoever decides in a collective it takes submissions from.
+func TestUnshareWaitsForTheCollectivesAuthority_RealPostgres(t *testing.T) {
+	for _, act := range unshareFamilyActs {
+		t.Run(act, func(t *testing.T) {
+			w := newUnshareSubagentsWorld(t, unshareFamily(act))
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			done := make(chan *httptest.ResponseRecorder, 1)
+			if err := w.h.inCollectiveAuthorityTx(ctx, nil, w.stranger, []pgtype.UUID{w.groups["lab"]}, func(ctx context.Context, _ Querier) error {
+				go func() { done <- w.act(w.owner, act, "root") }()
+				if err := awaitAdvisoryWait(ctx, w.pool); err != nil {
+					return err
+				}
+				w.assertStates(t, unshareSubagentsSession.before)
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if response := <-done; response.Code != http.StatusOK {
+				t.Fatalf("status %d: %s", response.Code, response.Body.String())
+			}
+			w.assertStates(t, unshareSubagentsSession.after)
 		})
 	}
 }

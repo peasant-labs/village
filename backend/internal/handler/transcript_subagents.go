@@ -82,7 +82,10 @@ type subagentFamily struct {
 	owner      pgtype.UUID
 	transcript sqlc.Transcript
 	// follow is false for a change that leaves the subagents alone.
-	follow    bool
+	follow bool
+	// groups are the collectives whose submissions the change writes. Nil means
+	// those that hold a live submission of the transcript.
+	groups    []pgtype.UUID
 	localIDs  []string
 	notLocked []string
 }
@@ -109,6 +112,30 @@ func (f *subagentFamily) withPublishLocks(ctx context.Context, change func(conn 
 		}
 		return f.notLocked, nil
 	})
+}
+
+// inTx runs change in one transaction on the connection that holds the publish
+// locks. A change that subagents follow writes many submissions, so it also
+// takes the authority lock of their collectives, as a review, a removal and a
+// member who leaves do: without it they lock the same submissions in another
+// order. The collectives are read before the transaction. That is enough while
+// the transcript's publish lock is held, because only a share adds one.
+func (f *subagentFamily) inTx(ctx context.Context, conn *pgxpool.Conn, change func(q Querier) error) error {
+	if !f.follow {
+		return f.h.inTxAsOnConn(ctx, conn, f.owner, change)
+	}
+	groups := f.groups
+	if groups == nil {
+		q := f.h.queries
+		if conn != nil {
+			q = sqlc.New(conn)
+		}
+		var err error
+		if groups, err = liveShareGroups(ctx, q, f.transcript.ID); err != nil {
+			return err
+		}
+	}
+	return f.h.inCollectiveAuthorityTx(ctx, conn, f.owner, groups, func(_ context.Context, q Querier) error { return change(q) })
 }
 
 // lockSubagents locks the transcript and lists the subagents that follow it.

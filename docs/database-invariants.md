@@ -1904,7 +1904,10 @@ authenticating. Both are custom Postgres parameters read via
   read it.** The set is the one a deletion takes (`ListOwnedSubagentTranscripts`:
   every depth, one owner), and the change holds the same locks: the publish lock
   of every session, then the owner's publish lock, so nothing joins the set before
-  the commit (`subagentFamily`). All of it is one actor-attributed
+  the commit (`subagentFamily`). Between those two it takes the authority lock of
+  every collective whose submissions it writes (`inCollectiveAuthorityTx`), because
+  a review, a removal and a member who leaves write the same submissions in another
+  order under that lock. All of it is one actor-attributed
   transaction. Two acts of the owner do this:
   - **The owner's unshare** withdraws each subagent's live submission to the same
     collective and applies the narrowing rule above to each of them. A subagent

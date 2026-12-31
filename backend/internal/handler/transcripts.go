@@ -1769,7 +1769,7 @@ func (h *Handler) UpdateTranscript(w http.ResponseWriter, r *http.Request) {
 	family := &subagentFamily{h: h, owner: user.PgID(), transcript: transcript, follow: patch.Visibility != nil && *patch.Visibility == dbVisibilityPrivate}
 	var followed []pgtype.UUID
 	err = family.withPublishLocks(r.Context(), func(conn *pgxpool.Conn) error {
-		return h.inTxAsOnConn(r.Context(), conn, user.PgID(), func(q Querier) error {
+		return family.inTx(r.Context(), conn, func(q Querier) error {
 			subagents, subagentsErr := family.lockSubagents(r.Context(), q)
 			if subagentsErr != nil {
 				return subagentsErr
@@ -2049,10 +2049,10 @@ func (h *Handler) UnshareTranscript(w http.ResponseWriter, r *http.Request) {
 	// the same publish lock every other writer of this transcript's audience
 	// holds, so a concurrent share or republish cannot interleave between them.
 	// The subagents leave the collective with the transcript.
-	family := &subagentFamily{h: h, owner: user.PgID(), transcript: transcript, follow: true}
+	family := &subagentFamily{h: h, owner: user.PgID(), transcript: transcript, follow: true, groups: []pgtype.UUID{toPgUUID(groupID)}}
 	var withdrawn, narrowed []pgtype.UUID
 	err = family.withPublishLocks(r.Context(), func(conn *pgxpool.Conn) error {
-		return h.inTxAsOnConn(r.Context(), conn, user.PgID(), func(q Querier) error {
+		return family.inTx(r.Context(), conn, func(q Querier) error {
 			subagents, txErr := family.lockSubagents(r.Context(), q)
 			if txErr != nil {
 				return txErr
