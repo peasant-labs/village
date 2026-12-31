@@ -323,8 +323,13 @@ boundary are documented in
   under nothing, and sessions that name each other in a circle are not each
   other's subagents. The delete takes the publish lock of every one of these
   sessions, re-reads their rows under transaction row locks, and removes them in
-  ONE transaction: all of them go or none does. A subagent it finds without
-  holding its lock rolls it back, and it starts over with the wider set. It then
+  ONE transaction: all of them go or none does. That transaction locks the
+  owner's `users` row first (`LockOwnerPublishes`, `FOR UPDATE`). A publish
+  transaction takes the same row `FOR KEY SHARE` before anything else, so the two
+  wait for each other, and no session can be published or gain its parent between
+  the list of subagents and the commit. A new writer of `parent_session_id` must
+  take that lock too. A subagent it finds without holding its publish lock rolls
+  it back, and it starts over with the wider set. It then
   retains the advisory locks through post-commit object cleanup, which runs
   detached from the request. Account deletion does not take those advisory
   locks, so the row re-reads must also tolerate an account cascade winning.

@@ -183,6 +183,11 @@ func (h *Handler) deleteTranscriptLocked(ctx context.Context, conn *pgxpool.Conn
 	var affected []sqlc.PullRequestAttachment
 	var notLocked []string
 	result := h.inEncryptedTxAsOnConn(ctx, conn, user.PgID(), func(q Querier) error {
+		// From here to the commit nobody can publish a session of this owner,
+		// so the subagents listed below are all there are.
+		if err := q.LockOwnerPublishes(ctx, user.PgID()); err != nil {
+			return err
+		}
 		// An account cascade does not take the publish lock. Hold the rows
 		// while collecting dependent state and deleting them, or observe that
 		// the account deletion won before making any changes.

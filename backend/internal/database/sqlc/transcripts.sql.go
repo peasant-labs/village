@@ -1304,6 +1304,19 @@ func (q *Queries) ListTranscriptsByOwnerLocalIDs(ctx context.Context, arg ListTr
 	return items, nil
 }
 
+const lockOwnerPublishes = `-- name: LockOwnerPublishes :exec
+SELECT id FROM users WHERE id = $1 FOR UPDATE
+`
+
+// Waits for the owner's publish transactions that are running, and keeps new
+// ones out until this transaction ends: each of them takes LockPublishOwner
+// first. A deletion takes it before it looks for subagents, so none can be
+// published, or gain its parent, between that read and the commit.
+func (q *Queries) LockOwnerPublishes(ctx context.Context, ownerID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, lockOwnerPublishes, ownerID)
+	return err
+}
+
 const lockPublishOwner = `-- name: LockPublishOwner :exec
 SELECT id FROM users WHERE id = $1 FOR KEY SHARE
 `

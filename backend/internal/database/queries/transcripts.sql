@@ -206,6 +206,13 @@ WHERE id = $1;
 -- nothing, and the statements that follow find its rows gone.
 SELECT id FROM users WHERE id = @owner_id FOR KEY SHARE;
 
+-- name: LockOwnerPublishes :exec
+-- Waits for the owner's publish transactions that are running, and keeps new
+-- ones out until this transaction ends: each of them takes LockPublishOwner
+-- first. A deletion takes it before it looks for subagents, so none can be
+-- published, or gain its parent, between that read and the commit.
+SELECT id FROM users WHERE id = @owner_id FOR UPDATE;
+
 -- name: GetTranscriptGovernanceForUpdate :one
 -- Locks the row (FOR UPDATE) so a mutation can resolve a partial patch / pin
 -- republish state against the pre-image under one lock, serialising concurrent

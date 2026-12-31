@@ -60,6 +60,13 @@ func TestDeletedTranscriptsLeaveNoStoredAttachmentPrompts_RealPostgres(t *testin
 			if !strings.Contains(string(attachment.Digest), "please attach my prompts") {
 				t.Fatal("fixture never saved the preview prompt")
 			}
+			var foreignID pgtype.UUID
+			if err := w.pool.QueryRow(ctx, `
+				INSERT INTO pull_request_attachments (repo_owner, repo_name, github_repo_id, number, head_sha, base_remote, head_remote, author_id, state, digest)
+				SELECT repo_owner, repo_name, github_repo_id, number + 1, head_sha, base_remote, head_remote, $2, 'preview', digest
+				FROM pull_request_attachments WHERE id = $1 RETURNING id`, attachment.ID, w.member.PgID()).Scan(&foreignID); err != nil {
+				t.Fatalf("add the attachment of someone else: %v", err)
+			}
 			target := w.transcriptID
 			if c.ThroughParent {
 				parentLocalID := uuid.NewString()
@@ -104,6 +111,14 @@ func TestDeletedTranscriptsLeaveNoStoredAttachmentPrompts_RealPostgres(t *testin
 				w.fake.failWrites = c.RemoteFailure
 				w.fake.mu.Unlock()
 				remove()
+			}
+			// The deletion of my transcript never rewrites an attachment of someone else.
+			after, err := w.h.queries.GetPullRequestAttachment(ctx, foreignID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(after.Digest), "please attach my prompts") {
+				t.Fatalf("the attachment of someone else was rewritten: %s", after.Digest)
 			}
 			staleDigest := append([]byte(nil), attachment.Digest...)
 			attachment, err = w.h.queries.GetPullRequestAttachment(ctx, attachment.ID)

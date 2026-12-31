@@ -83,3 +83,18 @@ cases:
       - { id: child, parent: root, visibility: public, flagged: true }
     delete: root
     gone: [root, child]
+  - name: someone_elses_session_above_does_not_hide_a_subagent
+    sessions:
+      - { id: root, parent: missing }
+      - { id: child, parent: root }
+      - { id: their_parent, same_id_as: missing, parent: child, owner: someone_else }
+    delete: root
+    gone: [root, child]
+  - name: someone_elses_session_further_above_does_not_hide_a_subagent
+    sessions:
+      - { id: top, parent: missing }
+      - { id: root, parent: top }
+      - { id: child, parent: root }
+      - { id: their_top, same_id_as: missing, parent: child, owner: someone_else }
+    delete: root
+    gone: [root, child]

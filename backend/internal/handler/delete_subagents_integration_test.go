@@ -54,6 +54,8 @@ var requiredDeleteSubagentsCases = []string{
 	"sessions_that_name_each_other_are_not_each_others_subagents",
 	"a_session_that_names_itself_goes_once",
 	"an_open_flag_outlives_a_subagent",
+	"someone_elses_session_above_does_not_hide_a_subagent",
+	"someone_elses_session_further_above_does_not_hide_a_subagent",
 }
 
 func loadDeleteSubagentsCases(t *testing.T) map[string]deleteSubagentsCase {
@@ -78,12 +80,13 @@ func loadDeleteSubagentsCases(t *testing.T) map[string]deleteSubagentsCase {
 
 // deleteSubagentsWorld is one case's sessions, published through the handler.
 type deleteSubagentsWorld struct {
-	pool  *pgxpool.Pool
-	h     *Handler
-	blobs *cleanupFailureTranscriptBlobStore
-	owner pgtype.UUID
-	rows  map[string]sqlc.Transcript
-	local map[string]string
+	pool     *pgxpool.Pool
+	h        *Handler
+	blobs    *cleanupFailureTranscriptBlobStore
+	owner    pgtype.UUID
+	stranger pgtype.UUID
+	rows     map[string]sqlc.Transcript
+	local    map[string]string
 }
 
 func newDeleteSubagentsWorld(t *testing.T, sessions []deleteSubagentsSession) *deleteSubagentsWorld {
@@ -99,6 +102,7 @@ func newDeleteSubagentsWorld(t *testing.T, sessions []deleteSubagentsSession) *d
 		local: map[string]string{"missing": uuid.NewString()},
 	}
 	other := associationFixtureUser(t, ctx, pool, 2, "delete-other")
+	w.stranger = other
 	w.h = &Handler{cfg: minimalConfig(), pool: pool, queries: sqlc.New(pool), blobs: w.blobs}
 	t.Cleanup(func() {
 		ids := []pgtype.UUID{}
@@ -160,10 +164,14 @@ func (w *deleteSubagentsWorld) publish(t *testing.T, owner pgtype.UUID, s delete
 }
 
 func (w *deleteSubagentsWorld) delete(id string) *httptest.ResponseRecorder {
+	return w.deleteAs(context.Background(), w.owner, id)
+}
+
+func (w *deleteSubagentsWorld) deleteAs(ctx context.Context, user pgtype.UUID, id string) *httptest.ResponseRecorder {
 	transcriptID := uuidFromPg(w.rows[id].ID).String()
 	r := httptest.NewRequest(http.MethodDelete, "/", nil)
-	r = withChiURLParam(r, "id", transcriptID)
-	r = r.WithContext(withUserID(r.Context(), uuidFromPg(w.owner)))
+	r = withChiURLParam(r.WithContext(ctx), "id", transcriptID)
+	r = r.WithContext(withUserID(r.Context(), uuidFromPg(user)))
 	response := httptest.NewRecorder()
 	w.h.DeleteTranscript(response, r)
 	return response
@@ -351,4 +359,138 @@ func TestDeletionLocksASubagentItFindsLate_RealPostgres(t *testing.T) {
 		t.Fatal("the deletion did not finish")
 	}
 	w.assertGone(t, []string{"root", "child", "grandchild", "late"})
+}
+
+// A publish that began first finishes first: a session that gains its parent in
+// a publish still running when the deletion starts goes too. The deletion waits
+// for the lock every publish transaction takes, so its list of subagents is
+// complete until it commits.
+func TestDeletionWaitsForAPublishThatIsRunning_RealPostgres(t *testing.T) {
+	w := newDeleteSubagentsWorld(t, append([]deleteSubagentsSession{{ID: "late"}}, deleteFamily...))
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	publish, err := w.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = publish.Rollback(context.Background()) }()
+	if err := sqlc.New(publish).LockPublishOwner(ctx, w.owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := publish.Exec(ctx, "SELECT set_config('app.actor_id', $1, true), set_config('app.transcript_writer_version', '1', true)", uuidFromPg(w.owner).String()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := publish.Exec(ctx, "UPDATE transcripts SET parent_session_id = $2 WHERE id = $1", w.rows["late"].ID, w.local["grandchild"]); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- w.delete("root") }()
+	for waiting := false; !waiting; {
+		select {
+		case response := <-done:
+			t.Fatalf("the deletion did not wait for the publish: status %d: %s", response.Code, response.Body.String())
+		case <-ctx.Done():
+			t.Fatal("the deletion never waited for the publish")
+		case <-time.After(10 * time.Millisecond):
+		}
+		if err := w.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event <> 'advisory')`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := publish.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if response := <-done; response.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", response.Code, response.Body.String())
+	}
+	w.assertGone(t, []string{"root", "child", "grandchild", "late"})
+}
+
+// The owner is checked three times: for the request, again under the publish
+// locks, and again on each locked row. Each check is reached here on its own, so
+// that none of them hides that another is missing.
+func TestAStrangerDeletesNothing_RealPostgres(t *testing.T) {
+	w := newDeleteSubagentsWorld(t, []deleteSubagentsSession{
+		{ID: "root", Visibility: "public"},
+		{ID: "child", Parent: "root", Visibility: "public"},
+		{ID: "grandchild", Parent: "child", Visibility: "public"},
+	})
+	ctx := context.Background()
+	refuse := func(t *testing.T, status int) {
+		t.Helper()
+		if status != http.StatusForbidden {
+			t.Errorf("status %d, want 403", status)
+		}
+		w.assertGone(t, nil)
+	}
+	t.Run("a parent and a subagent", func(t *testing.T) {
+		for _, id := range []string{"root", "child"} {
+			refuse(t, w.deleteAs(ctx, w.stranger, id).Code)
+		}
+	})
+	t.Run("the request alone", func(t *testing.T) {
+		// Without a store an owner is told so, with 503. A stranger is refused first.
+		alone := *w
+		alone.h = &Handler{cfg: minimalConfig(), pool: w.pool, queries: w.h.queries}
+		refuse(t, alone.deleteAs(ctx, w.stranger, "root").Code)
+	})
+	t.Run("under the publish locks", func(t *testing.T) {
+		var deletion transcriptDeletion
+		if err := w.h.withPublishLocks(ctx, w.stranger, w.local["root"], nil, func(conn *pgxpool.Conn) error {
+			deletion = w.h.deleteTranscriptLocked(ctx, conn, &AuthUser{ID: uuidFromPg(w.stranger)}, w.rows["root"].ID, []string{w.local["root"]})
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		refuse(t, deletion.status)
+	})
+	t.Run("on the locked row", func(t *testing.T) {
+		if err := w.h.inTxAs(ctx, w.stranger, func(q Querier) error {
+			_, err := lockOwnedTranscript(ctx, q, w.stranger, w.rows["root"].ID)
+			return err
+		}); !errors.Is(err, errGenerationGone) {
+			t.Fatalf("a stranger locked the row: %v", err)
+		}
+	})
+}
+
+// The rows are gone when the content is removed, so a client that hangs up
+// then must not stop it.
+func TestContentIsRemovedAfterTheClientHangsUp_RealPostgres(t *testing.T) {
+	w := newDeleteSubagentsWorld(t, deleteFamily)
+	ctx, hangUp := context.WithCancel(context.Background())
+	defer hangUp()
+	w.blobs.beforeDelete = hangUp
+	w.deleteAs(ctx, w.owner, "root")
+	if ctx.Err() == nil {
+		t.Fatal("the client never hung up")
+	}
+	w.assertGone(t, []string{"root", "child", "grandchild"})
+}
+
+func TestDeletionDropsTheCachedContentOfEveryTranscript_RealPostgres(t *testing.T) {
+	unrelated := deleteSubagentsSession{ID: "unrelated"}
+	w := newDeleteSubagentsWorld(t, append([]deleteSubagentsSession{unrelated}, deleteFamily...))
+	w.h.contentCache = newTranscriptContentCache(transcriptContentCacheConfig{})
+	keys := map[string]transcriptCacheKey{}
+	for id := range w.rows {
+		key := cacheTestKey(len(keys))
+		key.ID = uuidFromPg(w.rows[id].ID)
+		opened := cacheTestOpened(t, key, 512, 0)
+		load := func(context.Context) (*openedTranscript, error) { return opened, nil }
+		if _, err := w.h.contentCache.Acquire(context.Background(), key, transcriptCacheLoad{Owner: uuidFromPg(w.owner), Weight: 512}, load); err != nil {
+			t.Fatalf("cache %s: %v", id, err)
+		}
+		if keys[id] = key; !w.h.contentCache.has(key) {
+			t.Fatalf("%s was not cached", id)
+		}
+	}
+	if response := w.delete("root"); response.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", response.Code, response.Body.String())
+	}
+	for id, key := range keys {
+		if cached := w.h.contentCache.has(key); cached != (id == unrelated.ID) {
+			t.Errorf("%s: cached = %v after the deletion", id, cached)
+		}
+	}
 }
