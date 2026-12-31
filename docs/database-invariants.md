@@ -1948,6 +1948,15 @@ authenticating. Both are custom Postgres parameters read via
   policy matrix itself is owned by the external auth docs), so the pinned places
   (one Go predicate, two membership queries: the pull list and the skip-gate
   batch, plus `CountPullableTranscripts` for count-consistency) cannot drift.
+- **A pull page is cut before its annotations are counted.** The two pull lists
+  select the page's transcripts first (`page`) and then count annotations for
+  those rows only, in one pass per way an annotation can target a transcript.
+  The cost of a page therefore does not grow with its depth or with the number
+  of collectives holding a transcript. `annotations.entry_session_id` has no
+  index, so `owned_entries` stays `MATERIALIZED`: it reads the entry annotations
+  of the page's owners once, where an inlined join may read them once per row.
+  `TestPullListsMatchTheReferenceStatements` holds the rows, order, counts and
+  totals equal to the plain statements these replaced.
 - **Pull request reads apply one visibility rule over the collective's CURRENT
   repository link.** The transcript pull request list, the list-row summaries,
   and the collective and personal counts read their candidates from one
