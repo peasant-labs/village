@@ -224,12 +224,7 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 		if sent.size > contentWireLimitBytes {
 			// A transcript with unread parts gets its own answer, and those parts
 			// may lie past the bytes just read.
-			if _, err := file.Seek(0, io.SeekStart); err != nil {
-				return sentTranscript{}, err
-			}
-			if sent.unreadParts, err = streamCarriesRetainedUnknown(file); err != nil {
-				return sentTranscript{}, err
-			}
+			sent.unreadParts = largeTranscriptCarriesUnreadParts(file)
 		}
 		return sent, nil
 	}, nil)

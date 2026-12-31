@@ -1,0 +1,41 @@
+# Whether an upload over the general limit is told to update Peasant. The upload
+# is refused either way, so this only chooses the words.
+#
+# `content` is the upload with @repeat@ replaced by `repeat` copies of `unit`.
+# `fails` is the read that breaks: seek or read. `unread_parts` is the answer.
+required_names:
+  - part_in_one_document
+  - part_in_an_indented_document
+  - empty_list_in_one_document
+  - member_in_raw_jsonl_tool_input
+  - member_in_the_first_jsonl_line
+  - member_in_plain_text
+  - many_short_escaped_keys
+  - seek_fails
+  - read_fails
+cases:
+  - name: part_in_one_document
+    content: '{"harness":"codex","turns":[{"content":"a } \" ]"}],"retainedUnknown":[{"payload":"{}"}]}'
+    unread_parts: true
+  - name: part_in_an_indented_document
+    content: "{\n \"turns\": [],\n \"retainedUnknown\": [\n  {\"payload\": \"{}\"}\n ]\n}\n"
+    unread_parts: true
+  - name: empty_list_in_one_document
+    content: '{"harness":"codex","retainedUnknown":[],"turns":[]}'
+  - name: member_in_raw_jsonl_tool_input
+    content: "{\"role\":\"user\",\"content\":\"hello\"}\n{\"role\":\"assistant\",\"tool\":{\"input\":{\"retainedUnknown\":[1]}}}\n"
+  - name: member_in_the_first_jsonl_line
+    content: "{\"role\":\"assistant\",\"tool\":{\"input\":{\"retainedUnknown\":[1]}}}\n{\"role\":\"user\",\"content\":\"hello\"}\n"
+  - name: member_in_plain_text
+    content: 'user: what is "retainedUnknown": [1] for?'
+  - name: many_short_escaped_keys
+    content: '{@repeat@"retainedUnknown":[1]}'
+    unit: '"\n":1,'
+    repeat: 10000
+    unread_parts: true
+  - name: seek_fails
+    content: '{"retainedUnknown":[1]}'
+    fails: seek
+  - name: read_fails
+    content: '{"retainedUnknown":[1]}'
+    fails: read

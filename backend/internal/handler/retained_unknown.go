@@ -155,9 +155,21 @@ func carriesRetainedUnknown(raw []byte) bool {
 	return false
 }
 
+// largeTranscriptCarriesUnreadParts answers carriesRetainedUnknown for an upload
+// over the general limit, which is refused whatever this says. It only chooses
+// the words, so a file that cannot be read again gets the general ones.
+func largeTranscriptCarriesUnreadParts(file io.ReadSeeker) bool {
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return false
+	}
+	found, err := streamCarriesRetainedUnknown(file)
+	return err == nil && found
+}
+
 // streamCarriesRetainedUnknown answers carriesRetainedUnknown for a document too
-// large to hold. It keeps one buffer and never fails on malformed JSON: it only
-// chooses the words of a refusal that is already certain.
+// large to hold. It keeps one buffer and never fails on malformed JSON. Only one
+// JSON object can have the limit for unread parts, so raw JSONL and text answer
+// false whatever their members are named.
 func streamCarriesRetainedUnknown(r io.Reader) (bool, error) {
 	in := bufio.NewReaderSize(r, 64<<10)
 	key := make([]byte, 0, maxRetainedUnknownKeyBytes+1)
@@ -169,11 +181,21 @@ func streamCarriesRetainedUnknown(r io.Reader) (bool, error) {
 			}
 		}
 	}
-	found, err := func() (bool, error) {
-		for {
-			c, err := in.ReadByte()
-			if err != nil {
-				return false, err
+	found, depth := false, 0
+	err := func() error {
+		c, err := next()
+		if err != nil || c != '{' {
+			return err
+		}
+		for depth = 1; depth > 0; {
+			if c, err = in.ReadByte(); err != nil {
+				return err
+			}
+			switch c {
+			case '{', '[':
+				depth++
+			case '}', ']':
+				depth--
 			}
 			if c != '"' {
 				continue
@@ -182,7 +204,7 @@ func streamCarriesRetainedUnknown(r io.Reader) (bool, error) {
 			key = append(key[:0], c)
 			for escaped := false; ; {
 				if c, err = in.ReadByte(); err != nil {
-					return false, err
+					return err
 				}
 				if len(key) <= maxRetainedUnknownKeyBytes {
 					key = append(key, c)
@@ -193,42 +215,45 @@ func streamCarriesRetainedUnknown(r io.Reader) (bool, error) {
 				escaped = c == '\\' && !escaped
 			}
 			if c, err = next(); err != nil {
-				return false, err
+				return err
 			}
-			if c != ':' || !isRetainedUnknownKey(key) {
-				// The byte may open the next string.
-				if err := in.UnreadByte(); err != nil {
-					return false, err
-				}
-				continue
-			}
-			if c, err = next(); err != nil {
-				return false, err
-			}
-			if c == '[' {
+			if !found && c == ':' && isRetainedUnknownKey(key) {
 				if c, err = next(); err != nil {
-					return false, err
+					return err
 				}
-				if c != ']' {
-					return true, nil
+				if c == '[' {
+					depth++
+					if c, err = next(); err != nil {
+						return err
+					}
+					found = c != ']'
+				} else {
+					found = c != 'n'
 				}
-				continue
 			}
-			if c != 'n' {
-				return true, nil
+			// The byte may open the next string or close an object.
+			if err := in.UnreadByte(); err != nil {
+				return err
 			}
 		}
+		// Anything after the object makes this JSONL.
+		if _, err = next(); err == nil {
+			found = false
+		}
+		return err
 	}()
-	if errors.Is(err, io.EOF) {
-		return false, nil
+	if err != nil && !errors.Is(err, io.EOF) {
+		return false, err
 	}
-	return found, err
+	return found, nil
 }
 
 const jsonWhitespace = " \t\r\n"
 
 func isRetainedUnknownKey(quoted []byte) bool {
-	if len(quoted) > maxRetainedUnknownKeyBytes {
+	// Every spelling of the name is at least as long as the name. This comes first:
+	// unescaping costs an allocation, and a document can hold millions of keys.
+	if len(quoted) < len(retainedUnknownMember)+2 || len(quoted) > maxRetainedUnknownKeyBytes {
 		return false
 	}
 	if bytes.IndexByte(quoted, '\\') < 0 {
