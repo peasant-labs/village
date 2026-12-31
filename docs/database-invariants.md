@@ -332,7 +332,12 @@ boundary are documented in
   writer of `parent_session_id` must take that lock too. Both hold the owner's `users` row only `FOR KEY SHARE`: a
   write that names the person takes that row lock through its foreign key, and
   would deadlock with a stronger one. A subagent it finds without holding its publish lock rolls
-  it back, and it starts over with the wider set. It then
+  it back, and it starts over with the wider set. What it cannot see is a
+  subagent on its FIRST publish that is still storing its content: that session
+  has no row yet, so the publish goes on and leaves a subagent whose
+  parent is gone. Refusing it is not possible with what is stored, because a
+  session may be published while its parent never was. The owner sees it in their
+  list and can delete it. It then
   retains the advisory locks through post-commit object cleanup, which runs
   detached from the request. Account deletion does not take those advisory
   locks, so the row re-reads must also tolerate an account cascade winning.
