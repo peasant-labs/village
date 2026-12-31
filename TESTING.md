@@ -1729,7 +1729,8 @@ each case through the authoritative handler into real PostgreSQL and encrypted
 RustFS, then compares initial raw pull, canonical rewrite, repeated content reads,
 and subsequent pull. Complete JSON-text payloads retain whitespace, arbitrary
 number literals, pointers and ordering, including a payload larger than 64 KiB.
-The existing outer 8 MiB and depth limits still apply; no payload is shortened.
+The existing outer 8 MiB and depth limits still apply to content that carries
+retained evidence; no payload is shortened.
 The test also checks the persisted partial mirror, private access and deletion.
 
 `retained_unknown_receiver.yaml` extends that real-service proof with HTML-heavy
@@ -1756,6 +1757,13 @@ byte on publish/read/pull. The above-limit replacement leaves prior storage
 unchanged. Every successful no-write fallback read, including repeats, compares
 the complete row, governance audit, object write/delete counters and authenticated
 original bytes, not just a write count.
+
+`retained_unknown_size_limit.yaml` pins which envelope limit applies. The 8 MiB
+limit follows the retained parts themselves: a non-empty `retainedUnknown` member
+at any depth, with or without `diagnostics.partial`. An upload that only declares
+`diagnostics.partial` and carries no part keeps the general 128 MiB limit. Each
+case runs through the publish and stored-read boundaries on the same bytes, and
+the cases marked `publish` also run through the publish handler.
 
 `retained_unknown_boundaries.yaml` covers malformed/null evidence, source-order
 and pointer errors, metadata partial disagreement, document limits and escaped
