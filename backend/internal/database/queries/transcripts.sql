@@ -246,6 +246,38 @@ RETURNING id, owner_id, local_id, title, description, visibility, model_provider
 -- name: DeleteTranscript :exec
 DELETE FROM transcripts WHERE id = $1;
 
+-- name: ListOwnedSubagentTranscripts :many
+-- The transcripts of every session that this transcript's session started, at
+-- every depth, within one owner. A parent is named by session id, which is
+-- unique only per owner, so each step stays inside the owner. A session whose
+-- parent is not published is under nothing here. When the sessions name each
+-- other in a circle, neither is the other's subagent: a step never returns to a
+-- session above the first one.
+WITH RECURSIVE above(local_id, parent_session_id) AS (
+    SELECT p.local_id, p.parent_session_id
+    FROM transcripts t
+    JOIN transcripts p ON p.owner_id = @owner_id AND p.local_id = t.parent_session_id
+    WHERE t.id = @transcript_id AND t.owner_id = @owner_id
+    UNION
+    SELECT p.local_id, p.parent_session_id
+    FROM above a
+    JOIN transcripts p ON p.owner_id = @owner_id AND p.local_id = a.parent_session_id
+), below(id, local_id) AS (
+    SELECT t.id, t.local_id
+    FROM transcripts t
+    WHERE t.id = @transcript_id AND t.owner_id = @owner_id
+    UNION
+    SELECT c.id, c.local_id
+    FROM below b
+    JOIN transcripts c ON c.owner_id = @owner_id AND c.parent_session_id = b.local_id
+    WHERE NOT EXISTS (SELECT 1 FROM above a WHERE a.local_id = c.local_id)
+)
+SELECT t.id, t.local_id
+FROM transcripts t
+JOIN below b ON b.id = t.id
+WHERE t.id <> @transcript_id
+ORDER BY t.id;
+
 -- name: ListOwnerProjectIdentities :many
 -- One row per (owner_id, project_hash) pair carrying every piece of evidence the
 -- display-name resolver needs, aggregated in ONE statement so a page of transcripts

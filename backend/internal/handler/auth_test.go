@@ -110,6 +110,7 @@ type mockQuerier struct {
 	isInIntegrityCheckedSet                func(ctx context.Context, id pgtype.UUID) (bool, error)
 	claimIntegrityAttempt                  func(ctx context.Context, arg sqlc.ClaimIntegrityAttemptParams) (int32, error)
 	completeIntegrityAttempt               func(ctx context.Context, arg sqlc.CompleteIntegrityAttemptParams) error
+	listOwnedSubagentTranscripts           func(ctx context.Context, arg sqlc.ListOwnedSubagentTranscriptsParams) ([]sqlc.ListOwnedSubagentTranscriptsRow, error)
 	deleteTranscriptReturningDescriptor    func(ctx context.Context, id pgtype.UUID) (sqlc.DeleteTranscriptReturningDescriptorRow, error)
 	listApprovedTranscriptShareGroups      func(ctx context.Context, transcriptID pgtype.UUID) ([]pgtype.UUID, error)
 
@@ -2016,7 +2017,14 @@ func (m *mockQuerier) ListAttachmentsForCollectiveGrants(ctx context.Context, gr
 	return nil, nil
 }
 
-func (m *mockQuerier) ListAttachmentsContainingTranscript(ctx context.Context, arg sqlc.ListAttachmentsContainingTranscriptParams) ([]sqlc.PullRequestAttachment, error) {
+func (m *mockQuerier) ListAttachmentsContainingTranscripts(ctx context.Context, arg sqlc.ListAttachmentsContainingTranscriptsParams) ([]sqlc.PullRequestAttachment, error) {
+	return nil, nil
+}
+
+func (m *mockQuerier) ListOwnedSubagentTranscripts(ctx context.Context, arg sqlc.ListOwnedSubagentTranscriptsParams) ([]sqlc.ListOwnedSubagentTranscriptsRow, error) {
+	if m.listOwnedSubagentTranscripts != nil {
+		return m.listOwnedSubagentTranscripts(ctx, arg)
+	}
 	return nil, nil
 }
 

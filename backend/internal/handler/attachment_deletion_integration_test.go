@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
@@ -23,6 +24,8 @@ type attachmentDeletionCase struct {
 	Visibility    string `yaml:"visibility"`
 	State         string `yaml:"state"`
 	RemoteFailure bool   `yaml:"remote_failure"`
+	// ThroughParent deletes the session that started the attached one.
+	ThroughParent bool `yaml:"through_parent"`
 }
 
 func TestDeletedTranscriptsLeaveNoStoredAttachmentPrompts_RealPostgres(t *testing.T) {
@@ -43,7 +46,7 @@ func TestDeletedTranscriptsLeaveNoStoredAttachmentPrompts_RealPostgres(t *testin
 			t.Fatalf("invalid deletion fixture %s", c.Name)
 		}
 	}
-	assertExactTitleFixtureNames(t, "attachment-deletion", present, []string{"deleting_a_private_preview_prunes_its_saved_prompt", "deleting_a_public_preview_prunes_its_saved_prompt", "deleting_a_private_attachment_prunes_its_saved_prompt", "deleting_a_public_attachment_withdraws_its_posted_prompt", "deleting_a_detached_transcript_prunes_its_saved_prompt", "a_failed_remote_repost_cannot_keep_deleted_prompt_bytes", "deleting_during_an_attach_cannot_restore_deleted_prompt_bytes", "a_failed_reconcile_cannot_restore_deleted_prompt_bytes"})
+	assertExactTitleFixtureNames(t, "attachment-deletion", present, []string{"deleting_a_private_preview_prunes_its_saved_prompt", "deleting_a_public_preview_prunes_its_saved_prompt", "deleting_a_private_attachment_prunes_its_saved_prompt", "deleting_a_public_attachment_withdraws_its_posted_prompt", "deleting_a_detached_transcript_prunes_its_saved_prompt", "a_failed_remote_repost_cannot_keep_deleted_prompt_bytes", "deleting_during_an_attach_cannot_restore_deleted_prompt_bytes", "a_failed_reconcile_cannot_restore_deleted_prompt_bytes", "deleting_what_started_it_prunes_a_subagents_saved_prompt", "deleting_what_started_it_withdraws_a_subagents_posted_prompt"})
 	for i, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
 			ctx := context.Background()
@@ -57,9 +60,19 @@ func TestDeletedTranscriptsLeaveNoStoredAttachmentPrompts_RealPostgres(t *testin
 			if !strings.Contains(string(attachment.Digest), "please attach my prompts") {
 				t.Fatal("fixture never saved the preview prompt")
 			}
+			target := w.transcriptID
+			if c.ThroughParent {
+				parentLocalID := uuid.NewString()
+				if outcome := mountedCleanupPublish(t, ctx, w.h, w.owner.PgID(), parentLocalID, "what started it"); outcome.status != http.StatusCreated {
+					t.Fatalf("publish the parent: status %d: %s", outcome.status, outcome.body)
+				}
+				target = cleanupFixtureTranscript(t, ctx, sqlc.New(w.pool), w.owner.PgID(), parentLocalID).ID
+				t.Cleanup(func() { purgeAuditRows(t, context.Background(), w.pool, []pgtype.UUID{target}) })
+				execAsSystem(t, ctx, w.pool, "UPDATE transcripts SET parent_session_id = $2 WHERE id = $1", w.transcriptID, parentLocalID)
+			}
 			remove := func() {
-				req := httptest.NewRequest(http.MethodDelete, "/api/v1/transcripts/"+uuidFromPg(w.transcriptID).String(), nil)
-				req = withChiURLParam(req, "id", uuidFromPg(w.transcriptID).String())
+				req := httptest.NewRequest(http.MethodDelete, "/api/v1/transcripts/"+uuidFromPg(target).String(), nil)
+				req = withChiURLParam(req, "id", uuidFromPg(target).String())
 				req = req.WithContext(context.WithValue(req.Context(), UserContextKey, w.owner))
 				rec := httptest.NewRecorder()
 				w.h.DeleteTranscript(rec, req)
