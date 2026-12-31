@@ -15,6 +15,7 @@ required:
   - note that names a removed annotation
   - longer type with the same start
   - same letters in another case
+  - name that LIKE would match
 annotations:
   - {name: scope on a session, type_id: metadata.session_scope, target_kind: session, session_id: cleanup-session, removed: true, advances: true}
   - {name: scope on an entry, type_id: metadata.session_scope, target_kind: entry, entry_session_id: cleanup-session, removed: true, advances: true}
@@ -29,3 +30,4 @@ annotations:
   - {name: note that names a removed annotation, type_id: note, target_kind: annotation, annotation_id: scope on a session}
   - {name: longer type with the same start, type_id: metadata.session_scope_note, target_kind: session, session_id: cleanup-session}
   - {name: same letters in another case, type_id: Metadata.Session_Scope, target_kind: session, session_id: cleanup-session}
+  - {name: name that LIKE would match, type_id: metadata.session-scope, target_kind: session, session_id: cleanup-session}

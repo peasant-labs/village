@@ -145,22 +145,53 @@ freshly classified one is counted as `unchanged` and not written.
 
 Stored `metadata.session_scope` annotations are deleted explicitly with
 `server -delete-session-scope-annotations=dry-run` or
-`server -delete-session-scope-annotations=apply`. Both need the database only,
+`server -delete-session-scope-annotations=apply`. Both need `DATABASE_URL` only,
 apply no migration and exit without a listener. **`apply` deletes for good**; only
 a database backup brings the rows back. No server start runs it.
 
-1. Deploy a build that no longer stores the type, and wait until the previous
-   deployment is stopped, not only replaced. A server from before that build
-   stores new rows as long as it runs.
-2. Run `server -delete-session-scope-annotations=dry-run`. Read the
-   `session_scope_cleanup_complete` log line's `found`, `accounts` and
-   `newest_write` keys. `newest_write` later than step 1 means that an older
-   server still runs.
-3. If the count looks right, run `server -delete-session-scope-annotations=apply`
-   beside the serving site. It deletes 100 rows at a time, commits, and pauses.
-   Stop it at any time; rerun it to go on.
-4. Run the dry run again. `found` must be 0. After any rollback to a build from
-   before step 1, start again at step 1.
+On Railway, run it inside the serving backend container with
+[`railway ssh`](https://docs.railway.com/cli/ssh). Do not change the service's
+start command: the site would stop serving, and every restart would run the
+command again. `railway run` does not fit either, because it runs on your own
+machine.
+
+1. Deploy a build that no longer stores the type. In the service's deployments
+   view, wait until the previous deployment is **Removed**, not only replaced. A
+   server from before that build stores new rows as long as it runs.
+2. From a directory linked to the project, check which build answers. It must be
+   the commit you deployed:
+
+   ```sh
+   railway ssh --service '<BACKEND_SERVICE>' --environment '<ENVIRONMENT>' -- printenv VILLAGE_BUILD_REVISION
+   ```
+
+3. Count. This changes nothing:
+
+   ```sh
+   railway ssh --service '<BACKEND_SERVICE>' --environment '<ENVIRONMENT>' -- /server -delete-session-scope-annotations=dry-run
+   ```
+
+   The lines appear in your terminal, not in the deployment logs. Go on only after
+   `session_scope_cleanup_complete`, and check:
+   - `host` and `database` are the ones you mean. Two environments can use the
+     same names, so check `all_annotations` too: 0, or far too few, is the wrong
+     database.
+   - `found` and `accounts` are what `apply` will delete.
+   - `newest_write` is earlier than step 1. If not, an older server still runs.
+4. Delete, beside the serving site:
+
+   ```sh
+   railway ssh --service '<BACKEND_SERVICE>' --environment '<ENVIRONMENT>' -- /server -delete-session-scope-annotations=apply
+   ```
+
+   It deletes 100 rows at a time, commits, and pauses. It passes over a row whose
+   transcript is in use and comes back to it. Stop it with Ctrl-C at any time.
+   `session_scope_cleanup_incomplete` says what was deleted and what is left; run
+   the same command again to go on. If the connection drops or a deploy replaces
+   the container, the run may end without that line. Nothing is half done then
+   either: count again and go on.
+5. Count again. `found` must be 0. After a rollback to a build from before step 1,
+   start again at step 1.
 
 ## Key Directories
 

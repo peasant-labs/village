@@ -131,7 +131,7 @@ func TestSessionScopeCleanupDeletesOnlyTheType(t *testing.T) {
 		t.Fatal(err)
 	}
 	pool, owner, transcript := sessionScopeDatabase(t)
-	if got, err := SessionScopeCleanup(ctx, pool, true, quietLogger); err != nil || got != (SessionScopeCleanupResult{}) {
+	if got, err := SessionScopeCleanup(ctx, pool, true, quietLogger); err != nil || *got.AllAnnotations != 0 || *got.Found != 0 || *got.Remaining != 0 || got.Deleted != 0 {
 		t.Fatalf("empty table: %+v, %v", got, err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO transcript_associations (owner_id, association_id, transcript_id, observed_commit_sha) VALUES ($1,'cleanup-association',$2,'commit-one')`, owner, transcript); err != nil {
@@ -185,7 +185,7 @@ func TestSessionScopeCleanupDeletesOnlyTheType(t *testing.T) {
 	before, beforeOthers, beforeRevision := sessionScopeRows(t, pool, annotations), readOthers(), revision()
 
 	dry, err := SessionScopeCleanup(ctx, pool, false, quietLogger)
-	if err != nil || dry.Found != removed || dry.Accounts != 1 || dry.Remaining != removed || dry.Deleted != 0 || dry.NewestWrite == "" {
+	if err != nil || *dry.AllAnnotations != int64(len(names)) || *dry.Found != removed || *dry.Accounts != 1 || *dry.Remaining != removed || dry.Deleted != 0 || dry.NewestWrite == "" {
 		t.Fatalf("dry run = %+v, %v, want %d found", dry, err, removed)
 	}
 	if after := sessionScopeRows(t, pool, annotations); !maps.Equal(after, before) || revision() != beforeRevision {
@@ -197,7 +197,7 @@ func TestSessionScopeCleanupDeletesOnlyTheType(t *testing.T) {
 	check := func(step string, wantDeleted int64) {
 		t.Helper()
 		got, err := SessionScopeCleanup(ctx, pool, true, quietLogger)
-		if err != nil || got.Deleted != wantDeleted || got.Remaining != 0 {
+		if err != nil || got.Deleted != wantDeleted || *got.Remaining != 0 {
 			t.Fatalf("%s = %+v, %v, want %d deleted", step, got, err, wantDeleted)
 		}
 		if after := sessionScopeRows(t, pool, annotations); !maps.Equal(after, want) {
@@ -236,11 +236,11 @@ func TestSessionScopeCleanupStopsAndSharesTheWork(t *testing.T) {
 		}
 	}()
 	stopped, err := SessionScopeCleanup(ctx, pool, true, quietLogger)
-	if !errors.Is(err, context.Canceled) || stopped.Deleted == 0 || stopped.Deleted%sessionScopeBatchSize != 0 || stopped.Deleted == rows {
+	if !errors.Is(err, context.Canceled) || stopped.Deleted == 0 || stopped.Deleted%sessionScopeBatchSize != 0 || stopped.Deleted == rows || *stopped.Remaining != rows-stopped.Deleted {
 		t.Fatalf("stopped run = %+v, %v", stopped, err)
 	}
 	left, err := SessionScopeCleanup(context.Background(), pool, false, quietLogger)
-	if err != nil || left.Found != rows-stopped.Deleted {
+	if err != nil || *left.Found != rows-stopped.Deleted {
 		t.Fatalf("after the stop %+v, %v, want %d left", left, err, rows-stopped.Deleted)
 	}
 
@@ -251,8 +251,8 @@ func TestSessionScopeCleanupStopsAndSharesTheWork(t *testing.T) {
 		wg.Go(func() { results[i], errs[i] = SessionScopeCleanup(context.Background(), pool, true, quietLogger) })
 	}
 	wg.Wait()
-	if got := results[0].Deleted + results[1].Deleted; got != left.Found || errors.Join(errs[:]...) != nil {
-		t.Fatalf("two runs deleted %+v (%v), want %d together", results, errs, left.Found)
+	if got := results[0].Deleted + results[1].Deleted; got != *left.Found || errors.Join(errs[:]...) != nil {
+		t.Fatalf("two runs deleted %+v (%v), want %d together", results, errs, *left.Found)
 	}
 	for _, r := range results {
 		if r.Batches < (r.Deleted+sessionScopeBatchSize-1)/sessionScopeBatchSize {
@@ -264,46 +264,112 @@ func TestSessionScopeCleanupStopsAndSharesTheWork(t *testing.T) {
 	}
 }
 
-// TestSessionScopeCleanupGivesWay holds a transcript the way a request does.
-// The cleanup gives up its batch instead of keeping its own locks while it
-// waits, retries, and finishes once the request is done.
-func TestSessionScopeCleanupGivesWay(t *testing.T) {
-	ctx := context.Background()
-	pool, owner, transcript := sessionScopeDatabase(t)
-	insertSessionScopeRows(t, pool, owner, "way-", 1)
-	if _, err := pool.Exec(ctx, `UPDATE annotations SET session_id = 'cleanup-session' WHERE type_id = 'metadata.session_scope'`); err != nil {
-		t.Fatal(err)
-	}
-	request, err := pool.Begin(ctx)
+// holdTranscript locks a transcript the way a request does and returns the
+// request, which the caller ends.
+func holdTranscript(t *testing.T, pool *pgxpool.Pool, transcript uuid.UUID) pgx.Tx {
+	t.Helper()
+	request, err := pool.Begin(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = request.Rollback(ctx) }()
-	if _, err := request.Exec(ctx, `SELECT 1 FROM transcripts WHERE id = $1 FOR UPDATE`, transcript); err != nil {
+	t.Cleanup(func() { _ = request.Rollback(context.Background()) })
+	if _, err := request.Exec(context.Background(), `SELECT 1 FROM transcripts WHERE id = $1 FOR UPDATE`, transcript); err != nil {
 		t.Fatal(err)
 	}
-	type outcome struct {
-		result SessionScopeCleanupResult
-		err    error
+	return request
+}
+
+// seedHeldRows stores rows of which held target the seeded transcript, one of
+// them by an entry, so they are spread over the id order.
+func seedHeldRows(t *testing.T, pool *pgxpool.Pool, owner uuid.UUID, rows, held int) {
+	t.Helper()
+	insertSessionScopeRows(t, pool, owner, "held-", rows)
+	if _, err := pool.Exec(context.Background(), `
+		UPDATE annotations SET session_id = CASE WHEN n = 1 THEN NULL ELSE 'cleanup-session' END, entry_session_id = CASE WHEN n = 1 THEN 'cleanup-session' END
+		FROM (SELECT id AS row_id, row_number() OVER (ORDER BY id) AS n FROM annotations WHERE type_id = 'metadata.session_scope') picked
+		WHERE id = row_id AND n <= $1`, held); err != nil {
+		t.Fatal(err)
 	}
-	done := make(chan outcome, 1)
-	go func() {
-		result, err := SessionScopeCleanup(ctx, pool, true, quietLogger)
-		done <- outcome{result, err}
-	}()
-	select {
-	case got := <-done:
-		t.Fatalf("the cleanup finished while the transcript was held: %+v", got)
-	case <-time.After(1200 * time.Millisecond):
+}
+
+// TestSessionScopeCleanupLeavesHeldRowsForLater holds one transcript for the
+// whole run. Every other row still goes, the run then gives up, and it says how
+// many are left. The held rows go once the transcript is free.
+func TestSessionScopeCleanupLeavesHeldRowsForLater(t *testing.T) {
+	ctx := context.Background()
+	pool, owner, transcript := sessionScopeDatabase(t)
+	const rows, held = 3*sessionScopeBatchSize + 20, 3
+	seedHeldRows(t, pool, owner, rows, held)
+	request := holdTranscript(t, pool, transcript)
+
+	got, err := SessionScopeCleanup(ctx, pool, true, quietLogger)
+	if err == nil || got.Deleted != rows-held || *got.Remaining != held || !strings.Contains(err.Error(), "deleted 317 annotations and 3 are left") {
+		t.Fatalf("run beside a held transcript = %+v (%d left), %v", got, *got.Remaining, err)
 	}
-	// The held request touches the annotation the cleanup wants. It must get it.
+	// The request never waited for the cleanup and can still change the row.
 	if _, err := request.Exec(ctx, `UPDATE annotations SET updated_at = now() WHERE type_id = 'metadata.session_scope'`); err != nil {
 		t.Fatalf("the request lost to the cleanup: %v", err)
 	}
 	if err := request.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got := <-done; got.err != nil || got.result.Deleted != 1 || got.result.Retried == 0 {
-		t.Fatalf("cleanup = %+v, want one row deleted after a retry", got)
+	if got, err := SessionScopeCleanup(ctx, pool, true, quietLogger); err != nil || got.Deleted != held || *got.Remaining != 0 {
+		t.Fatalf("run after the request = %+v, %v", got, err)
+	}
+}
+
+// TestSessionScopeCleanupWaitsForAShortRequest finishes by itself when the
+// transcript becomes free during the run.
+func TestSessionScopeCleanupWaitsForAShortRequest(t *testing.T) {
+	ctx := context.Background()
+	pool, owner, transcript := sessionScopeDatabase(t)
+	seedHeldRows(t, pool, owner, 5, 2)
+	request := holdTranscript(t, pool, transcript)
+	released := make(chan error, 1)
+	go func() {
+		time.Sleep(3 * sessionScopePassPause)
+		released <- request.Commit(ctx)
+	}()
+	if got, err := SessionScopeCleanup(ctx, pool, true, quietLogger); err != nil || got.Deleted != 5 || *got.Remaining != 0 {
+		t.Fatalf("cleanup = %+v, %v", got, err)
+	}
+	if err := <-released; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestSessionScopeCleanupReportsAfterALostConnection cuts every connection
+// after the first batch. The run ends with an error and the right totals.
+func TestSessionScopeCleanupReportsAfterALostConnection(t *testing.T) {
+	ctx := context.Background()
+	pool, owner, _ := sessionScopeDatabase(t)
+	const rows = 5 * sessionScopeBatchSize
+	insertSessionScopeRows(t, pool, owner, "cut-", rows)
+	// The job's own pool has one connection, so the cut always hits it.
+	cfg := pool.Config()
+	cfg.MaxConns = 1
+	cfg.ConnConfig.RuntimeParams["application_name"] = "session-scope-cleanup"
+	job, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer job.Close()
+	cut := make(chan error, 1)
+	go func() {
+		for n := rows; n == rows; time.Sleep(5 * time.Millisecond) {
+			if err := pool.QueryRow(ctx, `SELECT count(*) FROM annotations WHERE type_id = 'metadata.session_scope'`).Scan(&n); err != nil {
+				cut <- err
+				return
+			}
+		}
+		_, err := pool.Exec(ctx, `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'session-scope-cleanup'`)
+		cut <- err
+	}()
+	got, err := SessionScopeCleanup(ctx, job, true, quietLogger)
+	if cutErr := <-cut; cutErr != nil {
+		t.Fatal(cutErr)
+	}
+	if err == nil || got.Deleted == 0 || got.Remaining == nil || got.Deleted+*got.Remaining != rows {
+		t.Fatalf("run with a cut connection = %+v, %v", got, err)
 	}
 }

@@ -45,8 +45,8 @@ func loadRuntimeModeCases(t *testing.T) []runtimeModeCase {
 	if err := decoder.Decode(&trailing); err != io.EOF {
 		t.Fatalf("runtime mode fixture has a trailing document: %v", err)
 	}
-	if len(cases) != 29 {
-		t.Fatalf("runtime mode fixture rows=%d, want 29", len(cases))
+	if len(cases) != 32 {
+		t.Fatalf("runtime mode fixture rows=%d, want 32", len(cases))
 	}
 	return cases
 }

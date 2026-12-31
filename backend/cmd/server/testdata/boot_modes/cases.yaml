@@ -210,3 +210,24 @@
   authority: ""
   rewrap_limit: 0
   error_contains: mutually exclusive
+- name: session scope cleanup empty value does not start the server
+  args: ["-delete-session-scope-annotations="]
+  valid: false
+  mode: ""
+  authority: ""
+  rewrap_limit: 0
+  error_contains: exactly dry-run or apply
+- name: session scope cleanup empty value beside another mode
+  args: ["-delete-session-scope-annotations=", "-migrate-only"]
+  valid: false
+  mode: ""
+  authority: ""
+  rewrap_limit: 0
+  error_contains: mutually exclusive
+- name: session scope cleanup given twice
+  args: ["-delete-session-scope-annotations=dry-run", "-delete-session-scope-annotations=apply"]
+  valid: false
+  mode: ""
+  authority: ""
+  rewrap_limit: 0
+  error_contains: more than once
