@@ -336,7 +336,8 @@ func (q *Queries) CountPullableTranscriptsInCollective(ctx context.Context, arg 
 const countTranscriptAnnotations = `-- name: CountTranscriptAnnotations :one
 SELECT COUNT(*) FROM annotations a
 JOIN transcripts t ON t.id = $1
-WHERE a.target_transcript_id = t.id
+WHERE a.type_id <> 'metadata.session_scope'
+  AND (a.target_transcript_id = t.id
    OR (a.owner_id = t.owner_id AND (
        a.session_id = t.local_id
        OR a.entry_session_id = t.local_id
@@ -347,7 +348,7 @@ WHERE a.target_transcript_id = t.id
        WHERE ta.owner_id = a.owner_id
          AND ta.association_id = a.target_association_id
          AND ta.transcript_id = t.id
-   )
+   ))
 `
 
 // Counts annotations for a single transcript's PullTranscriptInfo
@@ -426,15 +427,16 @@ WITH readable AS (
     SELECT a.id, a.owner_id, a.entry_session_id
     FROM annotations a
     WHERE a.entry_session_id IS NOT NULL
+      AND a.type_id <> 'metadata.session_scope'
       AND a.owner_id = ANY(ARRAY(SELECT DISTINCT p.owner_id FROM page p))
 ), targeted AS (
     SELECT p.id AS transcript_id, a.id AS annotation_id
     FROM page p
-    JOIN annotations a ON a.target_transcript_id = p.id
+    JOIN annotations a ON a.target_transcript_id = p.id AND a.type_id <> 'metadata.session_scope'
     UNION
     SELECT p.id, a.id
     FROM page p
-    JOIN annotations a ON a.owner_id = p.owner_id AND a.session_id = p.local_id
+    JOIN annotations a ON a.owner_id = p.owner_id AND a.session_id = p.local_id AND a.type_id <> 'metadata.session_scope'
     UNION
     SELECT p.id, a.id
     FROM page p
@@ -443,7 +445,7 @@ WITH readable AS (
     SELECT p.id, a.id
     FROM page p
     JOIN transcript_associations ta ON ta.transcript_id = p.id
-    JOIN annotations a ON a.owner_id = ta.owner_id AND a.target_association_id = ta.association_id
+    JOIN annotations a ON a.owner_id = ta.owner_id AND a.target_association_id = ta.association_id AND a.type_id <> 'metadata.session_scope'
 ), counted AS (
     SELECT transcript_id, COUNT(*) AS annotation_count FROM targeted GROUP BY transcript_id
 )
@@ -502,7 +504,8 @@ type ListPullableTranscriptsRow struct {
 // annotation that matches in two ways once. No index covers entry_session_id,
 // so owned_entries is MATERIALIZED: it reads the entry annotations of the page's
 // owners once. Without that the planner may read an owner's annotations again
-// for every row.
+// for every row. No arm counts a metadata.session_scope row, because no read
+// serves one.
 //
 // The owner is owner_id only; the handler resolves every owner on the page in
 // one ListPublicOwnersForViewer read.
@@ -623,15 +626,16 @@ WITH page AS MATERIALIZED (
     SELECT a.id, a.owner_id, a.entry_session_id
     FROM annotations a
     WHERE a.entry_session_id IS NOT NULL
+      AND a.type_id <> 'metadata.session_scope'
       AND a.owner_id = ANY(ARRAY(SELECT DISTINCT p.owner_id FROM page p))
 ), targeted AS (
     SELECT p.id AS transcript_id, a.id AS annotation_id
     FROM page p
-    JOIN annotations a ON a.target_transcript_id = p.id
+    JOIN annotations a ON a.target_transcript_id = p.id AND a.type_id <> 'metadata.session_scope'
     UNION
     SELECT p.id, a.id
     FROM page p
-    JOIN annotations a ON a.owner_id = p.owner_id AND a.session_id = p.local_id
+    JOIN annotations a ON a.owner_id = p.owner_id AND a.session_id = p.local_id AND a.type_id <> 'metadata.session_scope'
     UNION
     SELECT p.id, a.id
     FROM page p
@@ -640,7 +644,7 @@ WITH page AS MATERIALIZED (
     SELECT p.id, a.id
     FROM page p
     JOIN transcript_associations ta ON ta.transcript_id = p.id
-    JOIN annotations a ON a.owner_id = ta.owner_id AND a.target_association_id = ta.association_id
+    JOIN annotations a ON a.owner_id = ta.owner_id AND a.target_association_id = ta.association_id AND a.type_id <> 'metadata.session_scope'
 ), counted AS (
     SELECT transcript_id, COUNT(*) AS annotation_count FROM targeted GROUP BY transcript_id
 )

@@ -338,6 +338,7 @@ func TestCreateTranscriptAnnotation_Validation(t *testing.T) {
 		body createManualAnnotationRequest
 	}{
 		{"missing typeId", createManualAnnotationRequest{Value: "yes", EntryIndex: &idx}},
+		{"type no longer accepted", createManualAnnotationRequest{TypeID: sessionScopeTypeID, Value: "/home/sample-user/projects/demo", EntryIndex: &idx}},
 		{"missing value", createManualAnnotationRequest{TypeID: "turn.helpful", EntryIndex: &idx}},
 		{"missing entryIndex", createManualAnnotationRequest{TypeID: "turn.helpful", Value: "yes"}},
 		{"negative entryIndex", createManualAnnotationRequest{TypeID: "turn.helpful", Value: "yes", EntryIndex: &neg}},

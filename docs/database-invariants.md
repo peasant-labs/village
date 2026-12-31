@@ -1960,6 +1960,15 @@ authenticating. Both are custom Postgres parameters read via
   policy matrix itself is owned by the external auth docs), so the pinned places
   (one Go predicate, two membership queries: the pull list and the skip-gate
   batch, plus `CountPullableTranscripts` for count-consistency) cannot drift.
+- **A `metadata.session_scope` annotation is neither stored nor served.** Released
+  Peasant versions attach one to a session, and it can carry details of the
+  author's computer. `UploadAnnotations` leaves the type out and answers
+  `skipped` for it, and the manual route refuses it. Every query that lists,
+  counts or hashes annotations excludes it, and a new one must do the same. The
+  match is exact, because Peasant sends this one constant. Rows stored before
+  this rule stay in the table, unserved and unchanged. The manifest lists neither
+  those nor what was left out, so a released Peasant offers it again on each push
+  and is told `skipped` again.
 - **A pull page is cut before its annotations are counted.** The two pull lists
   select the page's transcripts first (`page`) and then count annotations for
   those rows only, in one pass per way an annotation can target a transcript.
