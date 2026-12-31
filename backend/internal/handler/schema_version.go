@@ -41,7 +41,6 @@ func (h *Handler) GetSchemaVersion(w http.ResponseWriter, r *http.Request) {
 			"quality.session_outcome",
 			"quality.session_approval",
 			"quality.user_frustration",
-			"metadata.session_scope",
 		},
 		// Push-contract accept window: Current = the contract the village prefers
 		// (== currentContractVersion, the migrate-on-read target); Min = the

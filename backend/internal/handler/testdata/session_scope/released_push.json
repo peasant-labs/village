@@ -1,0 +1,114 @@
+{
+    "annotations": [
+        {
+            "contentHash": "ea65184d6a56e427185723494c5db4491e058e6459553559cac47ca8e5f37482",
+            "targetKind": "session",
+            "sessionId": "synthetic-session-0",
+            "typeId": "quality.session_outcome",
+            "value": "abandoned",
+            "isPrimary": true,
+            "confidence": 0.85,
+            "reason": "zero tool calls and at most one conversation turn indicate session was abandoned",
+            "annotatorName": "outcome-classifier",
+            "provenance": {
+                "method": "heuristic",
+                "version": "1",
+                "details": {
+                    "rule": "tool_calls==0 AND conversation_turn_count<=1"
+                }
+            }
+        },
+        {
+            "contentHash": "b01c4d44acf972a4dca2f2debd8f5f0b178e6fbb4d24fdefefb9ac65dd417ea0",
+            "targetKind": "session",
+            "sessionId": "synthetic-session-0",
+            "typeId": "quality.user_frustration",
+            "value": "not_detected",
+            "isPrimary": true,
+            "confidence": 0.95,
+            "reason": "no expletive patterns found",
+            "annotatorName": "outcome-classifier",
+            "provenance": {
+                "method": "heuristic",
+                "version": "1",
+                "details": {
+                    "patterns": "fuck"
+                }
+            }
+        },
+        {
+            "contentHash": "5693890f324cbaf451777edd502d9a093b674533eaa0568138e0099ddddcb8de",
+            "targetKind": "session",
+            "sessionId": "synthetic-session-0",
+            "typeId": "metadata.session_scope",
+            "value": "/home/sample-user/projects/demo-0",
+            "isPrimary": true,
+            "confidence": 0.95,
+            "reason": "common directory prefix \"/home/sample-user/projects/demo-0\" across 2 file paths",
+            "annotatorName": "scope-classifier",
+            "provenance": {
+                "method": "heuristic",
+                "version": "1",
+                "details": {
+                    "file_count": "2",
+                    "signal": "file_path_prefix"
+                }
+            }
+        },
+        {
+            "contentHash": "1367407b8e4ee75a98a94d0a2d5f21c768caa2d92418af96094fda8cec788142",
+            "targetKind": "session",
+            "sessionId": "synthetic-session-1",
+            "typeId": "quality.session_outcome",
+            "value": "abandoned",
+            "isPrimary": true,
+            "confidence": 0.85,
+            "reason": "zero tool calls and at most one conversation turn indicate session was abandoned",
+            "annotatorName": "outcome-classifier",
+            "provenance": {
+                "method": "heuristic",
+                "version": "1",
+                "details": {
+                    "rule": "tool_calls==0 AND conversation_turn_count<=1"
+                }
+            }
+        },
+        {
+            "contentHash": "a0ea24167ba0fb3424ea96f5c620c6bf70f3e8cca903bb1e471f3f5a8484b8e8",
+            "targetKind": "session",
+            "sessionId": "synthetic-session-1",
+            "typeId": "quality.user_frustration",
+            "value": "not_detected",
+            "isPrimary": true,
+            "confidence": 0.95,
+            "reason": "no expletive patterns found",
+            "annotatorName": "outcome-classifier",
+            "provenance": {
+                "method": "heuristic",
+                "version": "1",
+                "details": {
+                    "patterns": "fuck"
+                }
+            }
+        },
+        {
+            "contentHash": "474ae1f2944d039346592ee9db2a6d5b334a06ba7a6e38cca51e7c64b661b3a6",
+            "targetKind": "session",
+            "sessionId": "synthetic-session-1",
+            "typeId": "metadata.session_scope",
+            "value": "/home/sample-user/projects/demo-1",
+            "isPrimary": true,
+            "confidence": 0.95,
+            "reason": "common directory prefix \"/home/sample-user/projects/demo-1\" across 2 file paths",
+            "annotatorName": "scope-classifier",
+            "provenance": {
+                "method": "heuristic",
+                "version": "1",
+                "details": {
+                    "file_count": "2",
+                    "signal": "file_path_prefix"
+                }
+            }
+        }
+    ]
+}

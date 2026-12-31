@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -14,10 +15,18 @@ import (
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 )
 
+// sessionScopeTypeID is an automatic annotation that can carry details of its
+// author's computer. Released Peasant versions still send it. Village does not
+// store it, and no read serves one. The match is exact: Peasant sends this
+// constant and nothing else.
+const sessionScopeTypeID = "metadata.session_scope"
+
 // UploadAnnotations handles batch annotation push from the CLI.
 // POST /api/v1/annotations (AuthRequired)
 // Upserts each annotation by content_hash — existing entries get their updated_at bumped
 // (skipped semantics); new entries are created. Per-item results are returned in the response.
+// A sessionScopeTypeID item is left out and answered as skipped, which every
+// released client counts as neither sent nor failed.
 func (h *Handler) UploadAnnotations(w http.ResponseWriter, r *http.Request) {
 	user := GetUser(r.Context())
 
@@ -49,7 +58,8 @@ func (h *Handler) UploadAnnotations(w http.ResponseWriter, r *http.Request) {
 	// association targets before the batched upsert, so one unknown or foreign
 	// target rolls back every item instead of leaving a partial annotation batch.
 	if err := h.inTxAs(r.Context(), user.PgID(), func(q Querier) error {
-		if err := resolveAssociationTargets(r.Context(), q, user.PgID(), req.Annotations); err != nil {
+		stored := slices.DeleteFunc(slices.Clone(req.Annotations), isSessionScope)
+		if err := resolveAssociationTargets(r.Context(), q, user.PgID(), stored); err != nil {
 			return err
 		}
 		h.upsertAnnotationsBulk(r.Context(), q, user.PgID(), req.Annotations, &resp)
@@ -83,6 +93,10 @@ func (h *Handler) UploadAnnotations(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+func isSessionScope(item schema.AnnotationPushItem) bool {
+	return item.TypeID == sessionScopeTypeID
+}
+
 // bulkAnnotationRecord is the per-annotation shape consumed by the
 // BulkUpsertAnnotations query's jsonb_to_recordset. Pointer / json.RawMessage
 // fields preserve SQL NULLs across the JSON boundary (a nil marshals to JSON
@@ -109,10 +123,11 @@ type bulkAnnotationRecord struct {
 
 // upsertAnnotationsBulk persists every pushed annotation in ONE batched upsert
 // and appends a per-item Result to resp (preserving the order, length, and
-// content_hash of the input, plus the created/updated/error classification the
+// content_hash of the input, plus the created/updated/skipped/error classification the
 // client depends on). It is the bulk replacement for the prior per-row loop.
 //
 // Parity notes:
+//   - a session scope item is skipped and never reaches the batch;
 //   - a provenance that fails to marshal yields a per-item error (as before) and
 //     is excluded from the batch;
 //   - records are de-duplicated by content_hash (last-wins) before the single
@@ -129,6 +144,9 @@ func (h *Handler) upsertAnnotationsBulk(ctx context.Context, q Querier, ownerID 
 	provFailed := make(map[int]bool)
 	records := make([]bulkAnnotationRecord, 0, len(items))
 	for i, item := range items {
+		if isSessionScope(item) {
+			continue
+		}
 		var prov json.RawMessage
 		if item.Provenance != nil {
 			b, err := json.Marshal(item.Provenance)
@@ -172,6 +190,12 @@ func (h *Handler) upsertAnnotationsBulk(ctx context.Context, q Querier, ownerID 
 
 	for i, item := range items {
 		switch {
+		case isSessionScope(item):
+			resp.Skipped++
+			resp.Results = append(resp.Results, schema.AnnotationPushResult{
+				ContentHash: item.ContentHash,
+				Status:      schema.PushStatusSkipped,
+			})
 		case provFailed[i]:
 			appendErr(item.ContentHash, "invalid provenance JSON")
 		case batchErr:

@@ -11,7 +11,7 @@ SELECT DISTINCT t.id, t.local_id, t.owner_id,
        t.published_at, t.updated_at, t.content_hash, t.license_id,
        t.annotation_identity_revision,
         (SELECT COUNT(*) FROM annotations a
-            WHERE a.target_transcript_id = t.id
+            WHERE a.type_id <> 'metadata.session_scope' AND (a.target_transcript_id = t.id
                OR (a.owner_id = t.owner_id AND (
                    a.session_id = t.local_id
                    OR a.entry_session_id = t.local_id
@@ -21,7 +21,7 @@ SELECT DISTINCT t.id, t.local_id, t.owner_id,
                   WHERE ta.owner_id = a.owner_id
                     AND ta.association_id = a.target_association_id
                     AND ta.transcript_id = t.id
-              )) AS annotation_count
+              ))) AS annotation_count
 FROM transcripts t
 LEFT JOIN transcript_shares ts
     ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'
@@ -50,7 +50,7 @@ SELECT DISTINCT t.id, t.local_id, t.owner_id,
        t.published_at, t.updated_at, t.content_hash, t.license_id,
        t.annotation_identity_revision,
         (SELECT COUNT(*) FROM annotations a
-            WHERE a.target_transcript_id = t.id
+            WHERE a.type_id <> 'metadata.session_scope' AND (a.target_transcript_id = t.id
                OR (a.owner_id = t.owner_id AND (
                    a.session_id = t.local_id
                    OR a.entry_session_id = t.local_id
@@ -60,7 +60,7 @@ SELECT DISTINCT t.id, t.local_id, t.owner_id,
                    WHERE ta.owner_id = a.owner_id
                      AND ta.association_id = a.target_association_id
                      AND ta.transcript_id = t.id
-               )) AS annotation_count
+               ))) AS annotation_count
 FROM transcripts t
 JOIN transcript_shares ts
     ON ts.transcript_id = t.id AND t.visibility = 'shared' AND ts.status = 'approved'

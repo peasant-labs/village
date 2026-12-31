@@ -60,9 +60,10 @@ RETURNING *;
 -- Returns every annotation content-hash the village currently holds for the
 -- given owner's server manifest. Index-bounded on
 -- idx_annotations_owner. Hashes only — no content — so the result is
--- privacy-safe. Ordered for a deterministic wire payload.
+-- privacy-safe. Ordered for a deterministic wire payload. A
+-- metadata.session_scope row is never served, so it is not listed either.
 SELECT content_hash FROM annotations
-WHERE owner_id = $1
+WHERE owner_id = $1 AND type_id <> 'metadata.session_scope'
 ORDER BY content_hash ASC;
 
 -- name: ListOwnerAnnotationHashesForTranscriptIDs :many
@@ -72,12 +73,14 @@ ORDER BY content_hash ASC;
 -- unique. Village-created manual rows use target_transcript_id directly; pushed
 -- session and entry arms additionally require t.owner_id = a.owner_id;
 -- association arms require the ledger's exact transcript UUID.
--- Hashes only, so the result stays privacy-safe.
+-- Hashes only, so the result stays privacy-safe. A metadata.session_scope row is
+-- never served, so it never counts towards currency.
 SELECT a.content_hash,
        t.id AS transcript_id
 FROM annotations a
 JOIN transcripts t ON t.id = ANY(@transcript_ids::uuid[])
 WHERE a.owner_id = @owner_id
+   AND a.type_id <> 'metadata.session_scope'
    AND (
        a.target_transcript_id = t.id
        OR
@@ -107,10 +110,12 @@ WHERE content_hash = $1 AND owner_id = $2;
 -- ordered oldest first. Village-created manual rows use target_transcript_id;
 -- pushed local session ids are owner-scoped, so their direct session and entry
 -- arms join through both the transcript UUID and owner. Association arms use the
--- immutable ledger's exact transcript_id.
+-- immutable ledger's exact transcript_id. A metadata.session_scope row can
+-- carry details of its author's computer and is never served.
 SELECT a.* FROM annotations a
 JOIN transcripts t ON t.id = $1
-WHERE (a.owner_id = t.owner_id AND (
+WHERE a.type_id <> 'metadata.session_scope'
+  AND ((a.owner_id = t.owner_id AND (
 	       a.session_id = t.local_id
 	       OR a.entry_session_id = t.local_id
 	   ))
@@ -121,5 +126,5 @@ WHERE (a.owner_id = t.owner_id AND (
        WHERE ta.owner_id = a.owner_id
          AND ta.association_id = a.target_association_id
          AND ta.transcript_id = t.id
-   )
+   ))
 ORDER BY a.created_at ASC, a.id ASC;
