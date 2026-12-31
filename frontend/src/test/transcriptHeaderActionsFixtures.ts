@@ -50,7 +50,7 @@ export interface ManageAccessCase {
   answer: number;
   visibility?: "private" | "shared" | "public";
   reopen?: boolean;
-  alongside?: { leave: number; stay: number; rootsLeave: number };
+  alongside?: { leave: number; stay: number; othersLeave: number };
   countFailsBefore?: boolean;
   countFailsAfter?: boolean;
   expectRequest: string;
@@ -104,6 +104,7 @@ const requiredManageAccessCaseNames = [
   "a-removal-says-how-many-subagents-left",
   "a-removal-says-that-one-subagent-left",
   "a-removal-without-subagents-names-none",
+  "a-removal-names-no-number-when-another-subagent-leaves-at-the-same-moment",
   "a-removal-goes-on-when-the-subagents-cannot-be-counted-before",
   "a-removal-names-no-number-when-the-subagents-cannot-be-counted-after",
   "a-failed-removal-keeps-the-collective-and-says-so",

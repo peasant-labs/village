@@ -476,27 +476,32 @@ export function useUnshareTranscript() {
 /**
  * The same withdrawal, resolving to how many subagent transcripts left with the
  * transcript. The answer does not carry that number, so this compares what the
- * viewer holds in the collective before and after it. When either read fails the
- * number is null: the withdrawal never depends on it.
+ * viewer holds in the collective before and after it. It is null when either
+ * read fails, or when something else left at the same moment: the withdrawal
+ * never depends on it, and no number that may be wrong is said.
  */
 export function useWithdrawWithSubagents() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (vars: TranscriptInCollective): Promise<number | null> => {
-      const before = await subagentsInCollective(vars);
+      const before = await ownInCollective(vars.groupId);
       await withdrawTranscript(vars);
-      const after = before && await subagentsInCollective(vars);
-      return before && after && [...before].filter((id) => !after.has(id)).length;
+      const after = before && await ownInCollective(vars.groupId);
+      if (!before || !after) return null;
+      const still = new Set(after.map((row) => row.id));
+      const left = before.filter((row) => row.id !== vars.transcriptId && !still.has(row.id));
+      const under = new Set(subagentTranscriptsUnder(before, vars.transcriptId));
+      return left.every((row) => under.has(row.id)) ? left.length : null;
     },
     onSettled: (_data, _error, vars) => invalidateTranscriptAudience(qc, vars.groupId),
   });
 }
 
-/** The viewer's other transcripts in the collective that an agent session started, or null when they cannot be read. */
-async function subagentsInCollective({ transcriptId, groupId }: TranscriptInCollective): Promise<Set<string> | null> {
+/** The viewer's own transcripts in the collective, or null when they cannot be read. */
+async function ownInCollective(groupId: string): Promise<TranscriptParent[] | null> {
   try {
     const shares = await api<VillageUserCollectiveShare[]>(`/collectives/${encodeURIComponent(groupId)}/my-shares`);
-    return new Set(shares.filter((share) => share.parent_session_id && share.id !== transcriptId).map((share) => share.id));
+    return shares.map((share) => ({ id: share.id, parentId: share.parent_transcript_id }));
   } catch {
     return null;
   }

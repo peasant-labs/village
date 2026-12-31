@@ -83,19 +83,19 @@ const json = (body: unknown, status = 200) =>
 
 /** What else the owner holds in the collective a case removes, and whether the next read of it fails. */
 interface HeldAlongside {
-  leave: Array<{ id: string; parent_session_id: string | null }>;
-  stay: Array<{ id: string; parent_session_id: string | null }>;
+  leave: Array<{ id: string; parent_transcript_id: string | null }>;
+  stay: Array<{ id: string; parent_transcript_id: string | null }>;
   failNext: boolean;
   failAfterRemoval: boolean;
 }
 
 function heldAlongside({ alongside, countFailsAfter = false }: ManageAccessCase): HeldAlongside {
-  const { leave, stay, rootsLeave } = alongside ?? { leave: 0, stay: 0, rootsLeave: 0 };
+  const { leave, stay, othersLeave } = alongside ?? { leave: 0, stay: 0, othersLeave: 0 };
   const rows = (kind: string, count: number, parent: string | null) =>
-    Array.from({ length: count }, (_, i) => ({ id: `${kind}-${i}`, parent_session_id: parent }));
+    Array.from({ length: count }, (_, i) => ({ id: `${kind}-${i}`, parent_transcript_id: parent }));
   return {
-    leave: [...rows("subagent", leave, "session-header-actions"), ...rows("root", rootsLeave, null)],
-    stay: rows("other-subagent", stay, "another-session"),
+    leave: [...rows("subagent", leave, content.transcriptId), ...rows("leaving-too", othersLeave, "another-transcript")],
+    stay: rows("other-subagent", stay, "another-transcript"),
     failNext: false,
     failAfterRemoval: countFailsAfter,
   };
@@ -142,7 +142,7 @@ function audienceRoutes(served: MountedRouteTranscriptMetadata, answer: number, 
         held.failNext = false;
         return json({ error: "your shares could not be read" }, 500);
       }
-      const own = approved || pending.has(id) ? [{ id: content.transcriptId, parent_session_id: null }, ...(held?.leave ?? [])] : [];
+      const own = approved || pending.has(id) ? [{ id: content.transcriptId, parent_transcript_id: null }, ...(held?.leave ?? [])] : [];
       return json([...own, ...(held?.stay ?? [])].map((row) => ({ ...row, status: pending.has(id) ? "pending" : "approved" })));
     }
     if (method === "POST" && path === `/transcripts/${content.transcriptId}/share`) {

@@ -103,8 +103,8 @@ cases:
 # `answer` is the HTTP status the fake server gives the change;
 # `expectAudience` is the header's state once the popup closes. `alongside` is what
 # else the owner holds in the collective: subagents that leave with the
-# transcript, subagents of another transcript that stay, and a transcript nothing
-# started that somebody takes out at the same moment. `countFailsBefore`
+# transcript, subagents of another transcript that stay, and such subagents that
+# somebody takes out at the same moment. `countFailsBefore`
 # and `countFailsAfter` make the read of that list fail on either side of the
 # removal.
 manageAccessCases:
@@ -121,7 +121,7 @@ manageAccessCases:
     action: remove
     collective: Acme Company
     answer: 200
-    alongside: { leave: 3, stay: 0, rootsLeave: 0 }
+    alongside: { leave: 3, stay: 0, othersLeave: 0 }
     expectRequest: DELETE /transcripts/{transcriptId}/share/22222222-2222-4222-8222-222222222222
     expectAccess: [Acme Platform]
     expectAudience: Acme Platform
@@ -131,7 +131,7 @@ manageAccessCases:
     action: remove
     collective: Acme Company
     answer: 200
-    alongside: { leave: 1, stay: 2, rootsLeave: 0 }
+    alongside: { leave: 1, stay: 2, othersLeave: 0 }
     expectRequest: DELETE /transcripts/{transcriptId}/share/22222222-2222-4222-8222-222222222222
     expectAccess: [Acme Platform]
     expectAudience: Acme Platform
@@ -141,7 +141,17 @@ manageAccessCases:
     action: remove
     collective: Acme Company
     answer: 200
-    alongside: { leave: 0, stay: 2, rootsLeave: 1 }
+    alongside: { leave: 0, stay: 2, othersLeave: 0 }
+    expectRequest: DELETE /transcripts/{transcriptId}/share/22222222-2222-4222-8222-222222222222
+    expectAccess: [Acme Platform]
+    expectAudience: Acme Platform
+    expectMessage: "removed Acme Company."
+
+  - name: a-removal-names-no-number-when-another-subagent-leaves-at-the-same-moment
+    action: remove
+    collective: Acme Company
+    answer: 200
+    alongside: { leave: 3, stay: 2, othersLeave: 1 }
     expectRequest: DELETE /transcripts/{transcriptId}/share/22222222-2222-4222-8222-222222222222
     expectAccess: [Acme Platform]
     expectAudience: Acme Platform
@@ -151,7 +161,7 @@ manageAccessCases:
     action: remove
     collective: Acme Company
     answer: 200
-    alongside: { leave: 3, stay: 0, rootsLeave: 0 }
+    alongside: { leave: 3, stay: 0, othersLeave: 0 }
     countFailsBefore: true
     expectRequest: DELETE /transcripts/{transcriptId}/share/22222222-2222-4222-8222-222222222222
     expectAccess: [Acme Platform]
@@ -162,7 +172,7 @@ manageAccessCases:
     action: remove
     collective: Acme Company
     answer: 200
-    alongside: { leave: 3, stay: 0, rootsLeave: 0 }
+    alongside: { leave: 3, stay: 0, othersLeave: 0 }
     countFailsAfter: true
     expectRequest: DELETE /transcripts/{transcriptId}/share/22222222-2222-4222-8222-222222222222
     expectAccess: [Acme Platform]
