@@ -17,6 +17,12 @@ export const ManageAccessLabel = {
   HeldList: closed("collectives that hold it", "the list of collectives that hold a private transcript"),
 } as const;
 
+/** What a removal did. The subagent transcripts that left with the transcript are named when there are any. */
+export const removedCollective = (collective: string, subagents: number): string =>
+  subagents === 0
+    ? `removed ${collective}.`
+    : `removed ${collective}, and its ${subagents.toLocaleString("en-US")} subagent transcript${subagents === 1 ? "" : "s"} too.`;
+
 /** The names a reader meets: the menu trigger and every reader's download rows. */
 export const TranscriptHeaderActionsLabel = {
   More: closed("more", "the menu of transcript actions"),

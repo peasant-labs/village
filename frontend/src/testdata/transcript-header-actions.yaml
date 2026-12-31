@@ -101,7 +101,12 @@ cases:
 # The owner's `manage access` popup. Each case opens it from the `more` menu,
 # makes one change, and reads the list again after the request settles.
 # `answer` is the HTTP status the fake server gives the change;
-# `expectAudience` is the header's state once the popup closes.
+# `expectAudience` is the header's state once the popup closes. `alongside` is what
+# else the owner holds in the collective: subagents that leave with the
+# transcript, subagents of another transcript that stay, and a transcript nothing
+# started that somebody takes out at the same moment. `countFailsBefore`
+# and `countFailsAfter` make the read of that list fail on either side of the
+# removal.
 manageAccessCases:
   - name: removing-a-collective-withdraws-it-and-rereads-the-list
     action: remove
@@ -111,6 +116,58 @@ manageAccessCases:
     expectAccess: [Acme Platform]
     expectAudience: Acme Platform
     expectMessage: null
+
+  - name: a-removal-says-how-many-subagents-left
+    action: remove
+    collective: Acme Company
+    answer: 200
+    alongside: { leave: 3, stay: 0, rootsLeave: 0 }
+    expectRequest: DELETE /transcripts/{transcriptId}/share/22222222-2222-4222-8222-222222222222
+    expectAccess: [Acme Platform]
+    expectAudience: Acme Platform
+    expectMessage: "removed Acme Company, and its 3 subagent transcripts too."
+
+  - name: a-removal-says-that-one-subagent-left
+    action: remove
+    collective: Acme Company
+    answer: 200
+    alongside: { leave: 1, stay: 2, rootsLeave: 0 }
+    expectRequest: DELETE /transcripts/{transcriptId}/share/22222222-2222-4222-8222-222222222222
+    expectAccess: [Acme Platform]
+    expectAudience: Acme Platform
+    expectMessage: "removed Acme Company, and its 1 subagent transcript too."
+
+  - name: a-removal-without-subagents-names-none
+    action: remove
+    collective: Acme Company
+    answer: 200
+    alongside: { leave: 0, stay: 2, rootsLeave: 1 }
+    expectRequest: DELETE /transcripts/{transcriptId}/share/22222222-2222-4222-8222-222222222222
+    expectAccess: [Acme Platform]
+    expectAudience: Acme Platform
+    expectMessage: "removed Acme Company."
+
+  - name: a-removal-goes-on-when-the-subagents-cannot-be-counted-before
+    action: remove
+    collective: Acme Company
+    answer: 200
+    alongside: { leave: 3, stay: 0, rootsLeave: 0 }
+    countFailsBefore: true
+    expectRequest: DELETE /transcripts/{transcriptId}/share/22222222-2222-4222-8222-222222222222
+    expectAccess: [Acme Platform]
+    expectAudience: Acme Platform
+    expectMessage: "removed Acme Company."
+
+  - name: a-removal-names-no-number-when-the-subagents-cannot-be-counted-after
+    action: remove
+    collective: Acme Company
+    answer: 200
+    alongside: { leave: 3, stay: 0, rootsLeave: 0 }
+    countFailsAfter: true
+    expectRequest: DELETE /transcripts/{transcriptId}/share/22222222-2222-4222-8222-222222222222
+    expectAccess: [Acme Platform]
+    expectAudience: Acme Platform
+    expectMessage: "removed Acme Company."
 
   - name: a-failed-removal-keeps-the-collective-and-says-so
     action: remove
