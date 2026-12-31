@@ -181,3 +181,31 @@
   authority: ""
   rewrap_limit: 0
   error_contains: not one of census, sample or transcripts
+- name: private key count with blob processing authority and no JWT
+  args: ["-count-private-keys"]
+  valid: true
+  mode: private-key-count
+  authority: blob-processing
+  rewrap_limit: 0
+  error_contains: ""
+- name: private key count conflicts with migrate
+  args: ["-count-private-keys", "-migrate-only"]
+  valid: false
+  mode: ""
+  authority: ""
+  rewrap_limit: 0
+  error_contains: mutually exclusive
+- name: private key count takes no value
+  args: ["-count-private-keys=apply"]
+  valid: false
+  mode: ""
+  authority: ""
+  rewrap_limit: 0
+  error_contains: unknown or malformed
+- name: private key count switched off does not start the server
+  args: ["-count-private-keys=false"]
+  valid: false
+  mode: ""
+  authority: ""
+  rewrap_limit: 0
+  error_contains: it takes no value

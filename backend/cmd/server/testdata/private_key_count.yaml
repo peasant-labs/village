@@ -1,0 +1,25 @@
+# Stored transcripts and what one count says of them. {key} is a line of made-up
+# base64 that the test makes up. `state` is what the test does to the row or its
+# object: nothing (checked), or the reason the count must give.
+required: [public_with_key, public_same_owner, shared_subagent_with_key, private_with_key, private_mention, public_replaced_key, empty]
+transcripts:
+  - {name: public_with_key, owner: 1, visibility: public, content: "<PRIVATE_KEY>\n{key}\n"}
+  - {name: public_same_owner, owner: 1, visibility: public, content: "{key}\n-----END PRIVATE KEY-----\n"}
+  - {name: shared_subagent_with_key, owner: 2, visibility: shared, subagent_of: private_mention, content: "-----BEGIN PRIVATE KEY-----\\n{key}\\n"}
+  - {name: private_with_key, owner: 1, visibility: private, content: "     1\t<PRIVATE_KEY>\n     2\t{key}\n"}
+  - {name: private_mention, owner: 2, visibility: private, content: "It writes <PRIVATE_KEY> there."}
+  - {name: public_replaced_key, owner: 3, visibility: public, content: "<PRIVATE_KEY>\nDone.\n"}
+  - {name: empty, owner: 3, visibility: private, content: ""}
+complete: [transcripts=7, checked=7, not_checked=0, with_key_text_public=2, with_key_text_shared=1, with_key_text_private=1, owners_with_key_text=2]
+
+# Added one at a time. Each keeps a run from being complete. `reads` is how often
+# its object is asked for: only a storage that failed gets a second try.
+required_unread: [content_unavailable, too_large, object_missing, storage_failed, damaged, no_data_key]
+unread:
+  - {name: content_unavailable, reads: 0, owner: 4, visibility: public, content: "<PRIVATE_KEY>\n{key}\n"}
+  - {name: too_large, reads: 0, owner: 4, visibility: public, row_size: 134217729, content: "<PRIVATE_KEY>\n{key}\n"}
+  - {name: object_missing, reads: 1, owner: 4, visibility: public, content: "<PRIVATE_KEY>\n{key}\n"}
+  - {name: storage_failed, reads: 2, owner: 4, visibility: public, content: "<PRIVATE_KEY>\n{key}\n"}
+  - {name: damaged, reads: 1, owner: 4, visibility: public, content: "<PRIVATE_KEY>\n{key}\n"}
+  - {name: no_data_key, reads: 1, owner: 4, visibility: public, content: "<PRIVATE_KEY>\n{key}\n"}
+incomplete: [transcripts=8, checked=7, not_checked=1, with_key_text_public=2, with_key_text_shared=1, with_key_text_private=1, owners_with_key_text=2]

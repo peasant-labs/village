@@ -1119,6 +1119,15 @@ Newer real-Postgres families worth knowing when touching those paths:
   both require the normal PostgreSQL, encrypted-blob, and KEK authority needed to
   authenticate historical content.
 
+- **Private key count** (`internal/scanner`, `cmd/server`): the listener-free
+  `-count-private-keys` mode. `internal/scanner/testdata/private_key_text.yaml`
+  holds templates of keys, layouts and cuts; the test makes up the key text, so no
+  key is in the repository. `TestRunPrivateKeyCount` goes through `run()` on a
+  database of its own and an HTTP object server that knows only reads. It compares
+  every table before and after, checks that the output holds no id, owner, title,
+  object key or content, and gives one transcript each reason for not being
+  checked: none of those runs may log `complete`.
+
 - **Session-origin resolution and scope** (`internal/sessionorigin`,
   `internal/backfill`, `internal/handler`): the producer declares who drove a
   session when it can, one classifier decides when it cannot, and every surface

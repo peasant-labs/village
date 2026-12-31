@@ -44,8 +44,8 @@ func loadRuntimeModeCases(t *testing.T) []runtimeModeCase {
 	if err := decoder.Decode(&trailing); err != io.EOF {
 		t.Fatalf("runtime mode fixture has a trailing document: %v", err)
 	}
-	if len(cases) != 25 {
-		t.Fatalf("runtime mode fixture rows=%d, want 25", len(cases))
+	if len(cases) != 29 {
+		t.Fatalf("runtime mode fixture rows=%d, want 29", len(cases))
 	}
 	return cases
 }
@@ -110,6 +110,8 @@ func runtimeModeName(mode runtimeMode) string {
 		return "share-state-check"
 	case runtimeModePagedReadCheck:
 		return "paged-read-check"
+	case runtimeModePrivateKeyCount:
+		return "private-key-count"
 	default:
 		return "unknown"
 	}

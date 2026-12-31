@@ -1,9 +1,11 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"strconv"
 
 	"github.com/peasant-labs/village/backend/internal/backfill"
 	"github.com/peasant-labs/village/backend/internal/config"
@@ -31,6 +33,7 @@ const (
 	runtimeModeShareStateCheck
 	runtimeModeContentRepair
 	runtimeModePagedReadCheck
+	runtimeModePrivateKeyCount
 )
 
 // runtimeSelection is the validated result of parsing process arguments. It is
@@ -77,6 +80,15 @@ func parseRuntimeSelection(args []string) (runtimeSelection, error) {
 	seedCore := flags.Bool("seed-core", false, "load the encrypted core development profile and exit")
 	seedPrivacy := flags.Bool("seed-privacy", false, "load the encrypted privacy development profile and exit")
 	shareStateCheck := flags.Bool("check-share-state", false, "report whether the derived transcript_shares projection still equals a latest-event fold over transcript_share_attempts, and exit")
+	// "=false" is refused: it would otherwise start the server.
+	privateKeyCount := false
+	flags.BoolFunc("count-private-keys", "count the stored transcripts that hold text of a private key, write nothing, and exit", func(value string) error {
+		if on, err := strconv.ParseBool(value); err != nil || !on {
+			return errors.New("it takes no value")
+		}
+		privateKeyCount = true
+		return nil
+	})
 	rewrapLimit := flags.Int("rewrap-limit", defaultRewrapLimit, "maximum transcript data keys to inspect")
 	repair := flags.Bool("repair-transcript-content", false, "repair one transcript's content under operator authorization")
 	repairID := flags.String("repair-id", "", "unique ID for this repair run")
@@ -100,13 +112,13 @@ func parseRuntimeSelection(args []string) (runtimeSelection, error) {
 	}
 
 	selected := 0
-	for _, enabled := range []bool{*migrateOnly, *contentBackfill, *titleBackfill != "", *originBackfill != "", *rewrap, *seedCore, *seedPrivacy, *shareStateCheck, *repair, *pagedReadCheck != ""} {
+	for _, enabled := range []bool{*migrateOnly, *contentBackfill, *titleBackfill != "", *originBackfill != "", *rewrap, *seedCore, *seedPrivacy, *shareStateCheck, *repair, *pagedReadCheck != "", privateKeyCount} {
 		if enabled {
 			selected++
 		}
 	}
 	if selected > 1 {
-		return runtimeSelection{}, fmt.Errorf("runtime mode parsing failed because %d mutually exclusive operations were selected in parseRuntimeSelection before authority loading; no job or listener was started; choose only one of serve, migrate-only, content-identity backfill, title backfill, origin backfill, rewrap, core seed, privacy seed, share-state check, or paged-read check", selected)
+		return runtimeSelection{}, fmt.Errorf("runtime mode parsing failed because %d mutually exclusive operations were selected in parseRuntimeSelection before authority loading; no job or listener was started; choose only one of serve, migrate-only, content-identity backfill, title backfill, origin backfill, rewrap, core seed, privacy seed, share-state check, paged-read check, or private key count", selected)
 	}
 	rewrapLimitSupplied := false
 	repairSourceSupplied, repairReconcilesSupplied, repairArgumentSupplied := false, false, false
@@ -198,6 +210,8 @@ func parseRuntimeSelection(args []string) (runtimeSelection, error) {
 		// no key authority - deliberately, because a maintenance job that cannot
 		// decrypt anything is a maintenance job that cannot leak anything.
 		return runtimeSelection{mode: runtimeModeShareStateCheck, authority: config.PostgreSQLAuthority}, nil
+	case privateKeyCount:
+		return runtimeSelection{mode: runtimeModePrivateKeyCount, authority: config.BlobProcessingAuthority}, nil
 	case *repair:
 		return runtimeSelection{mode: runtimeModeContentRepair, authority: config.BlobProcessingAuthority, repair: parsedRepair}, nil
 	case *pagedReadCheck != "":

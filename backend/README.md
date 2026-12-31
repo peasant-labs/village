@@ -105,6 +105,61 @@ with operator procedure in
 For production provisioning and secret mapping, use the
 [`Railway PostgreSQL and Cloudflare R2 activation runbook`](../docs/railway-cloudflare-r2-activation.md).
 
+Stored transcripts that still hold text of a private key are counted with
+`server -count-private-keys`. Some versions of Peasant replaced only the BEGIN
+line of a key with `<PRIVATE_KEY>`, and the publish scan looks for that line. The
+command reads the current content of every transcript, subagents included, and
+counts one when key text stands directly after `<PRIVATE_KEY>` or a BEGIN line, or
+directly before an END line. It writes nothing: PostgreSQL refuses writes on its
+connection, it only reads from object storage, and it applies no migration. It
+needs `DATABASE_URL`, the `S3_*` settings and the `TRANSCRIPT_KEK_*` settings. Its
+lines hold numbers and the address, port and name of the database it is connected
+to, and no content, id, title or owner.
+
+- `private_key_count_complete` appears only when every transcript was checked. The
+  numbers are those of the library at the end of the run: `transcripts`,
+  `checked`, `with_key_text_public`, `with_key_text_shared`,
+  `with_key_text_private` and `owners_with_key_text`, the number of accounts.
+- `private_key_count_incomplete` and a nonzero exit mean that the numbers are too
+  low. `not_checked` says by how many, and `not_checked_<reason>` why:
+  `content_unavailable`, `too_large`, `object_missing`, `storage_failed`,
+  `damaged`, `no_data_key` or `not_reached`.
+- It reads one transcript at a time and then pauses as long as the read took, at
+  least 0.1 and at most 10 seconds. It needs up to about 320 MB of memory for a
+  transcript of 128 MB, and passes over larger ones. A few thousand transcripts of
+  about 1 MB take 10 to 20 minutes, and each one of 128 MB adds about 10 seconds.
+  It prints progress every 15 seconds.
+- Ctrl-C stops it at any time. It keeps nothing, so a new run starts from the
+  beginning.
+- It is a count, not a proof. It misses a key whose text stands apart from its
+  markers, the private part of a PuTTY file, and titles and annotations. A long
+  random identifier alone on the line after `<PRIVATE_KEY>` counts as key text.
+
+On Railway there are two ways to run it. Do not change the start command of the
+backend service for either: the site would stop serving.
+
+- **Inside the serving container**, once a build with the command is deployed. It
+  shares the memory of the site, so check first that 400 MB are free. The lines
+  appear in your terminal
+  ([`railway ssh`](https://docs.railway.com/cli/ssh)):
+
+  ```sh
+  railway ssh --service '<BACKEND_SERVICE>' --environment '<ENVIRONMENT>' -- /server -count-private-keys
+  ```
+
+- **In a service of its own**, which does not touch the site or its memory and
+  also works with a branch that is not merged. Create a service from this
+  repository and branch with the same root directory. Before its first deployment,
+  set the [start command](https://docs.railway.com/deployments/start-command) to
+  `/server -count-private-keys` and the
+  [restart policy](https://docs.railway.com/deployments/restart-policy) to
+  **Never**, and give it no domain. Without the start command it would start a
+  second site, and with the default policy a run that is not complete would start
+  again up to ten times. Give it the settings named above, for example as
+  [reference variables](https://docs.railway.com/variables). Its lines appear in
+  its deployment logs. It holds the keys that decrypt every transcript, so delete
+  the service when the count is done.
+
 Historical transcript titles are repaired explicitly with
 `server -backfill-titles=dry-run` or `server -backfill-titles=apply`. Both
 process every stored transcript row and exit without a listener; only `apply`
