@@ -361,9 +361,13 @@ func TestRunPrivateKeyCount(t *testing.T) {
 	if after := w.snapshot(); after != before {
 		t.Errorf("the count changed the database:\n%s\nwas\n%s", after, before)
 	}
-	// The value of every attribute is a number, except the names of the log line
-	// itself and of the database.
-	for _, attr := range regexp.MustCompile(`(\w+)=(\S+)`).FindAllStringSubmatch(out, -1) {
+	// The value of every attribute is a number, except in the log line itself, the
+	// names of the database and the fixed note.
+	const note = `note="may include example keys"`
+	if !strings.Contains(out, note) {
+		t.Errorf("the counts do not say %s:\n%s", note, out)
+	}
+	for _, attr := range regexp.MustCompile(`(\w+)=(\S+)`).FindAllStringSubmatch(strings.ReplaceAll(out, note, ""), -1) {
 		if _, err := strconv.Atoi(attr[2]); err != nil && !slices.Contains([]string{"time", "level", "msg", "host", "database"}, attr[1]) {
 			t.Errorf("%s is no number", attr[0])
 		}
@@ -393,13 +397,13 @@ func TestRunPrivateKeyCount(t *testing.T) {
 		w.exec(`DELETE FROM transcripts WHERE id = $1`, id)
 	}
 	// The last run reads the table through a view that fails unless PostgreSQL
-	// refuses writes on the connection.
+	// refuses writes in the transaction.
 	w.exec(`CREATE FUNCTION require_read_only() RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN
 		IF current_setting('transaction_read_only') <> 'on' THEN RAISE EXCEPTION 'writable'; END IF; RETURN true; END $$`)
 	w.exec(`ALTER TABLE transcripts RENAME TO stored_transcripts`)
 	w.exec(`CREATE VIEW transcripts AS SELECT * FROM stored_transcripts WHERE require_read_only()`)
 	out, err = w.count(w.url.String())
-	w.requireOutcome("a connection that refuses writes", out, err, true, f.Complete...)
+	w.requireOutcome("transactions that refuse writes", out, err, true, f.Complete...)
 	if len(w.objects.writes) != 0 {
 		t.Errorf("object storage saw %v, want reads only", w.objects.writes)
 	}

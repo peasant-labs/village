@@ -124,13 +124,16 @@ func (c PrivateKeyCounter) Run(ctx context.Context) (PrivateKeyCount, error) {
 	// Reading one transcript of the largest size then takes about 320 MB instead
 	// of 460: the count shares its memory with the site.
 	defer debug.SetGCPercent(debug.SetGCPercent(privateKeyCountGCPercent))
-	q := sqlc.New(c.Pool)
 	records := map[pgtype.UUID]*privateKeyRecord{}
 	var rows []sqlc.ListTranscriptsForPrivateKeyCountRow
 	var bytesRead int64
 	started, reported, failures := time.Now(), time.Now(), 0
 	for listing := 0; ; listing++ {
-		listed, err := q.ListTranscriptsForPrivateKeyCount(ctx)
+		var listed []sqlc.ListTranscriptsForPrivateKeyCountRow
+		err := c.query(ctx, func(q *sqlc.Queries) (err error) {
+			listed, err = q.ListTranscriptsForPrivateKeyCount(ctx)
+			return err
+		})
 		if err != nil {
 			return countPrivateKeys(rows, records), fmt.Errorf("%s: the list of transcripts could not be read; restore the database and run it again: %w", incomplete, err)
 		}
@@ -146,7 +149,7 @@ func (c PrivateKeyCounter) Run(ctx context.Context) (PrivateKeyCount, error) {
 		}
 		for done, row := range open {
 			begun := time.Now()
-			record, size, err := c.read(ctx, q, row.ID)
+			record, size, err := c.read(ctx, row.ID)
 			if ctx.Err() != nil {
 				return countPrivateKeys(rows, records), fmt.Errorf("%s: it was stopped; run it again from the start: %w", incomplete, ctx.Err())
 			}
@@ -189,6 +192,15 @@ func (c PrivateKeyCounter) Run(ctx context.Context) (PrivateKeyCount, error) {
 	return result, nil
 }
 
+// query runs one query in a transaction that PostgreSQL refuses writes in. A
+// setting of the connection would do less: behind a pooler, the next query can
+// run on another one.
+func (c PrivateKeyCounter) query(ctx context.Context, run func(*sqlc.Queries) error) error {
+	return pgx.BeginTxFunc(ctx, c.Pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		return run(sqlc.New(tx))
+	})
+}
+
 func needsPrivateKeyRead(row sqlc.ListTranscriptsForPrivateKeyCountRow, record *privateKeyRecord) bool {
 	if row.ContentState == string(contentstate.Unavailable) {
 		return false
@@ -201,8 +213,12 @@ func needsPrivateKeyRead(row sqlc.ListTranscriptsForPrivateKeyCountRow, record *
 
 // read checks the current content of one transcript. An error is one of the
 // database; everything else is in the record.
-func (c PrivateKeyCounter) read(ctx context.Context, q *sqlc.Queries, id pgtype.UUID) (privateKeyRecord, int64, error) {
-	row, err := q.GetTranscriptDescriptorForPrivateKeyCount(ctx, id)
+func (c PrivateKeyCounter) read(ctx context.Context, id pgtype.UUID) (privateKeyRecord, int64, error) {
+	var row sqlc.GetTranscriptDescriptorForPrivateKeyCountRow
+	err := c.query(ctx, func(q *sqlc.Queries) (err error) {
+		row, err = q.GetTranscriptDescriptorForPrivateKeyCount(ctx, id)
+		return err
+	})
 	if err != nil {
 		return privateKeyRecord{}, 0, err
 	}
@@ -284,6 +300,7 @@ func (c PrivateKeyCount) LogAttrs() []any {
 		}
 	}
 	return append(attrs,
+		"note", "may include example keys",
 		"with_key_text_public", c.WithKeyText["public"],
 		"with_key_text_shared", c.WithKeyText["shared"],
 		"with_key_text_private", c.WithKeyText["private"],

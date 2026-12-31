@@ -120,9 +120,9 @@ func run(ctx context.Context, args []string) (err error) {
 }
 
 // runPrivateKeyCount counts until it is done or the operator stops it. It opens
-// the database itself, read-only, and applies no migration. Its lines name the
-// database it is connected to, as the open connection reports it, and hold
-// nothing else but numbers. Only a run that checked every transcript logs
+// the database itself, reads it in read-only transactions, and applies no
+// migration. Its lines name the database it is connected to, as the open
+// connection reports it, and hold numbers and one fixed note. Only a run that checked every transcript logs
 // "complete".
 func runPrivateKeyCount(ctx context.Context, poolCfg *pgxpool.Config, blobs backfill.TranscriptReader) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
@@ -132,7 +132,8 @@ func runPrivateKeyCount(ctx context.Context, poolCfg *pgxpool.Config, blobs back
 		poolCfg.ConnConfig.ConnectTimeout = databaseConnectTimeout
 	}
 	poolCfg.MinConns, poolCfg.MinIdleConns, poolCfg.MaxConns = 0, 0, 1
-	refuseWrites(poolCfg)
+	// A prepared statement would not survive a pooler that changes connections.
+	poolCfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeExec
 	logger := slog.Default()
 	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
 	if err != nil {
@@ -155,20 +156,6 @@ func runPrivateKeyCount(ctx context.Context, poolCfg *pgxpool.Config, blobs back
 	}
 	logger.Info("private_key_count_complete", result.LogAttrs()...)
 	return nil
-}
-
-// refuseWrites makes PostgreSQL refuse every write on the connections of cfg.
-func refuseWrites(cfg *pgxpool.Config) {
-	afterConnect := cfg.AfterConnect
-	cfg.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
-		if _, err := conn.Exec(ctx, "SET default_transaction_read_only = on"); err != nil {
-			return err
-		}
-		if afterConnect == nil {
-			return nil
-		}
-		return afterConnect(ctx, conn)
-	}
 }
 
 // connectedDatabase opens a connection and says where it ended up: the address
