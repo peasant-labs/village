@@ -1955,6 +1955,14 @@ authenticating. Both are custom Postgres parameters read via
   of collectives holding a transcript. `annotations.entry_session_id` has no
   index, so `owned_entries` stays `MATERIALIZED`: it reads the entry annotations
   of the page's owners once, where an inlined join may read them once per row.
+  The unfiltered list and its total read the caller's own transcripts and the
+  shared ones in two arms, never with one `OR`: PostgreSQL can answer that `OR`
+  from a hash only while every share the caller has fits in `work_mem`, and
+  otherwise searches them all again for each transcript. The arms cannot overlap
+  (`owner_id = caller` and `owner_id <> caller`), so nothing is listed twice.
+  The by-ids read takes the shares of the requested ids first (`asked`), so its
+  cost follows the request and not the caller's shares.
+  `TestPullListsHandleABoundedNumberOfRows` bounds the rows each read handles.
   `TestPullListsMatchTheReferenceStatements` holds the rows, order, counts and
   totals equal to the plain statements these replaced.
 - **Pull request reads apply one visibility rule over the collective's CURRENT

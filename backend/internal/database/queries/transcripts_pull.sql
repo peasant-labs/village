@@ -29,6 +29,10 @@ ORDER BY published_at ASC, id;
 -- read of it answers 404, so listing it would offer a row that cannot be
 -- fetched. The count and the collective queries below apply the same filter.
 --
+-- The caller's own transcripts and the ones shared with them are read apart. One
+-- OR over both is fast only while the list of shares fits in work_mem: past that,
+-- PostgreSQL searches the whole list again for every transcript.
+--
 -- The page is cut before anything is counted, so the cost does not grow with
 -- the page's depth or with how many collectives hold a transcript. The counts
 -- for the whole page then come from one join per way an annotation can target a
@@ -40,19 +44,25 @@ ORDER BY published_at ASC, id;
 --
 -- The owner is owner_id only; the handler resolves every owner on the page in
 -- one ListPublicOwnersForViewer read.
-WITH page AS MATERIALIZED (
-    SELECT t.id, t.owner_id, t.local_id
+WITH readable AS (
+    SELECT t.id, t.owner_id, t.local_id, t.published_at
     FROM transcripts t
-    WHERE (t.owner_id = @user_id OR (t.visibility = 'shared' AND t.id IN (
+    WHERE t.owner_id = @user_id AND t.content_state <> 'unavailable'
+    UNION ALL
+    SELECT t.id, t.owner_id, t.local_id, t.published_at
+    FROM transcripts t
+    WHERE t.owner_id <> @user_id AND t.visibility = 'shared' AND t.content_state <> 'unavailable' AND t.id IN (
           SELECT ts.transcript_id
           FROM group_members gm
           JOIN groups g ON g.id = gm.group_id
           JOIN transcript_shares ts ON ts.group_id = gm.group_id AND ts.status = 'approved'
           WHERE gm.user_id = @user_id
             AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND (g.data_access = 'contributors' OR (g.data_access = 'public' AND share_opens_to_every_reader(ts.transcript_id, ts.group_id)))))
-      )))
-      AND t.content_state <> 'unavailable'
-    ORDER BY t.published_at DESC, t.id
+      )
+), page AS MATERIALIZED (
+    SELECT r.id, r.owner_id, r.local_id
+    FROM readable r
+    ORDER BY r.published_at DESC, r.id
     LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset')
 ), owned_entries AS MATERIALIZED (
     SELECT a.id, a.owner_id, a.entry_session_id
@@ -93,16 +103,22 @@ ORDER BY t.published_at DESC, t.id;
 -- Returns PullListResponse.Total, mirroring
 -- ListPullableTranscripts's predicate exactly.
 SELECT COUNT(*)
-FROM transcripts t
-WHERE (t.owner_id = @user_id OR (t.visibility = 'shared' AND t.id IN (
+FROM (
+    SELECT t.id
+    FROM transcripts t
+    WHERE t.owner_id = @user_id AND t.content_state <> 'unavailable'
+    UNION ALL
+    SELECT t.id
+    FROM transcripts t
+    WHERE t.owner_id <> @user_id AND t.visibility = 'shared' AND t.content_state <> 'unavailable' AND t.id IN (
           SELECT ts.transcript_id
           FROM group_members gm
           JOIN groups g ON g.id = gm.group_id
           JOIN transcript_shares ts ON ts.group_id = gm.group_id AND ts.status = 'approved'
           WHERE gm.user_id = @user_id
             AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND (g.data_access = 'contributors' OR (g.data_access = 'public' AND share_opens_to_every_reader(ts.transcript_id, ts.group_id)))))
-      )))
-  AND t.content_state <> 'unavailable';
+      )
+) readable;
 
 -- name: ListPullableTranscriptsInCollective :many
 -- Returns the rows the requester may pull FROM ONE OR MORE COLLECTIVES: a
@@ -183,8 +199,8 @@ WHERE t.visibility = 'shared' AND t.id IN (
 
 -- name: CountTranscriptAnnotations :one
 -- Counts annotations for a single transcript's PullTranscriptInfo
--- (the single-id meta route). The list route batches this via the correlated
--- subquery in ListPullableTranscripts. Annotations target a transcript by its
+-- (the single-id meta route). ListPullableTranscripts counts a whole page with
+-- the same four ways to target a transcript. Annotations target a transcript by its
 -- transcript UUID. Village-created manual targets use the exact UUID; pushed
 -- session and entry targets use the transcript's owner-scoped local id;
 -- association targets use the owner-scoped ledger, mirroring
@@ -213,14 +229,22 @@ WHERE a.target_transcript_id = t.id
 -- id, the served-blob content_hash (nullable), and the local_id used to link
 -- annotations. Keyed on the transcript id (PK), never on content_hash. Ordered by
 -- id, so the same request always gets the same response.
+--
+-- asked is MATERIALIZED: it reads the shares of the requested ids and no others.
+-- Without that the planner may read every share the caller's collectives hold.
+WITH asked AS MATERIALIZED (
+    SELECT ts.transcript_id, ts.group_id
+    FROM transcript_shares ts
+    WHERE ts.transcript_id = ANY(@transcript_ids::uuid[]) AND ts.status = 'approved'
+)
 SELECT t.id, t.content_hash, t.local_id
 FROM transcripts t
 WHERE t.id = ANY(@transcript_ids::uuid[])
   AND (t.owner_id = @user_id OR (t.visibility = 'shared' AND t.id IN (
           SELECT ts.transcript_id
-          FROM group_members gm
-          JOIN groups g ON g.id = gm.group_id
-          JOIN transcript_shares ts ON ts.group_id = gm.group_id AND ts.status = 'approved'
+          FROM asked ts
+          JOIN groups g ON g.id = ts.group_id
+          JOIN group_members gm ON gm.group_id = ts.group_id
           WHERE gm.user_id = @user_id
             AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND (g.data_access = 'contributors' OR (g.data_access = 'public' AND share_opens_to_every_reader(ts.transcript_id, ts.group_id)))))
       )))
