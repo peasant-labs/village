@@ -1,0 +1,116 @@
+# Private keys and the text around them. No key is written here: the test makes
+# the text up from these templates.
+#
+#   {begin RSA}  the BEGIN line of that type      {end RSA}  its END line
+#   {key 64}     64 made-up base64 characters     {hex 40}   40 hexadecimal digits
+#
+# `keys` are the formats, one list of lines each. `layouts` are the ways a tool or
+# a person prints lines: `prefix` and `suffix` stand around each line, with {n}
+# for its number and {n6} for the number in six places, and `join` between two
+# lines. Every key is read in every layout, with every cut in `cuts`, once with
+# its BEGIN line and once with <PRIVATE_KEY> in its place, as stored text, as
+# JSON and as JSON inside JSON.
+required_keys: [rsa, rsa_encrypted, ec, ed25519, dsa, openssh, pkcs8, pkcs8_encrypted, ssh2, pgp]
+keys:
+  - {name: rsa, lines: ["{begin RSA}", "{key 64}", "{key 64}", "{key 64}", "{key 21}==", "{end RSA}"]}
+  - {name: rsa_encrypted, headers: true, lines: ["{begin RSA}", "Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-128-CBC,{hex 32}", "", "{key 64}", "{key 64}", "{key 43}=", "{end RSA}"]}
+  - {name: ec, lines: ["{begin EC}", "{key 64}", "{key 64}", "{key 31}==", "{end EC}"]}
+  - {name: ed25519, lines: ["{begin}", "{key 64}", "{end}"]}
+  - {name: dsa, lines: ["{begin DSA}", "{key 64}", "{key 64}", "{key 9}=", "{end DSA}"]}
+  - {name: openssh, lines: ["{begin OPENSSH}", "{key 70}", "{key 70}", "{key 2}==", "{end OPENSSH}"]}
+  - {name: pkcs8, lines: ["{begin}", "{key 64}", "{key 64}", "{key 14}==", "{end}"]}
+  - {name: pkcs8_encrypted, lines: ["{begin ENCRYPTED}", "{key 64}", "{key 64}", "{key 39}=", "{end ENCRYPTED}"]}
+  - {name: ssh2, headers: true, lines: ["---- BEGIN SSH2 ENCRYPTED PRIVATE KEY ----", 'Comment: "2048-bit rsa, made up"', "{key 70}", "{key 70}", "{key 33}=", "---- END SSH2 ENCRYPTED PRIVATE KEY ----"]}
+  - {name: pgp, headers: true, lines: ["{begin PGP BLOCK}", "Version: GnuPG v2", "Comment: made up", "", "{key 64}", "{key 64}", "{key 22}==", "={key 4}", "{end PGP BLOCK}"]}
+
+required_layouts: [plain, crlf, indented, quoted, quoted_twice, tab_numbers, arrow_numbers, colon_numbers, bar_numbers, comment, slashes, diff_added, diff_removed, grep_file, log_prefix, string_literals, shell_continuation, table_bar, colored, escaped, escaped_crlf, escaped_twice, escaped_numbers, array_strings, one_line_spaces, one_line_joined]
+layouts:
+  - {name: plain, join: "\n"}
+  - {name: crlf, join: "\r\n"}
+  - {name: indented, prefix: "    ", join: "\n"}
+  - {name: quoted, prefix: "> ", join: "\n"}
+  - {name: quoted_twice, prefix: "> > ", join: "\n"}
+  - {name: tab_numbers, prefix: "{n6}\t", join: "\n"}
+  - {name: arrow_numbers, prefix: "{n6}→", join: "\n"}
+  - {name: colon_numbers, prefix: "{n}: ", join: "\n"}
+  - {name: bar_numbers, prefix: "{n6} | ", join: "\n"}
+  - {name: comment, prefix: "# ", join: "\n"}
+  - {name: slashes, prefix: "// ", join: "\n"}
+  - {name: diff_added, prefix: "+", join: "\n"}
+  - {name: diff_removed, prefix: "-", join: "\n"}
+  - {name: grep_file, prefix: "deploy/id_made_up:{n}:", join: "\n"}
+  - {name: log_prefix, prefix: "2026-12-31T10:00:0{n}Z stdout F ", join: "\n"}
+  - {name: string_literals, prefix: '"', suffix: '\n" +', join: "\n"}
+  - {name: shell_continuation, suffix: '\', join: "\n"}
+  - {name: table_bar, prefix: "│ ", suffix: " │", join: "\n"}
+  - {name: colored, prefix: "\e[32m", suffix: "\e[0m", join: "\n"}
+  - {name: escaped, join: '\n'}
+  - {name: escaped_crlf, join: '\r\n'}
+  - {name: escaped_twice, join: '\\n'}
+  - {name: escaped_numbers, prefix: '{n6}\t', join: '\n'}
+  - {name: array_strings, prefix: '"', suffix: '"', join: ", "}
+  # Header lines on one line are not read, and a key with them is found by its end.
+  - {name: one_line_spaces, join: " ", body_only: true}
+  - {name: one_line_joined, join: "", body_only: true}
+
+required_cuts: [whole, no_end, first_two_lines, no_begin, last_three_lines]
+cuts:
+  - {name: whole}
+  - {name: no_end, drop_last: 1}
+  # A key with header lines shows none of its text here.
+  - {name: first_two_lines, keep_first: 2, body_only: true}
+  - {name: no_begin, drop_first: 1}
+  - {name: last_three_lines, keep_last: 3}
+
+required_found: [service_account, env_file, file_on_one_line, middle_cut_out, cut_in_the_first_line, cut_before_a_notice, tail_of_a_key, patch_lines, unified_diff, fenced_code, capitals_only_body, ascii_only_json, escaped_slashes, second_of_two, after_many_mentions, search_with_context, placeholder_and_the_end_line]
+found:
+  - {name: service_account, text: '{"private_key_id": "made-up", "private_key": "<PRIVATE_KEY>\n{key 64}\n{key 30}==\n{end}\n"}'}
+  - {name: env_file, text: "PORT=8080\nDEPLOY_KEY=<PRIVATE_KEY>\\n{key 64}\\n{key 11}=\\n{end RSA}\nHOST=demo\n"}
+  - {name: file_on_one_line, text: "key: <PRIVATE_KEY> {key 64} {key 64} {key 9}="}
+  - {name: middle_cut_out, text: "<PRIVATE_KEY>\n[... 21 lines left out ...]\n{key 64}\n{key 17}=\n{end RSA}\n"}
+  - {name: cut_in_the_first_line, text: "<PRIVATE_KEY>\n{key 23}"}
+  - {name: cut_before_a_notice, text: "<PRIVATE_KEY>\n{key 29}... [output cut after 100 characters]\nThe rest of the message."}
+  - {name: tail_of_a_key, text: "Output of tail:\n{key 19}\n{key 64}\n{key 7}=\n{end RSA}\n$ exit\n"}
+  - {name: patch_lines, text: '{"patch": [{"lines": [" # keys", "-old", "+<PRIVATE_KEY>", "+{key 64}", "+{key 9}=", "+{end RSA}", " done"]}]}'}
+  - {name: unified_diff, text: "@@ -1,4 +1,4 @@\n-<PRIVATE_KEY>\n-{key 64}\n-{end RSA}\n+other\n"}
+  - {name: fenced_code, text: "The key:\n\n```\n<PRIVATE_KEY>\n{key 70}\n{key 10}==\n```\n\nUse it."}
+  - {name: capitals_only_body, text: "<PRIVATE_KEY>\nMADEUPMADEUPMADEUPMADEUPMADEUPMADEUPMADEUPMADEUP\n"}
+  - {name: ascii_only_json, text: '"     1\u2192\u003cPRIVATE_KEY\u003e\n     2\u2192{key 30}\u002B{key 33}\n"'}
+  - {name: escaped_slashes, text: '"<PRIVATE_KEY>\n{key 30}\/{key 33}\n"'}
+  - {name: second_of_two, text: "<PRIVATE_KEY>\nnothing here\n<PRIVATE_KEY>\n{key 64}\n"}
+  - {name: after_many_mentions, text: "PRIVATE PRIVATE_KEY <PRIVATE_KEY> <PRIVATE_KEY> {begin RSA} {end RSA}\n<PRIVATE_KEY>\n{key 64}\n"}
+  - {name: search_with_context, text: "deploy/id_made_up:1:<PRIVATE_KEY>\ndeploy/id_made_up-2-{key 64}\n"}
+  - {name: placeholder_and_the_end_line, text: "<PRIVATE_KEY>\nabc\n{key 64}\n{end}\n"}
+
+required_not_found: [nothing, replaced_key, replaced_key_in_a_member, public_key, certificate, certificate_after_a_key, public_pgp, ssh_public_key, prose, prose_with_both_lines, prose_about_the_end_line, prose_after_an_identifier, code_with_both_lines, code_that_reads_keys, end_line_after_a_word, base64_without_a_marker, example_with_dots, example_with_the_usual_start, short_made_up_body, commit_after_a_replaced_key, hash_in_capitals_after_a_replaced_key, path_after_a_replaced_key, long_name_after_a_replaced_key, setting_after_a_replaced_key, token_after_a_replaced_key, member_name_after_a_replaced_key, id_in_the_next_string, blank_lines_after_a_replaced_key, no_text_before_the_end, public_putty_lines]
+not_found:
+  - {name: nothing, text: ""}
+  - {name: replaced_key, text: "<PRIVATE_KEY>\n<PRIVATE_KEY>\n\nDone.\n"}
+  - {name: replaced_key_in_a_member, text: '{"private_key": "<PRIVATE_KEY>", "client_id": "1234", "uuid": "0b0c8a52-1111-4222-8333-944445555666"}'}
+  - {name: public_key, text: "-----BEGIN PUBLIC KEY-----\n{key 64}\n{key 10}=\n-----END PUBLIC KEY-----\n"}
+  - {name: certificate, text: "-----BEGIN CERTIFICATE-----\n{key 64}\n-----END CERTIFICATE-----\n"}
+  - {name: certificate_after_a_key, text: "<PRIVATE_KEY>\n-----BEGIN CERTIFICATE-----\n{key 64}\n-----END CERTIFICATE-----\n"}
+  - {name: public_pgp, text: "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n{key 64}\n={key 4}\n-----END PGP PUBLIC KEY BLOCK-----\n"}
+  - {name: ssh_public_key, text: "<PRIVATE_KEY>\nssh-ed25519 {key 68} demo"}
+  - {name: prose, text: "Peasant writes <PRIVATE_KEY> in place of a key.\nNever commit a PRIVATE KEY."}
+  - {name: prose_with_both_lines, text: 'It begins with "{begin RSA}" and ends with "{end RSA}", with the key between them.'}
+  - {name: prose_about_the_end_line, text: "The file has to end with {end RSA} and a line end."}
+  - {name: prose_after_an_identifier, text: "The request was {key 24}\nand the file ends with {end RSA}"}
+  - {name: code_with_both_lines, text: "const first = \"<PRIVATE_KEY>\"\nconst last = \"{end}\"\n"}
+  - {name: code_that_reads_keys, text: "if !strings.HasSuffix(text, \"{end}\") {\n\treturn errNoKey\n}"}
+  - {name: end_line_after_a_word, text: "the footer\n{end RSA}\n"}
+  - {name: base64_without_a_marker, text: "{key 64}\n{key 64}\n{key 16}"}
+  - {name: example_with_dots, text: "<PRIVATE_KEY>\n...\n{end RSA}\nor\n{begin}\nMIIE...\n{end}\n"}
+  - {name: example_with_the_usual_start, text: "{begin RSA}\nMIIEpAIBAAKCAQEA...\n{end RSA}\n"}
+  - {name: short_made_up_body, text: "{begin RSA}\nabc\ndef\n{end RSA}\n"}
+  - {name: commit_after_a_replaced_key, text: "<PRIVATE_KEY>\n{hex 40}\n"}
+  - {name: hash_in_capitals_after_a_replaced_key, text: "<PRIVATE_KEY>\n0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF\n"}
+  - {name: path_after_a_replaced_key, text: "<PRIVATE_KEY>\nsrc/components/Session/detail/view/Index\n"}
+  - {name: long_name_after_a_replaced_key, text: "<PRIVATE_KEY>\nInternalServerErrorResponseHandlerFactory\n"}
+  - {name: setting_after_a_replaced_key, text: "KEY=<PRIVATE_KEY>\nSESSION=fast12Build34Release56Made78Up\n"}
+  - {name: token_after_a_replaced_key, text: "<PRIVATE_KEY>\n{key 36}.{key 40}.{key 43}\n"}
+  - {name: member_name_after_a_replaced_key, text: '{"key": "<PRIVATE_KEY>", "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG5hJ7kL9": 1}'}
+  - {name: id_in_the_next_string, text: '["<PRIVATE_KEY>", "aB3dE5gH7jK9mN1pQ3sT5vW7"]'}
+  - {name: blank_lines_after_a_replaced_key, text: "<PRIVATE_KEY>\n\n\n\n\n\n{key 64}\n"}
+  - {name: no_text_before_the_end, text: "{key 64}\nThe build passed.\n{end RSA}\n"}
+  - {name: public_putty_lines, text: "<PRIVATE_KEY>: ssh-rsa\nEncryption: none\nComment: made up\nPublic-Lines: 1\n{key 64}\n"}
