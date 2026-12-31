@@ -110,11 +110,12 @@ Stored transcripts that still hold text of a private key are counted with
 line of a key with `<PRIVATE_KEY>`, and the publish scan looks for that line. The
 command reads the current content of every transcript, subagents included, and
 counts one when key text stands directly after `<PRIVATE_KEY>` or a BEGIN line, or
-directly before an END line. It writes nothing: PostgreSQL refuses writes on its
-connection, it only reads from object storage, and it applies no migration. It
-needs `DATABASE_URL`, the `S3_*` settings and the `TRANSCRIPT_KEK_*` settings. Its
-lines hold numbers and the address, port and name of the database it is connected
-to, and no content, id, title or owner.
+directly before an END line. It writes nothing: it reads the database in
+read-only transactions, it only reads from object storage, and it applies no
+migration. It needs `DATABASE_URL`, the `S3_*` settings and the
+`TRANSCRIPT_KEK_*` settings. Its lines hold numbers, a fixed note and the address,
+port and name of the database it is connected to, and no content, id, title or
+owner.
 
 - `private_key_count_complete` appears only when every transcript was checked. The
   numbers are those of the library at the end of the run: `transcripts`,
@@ -131,9 +132,19 @@ to, and no content, id, title or owner.
   It prints progress every 15 seconds.
 - Ctrl-C stops it at any time. It keeps nothing, so a new run starts from the
   beginning.
-- It is a count, not a proof. It misses a key whose text stands apart from its
-  markers, the private part of a PuTTY file, and titles and annotations. A long
-  random identifier alone on the line after `<PRIVATE_KEY>` counts as key text.
+- It is a count, not a proof. It cannot tell a made-up key in code or
+  documentation from a real one, so each line says `may include example keys`. A
+  long random identifier alone on the line after `<PRIVATE_KEY>` counts too.
+- It does not count:
+  - the private part of a PuTTY file, which has no BEGIN or END line;
+  - a key whose text does not stand directly beside one of its markers, for
+    example with a notice or a changed line between them;
+  - a key that shows fewer than 20 characters in a row beside a marker;
+  - a key on one line with header lines such as `Proc-Type`, when its END line is
+    missing;
+  - a key on one line with HTML tags between its parts;
+  - a key that is encoded once more as a whole, for example in base64;
+  - titles and annotations, which are not part of the content.
 
 On Railway there are two ways to run it. Do not change the start command of the
 backend service for either: the site would stop serving.
@@ -148,17 +159,21 @@ backend service for either: the site would stop serving.
   ```
 
 - **In a service of its own**, which does not touch the site or its memory and
-  also works with a branch that is not merged. Create a service from this
-  repository and branch with the same root directory. Before its first deployment,
-  set the [start command](https://docs.railway.com/deployments/start-command) to
-  `/server -count-private-keys` and the
-  [restart policy](https://docs.railway.com/deployments/restart-policy) to
-  **Never**, and give it no domain. Without the start command it would start a
-  second site, and with the default policy a run that is not complete would start
-  again up to ten times. Give it the settings named above, for example as
-  [reference variables](https://docs.railway.com/variables). Its lines appear in
-  its deployment logs. It holds the keys that decrypt every transcript, so delete
-  the service when the count is done.
+  also works with a branch that is not merged. Keep to this order. A service with
+  the repository and the settings but without the start command is a second site,
+  and with the default restart policy an incomplete run starts again up to ten
+  times.
+  1. Create an [empty service](https://docs.railway.com/services). Give it no
+     domain.
+  2. Set its [start command](https://docs.railway.com/deployments/start-command)
+     to `/server -count-private-keys` and its
+     [restart policy](https://docs.railway.com/deployments/restart-policy) to
+     **Never**. Apply both and check that the service shows them.
+  3. Only then add the settings named above, for example as
+     [reference variables](https://docs.railway.com/variables), and connect this
+     repository with the branch and the root directory of the backend service.
+  4. Read the lines in its deployment logs.
+  5. Delete the service. It holds the keys that decrypt every transcript.
 
 Historical transcript titles are repaired explicitly with
 `server -backfill-titles=dry-run` or `server -backfill-titles=apply`. Both
