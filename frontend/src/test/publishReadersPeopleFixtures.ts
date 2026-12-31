@@ -87,6 +87,7 @@ const REQUIRED_CASES = [
   "only-you-in-a-verified-collective",
   "a-contributor-beside-one-member-of-a-private-list",
   "a-contributor-beside-members-many",
+  "only-you-in-a-curated-collective-where-publishers-read",
 ] as const;
 
 export function loadPublishReadersPeople(): ReadersPeopleCase[] {

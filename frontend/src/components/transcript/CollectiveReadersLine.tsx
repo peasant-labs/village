@@ -37,10 +37,10 @@ export default function CollectiveReadersLine({ collective, count }: { collectiv
 
   let who: ReactNode;
   if (readers?.kind === "only_you") {
-    const joins = dataAccess === VillageCollectiveDataAccess.Contributors
-      ? "anyone who joins later, or publishes to it,"
+    const later = dataAccess === VillageCollectiveDataAccess.Contributors
+      ? `${whoJoins(collective)}, or ${acceptanceMode === VillageCollectiveAcceptanceMode.Curated ? "publish" : "publishes"} to it,`
       : whoJoins(collective);
-    who = <>only you are in this collective. {curated && `once an owner approves ${them}, `}{joins} can read {what} too.</>;
+    who = <>only you are in this collective. {curated && `once an owner approves ${them}, `}{later} can also read {what}.</>;
   } else {
     who = <>{curated && "once one approves, "}{readers ? <People readers={readers} collective={collective} what={what} /> : whoReads(dataAccess, what)}</>;
   }
@@ -60,15 +60,14 @@ function whoReads(dataAccess: VillageCollectiveDataAccess, what: string): string
 }
 
 /**
- * The people who join later and can read. Where people can join a collective by
- * themselves they become contributors, and a members-only collective is not
- * theirs to read until an owner makes them a member. A curated collective is
- * joined by invitation, which makes a member.
+ * The people who join later and can read. People who join a collective by
+ * themselves become contributors, who read only where people who publish can. A
+ * curated collective is joined by invitation, which makes a member.
  */
 function whoJoins({ dataAccess, acceptanceMode }: CollectiveTarget): string {
-  return dataAccess === VillageCollectiveDataAccess.MembersOnly && acceptanceMode !== VillageCollectiveAcceptanceMode.Curated
-    ? "members who join later"
-    : "anyone who joins later";
+  return dataAccess === VillageCollectiveDataAccess.Contributors && acceptanceMode !== VillageCollectiveAcceptanceMode.Curated
+    ? "anyone who joins later"
+    : "members who join later";
 }
 
 function People({ readers, collective, what }: {
@@ -77,8 +76,8 @@ function People({ readers, collective, what }: {
   what: string;
 }) {
   const later = collective.dataAccess === VillageCollectiveDataAccess.Contributors
-    ? "so can everyone who publishes to it, and anyone who joins later."
-    : `so can ${whoJoins(collective)}.`;
+    ? `everyone who publishes to it, and ${whoJoins(collective)}, can also read ${what}.`
+    : `${whoJoins(collective)} can also read ${what}.`;
   if (readers.kind === "named") {
     // A name is the person's own text, so it keeps its case and its direction.
     const people: ReactNode[] = ["you", ...readers.names.map((name, i) => <bdi key={i}>{name}</bdi>)];
