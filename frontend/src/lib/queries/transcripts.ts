@@ -19,6 +19,9 @@ import type {
   ListAnnotationsResponse,
 } from "../annotations";
 import { TRANSCRIPT_LIST_ENDPOINT, TranscriptListQueryErrorCode } from "../transcriptPageRequest";
+import { AGENT_ORIGIN } from "../sessionOrigin";
+import { countSubagentTranscripts, type TranscriptParent } from "../subagentTranscripts";
+import { useAuth } from "@/providers/AuthProvider";
 import { parseTranscriptRead } from "./transcriptContent";
 import { adaptTranscriptPaging } from "./transcriptPaging";
 
@@ -273,15 +276,74 @@ export function useUpdateTranscript() {
   });
 }
 
+/** Deletes a transcript and, on the server, every subagent transcript under it. */
 export function useDeleteTranscript() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) =>
       api(`/transcripts/${id}`, { method: "DELETE" }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["transcripts"] });
-    },
+    // Also after a failure: it can come after the transcripts are gone, or
+    // because somebody already deleted them, and the lists then have to say so.
+    // The answer waits for the lists, so a row that is gone reports no failure.
+    onSettled: () => Promise.all([
+      qc.invalidateQueries({ queryKey: ["transcripts"] }),
+      qc.invalidateQueries({ queryKey: ["user-project"] }),
+      qc.invalidateQueries({ queryKey: [SUBAGENT_COUNT_KEY] }),
+    ]),
   });
+}
+
+const SUBAGENT_COUNT_KEY = "subagent-transcript-count";
+
+/**
+ * How many subagent transcripts go when the viewer deletes their transcript
+ * `id`. No read answers that for one transcript, so this reads the viewer's own
+ * list to the end, each row with the parent the server resolved for it. A list
+ * that changed while it was read is an error: a count is shown only when every
+ * row was there.
+ */
+export function useSubagentTranscriptCount(id: string) {
+  const { user } = useAuth();
+  const qc = useQueryClient();
+  const username = user?.github_username;
+  return useQuery({
+    queryKey: [SUBAGENT_COUNT_KEY, user?.id, id],
+    queryFn: async ({ signal }) => {
+      const list = { owner: username!, per_page: PageSize.P100 };
+      const listed = await readWholeList(list, signal);
+      // The list leaves out what an agent started, and counts it.
+      const rows = listed.agentTotal > 0
+        ? [...listed.rows, ...(await readWholeList({ ...list, origin: AGENT_ORIGIN }, signal)).rows]
+        : listed.rows;
+      if (!rows.some((row) => row.id === id)) {
+        // Deleted somewhere else: the lists on the page have to say so.
+        void qc.invalidateQueries({ queryKey: ["transcripts"] });
+        void qc.invalidateQueries({ queryKey: ["user-project"] });
+        throw new Error("the transcript is not in its owner's list; read it again");
+      }
+      return countSubagentTranscripts(rows, id);
+    },
+    enabled: !!username,
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** Every row of one list. A response carries the page asked for and the next one. */
+async function readWholeList(params: Record<string, string | number>, signal: AbortSignal) {
+  const rows = new Map<string, TranscriptParent>();
+  for (let page = 1; ; page += 2) {
+    const query = new URLSearchParams(Object.entries({ ...params, page }).map(([key, value]) => [key, String(value)]));
+    const response = await api<TranscriptListResponse>(`/transcripts?${query}`, { signal });
+    for (const { transcript } of [...response.transcripts, ...response.next_items]) {
+      rows.set(transcript.id, { id: transcript.id, parentId: transcript.parent_transcript_id });
+    }
+    if (response.next_items.length < response.per_page) {
+      if (rows.size !== response.total) throw new Error("the list changed while it was read; read it again");
+      return { rows: [...rows.values()], agentTotal: response.agent_total };
+    }
+  }
 }
 
 /**

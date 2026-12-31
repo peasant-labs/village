@@ -4,12 +4,13 @@ import { closed } from "@peasant-labs/fairtrade/closed-value";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Pencil, Trash2 } from "lucide-react";
-import { Avatar, Button, formatCount, ProviderName, Tag, VisibilityEye } from "@/lib/ft-ui";
+import { Avatar, formatCount, ProviderName, Tag, VisibilityEye } from "@/lib/ft-ui";
 import { isHarness } from "@/lib/harness";
 import TranscriptEditDialog from "./TranscriptEditDialog";
 import { EditTranscriptLabel } from "./editTranscriptLabel";
 import ChildSessionDisclosure from "./ChildSessionDisclosure";
-import { deleteQuestionLabel, openTranscriptLabel, TranscriptRowLabel, TranscriptRowTestId } from "./transcriptRowLabel";
+import DeleteTranscriptQuestion from "./DeleteTranscriptQuestion";
+import { openTranscriptLabel, TranscriptRowLabel, TranscriptRowTestId } from "./transcriptRowLabel";
 import type { Transcript, TranscriptRow } from "@/lib/types";
 import {
   formatModelName,
@@ -17,7 +18,6 @@ import {
   transcriptTokens,
 } from "@/lib/format";
 import { isAgentSession } from "@/lib/sessionOrigin";
-import { useDeleteTranscript } from "@/lib/queries/transcripts";
 import { isOwnedBy } from "@/lib/publicOwner";
 import { NO_READERS, readersOf } from "@/lib/homeView";
 import { useAuth } from "@/providers/AuthProvider";
@@ -327,15 +327,12 @@ function Row({
   const profile = attribution.profile;
   const [editOpen, setEditOpen] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const del = useDeleteTranscript();
-  // The question replaces the buttons that asked for it, so the keyboard goes to
-  // the question, and back to `delete` when it is called off.
-  const questionRef = useRef<HTMLDivElement>(null);
+  // The question takes the keyboard with it when it opens; calling it off gives
+  // it back to `delete`.
   const deleteRef = useRef<HTMLButtonElement>(null);
   const wasAsking = useRef(false);
   useEffect(() => {
-    if (confirmingDelete) questionRef.current?.focus();
-    else if (wasAsking.current) deleteRef.current?.focus();
+    if (!confirmingDelete && wasAsking.current) deleteRef.current?.focus();
     wasAsking.current = confirmingDelete;
   }, [confirmingDelete]);
 
@@ -368,12 +365,6 @@ function Row({
       {ownerFace}{ownerLabel}
     </Link>
   ) : <span className="on-transcript-owner">{ownerFace}{ownerLabel}</span>;
-
-  function handleDelete(e: React.MouseEvent) {
-    e.preventDefault();
-    e.stopPropagation();
-    del.mutate(t.id);
-  }
 
   return (
     <div
@@ -490,23 +481,7 @@ function Row({
           onClick={(e) => e.stopPropagation()}
         >
           {confirmingDelete ? (
-            <div ref={questionRef} tabIndex={-1} role="group" aria-label={deleteQuestionLabel(displayTitle)} className="on-transcript-ask focus-mono">
-              <span className="font-mono text-[length:var(--fs-label)] text-ink-2">delete?</span>
-              <Button type="button" variant="danger" size="sm" disabled={del.isPending} onClick={handleDelete}>
-                {del.isPending ? "removing…" : "yes"}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={(e) => {
-                  e.preventDefault();
-                  setConfirmingDelete(false);
-                }}
-              >
-                {TranscriptRowLabel.Cancel.wire}
-              </Button>
-            </div>
+            <DeleteTranscriptQuestion id={t.id} title={displayTitle} onCancel={() => setConfirmingDelete(false)} />
           ) : (
             <>
               <button

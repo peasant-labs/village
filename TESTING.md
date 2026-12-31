@@ -2109,6 +2109,21 @@ preview reads and failed remote edits. Production row locks serialize derived
 copies with deletion; fixtures execute that boundary rather than copying it.
 Tests purge their captured deletion-surviving governance audit rows explicitly.
 
+Two of its cases delete the session that started the attached one, and expect
+the same.
+
+`delete-subagents.yaml` states which transcripts one deletion takes: the subagents
+of the same owner at every depth, also when they are shared or public on their
+own, and nothing else. Each case checks the row, the stored content and the
+recorded deletion of every session, those that must stay included, and repeats
+the request. These are tests of their own in
+`delete_subagents_integration_test.go`: a failure half way, an object store that
+refuses, two deletions at once, a subagent that appears while the deletion waits
+for its locks, a publish that is still running, a stranger refused by each of the
+three owner checks on its own, a client that hangs up before the content is
+removed, and the content cache. `attachment-deletion.yaml` also checks in every
+case that the attachment of someone else is left alone.
+
 `attachment-legacy-operations.yaml` protects release-under-publish-lock, a stale
 already-released binding and the older marked binding cleared by a reattach,
 including the second pull request's actual repost. `attachment-actor-lookup.yaml`

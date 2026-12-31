@@ -465,24 +465,26 @@ func (q *Queries) ListAttachmentsBindingTranscript(ctx context.Context, transcri
 	return items, nil
 }
 
-const listAttachmentsContainingTranscript = `-- name: ListAttachmentsContainingTranscript :many
+const listAttachmentsContainingTranscripts = `-- name: ListAttachmentsContainingTranscripts :many
 SELECT a.id, a.repo_owner, a.repo_name, a.github_repo_id, a.number, a.head_sha, a.base_remote, a.head_remote, a.author_id, a.requester_github_id, a.state, a.comment_id, a.check_run_id, a.digest, a.requested_at, a.waiting_at, a.preview_at, a.attached_at, a.detached_at, a.created_at, a.updated_at, a.group_id FROM pull_request_attachments a
 WHERE a.author_id = $1
-  AND (a.digest->'items' @> jsonb_build_array(jsonb_build_object('transcriptId', $2::text))
+  AND (EXISTS (SELECT 1 FROM unnest($2::uuid[]) AS gone(id)
+      WHERE a.digest->'items' @> jsonb_build_array(jsonb_build_object('transcriptId', gone.id::text)))
     OR EXISTS (SELECT 1 FROM pull_request_attachment_transcripts pt
-      WHERE pt.attachment_id = a.id AND pt.transcript_id = $2::uuid))
+      WHERE pt.attachment_id = a.id AND pt.transcript_id = ANY($2::uuid[])))
 ORDER BY a.id FOR UPDATE
 `
 
-type ListAttachmentsContainingTranscriptParams struct {
-	OwnerID      pgtype.UUID `db:"owner_id" json:"owner_id"`
-	TranscriptID string      `db:"transcript_id" json:"transcript_id"`
+type ListAttachmentsContainingTranscriptsParams struct {
+	OwnerID       pgtype.UUID   `db:"owner_id" json:"owner_id"`
+	TranscriptIds []pgtype.UUID `db:"transcript_ids" json:"transcript_ids"`
 }
 
 // Deletion must prune derived prompt copies, including unbound previews and
-// detached digests. Lock rows so pruning and row removal commit together.
-func (q *Queries) ListAttachmentsContainingTranscript(ctx context.Context, arg ListAttachmentsContainingTranscriptParams) ([]PullRequestAttachment, error) {
-	rows, err := q.db.Query(ctx, listAttachmentsContainingTranscript, arg.OwnerID, arg.TranscriptID)
+// detached digests. Lock rows so pruning and row removal commit together, all
+// in one order so two deletions cannot wait for each other.
+func (q *Queries) ListAttachmentsContainingTranscripts(ctx context.Context, arg ListAttachmentsContainingTranscriptsParams) ([]PullRequestAttachment, error) {
+	rows, err := q.db.Query(ctx, listAttachmentsContainingTranscripts, arg.OwnerID, arg.TranscriptIds)
 	if err != nil {
 		return nil, err
 	}

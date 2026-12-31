@@ -281,6 +281,8 @@ Direct deletion is row-first: the writer-marked transaction removes the row,
 the wrapped DEK, and both object descriptors (content and publish metadata),
 then a known commit permits deleting both ciphertext objects. Rollback or
 ambiguity retains ciphertext. A cleanup failure emits reconciliation evidence.
+Deleting a transcript removes its subagent transcripts in the same way, with one
+event for each object that stays. Nothing removes such an object automatically.
 Account cascades remove key-bearing rows but do not yet guarantee physical object
 cleanup. The parts of an account's unfinished uploads are the exception: their
 rows stay, without the owner, until the objects are deleted.

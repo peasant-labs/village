@@ -272,14 +272,16 @@ JOIN transcript_shares ts ON ts.transcript_id = pt.transcript_id
 WHERE ts.group_id = @group_id AND a.state = 'attached'
 ORDER BY a.id;
 
--- name: ListAttachmentsContainingTranscript :many
+-- name: ListAttachmentsContainingTranscripts :many
 -- Deletion must prune derived prompt copies, including unbound previews and
--- detached digests. Lock rows so pruning and row removal commit together.
+-- detached digests. Lock rows so pruning and row removal commit together, all
+-- in one order so two deletions cannot wait for each other.
 SELECT a.* FROM pull_request_attachments a
 WHERE a.author_id = @owner_id
-  AND (a.digest->'items' @> jsonb_build_array(jsonb_build_object('transcriptId', @transcript_id::text))
+  AND (EXISTS (SELECT 1 FROM unnest(@transcript_ids::uuid[]) AS gone(id)
+      WHERE a.digest->'items' @> jsonb_build_array(jsonb_build_object('transcriptId', gone.id::text)))
     OR EXISTS (SELECT 1 FROM pull_request_attachment_transcripts pt
-      WHERE pt.attachment_id = a.id AND pt.transcript_id = @transcript_id::uuid))
+      WHERE pt.attachment_id = a.id AND pt.transcript_id = ANY(@transcript_ids::uuid[])))
 ORDER BY a.id FOR UPDATE;
 
 -- name: LockPullRequestAttachmentArtifacts :one

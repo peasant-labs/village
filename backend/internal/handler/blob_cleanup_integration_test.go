@@ -24,6 +24,9 @@ type cleanupFailureTranscriptBlobStore struct {
 	*recordingTranscriptBlobStore
 	afterWrite func()
 	deleteErr  error
+	// beforeDelete runs as each Delete starts. As with a real store, a Delete
+	// whose context has ended then removes nothing.
+	beforeDelete func()
 }
 
 func (s *cleanupFailureTranscriptBlobStore) Write(ctx context.Context, id uuid.UUID, content []byte) (storage.BlobDescriptor, storage.ContentIdentity, error) {
@@ -41,8 +44,14 @@ func (s *cleanupFailureTranscriptBlobStore) WriteGeneration(ctx context.Context,
 }
 
 func (s *cleanupFailureTranscriptBlobStore) Delete(ctx context.Context, descriptor storage.BlobDescriptor) error {
+	if s.beforeDelete != nil {
+		s.beforeDelete()
+	}
 	if s.deleteErr != nil {
 		return s.deleteErr
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	return s.recordingTranscriptBlobStore.Delete(ctx, descriptor)
 }
