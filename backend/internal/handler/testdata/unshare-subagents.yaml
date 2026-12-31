@@ -1,0 +1,152 @@
+# What happens to a transcript and its subagents when their owner ends who can
+# read the transcript, through the served handlers on real PostgreSQL.
+#
+# `sessions` lists what is published before. `parent` names the session that
+# started this one, `owner` is `me` unless it says `someone_else`, and
+# `same_id_as` gives a session of someone else the very session id of one of
+# mine. `in` maps a collective to how it holds the session: `approved` or
+# `pending`, or to `rejected`, which holds nothing. `then` is what differs afterwards: `visibility`, and `in` in full
+# (an empty map is no collective). A session without `then` must be exactly as it
+# was. `act` is what I do to `on`:
+#   take_out      DELETE /transcripts/{id}/share/{groupID}, from `lab`
+#   make_private  PATCH /transcripts/{id} with visibility private
+#   leave         leave `lab` and take my transcripts out
+# Every act is repeated, and the repeat must change nothing.
+cases:
+  - name: taking_out_a_transcript_without_subagents
+    sessions:
+      - { id: root, visibility: shared, in: { lab: approved }, then: { visibility: private, in: {} } }
+      - { id: unrelated, visibility: shared, in: { lab: approved } }
+    act: take_out
+    on: root
+  - name: subagents_leave_at_every_depth
+    sessions:
+      - { id: root, visibility: shared, in: { lab: approved }, then: { visibility: private, in: {} } }
+      - { id: child, parent: root, visibility: shared, in: { lab: approved }, then: { visibility: private, in: {} } }
+      - { id: sibling, parent: root, visibility: shared, in: { lab: approved }, then: { visibility: private, in: {} } }
+      - { id: grandchild, parent: child, visibility: shared, in: { lab: approved }, then: { visibility: private, in: {} } }
+    act: take_out
+    on: root
+  - name: a_subagent_under_one_that_was_never_shared_leaves_too
+    sessions:
+      - { id: root, visibility: shared, in: { lab: approved }, then: { visibility: private, in: {} } }
+      - { id: child, parent: root, visibility: private }
+      - { id: grandchild, parent: child, visibility: shared, in: { lab: approved }, then: { visibility: private, in: {} } }
+    act: take_out
+    on: root
+  - name: a_subagent_that_waits_for_approval_leaves_too
+    sessions:
+      - { id: root, visibility: shared, in: { lab: pending }, then: { visibility: private, in: {} } }
+      - { id: child, parent: root, visibility: shared, in: { lab: pending }, then: { visibility: private, in: {} } }
+      - { id: accepted, parent: root, visibility: shared, in: { lab: approved }, then: { visibility: private, in: {} } }
+    act: take_out
+    on: root
+  - name: a_subagent_stays_in_another_collective
+    sessions:
+      - { id: root, visibility: shared, in: { lab: approved }, then: { visibility: private, in: {} } }
+      - { id: in_both, parent: root, visibility: shared, in: { lab: approved, club: approved }, then: { visibility: shared, in: { club: approved } } }
+      - { id: waiting_there, parent: root, visibility: shared, in: { lab: approved, club: pending }, then: { visibility: shared, in: { club: pending } } }
+      - { id: only_there, parent: root, visibility: shared, in: { club: approved } }
+    act: take_out
+    on: root
+  - name: the_transcript_stays_in_another_collective_with_its_subagents
+    sessions:
+      - { id: root, visibility: shared, in: { lab: approved, club: approved }, then: { visibility: shared, in: { club: approved } } }
+      - { id: child, parent: root, visibility: shared, in: { lab: approved, club: approved }, then: { visibility: shared, in: { club: approved } } }
+      - { id: only_here, parent: root, visibility: shared, in: { lab: approved }, then: { visibility: private, in: {} } }
+    act: take_out
+    on: root
+  - name: a_public_subagent_leaves_and_stays_public
+    sessions:
+      - { id: root, visibility: shared, in: { lab: approved }, then: { visibility: private, in: {} } }
+      - { id: child, parent: root, visibility: public, in: { lab: approved }, then: { visibility: public, in: {} } }
+    act: take_out
+    on: root
+  - name: a_private_subagent_that_the_collective_holds_leaves_too
+    sessions:
+      - { id: root, visibility: private, in: { lab: approved }, then: { visibility: private, in: {} } }
+      - { id: child, parent: root, visibility: private, in: { lab: approved }, then: { visibility: private, in: {} } }
+    act: take_out
+    on: root
+  - name: someone_elses_subagent_stays
+    sessions:
+      - { id: root, visibility: shared, in: { lab: approved }, then: { visibility: private, in: {} } }
+      - { id: mine, parent: root, visibility: shared, in: { lab: approved }, then: { visibility: private, in: {} } }
+      - { id: theirs, parent: root, owner: someone_else, visibility: shared, in: { lab: approved } }
+      - { id: their_root, same_id_as: root, owner: someone_else, visibility: shared, in: { lab: approved } }
+      - { id: theirs_under_mine, parent: mine, owner: someone_else, visibility: shared, in: { lab: pending } }
+    act: take_out
+    on: root
+  - name: taking_out_a_subagent_keeps_what_started_it
+    sessions:
+      - { id: root, visibility: shared, in: { lab: approved } }
+      - { id: child, parent: root, visibility: shared, in: { lab: approved }, then: { visibility: private, in: {} } }
+      - { id: sibling, parent: root, visibility: shared, in: { lab: approved } }
+      - { id: grandchild, parent: child, visibility: shared, in: { lab: approved }, then: { visibility: private, in: {} } }
+    act: take_out
+    on: child
+  - name: sessions_that_name_each_other_are_not_each_others_subagents
+    sessions:
+      - { id: root, parent: circle, visibility: shared, in: { lab: approved }, then: { visibility: private, in: {} } }
+      - { id: circle, parent: root, visibility: shared, in: { lab: approved } }
+      - { id: child, parent: root, visibility: shared, in: { lab: approved }, then: { visibility: private, in: {} } }
+      - { id: under_circle, parent: circle, visibility: shared, in: { lab: approved } }
+    act: take_out
+    on: root
+  - name: subagents_left_behind_earlier_leave_when_it_is_taken_out_again
+    sessions:
+      - { id: root, visibility: private }
+      - { id: child, parent: root, visibility: shared, in: { lab: approved }, then: { visibility: private, in: {} } }
+    act: take_out
+    on: root
+  - name: making_it_private_makes_its_subagents_private
+    sessions:
+      - { id: root, visibility: shared, in: { lab: approved, club: pending }, then: { visibility: private, in: { lab: approved, club: pending } } }
+      - { id: child, parent: root, visibility: shared, in: { lab: approved }, then: { visibility: private, in: { lab: approved } } }
+      - { id: grandchild, parent: child, visibility: shared, in: { lab: pending, club: approved }, then: { visibility: private, in: { lab: pending, club: approved } } }
+      - { id: unrelated, visibility: shared, in: { lab: approved } }
+    act: make_private
+    on: root
+  - name: making_it_private_leaves_a_subagent_in_a_collective_of_its_own
+    sessions:
+      - { id: root, visibility: shared, in: { lab: approved }, then: { visibility: private, in: { lab: approved } } }
+      - { id: in_both, parent: root, visibility: shared, in: { lab: approved, club: approved }, then: { visibility: shared, in: { club: approved } } }
+      - { id: only_there, parent: root, visibility: shared, in: { club: approved } }
+    act: make_private
+    on: root
+  - name: a_collective_that_rejected_a_subagent_does_not_keep_it_shared
+    sessions:
+      - { id: root, visibility: shared, in: { lab: approved }, then: { visibility: private, in: { lab: approved } } }
+      - { id: child, parent: root, visibility: shared, in: { lab: approved, club: rejected }, then: { visibility: private, in: { lab: approved, club: rejected } } }
+    act: make_private
+    on: root
+  - name: making_it_private_leaves_a_public_subagent_public
+    sessions:
+      - { id: root, visibility: public, in: { lab: approved }, then: { visibility: private, in: { lab: approved } } }
+      - { id: child, parent: root, visibility: public, in: { lab: approved } }
+      - { id: shared_child, parent: root, visibility: shared, in: { lab: approved }, then: { visibility: private, in: { lab: approved } } }
+    act: make_private
+    on: root
+  - name: making_it_private_leaves_someone_elses_subagent
+    sessions:
+      - { id: root, visibility: shared, in: { lab: approved }, then: { visibility: private, in: { lab: approved } } }
+      - { id: theirs, parent: root, owner: someone_else, visibility: shared, in: { lab: approved } }
+    act: make_private
+    on: root
+  - name: saving_a_transcript_that_is_already_private_changes_no_subagent
+    sessions:
+      - { id: root, visibility: private, in: { lab: approved } }
+      - { id: child, parent: root, visibility: shared, in: { lab: approved } }
+    act: make_private
+    on: root
+  # Leaving takes out every transcript of mine, whatever started it. It has never
+  # changed the visibility of any of them. The repeat finds transcripts that were
+  # accepted and taken out before, which must not stop it.
+  - name: leaving_takes_out_subagents_with_everything_else
+    sessions:
+      - { id: root, visibility: shared, in: { lab: approved }, then: { visibility: shared, in: {} } }
+      - { id: child, parent: root, visibility: shared, in: { lab: pending }, then: { visibility: shared, in: {} } }
+      - { id: in_both, parent: child, visibility: shared, in: { lab: approved, club: approved }, then: { visibility: shared, in: { club: approved } } }
+      - { id: theirs, parent: root, owner: someone_else, visibility: shared, in: { lab: approved } }
+    act: leave
+    on: root

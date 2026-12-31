@@ -327,7 +327,8 @@ boundary are documented in
   owner's `users` row first (`LockOwnerPublishes`, `FOR UPDATE`). A publish
   transaction takes the same row `FOR KEY SHARE` before anything else, so the two
   wait for each other, and no session can be published or gain its parent between
-  the list of subagents and the commit. A new writer of `parent_session_id` must
+  the list of subagents and the commit. The owner's unshare and a PATCH to
+  `private` use the same set and locks (§8). A new writer of `parent_session_id` must
   take that lock too. A subagent it finds without holding its publish lock rolls
   it back, and it starts over with the wider set. It then
   retains the advisory locks through post-commit object cleanup, which runs
@@ -1892,6 +1893,26 @@ authenticating. Both are custom Postgres parameters read via
   not of the column: `shared` can still outlive its last live submission through a
   collective's rejection or removal, a member leaving, a pull request detach
   that restores a recorded `shared`, and rows older than this rule.
+- **Subagents follow the transcript that started them when its owner ends who can
+  read it.** The set is the one a deletion takes (`ListOwnedSubagentTranscripts`:
+  every depth, one owner), and the change holds the same locks: the publish lock
+  of every session, then the owner's `users` row, so nothing joins the set before
+  the commit (`subagentFamily`). All of it is one actor-attributed
+  transaction. Two acts of the owner do this:
+  - **The owner's unshare** withdraws each subagent's live submission to the same
+    collective and applies the narrowing rule above to each of them. A subagent
+    that another collective holds stays there, and a `public` one stays public. It
+    also applies when the transcript itself has nothing live in that collective.
+  - **A PATCH that makes the transcript `private`** (`followToPrivate`). A `shared`
+    subagent that no other collective holds becomes `private` and keeps its
+    submissions, as the transcript does. One that another collective holds too
+    stays `shared` there, and its submissions to the transcript's collectives are
+    withdrawn. A `public` one stays public. A PATCH on a transcript that was
+    already `private` changes no subagent.
+  Leaving a collective and taking the transcripts out withdraws every live
+  submission of that member there, subagents included, and changes no
+  `visibility`. A rejection or removal by the collective, and a share, move one
+  transcript only.
 - **Attaching never changes who can read a transcript.** Attaching a transcript
   to a pull request, by the author's click, a publish that completes a waiting
   request, or the author's `auto_attach_pull_requests` choice, binds it and
