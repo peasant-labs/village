@@ -808,6 +808,11 @@ neither envelope leaks a hidden owner's id, username, display name, avatar,
 project name, project hash or content repository, and that the schema module's
 `Validate` accepts each body.
 
+`internal/handler/testdata/pull_list_failure_log.yaml` fails each read of the
+pullable listing in turn, with and without the collectives filter. It pins the
+log line an operator reads (the stage, the page, the SQLSTATE and whether the
+caller had gone), the unchanged 500 body, and that the line names no person.
+
 ### Collective invitations and the notification address
 
 Four fixtures drive the production handlers against real PostgreSQL:
