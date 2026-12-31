@@ -23,7 +23,7 @@ keys:
   - {name: ssh2, headers: true, lines: ["---- BEGIN SSH2 ENCRYPTED PRIVATE KEY ----", 'Comment: "2048-bit rsa, made up"', "{key 70}", "{key 70}", "{key 33}=", "---- END SSH2 ENCRYPTED PRIVATE KEY ----"]}
   - {name: pgp, headers: true, lines: ["{begin PGP BLOCK}", "Version: GnuPG v2", "Comment: made up", "", "{key 64}", "{key 64}", "{key 22}==", "={key 4}", "{end PGP BLOCK}"]}
 
-required_layouts: [plain, crlf, indented, quoted, quoted_twice, tab_numbers, arrow_numbers, colon_numbers, bar_numbers, comment, slashes, diff_added, diff_removed, grep_file, log_prefix, string_literals, shell_continuation, table_bar, colored, escaped, escaped_crlf, escaped_twice, escaped_numbers, array_strings, one_line_spaces, one_line_joined]
+required_layouts: [plain, crlf, indented, quoted, quoted_twice, tab_numbers, arrow_numbers, colon_numbers, bar_numbers, comment, slashes, diff_added, diff_removed, diff_coloured, diff_coloured_escaped_twice, word_diff_added, word_diff_removed, line_end_signs, line_end_signs_crlf, echo_append, echo_append_single_quotes, grep_file, grep_context, search_context, grep_coloured, log_prefix, string_literals, shell_continuation, table_bar, colored, escaped, escaped_crlf, escaped_twice, escaped_numbers, array_strings, one_line_spaces, one_line_joined]
 layouts:
   - {name: plain, join: "\n"}
   - {name: crlf, join: "\r\n"}
@@ -38,7 +38,21 @@ layouts:
   - {name: slashes, prefix: "// ", join: "\n"}
   - {name: diff_added, prefix: "+", join: "\n"}
   - {name: diff_removed, prefix: "-", join: "\n"}
+  - {name: diff_coloured, prefix: "\e[32m+\e[m\e[32m", suffix: "\e[m", join: "\n"}
+  - {name: diff_coloured_escaped_twice, prefix: '\\u001b[1;32m+\\u001b[m\\u001b[1;32m', suffix: '\\u001b[m', join: '\\n'}
+  - {name: word_diff_added, prefix: "{+", suffix: "+}", join: "\n"}
+  - {name: word_diff_removed, prefix: "[-", suffix: "-]", join: "\n"}
+  # As "cat -e" prints them.
+  - {name: line_end_signs, suffix: "$", join: "\n"}
+  - {name: line_end_signs_crlf, suffix: "^M$", join: "\n"}
+  - {name: echo_append, prefix: 'echo "', suffix: '" >> ~/.ssh/id_made_up', join: "\n"}
+  - {name: echo_append_single_quotes, prefix: "echo '", suffix: "' >> /srv/demo/id_made_up", join: "\n"}
   - {name: grep_file, prefix: "deploy/id_made_up:{n}:", join: "\n"}
+  # `first` stands in front of the first line: grep writes ":" where the lines
+  # after it have "-".
+  - {name: grep_context, first: "deploy/id-made-up:{n}:", prefix: "deploy/id-made-up-{n}-", join: "\n"}
+  - {name: search_context, first: "{n}:", prefix: "{n}-", join: "\n"}
+  - {name: grep_coloured, first: "\e[35m\e[Kdeploy/id\e[m\e[K\e[36m\e[K:\e[m\e[K", prefix: "\e[35m\e[Kdeploy/id\e[m\e[K\e[36m\e[K-\e[m\e[K", join: "\n"}
   - {name: log_prefix, prefix: "2026-12-31T10:00:0{n}Z stdout F ", join: "\n"}
   - {name: string_literals, prefix: '"', suffix: '\n" +', join: "\n"}
   - {name: shell_continuation, suffix: '\', join: "\n"}
@@ -62,7 +76,7 @@ cuts:
   - {name: no_begin, drop_first: 1}
   - {name: last_three_lines, keep_last: 3}
 
-required_found: [service_account, env_file, file_on_one_line, middle_cut_out, cut_in_the_first_line, cut_before_a_notice, tail_of_a_key, patch_lines, unified_diff, fenced_code, capitals_only_body, ascii_only_json, escaped_slashes, second_of_two, after_many_mentions, search_with_context, placeholder_and_the_end_line]
+required_found: [service_account, env_file, file_on_one_line, middle_cut_out, cut_in_the_first_line, cut_before_a_notice, tail_of_a_key, patch_lines, unified_diff, fenced_code, capitals_only_body, ascii_only_json, escaped_slashes, second_of_two, after_many_mentions, search_with_context, file_written_line_by_line, placeholder_and_the_end_line]
 found:
   - {name: service_account, text: '{"private_key_id": "made-up", "private_key": "<PRIVATE_KEY>\n{key 64}\n{key 30}==\n{end}\n"}'}
   - {name: env_file, text: "PORT=8080\nDEPLOY_KEY=<PRIVATE_KEY>\\n{key 64}\\n{key 11}=\\n{end RSA}\nHOST=demo\n"}
@@ -80,9 +94,10 @@ found:
   - {name: second_of_two, text: "<PRIVATE_KEY>\nnothing here\n<PRIVATE_KEY>\n{key 64}\n"}
   - {name: after_many_mentions, text: "PRIVATE PRIVATE_KEY <PRIVATE_KEY> <PRIVATE_KEY> {begin RSA} {end RSA}\n<PRIVATE_KEY>\n{key 64}\n"}
   - {name: search_with_context, text: "deploy/id_made_up:1:<PRIVATE_KEY>\ndeploy/id_made_up-2-{key 64}\n"}
+  - {name: file_written_line_by_line, text: "echo \"<PRIVATE_KEY>\" > id_made_up\necho \"{key 64}\" >> id_made_up\n"}
   - {name: placeholder_and_the_end_line, text: "<PRIVATE_KEY>\nabc\n{key 64}\n{end}\n"}
 
-required_not_found: [nothing, replaced_key, replaced_key_in_a_member, public_key, certificate, certificate_after_a_key, public_pgp, ssh_public_key, prose, prose_with_both_lines, prose_about_the_end_line, prose_after_an_identifier, code_with_both_lines, code_that_reads_keys, end_line_after_a_word, base64_without_a_marker, example_with_dots, example_with_the_usual_start, short_made_up_body, commit_after_a_replaced_key, hash_in_capitals_after_a_replaced_key, path_after_a_replaced_key, long_name_after_a_replaced_key, setting_after_a_replaced_key, token_after_a_replaced_key, member_name_after_a_replaced_key, id_in_the_next_string, blank_lines_after_a_replaced_key, no_text_before_the_end, public_putty_lines]
+required_not_found: [nothing, replaced_key, replaced_key_in_a_member, public_key, certificate, certificate_after_a_key, public_pgp, ssh_public_key, prose, prose_with_both_lines, prose_about_the_end_line, prose_after_an_identifier, prose_before_an_identifier, prose_that_ends_alike, other_command_after_the_marker, code_with_both_lines, code_that_reads_keys, end_line_after_a_word, base64_without_a_marker, example_with_dots, example_with_the_usual_start, short_made_up_body, commit_after_a_replaced_key, hash_in_capitals_after_a_replaced_key, path_after_a_replaced_key, long_name_after_a_replaced_key, setting_after_a_replaced_key, token_after_a_replaced_key, member_name_after_a_replaced_key, id_in_the_next_string, blank_lines_after_a_replaced_key, no_text_before_the_end, public_putty_lines]
 not_found:
   - {name: nothing, text: ""}
   - {name: replaced_key, text: "<PRIVATE_KEY>\n<PRIVATE_KEY>\n\nDone.\n"}
@@ -96,6 +111,9 @@ not_found:
   - {name: prose_with_both_lines, text: 'It begins with "{begin RSA}" and ends with "{end RSA}", with the key between them.'}
   - {name: prose_about_the_end_line, text: "The file has to end with {end RSA} and a line end."}
   - {name: prose_after_an_identifier, text: "The request was {key 24}\nand the file ends with {end RSA}"}
+  - {name: prose_before_an_identifier, text: "Peasant wrote <PRIVATE_KEY> there.\n{key 24}\n{key 64}\n"}
+  - {name: prose_that_ends_alike, text: "Peasant wrote <PRIVATE_KEY> there.\n{key 64} was also there.\n"}
+  - {name: other_command_after_the_marker, text: "echo \"<PRIVATE_KEY>\" >> id_made_up\necho \"{key 64}\" | sha256sum\n"}
   - {name: code_with_both_lines, text: "const first = \"<PRIVATE_KEY>\"\nconst last = \"{end}\"\n"}
   - {name: code_that_reads_keys, text: "if !strings.HasSuffix(text, \"{end}\") {\n\treturn errNoKey\n}"}
   - {name: end_line_after_a_word, text: "the footer\n{end RSA}\n"}

@@ -22,7 +22,12 @@ func HasPrivateKeyText(content []byte) bool {
 		next, more := nextKeyMarker(content, marker.end)
 		if marker.closes {
 			from := max(previousEnd, marker.start-keyWindowBytes)
-			if keyTextBefore(decodeEscapes(content[from:marker.start])) {
+			to := min(len(content), marker.end+keyPrefixBytes)
+			if more {
+				to = min(to, next.start)
+			}
+			suffix, _, _ := strings.Cut(decodeEscapes(content[marker.end:to]), "\n")
+			if keyTextBefore(decodeEscapes(content[from:marker.start]), suffix) {
 				return true
 			}
 		} else {
@@ -45,8 +50,9 @@ const (
 	// keyWindowBytes is how much stored text is read on one side of a marker.
 	// It holds the header lines of a key and a few lines of its text.
 	keyWindowBytes = 4096
-	// keyPrefixBytes is the longest text in front of a marker that is looked
-	// for in front of the other lines too, such as a file name or a date.
+	// keyPrefixBytes is the longest text on one side of a marker that is looked
+	// for beside the other lines too: a file name, a date, an echo command, the
+	// sign "cat -e" puts at a line end or the brackets of a word diff.
 	keyPrefixBytes = 256
 	// keyPieceMin is the length from which a run of base64 characters is taken
 	// for key text. Examples often show the first 16 characters, which are the
@@ -75,6 +81,8 @@ var (
 	keyHeaderPattern    = regexp.MustCompile(`^[+]?(?:Proc-Type|DEK-Info|Version|Comment|Hash|Charset|MessageID|Subject|Content-Domain|X-[A-Za-z0-9-]{1,40}):`)
 	keyNextString       = regexp.MustCompile(`["'][ \t]*,`)
 )
+
+var keySpellings = strings.NewReplacer("\r\n", "\n", "\r", "\n", ">>", ">")
 
 // keyDecoration are the characters that tools and people print around the lines
 // of a key.
@@ -108,7 +116,8 @@ func nextKeyMarker(content []byte, from int) (keyMarker, bool) {
 
 // decodeEscapes returns text with its escape sequences replaced by what they
 // stand for, with any number of backslashes in front, and every line end as one
-// line feed.
+// line feed. ">>" becomes ">", because a file that is written line by line often
+// starts with the one and goes on with the other.
 func decodeEscapes(text []byte) string {
 	var out strings.Builder
 	for i := 0; i < len(text); {
@@ -131,7 +140,7 @@ func decodeEscapes(text []byte) string {
 		}
 	}
 	decoded := terminalCodePattern.ReplaceAllString(out.String(), "")
-	return strings.ReplaceAll(strings.ReplaceAll(decoded, "\r\n", "\n"), "\r", "\n")
+	return keySpellings.Replace(decoded)
 }
 
 func escapedRune(text []byte) (rune, int) {
@@ -167,10 +176,13 @@ func keyTextAfter(prefix, text string) bool {
 	if skipDecoration(prefix) == "" {
 		prefix = ""
 	}
-	blank, nextString := 0, false
+	blank, nextString, suffix := 0, false, ""
 	for n, line := range strings.SplitN(text, "\n", keyHeaderLines+1) {
 		if n > 0 {
 			line, _ = cutKeyPrefix(line, prefix)
+		}
+		if suffix != "" && line == suffix {
+			line = ""
 		}
 		rest := skipDecoration(line)
 		nextString = nextString || keyNextString.MatchString(line[:len(line)-len(rest)])
@@ -196,6 +208,18 @@ func keyTextAfter(prefix, text string) bool {
 			continue
 		}
 		piece := rest[:keyRun(rest)]
+		if suffix != "" {
+			// What stands after the marker has to stand after the key text too.
+			// Without that, it is a sentence or a line of code.
+			end := strings.Index(rest, suffix)
+			if end < 0 || end > len(piece) {
+				return false
+			}
+			piece, rest = rest[:end], rest[:end]
+		} else if n == 0 && !isKeyPiece(piece) && len(line) <= keyPrefixBytes {
+			suffix = line
+			continue
+		}
 		if !isKeyPiece(piece) || nextString && len(piece) < keyPieceCertain {
 			return false
 		}
@@ -226,8 +250,9 @@ func keyPieceEnds(rest string, certain bool) bool {
 	return rest == "" || strings.ContainsAny(rest[:1], ".[]}<-+") || strings.HasPrefix(rest, "…")
 }
 
-// keyTextBefore reports whether text ends with the text of a key.
-func keyTextBefore(text string) bool {
+// keyTextBefore reports whether text ends with the text of a key. suffix is what
+// stands after the marker on its line.
+func keyTextBefore(text, suffix string) bool {
 	lines := strings.Split(text, "\n")
 	last := lines[len(lines)-1]
 	switch trailingKeyText(last) {
@@ -243,7 +268,7 @@ func keyTextBefore(text string) bool {
 	}
 	short, blank := 0, 0
 	for i := len(lines) - 2; i >= 0; i-- {
-		line, matches := cutKeyPrefix(lines[i], prefix)
+		line, matches := cutKeyPrefix(cutKeySuffix(lines[i], suffix), prefix)
 		if !matches {
 			return false
 		}
@@ -289,7 +314,8 @@ func trailingKeyText(line string) keyTextKind {
 	front := trimDecorationEnd(before)
 	switch {
 	case isKeyPiece(piece) && (len(piece) >= keyPieceCertain || !keyNextString.MatchString(line[len(body):])):
-		if front == before && front != "" && strings.ContainsRune("_-@%.=", rune(front[len(front)-1])) {
+		if front == before && front != "" && strings.ContainsRune("_-@%.=", rune(front[len(front)-1])) &&
+			skipDecoration(before[strings.LastIndexByte(before, '"')+1:]) != "" {
 			return keyTextNone // the end of a name or a token
 		}
 		return keyTextFull
@@ -341,22 +367,38 @@ func trimDecorationEnd(line string) string {
 // cutKeyPrefix removes prefix from the front of line. Any digits match digits
 // and any spaces match spaces, because a line number and a date change from line
 // to line. In JSON the first line of a string has the start of the document in
-// front of it, so what follows the last quote is tried as well.
+// front of it, so what follows a quote is tried as well.
 func cutKeyPrefix(line, prefix string) (string, bool) {
 	if rest, matches := cutExactKeyPrefix(line, prefix); matches {
 		return rest, true
 	}
-	if quote := strings.LastIndexByte(prefix, '"'); quote >= 0 && quote+1 < len(prefix) {
-		if rest, matches := cutExactKeyPrefix(line, prefix[quote+1:]); matches {
-			return rest, true
+	for i := range len(prefix) {
+		if prefix[i] == '"' && skipDecoration(prefix[i:]) != "" {
+			if rest, matches := cutExactKeyPrefix(line, prefix[i+1:]); matches {
+				return rest, true
+			}
 		}
 	}
-	if quote := strings.LastIndexByte(line, '"'); quote >= 0 {
-		if rest, matches := cutExactKeyPrefix(line[quote+1:], prefix); matches {
-			return rest, true
+	for i := range len(line) {
+		if line[i] == '"' {
+			if rest, matches := cutExactKeyPrefix(line[i+1:], prefix); matches {
+				return rest, true
+			}
 		}
 	}
 	return line, false
+}
+
+// cutKeySuffix removes from the end of line what also stands after the marker.
+// In JSON the rest of the document can follow the last line of a string, so what
+// stands in front of a quote is tried as well.
+func cutKeySuffix(line, suffix string) string {
+	for end := len(suffix); end > 0; end = strings.LastIndexByte(suffix[:end], '"') {
+		if rest, cut := strings.CutSuffix(line, suffix[:end]); cut {
+			return rest
+		}
+	}
+	return line
 }
 
 func cutExactKeyPrefix(line, prefix string) (string, bool) {

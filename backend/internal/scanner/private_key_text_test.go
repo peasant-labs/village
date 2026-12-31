@@ -34,6 +34,7 @@ type privateKeyTextFixtures struct {
 	RequiredLayouts []string `yaml:"required_layouts"`
 	Layouts         []struct {
 		Name     string `yaml:"name"`
+		First    string `yaml:"first"`
 		Prefix   string `yaml:"prefix"`
 		Suffix   string `yaml:"suffix"`
 		Join     string `yaml:"join"`
@@ -154,8 +155,12 @@ func TestHasPrivateKeyTextInEveryLayout(t *testing.T) {
 						if placeholder && i == 0 {
 							line = "<PRIVATE_KEY>"
 						}
+						prefix := layout.Prefix
+						if i == 0 && layout.First != "" {
+							prefix = layout.First
+						}
 						number := strings.NewReplacer("{n}", strconv.Itoa(i+1), "{n6}", fmt.Sprintf("%6d", i+1))
-						lines = append(lines, number.Replace(layout.Prefix)+fillKeyTemplate(random, line)+layout.Suffix)
+						lines = append(lines, number.Replace(prefix)+fillKeyTemplate(random, line)+layout.Suffix)
 					}
 					lines = lines[cut.DropFirst : len(lines)-cut.DropLast]
 					if cut.KeepFirst > 0 {
