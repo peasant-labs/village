@@ -11,12 +11,14 @@ export const MAX_READERS_NAMED = 5;
  *
  * - `only_you`: nobody else is in the collective.
  * - `named`: the viewer, the `names`, and `unnamed` more people whose profile is hidden.
- * - `counted`: `count` people. `listed` says whether the collective's page lists them to the viewer.
+ * - `counted`: `count` people, too many to name. `besideYou` says that the viewer is not one of
+ *   them: a contributor reads their own transcript where otherwise only members read. `listed`
+ *   says whether the collective's page lists them to the viewer.
  */
 export type CollectiveReaders =
   | { kind: "only_you" }
   | { kind: "named"; names: string[]; unnamed: number }
-  | { kind: "counted"; count: number; listed: boolean };
+  | { kind: "counted"; count: number; besideYou: boolean; listed: boolean };
 
 /** What the two collective reads answered about one collective. */
 export interface CollectiveRoster {
@@ -53,15 +55,19 @@ export function collectiveReaders(
   if (memberCount === 1) return { kind: "only_you" };
 
   let readers = others;
+  let besideYou = false;
   if (group.data_access !== VillageCollectiveDataAccess.Contributors) {
     if (group.data_access !== VillageCollectiveDataAccess.MembersOnly || hidden > 0) return null;
     readers = others.filter((m) => m.role !== VillageCollectiveViewerRole.Contributor);
     if (readers.length === 0) return null;
+    besideYou = yourRole === VillageCollectiveViewerRole.Contributor;
   }
 
   const count = 1 + readers.length + hidden;
   const rosterShown = owns || group.display_members === true;
-  if (count > MAX_READERS_NAMED || !rosterShown) return { kind: "counted", count, listed: rosterShown };
+  if (count > MAX_READERS_NAMED || !rosterShown) {
+    return { kind: "counted", count: besideYou ? count - 1 : count, besideYou, listed: rosterShown };
+  }
   const names = readers.flatMap((m) => {
     const profile = publicProfile(m.member);
     return profile ? [profile.display_name?.trim() || profile.username] : [];

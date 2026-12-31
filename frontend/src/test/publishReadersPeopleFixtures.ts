@@ -15,6 +15,7 @@ export const PeopleReads = {
   Failed: closed("failed", "the collective's own read fails"),
   CountFailed: closed("count_failed", "the read that carries the member count fails"),
   CountBehind: closed("count_behind", "the count is one person fewer than the list"),
+  YouMissing: closed("you_missing", "neither read has the viewer in the collective"),
   PolicyChanged: closed("policy_changed", "the collective now lets other people read"),
 } as const;
 export type PeopleReads = (typeof PeopleReads)[keyof typeof PeopleReads];
@@ -81,6 +82,11 @@ const REQUIRED_CASES = [
   "the-policy-line-when-the-count-cannot-be-read",
   "the-policy-line-when-the-count-and-the-list-disagree",
   "the-policy-line-when-the-policy-changed",
+  "the-policy-line-when-you-are-not-in-the-list",
+  "a-verified-collective-is-joined-by-contributors-too",
+  "only-you-in-a-verified-collective",
+  "a-contributor-beside-one-member-of-a-private-list",
+  "a-contributor-beside-members-many",
 ] as const;
 
 export function loadPublishReadersPeople(): ReadersPeopleCase[] {

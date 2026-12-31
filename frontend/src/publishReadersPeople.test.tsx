@@ -42,7 +42,7 @@ function serve(c: ReadersPeopleCase): string[] {
         },
         members: [
           ...listed.map((other, i) => person(`other-${i}`, other.username ?? `user-${i}`, other.name, other.role)),
-          person(VIEWER.id, VIEWER.github_username, "My Own Name", c.you),
+          ...(c.reads === PeopleReads.YouMissing ? [] : [person(VIEWER.id, VIEWER.github_username, "My Own Name", c.you)]),
         ],
         your_role: c.you,
       });
@@ -50,9 +50,10 @@ function serve(c: ReadersPeopleCase): string[] {
     if (path === "/collectives") {
       if (c.reads === PeopleReads.CountFailed) return json({ error: "unavailable" }, 500);
       const everyone = 1 + c.others.length;
+      const oneFewer = c.reads === PeopleReads.CountBehind || c.reads === PeopleReads.YouMissing;
       return json([
         { id: "another", name: "another", member_count: 40, role: "member" },
-        { id: COLLECTIVE, name: "lab", member_count: c.reads === PeopleReads.CountBehind ? everyone - 1 : everyone, role: c.you },
+        { id: COLLECTIVE, name: "lab", member_count: oneFewer ? everyone - 1 : everyone, role: c.you },
       ]);
     }
     throw new Error(`unexpected request to ${path}`);
