@@ -212,4 +212,15 @@ func TestSessionScopeAnnotationsAreNeverServedOrStored(t *testing.T) {
 	if got := stored(owner); len(got) != len(after) {
 		t.Errorf("push with an unknown association left %d rows, want %d", len(got), len(after))
 	}
+
+	// Taking back one annotation deletes that row and no other, so the stored
+	// session scope rows stay here too.
+	want := stored(owner)
+	delete(want, kept[0])
+	if got := postBulkAnnotations(t, h, ownerUser.ID, schema.AnnotationPushRequest{Annotations: []schema.AnnotationPushItem{}, Retractions: kept[:1]}); got.Errors != 0 {
+		t.Errorf("retraction = %+v", got)
+	}
+	if got := stored(owner); !maps.Equal(got, want) {
+		t.Errorf("rows after one retraction = %v, want %v", slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(want)))
+	}
 }

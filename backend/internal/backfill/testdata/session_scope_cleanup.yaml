@@ -1,0 +1,33 @@
+# Annotations stored before the cleanup runs. `target_kind` and the fields
+# after it are the row's own columns; `on_transcript` sets its
+# target_transcript_id. The seeded transcript has the local id cleanup-session
+# and the association cleanup-association. Only a row with `removed: true` may be
+# gone afterwards, and `advances: true` marks a removed row that targeted the
+# transcript.
+required:
+  - scope on a session
+  - scope on an entry
+  - scope on a transcript id
+  - scope on an association
+  - scope on a project
+  - scope on nothing stored here
+  - outcome on the same session
+  - note that names a removed annotation
+  - longer type with the same start
+  - same letters in another case
+  - name that LIKE would match
+annotations:
+  - {name: scope on a session, type_id: metadata.session_scope, target_kind: session, session_id: cleanup-session, removed: true, advances: true}
+  - {name: scope on an entry, type_id: metadata.session_scope, target_kind: entry, entry_session_id: cleanup-session, removed: true, advances: true}
+  - {name: scope on a transcript id, type_id: metadata.session_scope, target_kind: entry, on_transcript: true, removed: true, advances: true}
+  - {name: scope on an association, type_id: metadata.session_scope, target_kind: association, association_id: cleanup-association, removed: true, advances: true}
+  - {name: scope on a project, type_id: metadata.session_scope, target_kind: project, project_hash: c4e19a2f0b73, removed: true}
+  - {name: scope on nothing stored here, type_id: metadata.session_scope, target_kind: session, session_id: cleanup-other, removed: true}
+  - {name: outcome on the same session, type_id: quality.session_outcome, target_kind: session, session_id: cleanup-session}
+  - {name: signal on the same entry, type_id: quality.frustration_signal, target_kind: entry, entry_session_id: cleanup-session}
+  - {name: label on the same transcript, type_id: turn_outcome, target_kind: entry, on_transcript: true}
+  - {name: outcome on the same association, type_id: quality.session_outcome, target_kind: association, association_id: cleanup-association}
+  - {name: note that names a removed annotation, type_id: note, target_kind: annotation, annotation_id: scope on a session}
+  - {name: longer type with the same start, type_id: metadata.session_scope_note, target_kind: session, session_id: cleanup-session}
+  - {name: same letters in another case, type_id: Metadata.Session_Scope, target_kind: session, session_id: cleanup-session}
+  - {name: name that LIKE would match, type_id: metadata.session-scope, target_kind: session, session_id: cleanup-session}

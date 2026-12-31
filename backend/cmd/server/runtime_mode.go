@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -31,6 +32,7 @@ const (
 	runtimeModeShareStateCheck
 	runtimeModeContentRepair
 	runtimeModePagedReadCheck
+	runtimeModeSessionScopeCleanup
 )
 
 // runtimeSelection is the validated result of parsing process arguments. It is
@@ -43,6 +45,8 @@ type runtimeSelection struct {
 	originMode  backfill.OriginBackfillMode
 	repair      contentrepair.Options
 	pagedReads  handler.PagedReadCheckOptions
+	// scopeApply deletes; without it the session scope cleanup only counts.
+	scopeApply bool
 }
 
 func (s runtimeSelection) Mode() runtimeMode { return s.mode }
@@ -63,6 +67,8 @@ func (s runtimeSelection) PagedReadCheckOptions() handler.PagedReadCheckOptions 
 	return s.pagedReads
 }
 
+func (s runtimeSelection) SessionScopeCleanupApply() bool { return s.scopeApply }
+
 // parseRuntimeSelection performs no I/O other than parsing the supplied
 // arguments. In particular, it does not read authority, construct a job, or
 // start a listener.
@@ -73,6 +79,13 @@ func parseRuntimeSelection(args []string) (runtimeSelection, error) {
 	contentBackfill := flags.Bool("backfill-content-identity", false, "repair pending transcript content identities and exit")
 	titleBackfill := flags.String("backfill-titles", "", "repair historical transcript titles in dry-run or apply mode and exit")
 	originBackfill := flags.String("backfill-origins", "", "reclassify historical transcript session origins in dry-run or apply mode and exit")
+	// Every value is kept, so an empty one and a repeated flag are refused: the
+	// first would otherwise start the server, and the last would win.
+	var scopeCleanup []string
+	flags.Func("delete-session-scope-annotations", "count (dry-run) or delete for good (apply) the stored metadata.session_scope annotations and exit", func(value string) error {
+		scopeCleanup = append(scopeCleanup, value)
+		return nil
+	})
 	rewrap := flags.Bool("rewrap-transcript-keys", false, "rewrap a bounded batch of transcript data keys and exit")
 	seedCore := flags.Bool("seed-core", false, "load the encrypted core development profile and exit")
 	seedPrivacy := flags.Bool("seed-privacy", false, "load the encrypted privacy development profile and exit")
@@ -100,13 +113,13 @@ func parseRuntimeSelection(args []string) (runtimeSelection, error) {
 	}
 
 	selected := 0
-	for _, enabled := range []bool{*migrateOnly, *contentBackfill, *titleBackfill != "", *originBackfill != "", *rewrap, *seedCore, *seedPrivacy, *shareStateCheck, *repair, *pagedReadCheck != ""} {
+	for _, enabled := range []bool{*migrateOnly, *contentBackfill, *titleBackfill != "", *originBackfill != "", *rewrap, *seedCore, *seedPrivacy, *shareStateCheck, *repair, *pagedReadCheck != "", len(scopeCleanup) > 0} {
 		if enabled {
 			selected++
 		}
 	}
 	if selected > 1 {
-		return runtimeSelection{}, fmt.Errorf("runtime mode parsing failed because %d mutually exclusive operations were selected in parseRuntimeSelection before authority loading; no job or listener was started; choose only one of serve, migrate-only, content-identity backfill, title backfill, origin backfill, rewrap, core seed, privacy seed, share-state check, or paged-read check", selected)
+		return runtimeSelection{}, fmt.Errorf("runtime mode parsing failed because %d mutually exclusive operations were selected in parseRuntimeSelection before authority loading; no job or listener was started; choose only one of serve, migrate-only, content-identity backfill, title backfill, origin backfill, rewrap, core seed, privacy seed, share-state check, paged-read check, or session scope cleanup", selected)
 	}
 	rewrapLimitSupplied := false
 	repairSourceSupplied, repairReconcilesSupplied, repairArgumentSupplied := false, false, false
@@ -164,6 +177,18 @@ func parseRuntimeSelection(args []string) (runtimeSelection, error) {
 		}
 	}
 
+	var parsedScopeApply bool
+	if len(scopeCleanup) > 1 {
+		return runtimeSelection{}, errors.New("runtime mode parsing failed because -delete-session-scope-annotations was given more than once; nothing was read or deleted and no job or listener started; give it once, as dry-run or apply")
+	}
+	if len(scopeCleanup) == 1 {
+		var parseErr error
+		parsedScopeApply, parseErr = backfill.ParseSessionScopeCleanupMode(scopeCleanup[0])
+		if parseErr != nil {
+			return runtimeSelection{}, fmt.Errorf("runtime mode parsing failed before authority loading; no job or listener started; select -delete-session-scope-annotations=dry-run or -delete-session-scope-annotations=apply: %w", parseErr)
+		}
+	}
+
 	var parsedRepair contentrepair.Options
 	if *repair {
 		var repairErr error
@@ -198,6 +223,8 @@ func parseRuntimeSelection(args []string) (runtimeSelection, error) {
 		// no key authority - deliberately, because a maintenance job that cannot
 		// decrypt anything is a maintenance job that cannot leak anything.
 		return runtimeSelection{mode: runtimeModeShareStateCheck, authority: config.PostgreSQLAuthority}, nil
+	case len(scopeCleanup) == 1:
+		return runtimeSelection{mode: runtimeModeSessionScopeCleanup, authority: config.PostgreSQLAuthority, scopeApply: parsedScopeApply}, nil
 	case *repair:
 		return runtimeSelection{mode: runtimeModeContentRepair, authority: config.BlobProcessingAuthority, repair: parsedRepair}, nil
 	case *pagedReadCheck != "":

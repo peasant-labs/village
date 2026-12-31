@@ -29,6 +29,7 @@ type runtimeModeCase struct {
 	RewrapLimit   int      `yaml:"rewrap_limit"`
 	TitleMode     string   `yaml:"title_mode"`
 	OriginMode    string   `yaml:"origin_mode"`
+	ScopeApply    bool     `yaml:"scope_apply"`
 	ErrorContains string   `yaml:"error_contains"`
 }
 
@@ -44,8 +45,8 @@ func loadRuntimeModeCases(t *testing.T) []runtimeModeCase {
 	if err := decoder.Decode(&trailing); err != io.EOF {
 		t.Fatalf("runtime mode fixture has a trailing document: %v", err)
 	}
-	if len(cases) != 25 {
-		t.Fatalf("runtime mode fixture rows=%d, want 25", len(cases))
+	if len(cases) != 32 {
+		t.Fatalf("runtime mode fixture rows=%d, want 32", len(cases))
 	}
 	return cases
 }
@@ -84,6 +85,9 @@ func TestParseRuntimeSelection(t *testing.T) {
 			if tc.OriginMode != "" && selection.OriginBackfillMode().String() != tc.OriginMode {
 				t.Fatalf("origin mode=%q, want %q", selection.OriginBackfillMode(), tc.OriginMode)
 			}
+			if selection.SessionScopeCleanupApply() != tc.ScopeApply {
+				t.Fatalf("session scope apply=%v, want %v", selection.SessionScopeCleanupApply(), tc.ScopeApply)
+			}
 		})
 	}
 }
@@ -110,6 +114,8 @@ func runtimeModeName(mode runtimeMode) string {
 		return "share-state-check"
 	case runtimeModePagedReadCheck:
 		return "paged-read-check"
+	case runtimeModeSessionScopeCleanup:
+		return "session-scope-cleanup"
 	default:
 		return "unknown"
 	}

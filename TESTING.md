@@ -1194,6 +1194,16 @@ Newer real-Postgres families worth knowing when touching those paths:
   stays fully visible, later rows still run, and the process exits nonzero only
   after the full scan.
 
+- **Session scope cleanup** (`internal/backfill`, `cmd/server`): the listener-free
+  `-delete-session-scope-annotations` mode runs on a database of its own, because
+  it works on every account. The tests compare every other row byte for byte, stop
+  a run after its first batch and carry on, run two at once, hold a transcript for
+  a whole run, cut the connection, and delete rows that came back.
+  `TestRunSessionScopeCleanup` goes through `run()` in both modes: it names the
+  host, port and database of the open connection, quotes nothing from
+  `DATABASE_URL`, applies no migration, and logs `complete` only when the run did
+  what it was asked to.
+
 ### Migrate first, then run
 
 Each integration test calls `database.RunMigrations(pool)` itself and migrations

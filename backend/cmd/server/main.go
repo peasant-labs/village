@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -54,7 +55,12 @@ func main() {
 	}
 }
 
-func run(ctx context.Context, args []string) error {
+// databaseConnectTimeout is how long a start waits for PostgreSQL to answer.
+const databaseConnectTimeout = 10 * time.Second
+
+// run starts the selected mode. Its error never quotes DATABASE_URL.
+func run(ctx context.Context, args []string) (err error) {
+	defer func() { err = withoutConnectionText(err) }()
 	selection, err := parseRuntimeSelection(args)
 	if err != nil {
 		return err
@@ -65,9 +71,12 @@ func run(ctx context.Context, args []string) error {
 	}
 	poolCfg, err := database.PoolConfig(authority.Config.DatabaseURL)
 	if err != nil {
-		return fmt.Errorf("runtime startup failed because database pool configuration was rejected in run after authority validation; no job or listener started; correct DATABASE_URL and retry: %w", err)
+		return fmt.Errorf("runtime startup failed because database pool configuration was rejected in run after authority validation; no job or listener started; correct the port and the options of DATABASE_URL, such as sslmode, and retry; the reason is not repeated here because it can quote the user or the password")
 	}
-	connectCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	if selection.Mode() == runtimeModeSessionScopeCleanup {
+		return runSessionScopeCleanup(ctx, poolCfg, selection.SessionScopeCleanupApply())
+	}
+	connectCtx, cancel := context.WithTimeout(ctx, databaseConnectTimeout)
 	defer cancel()
 	pool, err := pgxpool.NewWithConfig(connectCtx, poolCfg)
 	if err != nil {
@@ -105,6 +114,75 @@ func run(ctx context.Context, args []string) error {
 	return withTranscriptStorage(authority.Config, authority.Keyring, func(blobs storage.TranscriptBlobStore) error {
 		return dispatchRuntime(ctx, selection, authority.Config, authority.Keyring, pool, blobs, titles)
 	})
+}
+
+// runSessionScopeCleanup runs one cleanup until it is done or the operator
+// stops it. It opens the database itself and applies no migration. Its lines
+// name the database it is connected to, as the open connection reports it, and
+// nothing from DATABASE_URL. Only a run that did what it was asked to logs
+// "complete".
+func runSessionScopeCleanup(ctx context.Context, poolCfg *pgxpool.Config, apply bool) error {
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+	logger := slog.Default().With("apply", apply)
+	// The limit holds for a connection that is opened again later too.
+	if limit := poolCfg.ConnConfig.ConnectTimeout; limit == 0 || limit > databaseConnectTimeout {
+		poolCfg.ConnConfig.ConnectTimeout = databaseConnectTimeout
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
+	if err != nil {
+		logger.Error("session_scope_cleanup_incomplete")
+		return fmt.Errorf("session scope cleanup did not reach a database; nothing was read or deleted: %w", err)
+	}
+	defer pool.Close()
+	host, port, name, err := connectedDatabase(ctx, pool)
+	if err != nil {
+		logger.Error("session_scope_cleanup_incomplete")
+		return fmt.Errorf("session scope cleanup did not reach a database; nothing was read or deleted: %w", err)
+	}
+	logger = logger.With("host", host, "port", port, "database", name)
+	logger.Info("session_scope_cleanup_started")
+
+	result, err := backfill.SessionScopeCleanup(ctx, pool, apply, logger)
+	attrs := []any{"deleted", result.Deleted, "batches", result.Batches}
+	for _, count := range []struct {
+		name  string
+		value *int64
+	}{{"all_annotations", result.AllAnnotations}, {"found", result.Found}, {"accounts", result.Accounts}, {"remaining", result.Remaining}} {
+		if count.value != nil {
+			attrs = append(attrs, count.name, *count.value)
+		}
+	}
+	if result.Found != nil {
+		attrs = append(attrs, "newest_write", result.NewestWrite)
+	}
+	if err != nil {
+		logger.Error("session_scope_cleanup_incomplete", attrs...)
+		return err
+	}
+	logger.Info("session_scope_cleanup_complete", attrs...)
+	return nil
+}
+
+// connectedDatabase opens a connection and says where it ended up: the address
+// and port of the other end, and the name the server gives its database.
+func connectedDatabase(ctx context.Context, pool *pgxpool.Pool) (host, port, name string, err error) {
+	ctx, cancel := context.WithTimeout(ctx, databaseConnectTimeout)
+	defer cancel()
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		return "", "", "", err
+	}
+	defer conn.Release()
+	if err := conn.QueryRow(ctx, "SELECT current_database()").Scan(&name); err != nil {
+		return "", "", "", err
+	}
+	host, port, err = net.SplitHostPort(conn.Conn().PgConn().Conn().RemoteAddr().String())
+	if err != nil {
+		// A socket on this machine has a path and no port.
+		return "local socket", "", name, nil
+	}
+	return host, port, name, nil
 }
 
 func dispatchRuntime(ctx context.Context, selection runtimeSelection, cfg *config.Config, keyring *config.TranscriptKeyring, pool *pgxpool.Pool, blobs storage.TranscriptBlobStore, titles *redact.TitlePipeline) error {
