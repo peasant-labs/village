@@ -164,7 +164,10 @@ func TestPullListsHandleABoundedNumberOfRows(t *testing.T) {
 			SELECT $1, $2::text || n, 'title', $3::text, 'claude-code', 'm', 'blob/' || $2::text || $3::text || n, 1, '0.1.0', 'hash', 'fixture-wrapped-data-key', 'aes-256-gcm-random-nonce-v1', 1, $4, now() - n * interval '1 minute'
 			FROM generate_series(1, $5::int) n`, part.owner, run+"-", part.visibility, fixtureProjectHash(run), part.count)
 	}
-	exec(`INSERT INTO transcript_shares (transcript_id, group_id, status) SELECT t.id, g.id, 'approved' FROM transcripts t, groups g WHERE t.owner_id = $1 AND g.created_by = $1`, author)
+	// The planner weighs how the rows lie on disk, so they are written in one
+	// fixed order: without it a second run in the same database can pick a plan
+	// that hides the mistake.
+	exec(`INSERT INTO transcript_shares (transcript_id, group_id, status) SELECT t.id, g.id, 'approved' FROM transcripts t, groups g WHERE t.owner_id = $1 AND g.created_by = $1 ORDER BY t.id, g.id`, author)
 	exec(`INSERT INTO annotations (content_hash, owner_id, target_kind, entry_session_id, entry_index, type_id, value, annotator_kind)
 		SELECT t.id::text || n, t.owner_id, 'entry', t.local_id, n, 'quality', 'x', 'agent' FROM transcripts t, generate_series(1, $3::int) n WHERE t.owner_id IN ($1, $2)`, author, reader, f.Library.Annotations)
 	exec(`SET LOCAL session_replication_role = origin`)

@@ -33,4 +33,4 @@ cases:
   - {name: first_page_in_collectives, read: list, collectives: true, limit: 50, offset: 0, returns: 50, rows_at_most: 200000}
   - {name: last_page_in_collectives, read: list, collectives: true, limit: 50, offset: 550, returns: 50, rows_at_most: 200000}
   - {name: total_in_collectives, read: total, collectives: true, returns: 600, rows_at_most: 200000}
-  - {name: few_ids, read: by_ids, limit: 5, returns: 5, rows_at_most: 20000}
+  - {name: few_ids, read: by_ids, limit: 5, returns: 5, rows_at_most: 5000}
