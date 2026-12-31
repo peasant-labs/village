@@ -114,7 +114,7 @@ func TestPublishTranscriptMultipartLimits(t *testing.T) {
 				if !strings.Contains(body, "could not be decoded") {
 					t.Fatalf("case %q must read the transcript file and reach strict content validation, got %q", testCase.Name, body)
 				}
-				if strings.Contains(body, "document exceeds") {
+				if strings.Contains(body, "too large to publish") {
 					t.Fatalf("case %q was refused at the content size gate instead of reaching strict validation: %q", testCase.Name, body)
 				}
 			case publishLimitExpectTranscriptRefuse:

@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -39,7 +41,10 @@ type retainedSizeLimitCase struct {
 	Bytes   int                    `yaml:"bytes"`
 	Limit   int                    `yaml:"limit"`
 	Publish bool                   `yaml:"publish"`
-	content string
+	// Message and MessageInParts are the whole publish answer of a refused case.
+	Message        string `yaml:"message"`
+	MessageInParts string `yaml:"message_in_parts"`
+	content        string
 }
 
 func decodeRetainedSizeLimitCases(raw []byte) ([]retainedSizeLimitCase, error) {
@@ -71,6 +76,9 @@ func decodeRetainedSizeLimitCases(raw []byte) ([]retainedSizeLimitCase, error) {
 		}
 		if c.Bytes <= 0 || c.Limit != 0 && c.Bytes <= c.Limit {
 			return nil, fmt.Errorf("retained size limit case %q has byte counts that cannot show its limit", c.Name)
+		}
+		if refused := c.Publish && c.Limit != 0; (c.Message != "") != refused || (c.MessageInParts != "") != refused {
+			return nil, fmt.Errorf("retained size limit case %q must state both publish answers exactly when its publish is refused", c.Name)
 		}
 		c.content = fixture.Content
 	}
@@ -170,8 +178,17 @@ func TestRetainedUnknownSizeLimitOnPublish(t *testing.T) {
 			h := newTestHandler(retainedSizeLimitQuerier(owner, &writes), &mockTranscriptBlobStore{})
 			w := publishPiParts(t, h, &AuthUser{ID: uuid.UUID(owner.Bytes), Username: "fixture-owner"}, c.metadata(t, content), content)
 			if c.Limit != 0 {
-				if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), c.refusal()) || writes != 0 {
-					t.Fatalf("publish = %d with %d rows written, want 409 naming %q and no row; body = %q", w.Code, writes, c.refusal(), w.Body.String())
+				requirePublishRefusal(t, w, c.Message)
+				inParts := httptest.NewRecorder()
+				r := httptest.NewRequest(http.MethodPost, "/", nil)
+				r = r.WithContext(context.WithValue(r.Context(), UserContextKey, &AuthUser{ID: uuid.UUID(owner.Bytes), Username: "fixture-owner"}))
+				h.publishDocuments(inParts, r, c.metadata(t, content), func() ([]byte, int64, error) { return content, int64(len(content)), nil }, func(context.Context, Querier) error {
+					t.Error("a refused publish ended its upload")
+					return nil
+				})
+				requirePublishRefusal(t, inParts, c.MessageInParts)
+				if writes != 0 {
+					t.Fatalf("a refused publish wrote %d rows", writes)
 				}
 				return
 			}
@@ -186,6 +203,19 @@ func TestRetainedUnknownSizeLimitOnPublish(t *testing.T) {
 	}
 	if !accepted || !refused {
 		t.Fatal("the fixture must publish one accepted and one refused case")
+	}
+}
+
+// requirePublishRefusal checks the whole answer: the status, the one error
+// member and its text.
+func requirePublishRefusal(t *testing.T, w *httptest.ResponseRecorder, message string) {
+	t.Helper()
+	var body map[string]string
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("publish answer is not an object of strings: %v; body = %q", err, w.Body.String())
+	}
+	if want := map[string]string{"error": message}; w.Code != http.StatusConflict || !maps.Equal(body, want) {
+		t.Fatalf("publish = %d %v, want 409 %v", w.Code, body, want)
 	}
 }
 

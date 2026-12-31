@@ -39,6 +39,7 @@ required_names:
   - transcript_file_one_byte_below_cap
   - transcript_file_exact_cap
   - transcript_file_one_byte_above_cap
+  - transcript_file_far_above_cap
 
 cases:
   - name: metadata_one_byte_below_document_cap
@@ -97,5 +98,12 @@ cases:
     target_bytes: 134217729
     expect: refused_by_transcript_boundary
     want_error_contains:
-      - document exceeds 134217728 bytes
-    why: one byte past 128 MiB must be refused by the content boundary naming the exact cap, not truncated.
+      - This transcript is too large to publish. It is 128.1 MB, and the limit is 128 MB. Nothing was uploaded.
+    why: one byte past 128 MiB must be refused by the content boundary, not truncated, and the two sizes must not read as equal.
+  - name: transcript_file_far_above_cap
+    kind: transcript_file
+    target_bytes: 222298112
+    expect: refused_by_transcript_boundary
+    want_error_contains:
+      - This transcript is too large to publish. It is 212 MB, and the limit is 128 MB. Nothing was uploaded.
+    why: the handler stops reading one byte past the cap, so the refusal must take the size from the file part and not from what it read.

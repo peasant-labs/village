@@ -398,7 +398,7 @@ func (h *Handler) CompleteTranscriptUpload(w http.ResponseWriter, r *http.Reques
 	}
 	metadata, transcript := documents[:upload.MetadataBytes:upload.MetadataBytes], documents[upload.MetadataBytes:]
 	ended := false
-	h.publishDocuments(w, r, metadata, func() ([]byte, error) { return transcript, nil }, func(ctx context.Context, q Querier) error {
+	h.publishDocuments(w, r, metadata, func() ([]byte, int64, error) { return transcript, upload.TranscriptBytes, nil }, func(ctx context.Context, q Querier) error {
 		rows, err := q.EndTranscriptUpload(ctx, h.endTranscriptUploadParams(upload))
 		if err != nil {
 			return fmt.Errorf("end the upload with its publish: %w", err)

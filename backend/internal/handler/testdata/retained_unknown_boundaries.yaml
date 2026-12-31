@@ -179,7 +179,7 @@ cases:
   - name: oversized_outer_document
     padding: 8388609
     status: 409
-    error: 'raw JSON validation failed'
+    error: 'too large to publish'
   - name: excessive_payload_depth
     depth: 65
     status: 409
