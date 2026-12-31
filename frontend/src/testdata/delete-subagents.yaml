@@ -1,0 +1,58 @@
+# What the question before a deletion says about subagent transcripts, on the
+# real profile route.
+#
+# `published` is everything the signed-in person has online: `parent` is the
+# transcript the server resolved as the one that started it, and `agent: true`
+# marks a session the plain list leaves out and counts apart. `filler` adds that
+# many unrelated transcripts, so the list takes several requests. `says` is the
+# line above `yes`, or null when there is none.
+counts:
+  - name: none-says-nothing
+    published: [{ id: root }, { id: other }]
+    says: null
+  - name: one-is-singular
+    published: [{ id: root }, { id: child, parent: root }]
+    says: this also deletes its 1 subagent transcript.
+  - name: every-depth-is-counted
+    published:
+      - { id: root }
+      - { id: child, parent: root }
+      - { id: second-child, parent: root }
+      - { id: grandchild, parent: child }
+      - { id: great-grandchild, parent: grandchild }
+      - { id: other }
+      - { id: under-other, parent: other }
+    says: this also deletes its 4 subagent transcripts.
+  - name: sessions-the-list-leaves-out-are-counted
+    published:
+      - { id: root }
+      - { id: child, parent: root, agent: true }
+      - { id: grandchild, parent: child }
+    says: this also deletes its 2 subagent transcripts.
+  - name: sessions-that-name-each-other-are-not-subagents
+    published:
+      - { id: root, parent: circle }
+      - { id: circle, parent: root }
+      - { id: child, parent: root }
+      - { id: under-circle, parent: circle }
+    says: this also deletes its 1 subagent transcript.
+  - name: a-list-of-several-requests-is-read-to-its-end
+    published: [{ id: root }]
+    filler: 430
+    last: [{ id: child, parent: root }, { id: second-child, parent: root }]
+    says: this also deletes its 2 subagent transcripts.
+# What a failed deletion leaves on the page. `status` is the server's answer and
+# `gone` says whether the transcripts are deleted all the same.
+failures:
+  - name: nothing-was-deleted
+    status: 500
+    gone: false
+    says: it could not be deleted. retry now, or come back in a few minutes.
+  - name: they-are-gone-but-their-content-could-not-be-removed
+    status: 500
+    gone: true
+    says: null
+  - name: somebody-deleted-them-first
+    status: 404
+    gone: true
+    says: null

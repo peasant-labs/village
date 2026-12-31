@@ -125,7 +125,18 @@
 .on-transcript-attribution.is-owner-hidden { inline-size: auto; grid-template-columns: var(--ic-lg); }
 .on-transcript-attribution.is-visibility-hidden { grid-template-columns: minmax(0, 1fr); }
 .on-transcript-readers { display: none; }
-.on-transcript-ask { display: inline-flex; align-items: center; gap: var(--sp-2); }
+/* The question about deleting is a sentence, so it takes a line under the row. */
+.on-transcript-list-row.is-asking { flex-wrap: wrap; }
+.on-transcript-list-row.is-asking > .on-transcript-row-actions { flex-basis: 100%; }
+/* The two buttons it replaces keep their room, so the icon before them stays
+   where it was and its tooltip on the page. */
+@media (min-width: 601px) {
+  .on-transcript-list-row.is-asking > .on-transcript-attribution { margin-inline-end: calc(2 * 28px + var(--sp-1) + var(--sp-3)); }
+}
+.on-transcript-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; }
+.on-transcript-ask-words { min-width: 0; overflow-wrap: anywhere; }
+.on-transcript-ask-words:empty { display: none; }
+.on-transcript-ask-buttons { display: inline-flex; align-items: center; gap: var(--sp-2); }
 
 
 /* Review leads with the submissions and puts decisions beside each one. */

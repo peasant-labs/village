@@ -13,7 +13,8 @@ import { answerJson, apiPath, expectInReach, expectNoSidewaysScroll, hideDevelop
 import { FROZEN_EPOCH_MS } from './lib/determinism-constants.mjs'
 import { HOME_VIEWER } from './lib/home-fixtures.mjs'
 import { allShownLabel, ProfileLibraryTestId, showMoreLabel, shownOfLabel } from '../../src/components/profile/profileLibraryLabel.ts'
-import { deleteQuestionLabel, openTranscriptLabel, TranscriptRowLabel, TranscriptRowTestId } from '../../src/components/transcript/transcriptRowLabel.ts'
+import { deleteQuestionLabel, openTranscriptLabel, subagentsDeletedToo, TranscriptRowLabel, TranscriptRowTestId } from '../../src/components/transcript/transcriptRowLabel.ts'
+import { AGENT_ORIGIN } from '../../src/lib/sessionOrigin.ts'
 import { MembershipsLabel } from '../../src/components/collectives/membershipsLabel.ts'
 import { ProfileCollectivesLabel, ProfileCollectivesTestId } from '../../src/components/collective/profileCollectivesLabel.ts'
 import { testdataPath } from '../../src/test/testdataPath.ts'
@@ -33,6 +34,7 @@ const libraryTitle = (n) => `library row ${n}`
 
 /** Answer the list reads from the fixture; everything else stays the mock's. */
 async function serveLists(page) {
+  const served = { subagents: 0 }
   await page.route((url) => apiPath(url) !== null, async (route) => {
     const url = new URL(route.request().url())
     const path = apiPath(url)
@@ -44,12 +46,16 @@ async function serveLists(page) {
       const { transcripts: [sample], ...rest } = await response.json()
       const page = Number(url.searchParams.get('page') ?? 1)
       const size = Number(url.searchParams.get('per_page') ?? 25)
-      const rows = Array.from({ length: lists.library.total }, (_, index) => ({
+      const row = (id, title, parent) => ({
         ...sample,
-        transcript: { ...sample.transcript, id: `row-${index}`, local_id: `row-${index}`, parent_session_id: null, title: libraryTitle(index + 1) },
-      }))
+        transcript: { ...sample.transcript, id, local_id: id, parent_session_id: parent, parent_transcript_id: parent, title },
+      })
+      // The first row's subagents: the plain list leaves them out and counts them.
+      const rows = url.searchParams.get('origin') === AGENT_ORIGIN
+        ? Array.from({ length: served.subagents }, (_, index) => row(`subagent-${index}`, `subagent ${index + 1}`, 'row-0'))
+        : Array.from({ length: lists.library.total }, (_, index) => row(`row-${index}`, libraryTitle(index + 1), null))
       const from = (page - 1) * size
-      return route.fulfill({ response, json: { ...rest, page, per_page: size, total: rows.length, transcripts: rows.slice(from, from + size), next_items: rows.slice(from + size, from + 2 * size) } })
+      return route.fulfill({ response, json: { ...rest, page, per_page: size, total: rows.length, agent_total: served.subagents, transcripts: rows.slice(from, from + size), next_items: rows.slice(from + size, from + 2 * size) } })
     }
     if (path === '/users/me/collectives/contributions') {
       return answerJson(route, { collectives: [{ ...lists.collective, description: null, linked_github_org: null, approved_count: 1, pending_count: 1, rejected_attempt_count: 0, withdrawn_attempt_count: 1 }] })
@@ -68,6 +74,7 @@ async function serveLists(page) {
     }
     return route.fallback()
   })
+  return served
 }
 
 /** Every character of the element's own text is inside its box. */
@@ -92,10 +99,11 @@ for (const viewport of lists.viewports) {
     test.use({ viewport: { width: viewport.width, height: viewport.height }, hasTouch: viewport.touch })
     const press = (locator) => (viewport.touch ? locator.tap() : locator.click())
 
+    let served
     test.beforeEach(async ({ request, page }) => {
       await setScenario(request, 'default')
       await hideDevelopmentButtons(page)
-      await serveLists(page)
+      served = await serveLists(page)
     })
 
     test('a profile reaches every transcript it counts', async ({ page, theme }, testInfo) => {
@@ -139,9 +147,12 @@ for (const viewport of lists.viewports) {
         if (viewport.width >= 360) expect((await row.boundingBox()).height).toBeLessThanOrEqual(2 * 28 + 24)
       } else await expect(readers).toBeHidden()
 
+      served.subagents = 12
       await press(remove)
       const question = row.getByRole('group', { name: deleteQuestionLabel(libraryTitle(1)) })
       await expect(question).toBeFocused()
+      await expect(question.getByRole('status')).toHaveText(subagentsDeletedToo(served.subagents))
+      await expect(question.getByRole('button', { name: TranscriptRowLabel.Confirm.wire })).toBeEnabled()
       if (viewport.touch) expect(await sharesLine(title, question)).toBe(false)
       await expectNoSidewaysScroll(page, LISTS)
       await row.scrollIntoViewIfNeeded()
