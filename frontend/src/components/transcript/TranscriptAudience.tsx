@@ -145,7 +145,7 @@ export default function TranscriptAudience({
         onClose={() => setConfirming(false)}
         onConfirm={shareAgain}
         transcripts={[{ id: transcriptId, title: transcriptTitle, privateNow: true }]}
-        collective={target && targetGroup ? heldConsentTarget(target, targetGroup.data_access) : null}
+        collective={target && targetGroup ? heldConsentTarget(target, targetGroup) : null}
         alsoReopens={held.filter((c) => c.id !== target?.id)}
         isSubmitting={share.isPending}
       />

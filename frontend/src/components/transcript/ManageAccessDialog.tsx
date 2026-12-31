@@ -34,7 +34,7 @@ const HELD_NOTE = "holds it: add it to share it again";
 
 type Change = { kind: "add" | "remove"; id: string; name: string };
 /** An `add` waiting for consent, with the policies the consent is about. */
-type Consent = Change & { dataAccess: VillageCollectiveDataAccess; acceptanceMode: VillageCollectiveAcceptanceMode };
+type Consent = Change & { dataAccess: VillageCollectiveDataAccess; acceptanceMode: VillageCollectiveAcceptanceMode; waits?: boolean };
 
 interface ManageAccessDialogProps {
   open: boolean;
@@ -196,7 +196,7 @@ export default function ManageAccessDialog({ open, onClose, transcriptId }: Mana
     if (!group) return;
     const next: Change = { kind: "add", id, name: group.name };
     const heldHere = held.find((c) => c.id === id);
-    if (heldHere) setConsent({ ...next, ...heldConsentTarget(heldHere, group.data_access) });
+    if (heldHere) setConsent({ ...next, ...heldConsentTarget(heldHere, group) });
     else if (isPrivate) setConsent({ ...next, dataAccess: group.data_access, acceptanceMode: group.acceptance_mode });
     else submit(next);
   }

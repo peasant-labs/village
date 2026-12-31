@@ -9,7 +9,9 @@
 # names the one it is sent to and `expectReopened` the others. A null target
 # means the author belongs to none, and `manage access` opens instead.
 # `owned` are the collectives the author also owns: their approval bar must not
-# offer a decision on a private transcript.
+# offer a decision on a private transcript. `curated` are joined by invitation, the
+# others by anyone. In `contributors` people who publish can read; those serve
+# their member list, the author and Maya.
 transcriptId: 3f9c0a17-5b2e-4c1d-9a8f-2d6e7b40e21a
 collectives:
   - {id: 11111111-1111-4111-8111-111111111111, name: Acme Platform}
@@ -132,6 +134,51 @@ cases:
     expectClosedTo: ["ML Reading Group, waiting"]
     expectTarget: ML Reading Group
     expectReaders: its owners can read it now, to review it. once one approves, its members can read it.
+    expectReopened: null
+
+  - name: sharing-again-to-an-invitation-only-collective-names-members-who-join
+    accepted: [Acme Platform]
+    waiting: []
+    left: []
+    public: []
+    owned: []
+    curated: [Acme Platform]
+    contributors: [Acme Platform]
+    answer: 200
+    expectState: only you
+    expectClosedTo: [Acme Platform]
+    expectTarget: Acme Platform
+    expectReaders: you and Maya can read it. everyone who publishes to it, and members who join later, can also read it.
+    expectReopened: null
+
+  - name: sharing-again-to-an-open-collective-names-anyone-who-joins
+    accepted: [Acme Platform]
+    waiting: []
+    left: []
+    public: []
+    owned: []
+    curated: []
+    contributors: [Acme Platform]
+    answer: 200
+    expectState: only you
+    expectClosedTo: [Acme Platform]
+    expectTarget: Acme Platform
+    expectReaders: you and Maya can read it. everyone who publishes to it, and anyone who joins later, can also read it.
+    expectReopened: null
+
+  - name: a-waiting-submission-to-a-collective-that-is-open-now
+    accepted: []
+    waiting: [ML Reading Group]
+    left: []
+    public: []
+    owned: []
+    curated: []
+    contributors: [ML Reading Group]
+    answer: 200
+    expectState: only you
+    expectClosedTo: ["ML Reading Group, waiting"]
+    expectTarget: ML Reading Group
+    expectReaders: its owners can read it now, to review it. once one approves, you and Maya can read it. everyone who publishes to it, and anyone who joins later, can also read it.
     expectReopened: null
 
 withdrawal:
