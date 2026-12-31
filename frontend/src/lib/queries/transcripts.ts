@@ -20,7 +20,7 @@ import type {
 } from "../annotations";
 import { TRANSCRIPT_LIST_ENDPOINT, TranscriptListQueryErrorCode } from "../transcriptPageRequest";
 import { AGENT_ORIGIN } from "../sessionOrigin";
-import { countSubagentTranscripts, type TranscriptParent } from "../subagentTranscripts";
+import { subagentTranscriptsUnder, type TranscriptParent } from "../subagentTranscripts";
 import { useAuth } from "@/providers/AuthProvider";
 import { parseTranscriptRead } from "./transcriptContent";
 import { adaptTranscriptPaging } from "./transcriptPaging";
@@ -290,26 +290,26 @@ export function useDeleteTranscript() {
     onSettled: () => Promise.all([
       qc.invalidateQueries({ queryKey: ["transcripts"] }),
       qc.invalidateQueries({ queryKey: ["user-project"] }),
-      qc.invalidateQueries({ queryKey: [SUBAGENT_COUNT_KEY] }),
+      qc.invalidateQueries({ queryKey: [SUBAGENTS_KEY] }),
     ]),
   });
 }
 
-const SUBAGENT_COUNT_KEY = "subagent-transcript-count";
+const SUBAGENTS_KEY = "subagent-transcripts-under";
 
 /**
- * How many subagent transcripts go when the viewer deletes their transcript
- * `id`. No read answers that for one transcript, so this reads the viewer's own
- * list to the end, each row with the parent the server resolved for it. A list
- * that changed while it was read is an error: a count is shown only when every
- * row was there.
+ * The ids of the subagent transcripts that go when the viewer deletes their
+ * transcript `id`. No read answers that for one transcript, so this reads the
+ * viewer's own list to the end, each row with the parent the server resolved for
+ * it. A list that changed while it was read is an error: a number is shown only
+ * when every row was there.
  */
-export function useSubagentTranscriptCount(id: string) {
+export function useSubagentTranscripts(id: string) {
   const { user } = useAuth();
   const qc = useQueryClient();
   const username = user?.github_username;
   return useQuery({
-    queryKey: [SUBAGENT_COUNT_KEY, user?.id, id],
+    queryKey: [SUBAGENTS_KEY, user?.id, id],
     queryFn: async ({ signal }) => {
       const list = { owner: username!, per_page: PageSize.P100 };
       const listed = await readWholeList(list, signal);
@@ -323,7 +323,7 @@ export function useSubagentTranscriptCount(id: string) {
         void qc.invalidateQueries({ queryKey: ["user-project"] });
         throw new Error("the transcript is not in its owner's list; read it again");
       }
-      return countSubagentTranscripts(rows, id);
+      return subagentTranscriptsUnder(rows, id);
     },
     enabled: !!username,
     staleTime: 0,
