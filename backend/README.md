@@ -173,9 +173,9 @@ machine.
 
    The lines appear in your terminal, not in the deployment logs. Go on only after
    `session_scope_cleanup_complete`, and check:
-   - `host` and `database` are the ones you mean. Two environments can use the
-     same names, so check `all_annotations` too: 0, or far too few, is the wrong
-     database.
+   - `host`, `port` and `database` are where the command is really connected;
+     `host` is an address. Two environments can look alike, so check
+     `all_annotations` too: 0, or far too few, is the wrong database.
    - `found` and `accounts` are what `apply` will delete.
    - `newest_write` is earlier than step 1. If not, an older server still runs.
 4. Delete, beside the serving site:

@@ -6,10 +6,12 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"net"
 	"net/url"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -58,6 +60,19 @@ func TestRunSessionScopeCleanup(t *testing.T) {
 	}
 	defer pool.Close()
 
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, port, err := net.SplitHostPort(conn.Conn().PgConn().Conn().RemoteAddr().String())
+	conn.Release()
+	if err != nil {
+		t.Fatal(err)
+	}
+	connected := func(database string) []string {
+		return []string{"host=" + host + " ", "port=" + port + " ", "database=" + database + " "}
+	}
+
 	command := func(databaseURL, arg string) (string, error) {
 		t.Helper()
 		t.Setenv("DATABASE_URL", databaseURL)
@@ -70,14 +85,6 @@ func TestRunSessionScopeCleanup(t *testing.T) {
 		if err != nil {
 			out += err.Error()
 		}
-		for _, secret := range []string{role, password} {
-			if strings.Contains(out, secret) {
-				t.Errorf("%s names the user or the password: %s", arg, out)
-			}
-		}
-		if !strings.Contains(out, "host="+target.Hostname()) {
-			t.Errorf("%s does not name the host: %s", arg, out)
-		}
 		return out, err
 	}
 	requireIncomplete := func(what, out string, err error) {
@@ -86,16 +93,18 @@ func TestRunSessionScopeCleanup(t *testing.T) {
 			t.Errorf("%s = %v: %s", what, err, out)
 		}
 	}
+	requireParts := func(what, out string, parts ...string) {
+		t.Helper()
+		for _, part := range parts {
+			if !strings.Contains(out, part) {
+				t.Errorf("%s does not say %q: %s", what, part, out)
+			}
+		}
+	}
 
 	out, err := command(target.String(), dryRun)
 	requireIncomplete("a database without the table", out, err)
-	missing := *target
-	missing.Path = "/" + name + "_missing"
-	out, err = command(missing.String(), dryRun)
-	requireIncomplete("a missing database", out, err)
-	if !strings.Contains(out, "database="+name+"_missing") {
-		t.Errorf("a missing database is not named: %s", out)
-	}
+	requireParts("a database without the table", out, connected(name)...)
 	var tables int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_tables WHERE schemaname = 'public'`).Scan(&tables); err != nil || tables != 0 {
 		t.Fatalf("the command created %d tables (%v), want no migration", tables, err)
@@ -110,11 +119,7 @@ func TestRunSessionScopeCleanup(t *testing.T) {
 		if err != nil || strings.Contains(out, "incomplete") {
 			t.Fatalf("%s = %v: %s", arg, err, out)
 		}
-		for _, part := range append(want, "session_scope_cleanup_complete", "database="+name) {
-			if !strings.Contains(out, part) {
-				t.Errorf("%s does not log %s: %s", arg, part, out)
-			}
-		}
+		requireParts(arg, out, append(append(want, "session_scope_cleanup_complete"), connected(name)...)...)
 	}
 	stored := func(want int) {
 		t.Helper()
@@ -132,4 +137,70 @@ func TestRunSessionScopeCleanup(t *testing.T) {
 	stored(6)
 	requireComplete(apply, "found=3", "deleted=3", "remaining=0")
 	stored(3)
+
+	// Two hosts of which the first is dead: the line names the one that answered.
+	twoHosts := *target
+	twoHosts.Host = "scope-dead.invalid"
+	twoHosts.RawQuery = url.Values{"sslmode": {"disable"}, "host": {"scope-dead.invalid," + target.Hostname()}, "port": {"1," + port}}.Encode()
+	out, err = command(twoHosts.String(), dryRun)
+	if err != nil {
+		t.Errorf("two hosts = %v: %s", err, out)
+	}
+	requireParts("two hosts", out, connected(name)...)
+
+	// No database in the URL: PostgreSQL picks the one named like the user.
+	exec(admin, "CREATE DATABASE "+role+" OWNER "+role)
+	defer exec(admin, "DROP DATABASE "+role+" WITH (FORCE)")
+	noName := *target
+	noName.Path = ""
+	out, err = command(noName.String(), dryRun)
+	requireIncomplete("a URL without a database", out, err)
+	requireParts("a URL without a database", out, connected(role)...)
+
+	// Nothing of a URL that does not work reaches a line or an error.
+	address := target.Hostname() + ":" + port
+	for what, bad := range map[string]string{
+		"a missing database":            "postgres://" + role + ":" + password + "@" + address + "/missing_" + suffix,
+		"a wrong password":              "postgres://" + role + ":wrong-" + password + "@" + address + "/" + name,
+		"a slash in the password":       "postgres://" + role + ":12/" + password + "@" + address + "/" + name,
+		"a bad sslmode":                 "postgres://" + role + ":" + password + "@" + address + "/" + name + "?sslmode=" + suffix,
+		"a bad pool size":               "postgres://" + role + ":" + password + "@" + address + "/" + name + "?pool_max_conns=" + suffix,
+		"a host that does not exist":    "postgres://" + role + ":" + password + "@" + suffix + ".invalid/" + name,
+		"a host that refuses":           "postgres://" + role + ":" + password + "@127.0.0.1:1/" + name,
+		"a password that is not a port": "postgres://" + role + ":" + password + "/x@" + address + "/" + name,
+	} {
+		for _, arg := range []string{dryRun, "-migrate-only"} {
+			out, err := command(bad, arg)
+			if err == nil || strings.Contains(out, "cleanup_complete") {
+				t.Errorf("%s with %s = %v: %s", what, arg, err, out)
+			}
+			// Every name above ends in the suffix.
+			if strings.Contains(out, suffix) || strings.Contains(out, "scope-password") || strings.Contains(out, "scope_role") {
+				t.Errorf("%s with %s quotes DATABASE_URL: %s", what, arg, out)
+			}
+		}
+	}
+}
+
+// TestSessionScopeCleanupLeavesASilentServer connects to a server that accepts
+// and never answers.
+func TestSessionScopeCleanupLeavesASilentServer(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		for {
+			if _, err := listener.Accept(); err != nil {
+				return
+			}
+		}
+	}()
+	t.Setenv("DATABASE_URL", "postgres://silent@"+listener.Addr().String()+"/silent")
+	start := time.Now()
+	err = run(context.Background(), []string{"-delete-session-scope-annotations=dry-run"})
+	if took := time.Since(start); err == nil || took > databaseConnectTimeout+5*time.Second {
+		t.Fatalf("a silent server ended the run after %s with %v, want an error after %s", took, err, databaseConnectTimeout)
+	}
 }
