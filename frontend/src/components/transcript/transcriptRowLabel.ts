@@ -22,3 +22,4 @@ export const subagentsDeletedToo = (count: number): string | null =>
 export const COUNTING_SUBAGENTS = "counting its subagent transcripts…";
 export const SUBAGENTS_NOT_COUNTED = "its subagent transcripts could not be counted, so nothing was deleted.";
 export const NOT_DELETED = "it could not be deleted.";
+export const SUBAGENTS_CHANGED = "the number changed, so nothing was deleted.";

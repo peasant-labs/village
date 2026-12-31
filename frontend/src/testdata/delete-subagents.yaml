@@ -41,6 +41,31 @@ counts:
     filler: 430
     last: [{ id: child, parent: root }, { id: second-child, parent: root }]
     says: this also deletes its 2 subagent transcripts.
+# What pressing `yes` does when the subagents are no longer the ones the
+# question counted. `after` is what the person has online by then, or `fails:
+# true` when they cannot be counted again. `deletes` says whether the request is
+# sent, `says` is the line then, and null means the row is gone.
+changes:
+  - name: the-same-number-is-deleted
+    after: [{ id: root }, { id: another-child, parent: root }]
+    deletes: true
+    says: null
+  - name: one-more-is-asked-about-again
+    after: [{ id: root }, { id: child, parent: root }, { id: late, parent: child, agent: true }]
+    deletes: false
+    says: the number changed, so nothing was deleted. this also deletes its 2 subagent transcripts.
+  - name: none-left-is-asked-about-again
+    after: [{ id: root }]
+    deletes: false
+    says: the number changed, so nothing was deleted.
+  - name: a-count-that-fails-deletes-nothing
+    fails: true
+    deletes: false
+    says: its subagent transcripts could not be counted, so nothing was deleted.
+  - name: a-transcript-that-is-gone-leaves-the-list
+    after: []
+    deletes: false
+    says: null
 # What a failed deletion leaves on the page. `status` is the server's answer and
 # `gone` says whether the transcripts are deleted all the same.
 failures:

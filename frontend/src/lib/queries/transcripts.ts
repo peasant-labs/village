@@ -304,6 +304,7 @@ const SUBAGENT_COUNT_KEY = "subagent-transcript-count";
  */
 export function useSubagentTranscriptCount(id: string) {
   const { user } = useAuth();
+  const qc = useQueryClient();
   const username = user?.github_username;
   return useQuery({
     queryKey: [SUBAGENT_COUNT_KEY, user?.id, id],
@@ -314,7 +315,12 @@ export function useSubagentTranscriptCount(id: string) {
       const rows = listed.agentTotal > 0
         ? [...listed.rows, ...(await readWholeList({ ...list, origin: AGENT_ORIGIN }, signal)).rows]
         : listed.rows;
-      if (!rows.some((row) => row.id === id)) throw new Error("the transcript is not in its owner's list; read it again");
+      if (!rows.some((row) => row.id === id)) {
+        // Deleted somewhere else: the lists on the page have to say so.
+        void qc.invalidateQueries({ queryKey: ["transcripts"] });
+        void qc.invalidateQueries({ queryKey: ["user-project"] });
+        throw new Error("the transcript is not in its owner's list; read it again");
+      }
       return countSubagentTranscripts(rows, id);
     },
     enabled: !!username,

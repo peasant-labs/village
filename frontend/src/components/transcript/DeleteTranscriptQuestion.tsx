@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import RetryButton from "@/components/RetryButton";
 import { RequestFailureLabel } from "@/components/requestFailureLabel";
 import { Button } from "@/lib/ft-ui";
@@ -10,6 +10,7 @@ import {
   COUNTING_SUBAGENTS,
   deleteQuestionLabel,
   NOT_DELETED,
+  SUBAGENTS_CHANGED,
   SUBAGENTS_NOT_COUNTED,
   subagentsDeletedToo,
   TranscriptRowLabel,
@@ -18,12 +19,16 @@ import {
 /**
  * Asks before a transcript is deleted, and says how many subagent transcripts
  * go with it. The server deletes those as well, so there is no `yes` to press
- * until that number is known.
+ * until that number is known, and `yes` counts them again: when the number is
+ * another one by then, it says so and asks again.
  */
 export default function DeleteTranscriptQuestion({ id, title, onCancel }: { id: string; title: string; onCancel: () => void }) {
   const del = useDeleteTranscript();
   const count = useSubagentTranscriptCount(id);
   const uncounted = useRequestFailure(count, id);
+  const [changed, setChanged] = useState(false);
+  // Set as `yes` is pressed, before the count reports that it is running.
+  const [recounting, setRecounting] = useState(false);
   const wordsID = useId();
   const questionRef = useRef<HTMLDivElement>(null);
   // The question replaces the button that asked for it, so the keyboard goes here.
@@ -32,9 +37,23 @@ export default function DeleteTranscriptQuestion({ id, title, onCancel }: { id: 
   const counted = uncounted === null && count.data !== undefined;
   const words = uncounted
     ? SUBAGENTS_NOT_COUNTED
-    : count.data === undefined
+    : count.data === undefined || count.isFetching
       ? COUNTING_SUBAGENTS
-      : subagentsDeletedToo(count.data);
+      : [changed && SUBAGENTS_CHANGED, subagentsDeletedToo(count.data)].filter(Boolean).join(" ");
+
+  async function confirm() {
+    const shown = count.data;
+    setChanged(false);
+    setRecounting(true);
+    del.reset();
+    const again = await count.refetch();
+    setRecounting(false);
+    // Called off meanwhile, or the count failed, which the question says itself.
+    if (questionRef.current === null || !again.isSuccess) return;
+    if (again.data === shown) return del.mutate(id);
+    setChanged(true);
+    questionRef.current.focus();
+  }
 
   return (
     <div
@@ -66,8 +85,8 @@ export default function DeleteTranscriptQuestion({ id, title, onCancel }: { id: 
               variant="danger"
               size="sm"
               aria-describedby={wordsID}
-              disabled={!counted || count.isFetching || del.isPending}
-              onClick={() => del.mutate(id)}
+              disabled={!counted || recounting || count.isFetching || del.isPending}
+              onClick={() => void confirm()}
             >
               {del.isPending ? TranscriptRowLabel.Removing.wire : TranscriptRowLabel.Confirm.wire}
             </Button>

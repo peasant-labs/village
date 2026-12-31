@@ -20,9 +20,10 @@ import { asTranscriptListRow, makeTranscriptFixture } from "@/test/transcriptRow
 
 interface Published { id: string; parent?: string; agent?: boolean }
 interface CountCase { name: string; published: Published[]; filler?: number; last?: Published[]; says: string | null }
+interface ChangeCase { name: string; after?: Published[]; fails?: boolean; deletes: boolean; says: string | null }
 interface FailureCase { name: string; status: number; gone: boolean; says: string | null }
 
-const { counts, failures } = parse(readFileSync(testdataPath("delete-subagents.yaml"), "utf8")) as { counts: CountCase[]; failures: FailureCase[] };
+const { counts, changes, failures } = parse(readFileSync(testdataPath("delete-subagents.yaml"), "utf8")) as { counts: CountCase[]; changes: ChangeCase[]; failures: FailureCase[] };
 assertNamesMatch(counts.map((c) => c.name), [
   "none-says-nothing",
   "one-is-singular",
@@ -31,6 +32,13 @@ assertNamesMatch(counts.map((c) => c.name), [
   "sessions-that-name-each-other-are-not-subagents",
   "a-list-of-several-requests-is-read-to-its-end",
 ], "subagent counts");
+assertNamesMatch(changes.map((c) => c.name), [
+  "the-same-number-is-deleted",
+  "one-more-is-asked-about-again",
+  "none-left-is-asked-about-again",
+  "a-count-that-fails-deletes-nothing",
+  "a-transcript-that-is-gone-leaves-the-list",
+], "changed subagents");
 assertNamesMatch(failures.map((c) => c.name), [
   "nothing-was-deleted",
   "they-are-gone-but-their-content-could-not-be-removed",
@@ -48,7 +56,7 @@ installMountedProfileTeardown();
 function install(published: Published[]) {
   installProfileRESTFixture({ profileUsername: PERSON, viewerUsername: PERSON, contributions: [] });
   const rest = globalThis.fetch;
-  const server = { published, refuseCount: false, answer: { status: 200, gone: true }, deleted: [] as string[] };
+  const server = { published, refuseCount: false, unlisted: 0, answer: { status: 200, gone: true }, deleted: [] as string[] };
   let listed = false;
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), "http://app.test");
@@ -75,7 +83,8 @@ function install(published: Published[]) {
     return json({
       transcripts: rows.slice((page - 1) * size, page * size),
       next_items: rows.slice(page * size, (page + 1) * size),
-      total: rows.length,
+      // Rows the server counts and has not sent: the list changed between two reads.
+      total: rows.length + server.unlisted,
       agent_total: server.published.filter((row) => row.agent).length,
       page,
       per_page: size,
@@ -117,6 +126,54 @@ describe("the question before a deletion", () => {
     fireEvent.click(within(question).getByRole("button", { name: RequestFailureLabel.Retry.wire }));
     await waitFor(() => expect(yes(question)).toBeEnabled());
     expect(within(question).getByRole("status")).toHaveTextContent("this also deletes its 1 subagent transcript.");
+    expect(server.deleted).toEqual([]);
+  });
+
+  it("shows no number for a list that changed while it was read", async () => {
+    const server = install(FAMILY);
+    await renderProfileRoute(PERSON);
+    await screen.findByRole("link", { name: openTranscriptLabel("root") });
+    server.unlisted = 1;
+    const question = await ask();
+    await waitFor(() => expect(within(question).getByRole("status").textContent).toBe(SUBAGENTS_NOT_COUNTED));
+    expect(within(question).queryByRole("button", { name: TranscriptRowLabel.Confirm.wire })).toBeNull();
+  });
+
+  it.each(changes.map((c) => [c.name, c] as const))("counts again on yes: %s", async (_name, c) => {
+    const server = install(FAMILY);
+    await renderProfileRoute(PERSON);
+    const question = await ask();
+    await waitFor(() => expect(yes(question)).toBeEnabled());
+    server.published = [...(c.after ?? FAMILY), ...(c.after ? [UNRELATED] : [])];
+    server.refuseCount = c.fails ?? false;
+    fireEvent.click(yes(question));
+    expect(yes(question)).toBeDisabled();
+    if (c.says === null) await waitFor(() => expect(screen.queryByRole("link", { name: openTranscriptLabel("root") })).toBeNull());
+    else await waitFor(() => expect(within(question).getByRole("status").textContent).toBe(c.says));
+    expect(server.deleted).toEqual(c.deletes ? ["root"] : []);
+  });
+
+  it("deletes after the second yes, with the number it then shows", async () => {
+    const server = install(FAMILY);
+    await renderProfileRoute(PERSON);
+    const question = await ask();
+    await waitFor(() => expect(yes(question)).toBeEnabled());
+    server.published = [...FAMILY, { id: "late", parent: "root" }];
+    fireEvent.click(yes(question));
+    await waitFor(() => expect(yes(question)).toBeEnabled());
+    expect(question).toHaveFocus();
+    fireEvent.click(yes(question));
+    await waitFor(() => expect(server.deleted).toEqual(["root"]));
+  });
+
+  it("deletes nothing when it is called off while counting again", async () => {
+    const server = install(FAMILY);
+    await renderProfileRoute(PERSON);
+    const question = await ask();
+    await waitFor(() => expect(yes(question)).toBeEnabled());
+    fireEvent.click(yes(question));
+    fireEvent.click(within(question).getByRole("button", { name: TranscriptRowLabel.Cancel.wire }));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     expect(server.deleted).toEqual([]);
   });
 
