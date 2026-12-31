@@ -134,10 +134,12 @@ func seedPullListParityWorld(t *testing.T, ctx context.Context, pool *pgxpool.Po
 		}
 	}
 
-	// Ids share a random prefix and count up, so they sort in fixture order.
+	// Ids share a random prefix and count up, so they sort in fixture order. The
+	// rows are written last to first, so no read gets that order for nothing.
 	prefix := uuid.New()
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	for i, tr := range f.Transcripts {
+	w.ids = make([]pgtype.UUID, len(f.Transcripts))
+	for i, tr := range slices.Backward(f.Transcripts) {
 		id := prefix
 		binary.BigEndian.PutUint32(id[12:], uint32(i+1))
 		localID := tr.LocalID
@@ -152,7 +154,7 @@ func seedPullListParityWorld(t *testing.T, ctx context.Context, pool *pgxpool.Po
 		execAsSystem(t, ctx, pool, `INSERT INTO transcripts (id, owner_id, local_id, title, visibility, model_provider, model_name, blob_key, blob_size_bytes, schema_version, content_hash, wrapped_data_key, encryption_algorithm, key_version, project_hash, published_at)
 			VALUES ($1, $2, $3, $4, $5, 'claude-code', 'm', $6, 1, '0.1.0', $7, 'fixture-wrapped-data-key', 'aes-256-gcm-random-nonce-v1', 1, $8, $9)`,
 			toPgUUID(id), w.people[tr.Owner], localID, "title "+tr.Name, tr.Visibility, "blob/"+id.String(), "hash-"+tr.Name, fixtureProjectHash(localID), published)
-		w.ids = append(w.ids, toPgUUID(id))
+		w.ids[i] = toPgUUID(id)
 		w.names[toPgUUID(id)] = tr.Name
 	}
 
@@ -317,7 +319,19 @@ func TestPullListsMatchTheReferenceStatements(t *testing.T) {
 			slices.SortFunc(reference, func(a, b sqlc.ListPullableTranscriptsByIDsRow) int {
 				return slices.Compare(a.ID.Bytes[:], b.ID.Bytes[:])
 			})
-			served, err := queries.ListPullableTranscriptsByIDs(ctx, sqlc.ListPullableTranscriptsByIDsParams{UserID: user, TranscriptIds: slices.Concat(w.ids, w.ids[:1], []pgtype.UUID{toPgUUID(uuid.New())})})
+			// Reading through the id index would return the rows in order by
+			// itself, so this read may not use it.
+			tx, err := pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			if _, err := tx.Exec(ctx, `SET LOCAL enable_indexscan = off`); err != nil {
+				t.Fatal(err)
+			}
+			asked := slices.Concat(w.ids, w.ids[:1], []pgtype.UUID{toPgUUID(uuid.New())})
+			slices.Reverse(asked)
+			served, err := sqlc.New(tx).ListPullableTranscriptsByIDs(ctx, sqlc.ListPullableTranscriptsByIDsParams{UserID: user, TranscriptIds: asked})
 			if err != nil {
 				t.Fatal(err)
 			}

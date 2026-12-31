@@ -823,6 +823,15 @@ totals from both and from the fixture. The reference statements are slow by
 design and nothing serves them. A change to what the lists return changes the
 reference and the fixture together.
 
+`pull_list_work.yaml` protects their speed without a timer.
+`TestPullListsHandleABoundedNumberOfRows` seeds a library whose list of shares
+does not fit in a small `work_mem`, asks PostgreSQL how it carried out each
+generated statement, and bounds the rows all steps of the plan handled. Mutation
+checks: counting annotations before the page is cut fails every page; one `OR`
+over owned and shared transcripts fails `last_page` and `total`; reading every
+share for a few ids fails `few_ids`. All of it runs in one transaction that is
+rolled back.
+
 ### Collective invitations and the notification address
 
 Four fixtures drive the production handlers against real PostgreSQL:
