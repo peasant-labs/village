@@ -379,16 +379,22 @@ ORDER BY ts.shared_at DESC;
 --
 -- Per transcript this is the same two shapes as a single withdrawal: a
 -- submission awaiting review is closed in place, an accepted contribution gets
--- a further attempt so its acceptance stays on record.
-WITH live AS (
+-- a further attempt so its acceptance stays on record. Only a transcript whose
+-- LATEST attempt is live has anything to withdraw: one that was accepted and
+-- taken out before keeps its accepted attempt, and withdrawing that again would
+-- repeat an ordinal and fail for all of them.
+WITH latest AS (
     SELECT DISTINCT ON (a.transcript_id)
            a.transcript_id, a.event_num, a.status
     FROM transcript_share_attempts a
     JOIN transcripts t ON t.id = a.transcript_id
     WHERE a.group_id = $1
       AND t.owner_id = $2
-      AND a.status IN ('pending', 'approved')
     ORDER BY a.transcript_id, a.event_num DESC
+), live AS (
+    SELECT transcript_id, event_num, status
+    FROM latest
+    WHERE status IN ('pending', 'approved')
 ), closed_open_submissions AS (
     UPDATE transcript_share_attempts a
     SET status = 'retracted', decided_at = now()
