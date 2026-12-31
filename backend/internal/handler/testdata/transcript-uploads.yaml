@@ -34,13 +34,13 @@ refusals:
     operation: start
     body: '{"metadataBytes":1,"transcriptBytes":134217729}'
     status: 413
-    answer: 134217728 bytes
+    answer: This transcript is too large to publish. The limit is 128 MB. Nothing was published.
   - name: start says a metadata document over the cap is too large
     as: owner
     operation: start
     body: '{"metadataBytes":134217729,"transcriptBytes":1}'
     status: 413
-    answer: 134217728 bytes
+    answer: This transcript is too large to publish. The limit is 128 MB. Nothing was published.
   - name: start is refused over the byte limit
     as: owner
     operation: start

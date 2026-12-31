@@ -157,7 +157,7 @@ func refuseOversizedUploadDocuments(w http.ResponseWriter, r *http.Request) bool
 	if sizes.MetadataBytes <= schema.VillagePublishDocumentMaxBytes && sizes.TranscriptBytes <= schema.VillagePublishDocumentMaxBytes {
 		return false
 	}
-	writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("Village reads up to %d bytes for each of the two documents of a publish. Nothing was started", schema.VillagePublishDocumentMaxBytes))
+	writeError(w, http.StatusRequestEntityTooLarge, publishTooLargeUnmeasured)
 	return true
 }
 
@@ -398,7 +398,9 @@ func (h *Handler) CompleteTranscriptUpload(w http.ResponseWriter, r *http.Reques
 	}
 	metadata, transcript := documents[:upload.MetadataBytes:upload.MetadataBytes], documents[upload.MetadataBytes:]
 	ended := false
-	h.publishDocuments(w, r, metadata, func() ([]byte, int64, error) { return transcript, upload.TranscriptBytes, nil }, func(ctx context.Context, q Querier) error {
+	h.publishDocuments(w, r, metadata, func() (sentTranscript, error) {
+		return sentTranscript{content: transcript, size: upload.TranscriptBytes}, nil
+	}, func(ctx context.Context, q Querier) error {
 		rows, err := q.EndTranscriptUpload(ctx, h.endTranscriptUploadParams(upload))
 		if err != nil {
 			return fmt.Errorf("end the upload with its publish: %w", err)

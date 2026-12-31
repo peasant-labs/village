@@ -55,15 +55,13 @@ cases:
     kind: max_bytes_error
     status: 413
     want_error_contains:
-      - "Request body too large"
-      - "268435456-byte limit"
-    why: an *http.MaxBytesError maps to 413 with the publish request cap, not a malformed-form 400.
+      - "This transcript is too large to publish. The limit is 128 MB. Nothing was published."
+    why: an *http.MaxBytesError maps to 413 and says the transcript is too large, not a malformed-form 400.
   - name: wrapped_max_bytes_error
     kind: wrapped_max_bytes_error
     status: 413
     want_error_contains:
-      - "Request body too large"
-      - "268435456-byte limit"
+      - "This transcript is too large to publish. The limit is 128 MB. Nothing was published."
     why: an *http.MaxBytesError wrapped by the parser still maps to 413.
   - name: multipart_message_too_large
     kind: multipart_message_too_large

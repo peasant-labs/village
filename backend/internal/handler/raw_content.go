@@ -40,12 +40,8 @@ type contentBoundary struct {
 
 // contentTooLargeError is content over one of the two limits above. Its text is
 // the scanner's, which a stored read keeps. A publish answers with
-// publishMessage instead.
+// publishTooLargeMessage instead.
 type contentTooLargeError struct {
-	// size is how many bytes the boundary was given. A publish reads one byte
-	// past the general limit and then stops, so it can be less than was sent.
-	size  int64
-	limit int64
 	// unreadParts reports that the limit is the one for retained unread parts.
 	unreadParts bool
 	err         error
@@ -54,20 +50,23 @@ type contentTooLargeError struct {
 func (e *contentTooLargeError) Error() string { return e.err.Error() }
 func (e *contentTooLargeError) Unwrap() error { return e.err }
 
-// publishMessage tells the person who published how large the transcript is and
-// what the limit is. sent is the size of the document as it was sent. inParts is
-// a publish whose parts were uploaded before it, so "uploaded" would be wrong.
-func (e *contentTooLargeError) publishMessage(sent int64, inParts bool) string {
-	limit := fmt.Sprintf("%d MB", e.limit>>20)
-	if e.unreadParts {
-		limit += " for a transcript with parts that Peasant could not read"
-	}
+// publishTooLargeMessage tells the person who published how large the transcript
+// is and what the limit is. inParts is a publish whose parts were uploaded before
+// it, so "uploaded" would be wrong.
+func publishTooLargeMessage(size int64, unreadParts, inParts bool) string {
 	outcome := "Nothing was uploaded."
 	if inParts {
 		outcome = "Nothing was published."
 	}
-	return fmt.Sprintf("This transcript is too large to publish. It is %s, and the limit is %s. %s", sizeOverLimit(max(sent, e.size), e.limit), limit, outcome)
+	if unreadParts {
+		return fmt.Sprintf("This transcript is too large to publish. It is %s, and the limit is %d MB because Peasant couldn't read some of it. %s Updating Peasant may fix this.", sizeOverLimit(size, retainedUnknownEnvelopeBytes), retainedUnknownEnvelopeBytes>>20, outcome)
+	}
+	return fmt.Sprintf("This transcript is too large to publish. It is %s, and the limit is %d MB. %s", sizeOverLimit(size, contentWireLimitBytes), contentWireLimitBytes>>20, outcome)
 }
+
+// publishTooLargeUnmeasured answers a publish refused before its transcript was
+// read, so neither its size nor its unread parts are known.
+var publishTooLargeUnmeasured = fmt.Sprintf("This transcript is too large to publish. The limit is %d MB. Nothing was published.", contentWireLimitBytes>>20)
 
 // sizeOverLimit writes a size that is over limit in whole MB. When that would
 // read as the limit itself, it adds one decimal and rounds up.
@@ -93,7 +92,7 @@ func validateContentBoundary(raw []byte, knownHarness string, mode contentBounda
 		OpaqueMetadataPointers: []string{"/nativeMetadata/*/data", "/sessionDetail/nativeMetadata/*/data"},
 	}
 	if len(raw) > policy.MaxDocumentBytes {
-		return result, &contentTooLargeError{size: int64(len(raw)), limit: contentWireLimitBytes, err: schema.ScanRawJSONDocument(raw, policy)}
+		return result, &contentTooLargeError{err: schema.ScanRawJSONDocument(raw, policy)}
 	}
 	jsonShaped := len(trimmed) > 0 && (trimmed[0] == '{' || trimmed[0] == '[')
 	if !jsonShaped && !knownPi {
@@ -162,8 +161,8 @@ func validateContentBoundary(raw []byte, knownHarness string, mode contentBounda
 		// before the decode, which refuses one oversized part without naming a size.
 		if len(raw) > retainedUnknownEnvelopeBytes && carriesRetainedUnknown(raw) {
 			return result, &contentTooLargeError{
-				size: int64(len(raw)), limit: retainedUnknownEnvelopeBytes, unreadParts: true,
-				err: schema.ScanRawJSONDocument(raw, schema.RawJSONPathPolicy{MaxDocumentBytes: retainedUnknownEnvelopeBytes, MaxDocumentDepth: contentWireDepth}),
+				unreadParts: true,
+				err:         schema.ScanRawJSONDocument(raw, schema.RawJSONPathPolicy{MaxDocumentBytes: retainedUnknownEnvelopeBytes, MaxDocumentDepth: contentWireDepth}),
 			}
 		}
 		var payload schema.SessionDetailPayload

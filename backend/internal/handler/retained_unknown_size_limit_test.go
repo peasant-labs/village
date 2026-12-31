@@ -145,6 +145,9 @@ func TestRetainedUnknownSizeLimitFollowsTheParts(t *testing.T) {
 	for _, c := range loadRetainedSizeLimitCases(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			content := c.build(t)
+			if streamed, err := streamCarriesRetainedUnknown(bytes.NewReader(content)); err != nil || streamed != carriesRetainedUnknown(content) {
+				t.Fatalf("the streamed scan answers %t (%v), the scan of the whole document %t", streamed, err, !streamed)
+			}
 			for name, mode := range map[string]contentBoundaryMode{"publish": contentPublication, "stored read": contentStoredRead} {
 				boundary, err := validateContentBoundary(content, "claude-code", mode)
 				if c.Limit != 0 {
@@ -182,7 +185,9 @@ func TestRetainedUnknownSizeLimitOnPublish(t *testing.T) {
 				inParts := httptest.NewRecorder()
 				r := httptest.NewRequest(http.MethodPost, "/", nil)
 				r = r.WithContext(context.WithValue(r.Context(), UserContextKey, &AuthUser{ID: uuid.UUID(owner.Bytes), Username: "fixture-owner"}))
-				h.publishDocuments(inParts, r, c.metadata(t, content), func() ([]byte, int64, error) { return content, int64(len(content)), nil }, func(context.Context, Querier) error {
+				h.publishDocuments(inParts, r, c.metadata(t, content), func() (sentTranscript, error) {
+					return sentTranscript{content: content, size: int64(len(content))}, nil
+				}, func(context.Context, Querier) error {
 					t.Error("a refused publish ended its upload")
 					return nil
 				})

@@ -1,10 +1,12 @@
 package handler
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -151,6 +153,76 @@ func carriesRetainedUnknown(raw []byte) bool {
 		}
 	}
 	return false
+}
+
+// streamCarriesRetainedUnknown answers carriesRetainedUnknown for a document too
+// large to hold. It keeps one buffer and never fails on malformed JSON: it only
+// chooses the words of a refusal that is already certain.
+func streamCarriesRetainedUnknown(r io.Reader) (bool, error) {
+	in := bufio.NewReaderSize(r, 64<<10)
+	key := make([]byte, 0, maxRetainedUnknownKeyBytes+1)
+	next := func() (byte, error) {
+		for {
+			c, err := in.ReadByte()
+			if err != nil || strings.IndexByte(jsonWhitespace, c) < 0 {
+				return c, err
+			}
+		}
+	}
+	found, err := func() (bool, error) {
+		for {
+			c, err := in.ReadByte()
+			if err != nil {
+				return false, err
+			}
+			if c != '"' {
+				continue
+			}
+			// A longer string cannot be the name, so its rest is not kept.
+			key = append(key[:0], c)
+			for escaped := false; ; {
+				if c, err = in.ReadByte(); err != nil {
+					return false, err
+				}
+				if len(key) <= maxRetainedUnknownKeyBytes {
+					key = append(key, c)
+				}
+				if c == '"' && !escaped {
+					break
+				}
+				escaped = c == '\\' && !escaped
+			}
+			if c, err = next(); err != nil {
+				return false, err
+			}
+			if c != ':' || !isRetainedUnknownKey(key) {
+				// The byte may open the next string.
+				if err := in.UnreadByte(); err != nil {
+					return false, err
+				}
+				continue
+			}
+			if c, err = next(); err != nil {
+				return false, err
+			}
+			if c == '[' {
+				if c, err = next(); err != nil {
+					return false, err
+				}
+				if c != ']' {
+					return true, nil
+				}
+				continue
+			}
+			if c != 'n' {
+				return true, nil
+			}
+		}
+	}()
+	if errors.Is(err, io.EOF) {
+		return false, nil
+	}
+	return found, err
 }
 
 const jsonWhitespace = " \t\r\n"

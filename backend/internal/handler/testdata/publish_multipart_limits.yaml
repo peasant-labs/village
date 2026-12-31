@@ -10,6 +10,8 @@
 # transcript file part padded to reach it.
 # `kind: transcript_file` fixes the length of the `transcript_file` part, which
 # the handler reads one byte past the general transcript content boundary.
+# `kind: transcript_file_unread_tail` is the same with one unread part as the last
+# member, past everything the handler keeps.
 #
 # `expect` is what the production stack must do with that size:
 #   reaches_metadata_scan     the request reader and multipart parser accept the
@@ -40,6 +42,7 @@ required_names:
   - transcript_file_exact_cap
   - transcript_file_one_byte_above_cap
   - transcript_file_far_above_cap
+  - transcript_file_far_above_cap_with_unread_parts_at_its_end
 
 cases:
   - name: metadata_one_byte_below_document_cap
@@ -80,8 +83,7 @@ cases:
     target_bytes: 268435457
     expect: refused_by_request_cap
     want_error_contains:
-      - Request body too large
-      - 268435456-byte limit
+      - This transcript is too large to publish. The limit is 128 MB. Nothing was published.
     why: one byte past 256 MiB must be refused as 413 by the outer request reader before parsing, never blamed on a malformed multipart form.
   - name: transcript_file_one_byte_below_cap
     kind: transcript_file
@@ -107,3 +109,10 @@ cases:
     want_error_contains:
       - This transcript is too large to publish. It is 212 MB, and the limit is 128 MB. Nothing was uploaded.
     why: the handler stops reading one byte past the cap, so the refusal must take the size from the file part and not from what it read.
+  - name: transcript_file_far_above_cap_with_unread_parts_at_its_end
+    kind: transcript_file_unread_tail
+    target_bytes: 222298112
+    expect: refused_by_transcript_boundary
+    want_error_contains:
+      - This transcript is too large to publish. It is 212 MB, and the limit is 8 MB because Peasant couldn't read some of it. Nothing was uploaded. Updating Peasant may fix this.
+    why: cut to 100 MB this transcript would be refused again at 8 MB, so the refusal must name the limit it will meet, wherever the unread part sits.

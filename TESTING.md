@@ -1766,6 +1766,9 @@ case runs through the publish and stored-read boundaries on the same bytes, and
 the cases marked `publish` also run through the publish handler, where a refused
 one states the whole answer a person gets. `publish_size_text.yaml` pins how that
 answer writes a size: one that is over the limit never reads as the limit.
+A transcript over the general limit is refused before its unread parts are found,
+so the handler looks for them in the whole file and names the 8 MB limit when it
+finds one (`publish_multipart_limits.yaml`).
 
 `retained_unknown_boundaries.yaml` covers malformed/null evidence, source-order
 and pointer errors, metadata partial disagreement, document limits and escaped
