@@ -813,6 +813,16 @@ pullable listing in turn, with and without the collectives filter. It pins the
 log line an operator reads (the stage, the page, the SQLSTATE and whether the
 caller had gone), the unchanged 500 body, and that the line names no person.
 
+`pull_list_parity.yaml` holds one library and the lists each kind of reader
+pulls from it: the author, a collective owner, a member, a contributor to
+curated collectives, someone who asked to join, an outsider, and another author.
+`TestPullListsMatchTheReferenceStatements` runs every pull list, count and the
+by-ids read beside the plain statements in `pull_list_reference.sql`, on every
+page of several sizes, and requires the same rows, order, annotation counts and
+totals from both and from the fixture. The reference statements are slow by
+design and nothing serves them. A change to what the lists return changes the
+reference and the fixture together.
+
 ### Collective invitations and the notification address
 
 Four fixtures drive the production handlers against real PostgreSQL:
