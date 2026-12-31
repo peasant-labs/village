@@ -1,5 +1,6 @@
-# Who can read what is about to be published, as the publish confirm says it,
-# for each read policy and way of accepting. A curated collective holds every
+# Who can read what is about to be published, as the publish confirm says it
+# for each read policy and way of accepting while the collective's people are
+# not known. publish-readers-people.yaml holds the lines that name them. A curated collective holds every
 # submission until an owner approves it, whoever sends it, and its owners can
 # read a submission while it waits.
 cases:

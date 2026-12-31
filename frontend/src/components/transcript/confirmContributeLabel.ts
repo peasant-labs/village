@@ -6,6 +6,7 @@ import { closed } from "@peasant-labs/fairtrade/closed-value";
  */
 export const ConfirmContributeLabel = {
   PrivateNow: closed("private now", "the mark on a transcript only its owner can read until this is confirmed"),
+  SeeMembers: closed("see members", "the link to the collective's member list, beside the number of people who can read"),
   Cancel: closed("cancel", "the control that closes the dialog without publishing"),
 } as const;
 

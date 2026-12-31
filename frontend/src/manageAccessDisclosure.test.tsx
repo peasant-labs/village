@@ -10,7 +10,7 @@ import { DisclosureCheck, DisclosureSurface, loadDisclosureFixtures, type Disclo
 import { installRESTFixture, renderProductionRoute } from "@/test/mountedProductionRoute";
 
 // Every place a transcript becomes readable by anyone besides its owner carries
-// the same disclosure line. Mounted surfaces only: the manage access dialog on
+// the same link to the privacy policy. Mounted surfaces only: the manage access dialog on
 // the real transcript route, the contribute confirmation, and the edit dialog's
 // public choice.
 
@@ -23,17 +23,17 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); clearAuthTokenCookie(); });
 const flat = (el: Element) => (el.textContent ?? "").replace(/\s+/g, " ").trim();
 
 async function mountSurface(c: DisclosureCase): Promise<HTMLElement> {
-  if (c.surface === DisclosureSurface.ContributeConfirm || c.surface === DisclosureSurface.ContributeConfirmMany) {
-    const transcripts = [{ id: "t1", title: "a session", privateNow: true }];
-    if (c.surface === DisclosureSurface.ContributeConfirmMany) transcripts.push({ id: "t2", title: "another session", privateNow: false });
+  if (c.surface === DisclosureSurface.ContributeConfirm) {
     render(
-      <ConfirmContributeDialog
-        open
-        onClose={() => {}}
-        onConfirm={() => {}}
-        transcripts={transcripts}
-        collective={{ name: "lab", dataAccess: VillageCollectiveDataAccess.MembersOnly, acceptanceMode: VillageCollectiveAcceptanceMode.Open }}
-      />,
+      <QueryClientProvider client={new QueryClient()}>
+        <ConfirmContributeDialog
+          open
+          onClose={() => {}}
+          onConfirm={() => {}}
+          transcripts={[{ id: "t1", title: "a session", privateNow: true }]}
+          collective={{ id: "lab-1", name: "lab", dataAccess: VillageCollectiveDataAccess.MembersOnly, acceptanceMode: VillageCollectiveAcceptanceMode.Open }}
+        />
+      </QueryClientProvider>,
     );
     return screen.findByRole("dialog");
   }
@@ -97,20 +97,13 @@ for (const c of fixtures.cases) {
     const dialog = await mountSurface(c);
     const text = flat(dialog);
     switch (c.check) {
-      case DisclosureCheck.Shown:
-        expect(text).toContain(`${fixtures.line} ${fixtures.linkLabel}`);
-        break;
-      case DisclosureCheck.ShownMany:
-        expect(text).toContain(`${fixtures.lineMany} ${fixtures.linkLabel}`);
-        expect(text).not.toContain(fixtures.line);
-        break;
       case DisclosureCheck.Link: {
         const link = within(dialog).getByRole("link", { name: fixtures.linkLabel });
         expect(link).toHaveAttribute("href", fixtures.href);
+        expect(flat(link.parentElement!)).toBe(fixtures.linkLabel);
         break;
       }
       case DisclosureCheck.NoMiddleDot:
-        expect(fixtures.line).not.toContain("\u00b7");
         expect(text).not.toContain("\u00b7");
         break;
       case DisclosureCheck.NoAccessClaim:

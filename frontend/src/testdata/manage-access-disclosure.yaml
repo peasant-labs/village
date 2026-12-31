@@ -1,42 +1,36 @@
 # Cases behind src/manageAccessDisclosure.test.tsx.
 #
-# The disclosure line is one shared copy, shown wherever a transcript becomes
-# readable by anyone besides its owner: the manage access dialog, the contribute
-# confirmation, and the public choice in the edit dialog. `line` is the exact
-# wording as rendered, ending at the link; `linkLabel` is the link text. `lineMany` is the same line for a contribute
-# confirmation that covers more than one transcript.
+# A link to the privacy policy, whose integrity section says what is checked, is
+# shown wherever a transcript becomes readable by anyone besides its owner: the
+# manage access dialog, the contribute confirmation, and the public choice in
+# the edit dialog. `linkLabel` is the whole text of that link's own line.
 #
 # Cases are guarded by a required-NAME manifest in the loader, never by a count.
-# `surface` is one of manage_access, contribute_confirm, contribute_confirm_many,
-# make_public, share_choice, already_public; `check` is one of shown,
-# shown_many, link, no_middle_dot, no_access_claim, says_public. `publicLine` is
-# what every surface says public means.
+# `surface` is one of manage_access, contribute_confirm, make_public,
+# share_choice, already_public; `check` is one of link, no_middle_dot,
+# no_access_claim, says_public. `publicLine` is what every surface says public
+# means.
 
-line: "peasant online checks it for signs of editing after recording, and keeps only the result and when the check ran."
-lineMany: "peasant online checks them for signs of editing after recording, and keeps only the result and when the check ran."
-linkLabel: privacy
+linkLabel: privacy policy
 href: /privacy#privacy-integrity
 publicLine: anyone can find and read it
 
 # Phrases the rendered text must never contain.
 forbidden:
+  - signs of editing
   - don't look
   - don’t look
   - do not look
   - never see
 
 cases:
-  - name: disclosure_line_shown_private
+  - name: privacy_link_shown_private
     surface: manage_access
     visibility: private
-    check: shown
-  - name: disclosure_line_shown_public
+    check: link
+  - name: privacy_link_shown_public
     surface: manage_access
     visibility: public
-    check: shown
-  - name: links_to_privacy_integrity
-    surface: manage_access
-    visibility: private
     check: link
   - name: copy_has_no_middle_dot
     surface: manage_access
@@ -46,26 +40,22 @@ cases:
     surface: manage_access
     visibility: private
     check: no_access_claim
-  - name: disclosure_on_contribute_confirm
+  - name: privacy_link_on_contribute_confirm
     surface: contribute_confirm
     visibility: private
-    check: shown
-  - name: disclosure_on_contribute_confirm_many
-    surface: contribute_confirm_many
-    visibility: private
-    check: shown_many
-  - name: disclosure_on_make_public
+    check: link
+  - name: privacy_link_on_make_public
     surface: make_public
     visibility: private
-    check: shown
-  - name: disclosure_on_share_choice
+    check: link
+  - name: privacy_link_on_share_choice
     surface: share_choice
     visibility: private
-    check: shown
-  - name: disclosure_on_already_public
+    check: link
+  - name: privacy_link_on_already_public
     surface: already_public
     visibility: public
-    check: shown
+    check: link
   - name: public_is_explained_in_manage_access
     surface: manage_access
     visibility: public

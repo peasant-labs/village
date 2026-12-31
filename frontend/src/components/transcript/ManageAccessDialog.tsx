@@ -7,7 +7,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import type { VillageUserCollectiveShare } from "@peasant-labs/schema";
 import ConfirmContributeDialog from "./ConfirmContributeDialog";
 import { PublicAudience } from "@/lib/publicAudience";
-import IntegrityDisclosure from "./IntegrityDisclosure";
+import PrivacyPolicyLink from "./PrivacyPolicyLink";
 import RequestFailureState from "@/components/RequestFailureState";
 import { joinFailures, joinReads, nameList, useRequestFailure } from "@/lib/requestFailure";
 import { ManageAccessLabel } from "./transcriptHeaderActionsNames";
@@ -289,7 +289,7 @@ export default function ManageAccessDialog({ open, onClose, transcriptId }: Mana
           onAdd={add}
           empty="none of your collectives matches that name."
         /> : null}
-        <IntegrityDisclosure />
+        <PrivacyPolicyLink />
         {/* Always mounted, so a screen reader hears each change as it lands. */}
         <p className={status ? "pub-line" : "sr-only"} role="status" aria-live="polite">
           {status}

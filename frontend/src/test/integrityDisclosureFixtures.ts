@@ -5,13 +5,12 @@ import { closed } from "@peasant-labs/fairtrade/closed-value";
 import type { VillageTranscriptVisibility } from "@peasant-labs/schema";
 import { assertExactKeys, assertNamesMatch } from "@/test/fixtureAssertions";
 
-/** Loaders for the integrity disclosure corpora: the share-surface line and the privacy section. */
+/** Loaders for the integrity disclosure corpora: the share surfaces' link and the privacy section. */
 
 /** The mounted surface a disclosure case renders. */
 export const DisclosureSurface = {
   ManageAccess: closed("manage_access", "the manage access dialog on the transcript route"),
-  ContributeConfirm: closed("contribute_confirm", "the contribute confirmation for one transcript"),
-  ContributeConfirmMany: closed("contribute_confirm_many", "the contribute confirmation for more than one transcript"),
+  ContributeConfirm: closed("contribute_confirm", "the contribute confirmation"),
   MakePublic: closed("make_public", "the edit dialog after choosing public on a private transcript"),
   ShareChoice: closed("share_choice", "the edit dialog of a shared transcript"),
   AlreadyPublic: closed("already_public", "the edit dialog of a public transcript"),
@@ -20,9 +19,7 @@ export type DisclosureSurface = (typeof DisclosureSurface)[keyof typeof Disclosu
 
 /** What a disclosure case asserts about the rendered surface. */
 export const DisclosureCheck = {
-  Shown: closed("shown", "the line for one transcript is shown"),
-  ShownMany: closed("shown_many", "the line for more than one transcript is shown"),
-  Link: closed("link", "the line links to the privacy notice"),
+  Link: closed("link", "a line of its own links to the privacy policy's integrity section"),
   NoMiddleDot: closed("no_middle_dot", "the copy has no middle dot"),
   NoAccessClaim: closed("no_access_claim", "the copy never claims nobody can read the transcript"),
   SaysPublic: closed("says_public", "the surface says what public means"),
@@ -39,8 +36,6 @@ export type DisclosureCase = {
 };
 
 type RawDisclosureFixtures = {
-  line: string;
-  lineMany: string;
   linkLabel: string;
   href: string;
   publicLine: string;
@@ -58,16 +53,14 @@ function memberOf<M extends { wire: string }>(set: Record<string, M>, wire: stri
 }
 
 const REQUIRED_DISCLOSURE = [
-  "disclosure_line_shown_private",
-  "disclosure_line_shown_public",
-  "links_to_privacy_integrity",
+  "privacy_link_shown_private",
+  "privacy_link_shown_public",
   "copy_has_no_middle_dot",
   "copy_never_claims_no_access",
-  "disclosure_on_contribute_confirm",
-  "disclosure_on_contribute_confirm_many",
-  "disclosure_on_make_public",
-  "disclosure_on_share_choice",
-  "disclosure_on_already_public",
+  "privacy_link_on_contribute_confirm",
+  "privacy_link_on_make_public",
+  "privacy_link_on_share_choice",
+  "privacy_link_on_already_public",
   "public_is_explained_in_manage_access",
   "public_is_explained_in_the_edit_dialog",
 ] as const;
@@ -75,7 +68,7 @@ const REQUIRED_DISCLOSURE = [
 export function loadDisclosureFixtures(): DisclosureFixtures {
   const path = resolve(__dirname, "../testdata/manage-access-disclosure.yaml");
   const raw = parse(readFileSync(path, "utf8")) as RawDisclosureFixtures;
-  assertExactKeys(raw, ["line", "lineMany", "linkLabel", "href", "publicLine", "forbidden", "cases"], "manage-access-disclosure.yaml");
+  assertExactKeys(raw, ["linkLabel", "href", "publicLine", "forbidden", "cases"], "manage-access-disclosure.yaml");
   raw.cases.forEach((c, i) => assertExactKeys(c, ["name", "surface", "visibility", "check"], `cases[${i}]`));
   assertNamesMatch(raw.cases.map((c) => c.name), REQUIRED_DISCLOSURE, "manage-access-disclosure cases");
   return {

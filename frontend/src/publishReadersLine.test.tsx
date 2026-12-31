@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -35,17 +36,21 @@ assertNamesMatch(
 
 afterEach(cleanup);
 
+// With nobody signed in yet the collective's people are not read, so this is
+// what the two policies say. publishReadersPeople.test.tsx covers the people.
 describe("who the publish confirm says can read", () => {
   for (const c of cases) {
     it(c.name, () => {
       render(
-        <ConfirmContributeDialog
-          open
-          onClose={() => {}}
-          onConfirm={() => {}}
-          transcripts={Array.from({ length: c.transcripts }, (_, i) => ({ id: `t${i}`, title: `session ${i}`, privateNow: true }))}
-          collective={{ name: "lab", dataAccess: c.data_access, acceptanceMode: c.acceptance_mode }}
-        />,
+        <QueryClientProvider client={new QueryClient()}>
+          <ConfirmContributeDialog
+            open
+            onClose={() => {}}
+            onConfirm={() => {}}
+            transcripts={Array.from({ length: c.transcripts }, (_, i) => ({ id: `t${i}`, title: `session ${i}`, privateNow: true }))}
+            collective={{ id: "lab-1", name: "lab", dataAccess: c.data_access, acceptanceMode: c.acceptance_mode }}
+          />
+        </QueryClientProvider>,
       );
       expect(screen.getByTestId(ConfirmContributeTestId.Readers.wire)).toHaveTextContent(new RegExp(`^${c.says.replaceAll(".", "\\.")}$`));
     });

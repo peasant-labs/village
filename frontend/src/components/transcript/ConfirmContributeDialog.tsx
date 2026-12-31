@@ -1,23 +1,14 @@
 "use client";
 
 import { FileText, Lock, Upload } from "lucide-react";
-import { VillageCollectiveAcceptanceMode, VillageCollectiveDataAccess } from "@peasant-labs/schema";
 import { ConsentDialog } from "@/lib/ft-ui";
-import { PublicReadNotice, readsPublicly } from "@/components/collective/publicReadNotice";
 import { countOf } from "@/components/contribute/contributeLabel";
 import { listedTranscriptTitle } from "@/lib/untitledTranscript";
 import { reopenedLine, type HeldCollective } from "@/lib/transcriptAudience";
-import IntegrityDisclosure from "./IntegrityDisclosure";
+import CollectiveReadersLine, { type CollectiveTarget } from "./CollectiveReadersLine";
+import PrivacyPolicyLink from "./PrivacyPolicyLink";
 import { ConfirmContributeLabel, confirmLabel, consentLabel } from "./confirmContributeLabel";
 import { ConfirmContributeTestId } from "./confirmContributeTestId";
-
-interface CollectiveTarget {
-  name: string;
-  /** Who the collective lets read what is published to it. */
-  dataAccess: VillageCollectiveDataAccess;
-  /** Whether a submission is accepted at once or waits for an owner. */
-  acceptanceMode: VillageCollectiveAcceptanceMode;
-}
 
 interface TranscriptTarget {
   id: string;
@@ -40,24 +31,6 @@ interface ConfirmContributeDialogProps {
 }
 
 const MAX_LISTED = 5;
-
-/** Who can read the transcripts, and when. A curated collective holds every
- *  submission until an owner approves it, and its owners can read one while it
- *  waits, so the line names them first. It restates the collective's two
- *  policies and decides nothing. */
-function readersLine({ dataAccess, acceptanceMode }: CollectiveTarget, count: number): string {
-  const all = count === 1 ? "it" : `all ${count}`;
-  if (acceptanceMode !== VillageCollectiveAcceptanceMode.Curated) return whoReads(dataAccess, all);
-  const them = count === 1 ? "it" : "them";
-  return `its owners can read ${all} now, to review ${them}. once one approves, ${whoReads(dataAccess, them)}`;
-}
-
-function whoReads(dataAccess: VillageCollectiveDataAccess, what: string): string {
-  if (readsPublicly(dataAccess)) return PublicReadNotice.Line.wire;
-  return dataAccess === VillageCollectiveDataAccess.Contributors
-    ? `its members, and everyone who publishes to it, can read ${what}.`
-    : `its members can read ${what}.`;
-}
 
 /**
  * Asks before transcripts only their owner can read are opened to a collective:
@@ -91,7 +64,7 @@ export default function ConfirmContributeDialog({
       }
       intro={
         <>
-          <p data-testid={ConfirmContributeTestId.Readers.wire}>{readersLine(collective, count)}</p>
+          <CollectiveReadersLine collective={collective} count={count} />
           {reopened && <p data-testid={ConfirmContributeTestId.Reopened.wire}>{reopened}</p>}
         </>
       }
@@ -128,7 +101,7 @@ export default function ConfirmContributeDialog({
           )}
         </ul>
       </div>
-      <IntegrityDisclosure count={count} />
+      <PrivacyPolicyLink />
     </ConsentDialog>
   );
 }
