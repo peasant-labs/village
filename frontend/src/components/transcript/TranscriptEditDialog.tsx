@@ -7,7 +7,7 @@ import { Button, Dialog } from "@/lib/ft-ui";
 import { useUpdateTranscript } from "@/lib/queries/transcripts";
 import { ApiError } from "@/lib/api";
 import { PublicAudience } from "@/lib/publicAudience";
-import IntegrityDisclosure from "./IntegrityDisclosure";
+import PrivacyPolicyLink from "./PrivacyPolicyLink";
 import { EditTranscriptLabel } from "./editTranscriptLabel";
 
 type Visibility = "private" | "public" | "shared";
@@ -118,7 +118,7 @@ function DialogBody({
           </div>
           {visibility !== "private" && (
             <div className="mt-1.5 flex flex-col gap-1.5">
-              <IntegrityDisclosure />
+              <PrivacyPolicyLink />
               {initialVisibility === "shared" && visibility === "shared" && (
                 <p className="pub-hint">
                   shared with one or more collectives. choose private or public to

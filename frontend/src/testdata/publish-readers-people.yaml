@@ -1,0 +1,181 @@
+# Who the publish confirm names, once the collective's people are read.
+#
+# The viewer is always in the collective, with the role `you`. `others` is
+# everyone else in it: a person with `hidden: true` hides their profile, so the
+# server counts them in `member_count` and lists them only to the collective's
+# owner. `private_list` is a collective that shows its member list to its owner
+# alone. `reads` is how the two collective reads end: `answered`, `waiting`,
+# `failed` (the collective's own read), `count_failed` (the read that carries
+# `member_count`), `count_behind` (it counts one person fewer than the list
+# holds) or `policy_changed` (the collective is no longer the one the dialog
+# shows). `see_members` says whether the line links to the member list.
+#
+# A contributor reads a members-only collective's transcripts only after an
+# owner makes them a member, so they are neither named nor counted there.
+cases:
+  - name: only-you
+    data_access: members_only
+    you: owner
+    says: only you are in this collective. anyone who joins later can read it too.
+  - name: only-you-many
+    data_access: members_only
+    you: owner
+    transcripts: 3
+    says: only you are in this collective. anyone who joins later can read all 3 too.
+  - name: only-you-where-publishers-read
+    data_access: contributors
+    you: owner
+    says: only you are in this collective. anyone who joins later, or publishes to it, can read it too.
+  - name: only-you-in-a-curated-collective
+    data_access: members_only
+    acceptance_mode: curated
+    you: owner
+    says: its owners can read it now, to review it. only you are in this collective. once an owner approves it, anyone who joins later can read it too.
+  - name: names-two-others
+    data_access: members_only
+    you: member
+    others: [{ name: Maya, role: owner }, { name: Jordan, role: member }]
+    says: you, Maya and Jordan can read it. so can anyone who joins later.
+  - name: names-two-others-many
+    data_access: members_only
+    you: member
+    transcripts: 3
+    others: [{ name: Maya, role: owner }, { name: Jordan, role: member }]
+    says: you, Maya and Jordan can read all 3. so can anyone who joins later.
+  - name: names-one-other
+    data_access: members_only
+    you: owner
+    others: [{ name: Maya, role: member }]
+    says: you and Maya can read it. so can anyone who joins later.
+  - name: names-five-people
+    data_access: members_only
+    you: owner
+    others: [{ name: Ana, role: member }, { name: Ben, role: member }, { name: Cy, role: member }, { name: Di, role: member }]
+    says: you, Ana, Ben, Cy and Di can read it. so can anyone who joins later.
+  - name: six-people-are-counted
+    data_access: members_only
+    you: owner
+    others: [{ name: Ana, role: member }, { name: Ben, role: member }, { name: Cy, role: member }, { name: Di, role: member }, { name: Eli, role: member }]
+    says: its 6 members can read it. so can anyone who joins later. see members
+    see_members: true
+  - name: six-people-are-counted-many
+    data_access: members_only
+    you: owner
+    transcripts: 3
+    others: [{ name: Ana, role: member }, { name: Ben, role: member }, { name: Cy, role: member }, { name: Di, role: member }, { name: Eli, role: member }]
+    says: its 6 members can read all 3. so can anyone who joins later. see members
+    see_members: true
+  - name: a-person-without-a-display-name-goes-by-their-username
+    data_access: members_only
+    you: owner
+    others: [{ name: null, username: quiet-river, role: member }]
+    says: you and quiet-river can read it. so can anyone who joins later.
+  - name: a-hidden-person-is-counted-where-everyone-reads
+    data_access: contributors
+    you: contributor
+    others: [{ name: Maya, role: owner }, { name: Secret, role: member, hidden: true }]
+    says: you, Maya and 1 more can read it. so can everyone who publishes to it, and anyone who joins later.
+  - name: only-hidden-people-beside-you
+    data_access: contributors
+    you: contributor
+    others: [{ name: Secret, role: owner, hidden: true }, { name: Secret, role: contributor, hidden: true }]
+    says: you and 2 more can read it. so can everyone who publishes to it, and anyone who joins later.
+  - name: hidden-people-count-toward-the-number
+    data_access: contributors
+    you: contributor
+    others: [{ name: Ana, role: owner }, { name: Ben, role: member }, { name: Cy, role: member }, { name: Secret, role: member, hidden: true }, { name: Secret, role: contributor, hidden: true }]
+    says: its 6 members can read it. so can everyone who publishes to it, and anyone who joins later. see members
+    see_members: true
+  - name: publishers-read-many
+    data_access: contributors
+    you: member
+    transcripts: 3
+    others: [{ name: Maya, role: contributor }]
+    says: you and Maya can read all 3. so can everyone who publishes to it, and anyone who joins later.
+  - name: a-contributor-of-a-members-only-collective-is-not-named
+    data_access: members_only
+    you: member
+    others: [{ name: Maya, role: owner }, { name: Jordan, role: contributor }]
+    says: you and Maya can read it. so can anyone who joins later.
+  - name: contributors-are-not-counted-in-a-members-only-collective
+    data_access: members_only
+    you: contributor
+    others: [{ name: Ana, role: owner }, { name: Ben, role: member }, { name: Cy, role: member }, { name: Di, role: member }, { name: Eli, role: member }, { name: Fay, role: contributor }]
+    says: its 6 members can read it. so can anyone who joins later. see members
+    see_members: true
+  - name: a-hidden-person-who-may-not-read-keeps-the-policy-line
+    data_access: members_only
+    you: member
+    others: [{ name: Maya, role: owner }, { name: Secret, role: contributor, hidden: true }]
+    says: its members can read it.
+  - name: only-contributors-beside-you-keeps-the-policy-line
+    data_access: members_only
+    you: owner
+    others: [{ name: Maya, role: contributor }]
+    says: its members can read it.
+  - name: the-owner-sees-everyone
+    data_access: members_only
+    you: owner
+    others: [{ name: Maya, role: member, hidden: true }]
+    says: you and Maya can read it. so can anyone who joins later.
+  - name: a-private-member-list-names-nobody
+    data_access: members_only
+    you: member
+    private_list: true
+    others: [{ name: Maya, role: owner }, { name: Jordan, role: member }]
+    says: its 3 members can read it. so can anyone who joins later.
+  - name: a-private-member-list-names-people-to-its-owner
+    data_access: members_only
+    you: owner
+    private_list: true
+    others: [{ name: Maya, role: member }]
+    says: you and Maya can read it. so can anyone who joins later.
+  - name: curated-names-people-after-its-owners
+    data_access: members_only
+    acceptance_mode: curated
+    you: member
+    others: [{ name: Maya, role: owner }, { name: Jordan, role: member }]
+    says: its owners can read it now, to review it. once one approves, you, Maya and Jordan can read it. so can anyone who joins later.
+  - name: curated-counts-people-after-its-owners-many
+    data_access: contributors
+    acceptance_mode: curated
+    you: member
+    transcripts: 3
+    others: [{ name: Ana, role: owner }, { name: Ben, role: member }, { name: Cy, role: member }, { name: Di, role: member }, { name: Eli, role: member }]
+    says: its owners can read all 3 now, to review them. once one approves, its 6 members can read them. so can everyone who publishes to it, and anyone who joins later. see members
+    see_members: true
+  - name: a-public-collective-names-nobody
+    data_access: public
+    you: member
+    others: [{ name: Maya, role: owner }]
+    says: anyone can read what you share here, signed in or not.
+  - name: the-policy-line-while-the-people-load
+    data_access: members_only
+    you: member
+    reads: waiting
+    others: [{ name: Maya, role: owner }]
+    says: its members can read it.
+  - name: the-policy-line-when-the-people-cannot-be-read
+    data_access: contributors
+    you: member
+    reads: failed
+    others: [{ name: Maya, role: owner }]
+    says: its members, and everyone who publishes to it, can read it.
+  - name: the-policy-line-when-the-count-cannot-be-read
+    data_access: members_only
+    you: member
+    reads: count_failed
+    others: [{ name: Maya, role: owner }]
+    says: its members can read it.
+  - name: the-policy-line-when-the-count-and-the-list-disagree
+    data_access: members_only
+    you: member
+    reads: count_behind
+    others: [{ name: Maya, role: owner }]
+    says: its members can read it.
+  - name: the-policy-line-when-the-policy-changed
+    data_access: members_only
+    you: member
+    reads: policy_changed
+    others: [{ name: Maya, role: owner }]
+    says: its members can read it.

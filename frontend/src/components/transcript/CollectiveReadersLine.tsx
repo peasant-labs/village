@@ -1,0 +1,93 @@
+"use client";
+
+import { Fragment, type ReactNode } from "react";
+import { VillageCollectiveAcceptanceMode, VillageCollectiveDataAccess } from "@peasant-labs/schema";
+import { PublicReadNotice, readsPublicly } from "@/components/collective/publicReadNotice";
+import type { CollectiveReaders } from "@/lib/collectiveReaders";
+import { TAB_PARAM } from "@/lib/collectiveSections";
+import { useCollectiveReaders } from "@/lib/queries/collectiveReaders";
+import { ConfirmContributeLabel } from "./confirmContributeLabel";
+import { ConfirmContributeTestId } from "./confirmContributeTestId";
+
+/** The collective a transcript is about to be published to. */
+export interface CollectiveTarget {
+  id: string;
+  name: string;
+  /** Who the collective lets read what is published to it. */
+  dataAccess: VillageCollectiveDataAccess;
+  /** Whether a submission is accepted at once or waits for an owner. */
+  acceptanceMode: VillageCollectiveAcceptanceMode;
+}
+
+/**
+ * Who can read the transcripts, and when. A curated collective holds every
+ * submission until an owner approves it, and its owners can read one while it
+ * waits, so the line names them first. It restates the server's answers and
+ * decides nothing: until the people are known it says what the collective's
+ * two policies say, and publishing never waits for it.
+ */
+export default function CollectiveReadersLine({ collective, count }: { collective: CollectiveTarget; count: number }) {
+  const { id, dataAccess, acceptanceMode } = collective;
+  const readers = useCollectiveReaders(id, dataAccess);
+  const curated = acceptanceMode === VillageCollectiveAcceptanceMode.Curated;
+  const all = count === 1 ? "it" : `all ${count}`;
+  const them = count === 1 ? "it" : "them";
+  const what = curated ? them : all;
+  const review = curated && `its owners can read ${all} now, to review ${them}. `;
+
+  let who: ReactNode;
+  if (readers?.kind === "only_you") {
+    const joins = dataAccess === VillageCollectiveDataAccess.Contributors
+      ? "anyone who joins later, or publishes to it,"
+      : "anyone who joins later";
+    who = <>only you are in this collective. {curated && `once an owner approves ${them}, `}{joins} can read {what} too.</>;
+  } else {
+    who = <>{curated && "once one approves, "}{readers ? <People readers={readers} dataAccess={dataAccess} what={what} id={id} /> : whoReads(dataAccess, what)}</>;
+  }
+  return (
+    <p data-testid={ConfirmContributeTestId.Readers.wire} aria-live="polite">
+      {review}{who}
+    </p>
+  );
+}
+
+/** What the read policy alone says. */
+function whoReads(dataAccess: VillageCollectiveDataAccess, what: string): string {
+  if (readsPublicly(dataAccess)) return PublicReadNotice.Line.wire;
+  return dataAccess === VillageCollectiveDataAccess.Contributors
+    ? `its members, and everyone who publishes to it, can read ${what}.`
+    : `its members can read ${what}.`;
+}
+
+function People({ readers, dataAccess, what, id }: {
+  readers: Exclude<CollectiveReaders, { kind: "only_you" }>;
+  dataAccess: VillageCollectiveDataAccess;
+  what: string;
+  id: string;
+}) {
+  const later = dataAccess === VillageCollectiveDataAccess.Contributors
+    ? "so can everyone who publishes to it, and anyone who joins later."
+    : "so can anyone who joins later.";
+  if (readers.kind === "named") {
+    // A name is the person's own text, so it keeps its case and its direction.
+    const people: ReactNode[] = ["you", ...readers.names.map((name, i) => <bdi key={i}>{name}</bdi>)];
+    if (readers.unnamed > 0) people.push(`${readers.unnamed} more`);
+    return <>{people.map((person, i) => (
+      <Fragment key={i}>{i === 0 ? "" : i === people.length - 1 ? " and " : ", "}{person}</Fragment>
+    ))} can read {what}. {later}</>;
+  }
+  return (
+    <>
+      its <span className="tabular-nums">{readers.count}</span> members can read {what}. {later}
+      {readers.listed && (
+        <>
+          {" "}
+          {/* In its own tab, so what was chosen to publish is still here. */}
+          <a href={`/collectives/${encodeURIComponent(id)}?${TAB_PARAM}=members`} target="_blank" rel="noopener noreferrer" className="whitespace-nowrap underline focus-mono">
+            {ConfirmContributeLabel.SeeMembers.wire}
+          </a>
+        </>
+      )}
+    </>
+  );
+}

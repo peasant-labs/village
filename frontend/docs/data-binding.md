@@ -314,7 +314,12 @@ by resource in `src/lib/queries/*` (not in components). Components/dialogs only
 own invalidation. Visibility edits use `TranscriptEditDialog` and
 `useUpdateTranscript` on `PATCH /transcripts/{id}`. `shared` is server-managed:
 adding a private transcript requires `ConfirmContributeDialog` before the share
-route changes it to shared. The access popup reads recorded statuses through
+route changes it to shared. That dialog names the people who can read there
+(`useCollectiveReaders`): it compares the member list of `GET /collectives/{id}`
+with the `member_count` of `GET /collectives`, so a person whose profile is
+hidden is counted and never named. While the two are being read, when one fails,
+and when they disagree, it says what the collective's policy says instead, and
+publishing never waits for them. The access popup reads recorded statuses through
 `GET /users/me/collectives/contributions` and `GET /groups/{id}/my-shares`,
 including pending submissions and collectives the owner left. It compares the
 transcript ID and displays the server's status; it implements no acceptance or

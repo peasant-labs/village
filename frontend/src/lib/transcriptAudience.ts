@@ -27,6 +27,7 @@ export function heldCollectives(shares: readonly VillageEnrichedTranscriptShare[
  */
 export function heldConsentTarget(held: HeldCollective, dataAccess: VillageCollectiveDataAccess) {
   return {
+    id: held.id,
     name: held.name,
     dataAccess,
     acceptanceMode: held.waiting ? VillageCollectiveAcceptanceMode.Curated : VillageCollectiveAcceptanceMode.Open,
