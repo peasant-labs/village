@@ -179,7 +179,7 @@ cases:
   - name: oversized_outer_document
     padding: 8388609
     status: 409
-    error: 'too large to publish'
+    error: 'too large for your version of Peasant to publish'
   - name: excessive_payload_depth
     depth: 65
     status: 409

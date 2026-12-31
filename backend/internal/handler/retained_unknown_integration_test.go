@@ -158,7 +158,7 @@ func TestRetainedUnknownEncryptedPublicationReadPull(t *testing.T) {
 				boundaries := loadRetainedUnknownBoundaries(t)
 				for _, edge := range receiverCases {
 					if edge.Status == http.StatusConflict {
-						boundaries = append(boundaries, retainedUnknownBoundary{Name: edge.Name, FinalBytes: edge.FinalBytes, Status: edge.Status, Error: "too large to publish"})
+						boundaries = append(boundaries, retainedUnknownBoundary{Name: edge.Name, FinalBytes: edge.FinalBytes, Status: edge.Status, Error: "too large for your version of Peasant to publish"})
 					}
 				}
 				for _, bad := range boundaries {

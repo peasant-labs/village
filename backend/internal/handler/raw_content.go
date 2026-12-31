@@ -53,15 +53,19 @@ func (e *contentTooLargeError) Unwrap() error { return e.err }
 // publishTooLargeMessage tells the person who published how large the transcript
 // is and what the limit is. inParts is a publish whose parts were uploaded before
 // it, so "uploaded" would be wrong.
+//
+// Peasant has left unread parts out of every publish since v0.40.0, so an upload
+// that carries them comes from an older version. An updated one sends less, and
+// what it sends has the general limit.
 func publishTooLargeMessage(size int64, unreadParts, inParts bool) string {
 	outcome := "Nothing was uploaded."
 	if inParts {
 		outcome = "Nothing was published."
 	}
 	if unreadParts {
-		return fmt.Sprintf("This transcript is too large to publish. It is %s, and the limit is %d MB because Peasant couldn't read some of it. %s Updating Peasant may fix this.", sizeOverLimit(size, retainedUnknownEnvelopeBytes), retainedUnknownEnvelopeBytes>>20, outcome)
+		return fmt.Sprintf("This transcript is too large for your version of Peasant to publish (%s). %s Update Peasant, then try again.", sizeOverLimit(size, retainedUnknownEnvelopeBytes), outcome)
 	}
-	return fmt.Sprintf("This transcript is too large to publish. It is %s, and the limit is %d MB. %s", sizeOverLimit(size, contentWireLimitBytes), contentWireLimitBytes>>20, outcome)
+	return fmt.Sprintf("This transcript is too large to publish (%s), and the limit is %d MB. %s", sizeOverLimit(size, contentWireLimitBytes), contentWireLimitBytes>>20, outcome)
 }
 
 // publishTooLargeUnmeasured answers a publish refused before its transcript was

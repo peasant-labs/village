@@ -100,19 +100,19 @@ cases:
     target_bytes: 134217729
     expect: refused_by_transcript_boundary
     want_error_contains:
-      - This transcript is too large to publish. It is 128.1 MB, and the limit is 128 MB. Nothing was uploaded.
+      - This transcript is too large to publish (128.1 MB), and the limit is 128 MB. Nothing was uploaded.
     why: one byte past 128 MiB must be refused by the content boundary, not truncated, and the two sizes must not read as equal.
   - name: transcript_file_far_above_cap
     kind: transcript_file
     target_bytes: 222298112
     expect: refused_by_transcript_boundary
     want_error_contains:
-      - This transcript is too large to publish. It is 212 MB, and the limit is 128 MB. Nothing was uploaded.
+      - This transcript is too large to publish (212 MB), and the limit is 128 MB. Nothing was uploaded.
     why: the handler stops reading one byte past the cap, so the refusal must take the size from the file part and not from what it read.
   - name: transcript_file_far_above_cap_with_unread_parts_at_its_end
     kind: transcript_file_unread_tail
     target_bytes: 222298112
     expect: refused_by_transcript_boundary
     want_error_contains:
-      - This transcript is too large to publish. It is 212 MB, and the limit is 8 MB because Peasant couldn't read some of it. Nothing was uploaded. Updating Peasant may fix this.
-    why: cut to 100 MB this transcript would be refused again at 8 MB, so the refusal must name the limit it will meet, wherever the unread part sits.
+      - This transcript is too large for your version of Peasant to publish (212 MB). Nothing was uploaded. Update Peasant, then try again.
+    why: cut to 100 MB this transcript would be refused again at 8 MB, and an updated Peasant leaves the unread parts out, so the refusal must say to update, wherever the unread part sits.

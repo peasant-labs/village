@@ -222,8 +222,8 @@ func (h *Handler) PublishTranscript(w http.ResponseWriter, r *http.Request) {
 		}
 		sent := sentTranscript{content: content, size: header.Size}
 		if sent.size > contentWireLimitBytes {
-			// The refusal names the limit that applies, and the unread parts that
-			// decide it may lie past the bytes just read.
+			// A transcript with unread parts gets its own answer, and those parts
+			// may lie past the bytes just read.
 			if _, err := file.Seek(0, io.SeekStart); err != nil {
 				return sentTranscript{}, err
 			}

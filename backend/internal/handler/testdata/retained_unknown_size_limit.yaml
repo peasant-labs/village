@@ -102,8 +102,8 @@ cases:
     limit: 8388608
   - name: part_in_turn_without_flag
     publish: true
-    message: This transcript is too large to publish. It is 8.1 MB, and the limit is 8 MB because Peasant couldn't read some of it. Nothing was uploaded. Updating Peasant may fix this.
-    message_in_parts: This transcript is too large to publish. It is 8.1 MB, and the limit is 8 MB because Peasant couldn't read some of it. Nothing was published. Updating Peasant may fix this.
+    message: This transcript is too large for your version of Peasant to publish (8.1 MB). Nothing was uploaded. Update Peasant, then try again.
+    message_in_parts: This transcript is too large for your version of Peasant to publish (8.1 MB). Nothing was published. Update Peasant, then try again.
     place: turn
     member: *part
     bytes: 8388609
