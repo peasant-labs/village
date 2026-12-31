@@ -143,6 +143,25 @@ is what moves agent-driven sessions into the collapsed discovery group:
 Rerunning `apply` is idempotent: a row whose stored origin already equals the
 freshly classified one is counted as `unchanged` and not written.
 
+Stored `metadata.session_scope` annotations are deleted explicitly with
+`server -delete-session-scope-annotations=dry-run` or
+`server -delete-session-scope-annotations=apply`. Both need the database only,
+apply no migration and exit without a listener. **`apply` deletes for good**; only
+a database backup brings the rows back. No server start runs it.
+
+1. Deploy a build that no longer stores the type, and wait until the previous
+   deployment is stopped, not only replaced. A server from before that build
+   stores new rows as long as it runs.
+2. Run `server -delete-session-scope-annotations=dry-run`. Read the
+   `session_scope_cleanup_complete` log line's `found`, `accounts` and
+   `newest_write` keys. `newest_write` later than step 1 means that an older
+   server still runs.
+3. If the count looks right, run `server -delete-session-scope-annotations=apply`
+   beside the serving site. It deletes 100 rows at a time, commits, and pauses.
+   Stop it at any time; rerun it to go on.
+4. Run the dry run again. `found` must be 0. After any rollback to a build from
+   before step 1, start again at step 1.
+
 ## Key Directories
 
 ```

@@ -1966,7 +1966,12 @@ authenticating. Both are custom Postgres parameters read via
   `skipped` for it, and the manual route refuses it. Every query that lists,
   counts or hashes annotations excludes it, and a new one must do the same. The
   match is exact, because Peasant sends this one constant. Rows stored before
-  this rule stay in the table, unserved and unchanged. The manifest lists neither
+  this rule stay in the table, unserved, until an operator runs
+  `server -delete-session-scope-annotations=apply`. That run deletes them for
+  good in batches of 100, each its own transaction with a 500 ms lock timeout, so
+  it gives way to a request and never the other way round. It is no migration, so
+  no server start waits for it. Each deleted row fires the 057 trigger like any
+  other annotation delete, and writes no audit row. The manifest lists neither
   those nor what was left out, so a released Peasant offers it again on each push
   and is told `skipped` again.
 - **A pull page is cut before its annotations are counted.** The two pull lists

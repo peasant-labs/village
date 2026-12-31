@@ -81,14 +81,18 @@ func run(ctx context.Context, args []string) error {
 	// state migration is a precondition failure, not permission to migrate
 	// immediately before an operator action.
 	// The paged-read check is read-only and is run against a deployed
-	// database, so it applies no migration either.
-	if selection.Mode() != runtimeModeContentRepair && selection.Mode() != runtimeModePagedReadCheck {
+	// database, so it applies no migration either. The session scope cleanup
+	// runs beside a serving site and needs no schema of its own.
+	if selection.Mode() != runtimeModeContentRepair && selection.Mode() != runtimeModePagedReadCheck && selection.Mode() != runtimeModeSessionScopeCleanup {
 		if err = database.RunMigrations(pool); err != nil {
 			return fmt.Errorf("runtime startup failed because database migration failed in run before mode dispatch; no job or listener started; repair the migration precondition and retry: %w", err)
 		}
 	}
 	if selection.Mode() == runtimeModeMigrateOnly {
 		return nil
+	}
+	if selection.Mode() == runtimeModeSessionScopeCleanup {
+		return runSessionScopeCleanup(ctx, pool, selection.SessionScopeCleanupApply())
 	}
 	if selection.Mode() == runtimeModeShareStateCheck {
 		// Handled here, beside migrate-only, so it never constructs blob storage
@@ -105,6 +109,24 @@ func run(ctx context.Context, args []string) error {
 	return withTranscriptStorage(authority.Config, authority.Keyring, func(blobs storage.TranscriptBlobStore) error {
 		return dispatchRuntime(ctx, selection, authority.Config, authority.Keyring, pool, blobs, titles)
 	})
+}
+
+// runSessionScopeCleanup runs one cleanup until it is done or the operator
+// stops it, and logs what it did either way.
+func runSessionScopeCleanup(ctx context.Context, pool *pgxpool.Pool, apply bool) error {
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	result, err := backfill.SessionScopeCleanup(ctx, pool, apply, slog.Default())
+	slog.Info("session_scope_cleanup_complete",
+		"apply", apply,
+		"found", result.Found,
+		"accounts", result.Accounts,
+		"deleted", result.Deleted,
+		"batches", result.Batches,
+		"retried", result.Retried,
+		"remaining", result.Remaining,
+		"newest_write", result.NewestWrite)
+	return err
 }
 
 func dispatchRuntime(ctx context.Context, selection runtimeSelection, cfg *config.Config, keyring *config.TranscriptKeyring, pool *pgxpool.Pool, blobs storage.TranscriptBlobStore, titles *redact.TitlePipeline) error {

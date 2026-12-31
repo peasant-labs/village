@@ -181,3 +181,32 @@
   authority: ""
   rewrap_limit: 0
   error_contains: not one of census, sample or transcripts
+- name: session scope cleanup dry run with database authority only
+  args: ["-delete-session-scope-annotations=dry-run"]
+  valid: true
+  mode: session-scope-cleanup
+  authority: postgresql
+  rewrap_limit: 0
+  error_contains: ""
+- name: session scope cleanup apply
+  args: ["-delete-session-scope-annotations=apply"]
+  valid: true
+  mode: session-scope-cleanup
+  authority: postgresql
+  rewrap_limit: 0
+  scope_apply: true
+  error_contains: ""
+- name: session scope cleanup invalid value
+  args: ["-delete-session-scope-annotations=yes"]
+  valid: false
+  mode: ""
+  authority: ""
+  rewrap_limit: 0
+  error_contains: exactly dry-run or apply
+- name: session scope cleanup conflicts with migrate
+  args: ["-delete-session-scope-annotations=apply", "-migrate-only"]
+  valid: false
+  mode: ""
+  authority: ""
+  rewrap_limit: 0
+  error_contains: mutually exclusive
