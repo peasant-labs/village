@@ -203,15 +203,29 @@ WHERE id = $1;
 -- Holds the publisher's account for the rest of the transaction. An account
 -- deletion locks the account first and its transcripts and uploads after, so a
 -- publish takes this lock before any of those. An account that is gone locks
--- nothing, and the statements that follow find its rows gone.
-SELECT id FROM users WHERE id = @owner_id FOR KEY SHARE;
+-- nothing, and the statements that follow find its rows gone. It also takes the
+-- owner's publish lock, shared, which LockOwnerPublishes waits for.
+WITH account AS MATERIALIZED (
+    SELECT id FROM users WHERE id = @owner_id FOR KEY SHARE
+)
+SELECT pg_advisory_xact_lock_shared(hashtextextended('village:owner-publishes:' || account.id::text, 0))
+FROM account;
 
 -- name: LockOwnerPublishes :exec
 -- Waits for the owner's publish transactions that are running, and keeps new
 -- ones out until this transaction ends: each of them takes LockPublishOwner
 -- first. A deletion takes it before it looks for subagents, so none can be
 -- published, or gain its parent, between that read and the commit.
-SELECT id FROM users WHERE id = @owner_id FOR UPDATE;
+--
+-- What keeps publishes out is an advisory lock. The account's row is held only
+-- as a publish holds it: any write that names the person, such as the decision
+-- of a review, also locks that row, and would wait here while it holds a row
+-- this transaction still needs.
+WITH account AS MATERIALIZED (
+    SELECT id FROM users WHERE id = @owner_id FOR KEY SHARE
+)
+SELECT pg_advisory_xact_lock(hashtextextended('village:owner-publishes:' || account.id::text, 0))
+FROM account;
 
 -- name: GetTranscriptGovernanceForUpdate :one
 -- Locks the row (FOR UPDATE) so a mutation can resolve a partial patch / pin

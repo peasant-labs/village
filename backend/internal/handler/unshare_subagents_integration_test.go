@@ -155,6 +155,10 @@ func (w *unshareSubagentsWorld) act(user pgtype.UUID, act, on string) *httptest.
 		return response
 	}
 	switch act {
+	case "delete_it":
+		return serve(w.h.DeleteTranscript, http.MethodDelete, "/", "", "id", id)
+	case "approve":
+		return serve(w.h.ReviewShare, http.MethodPatch, "/", `{"status":"approved"}`, "id", lab, "transcriptID", id)
 	case "take_out":
 		return serve(w.h.UnshareTranscript, http.MethodDelete, "/", "", "id", id, "groupID", lab)
 	case "make_private":
@@ -366,6 +370,69 @@ func TestUnshareLocksASubagentItFindsLate_RealPostgres(t *testing.T) {
 			}
 			w.assertStates(t, unshareSubagentsSession.after)
 		})
+	}
+}
+
+// A decision of a review names the person who decides, and so locks their
+// account's row. The owner of a collective can decide their own waiting subagent
+// while the transcript that started it is being deleted or taken out: neither
+// may wait for the other while it holds what the other needs.
+func TestAReviewDoesNotDeadlockWithAChangeToTheFamily_RealPostgres(t *testing.T) {
+	for _, act := range []string{"delete_it", "take_out"} {
+		t.Run(act, func(t *testing.T) {
+			family := unshareFamily(act)
+			family[1].In = map[string]string{"lab": "pending"}
+			w := newUnshareSubagentsWorld(t, family)
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			if _, err := w.pool.Exec(ctx, `UPDATE group_members SET role = 'owner' WHERE group_id = $1 AND user_id = $2`, w.groups["lab"], w.owner); err != nil {
+				t.Fatal(err)
+			}
+			// The change has its locks on the account, and waits for this row.
+			hold, err := w.pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = hold.Rollback(context.Background()) }()
+			if _, err := hold.Exec(ctx, `SELECT id FROM transcripts WHERE id = $1 FOR UPDATE`, w.rows["root"].ID); err != nil {
+				t.Fatal(err)
+			}
+			changed := make(chan *httptest.ResponseRecorder, 1)
+			go func() { changed <- w.act(w.owner, act, "root") }()
+			awaitRowWait(t, ctx, w.pool)
+
+			reviewed := make(chan *httptest.ResponseRecorder, 1)
+			go func() { reviewed <- w.act(w.owner, "approve", "child") }()
+			select {
+			case response := <-reviewed:
+				if response.Code != http.StatusOK {
+					t.Errorf("the review: status %d: %s", response.Code, response.Body.String())
+				}
+			case <-time.After(5 * time.Second):
+				t.Error("the review waits for the change")
+			}
+			if err := hold.Rollback(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if response := <-changed; response.Code != http.StatusOK {
+				t.Fatalf("the change: status %d: %s", response.Code, response.Body.String())
+			}
+			if act == "delete_it" {
+				w.assertGone(t, []string{"root", "child", "grandchild"})
+			} else {
+				w.assertStates(t, unshareSubagentsSession.after)
+			}
+		})
+	}
+}
+
+// awaitRowWait returns once a session waits for a lock that is not advisory.
+func awaitRowWait(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
+	t.Helper()
+	for waiting := false; !waiting; time.Sleep(10 * time.Millisecond) {
+		if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event <> 'advisory')`).Scan(&waiting); err != nil {
+			t.Fatalf("nothing waited for the row: %v", err)
+		}
 	}
 }
 

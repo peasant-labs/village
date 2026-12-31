@@ -323,13 +323,15 @@ boundary are documented in
   under nothing, and sessions that name each other in a circle are not each
   other's subagents. The delete takes the publish lock of every one of these
   sessions, re-reads their rows under transaction row locks, and removes them in
-  ONE transaction: all of them go or none does. That transaction locks the
-  owner's `users` row first (`LockOwnerPublishes`, `FOR UPDATE`). A publish
-  transaction takes the same row `FOR KEY SHARE` before anything else, so the two
-  wait for each other, and no session can be published or gain its parent between
-  the list of subagents and the commit. The owner's unshare and a PATCH to
-  `private` use the same set and locks (§8). A new writer of `parent_session_id` must
-  take that lock too. A subagent it finds without holding its publish lock rolls
+  ONE transaction: all of them go or none does. That transaction first takes the
+  owner's publish lock (`LockOwnerPublishes`), an exclusive advisory lock. A
+  publish transaction takes the same lock shared, before anything else
+  (`LockPublishOwner`), so the two wait for each other, and no session can be
+  published or gain its parent between the list of subagents and the commit. The
+  owner's unshare and a PATCH to `private` use the same set and locks (§8). A new
+  writer of `parent_session_id` must take that lock too. Both hold the owner's `users` row only `FOR KEY SHARE`: a
+  write that names the person takes that row lock through its foreign key, and
+  would deadlock with a stronger one. A subagent it finds without holding its publish lock rolls
   it back, and it starts over with the wider set. It then
   retains the advisory locks through post-commit object cleanup, which runs
   detached from the request. Account deletion does not take those advisory
@@ -1896,7 +1898,7 @@ authenticating. Both are custom Postgres parameters read via
 - **Subagents follow the transcript that started them when its owner ends who can
   read it.** The set is the one a deletion takes (`ListOwnedSubagentTranscripts`:
   every depth, one owner), and the change holds the same locks: the publish lock
-  of every session, then the owner's `users` row, so nothing joins the set before
+  of every session, then the owner's publish lock, so nothing joins the set before
   the commit (`subagentFamily`). All of it is one actor-attributed
   transaction. Two acts of the owner do this:
   - **The owner's unshare** withdraws each subagent's live submission to the same

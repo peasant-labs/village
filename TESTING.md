@@ -2130,8 +2130,8 @@ with their transcripts. Each case checks the visibility, the collectives (by the
 ledger and by the derived rows) and the recorded changes of every session, those
 that must stay as they were included, and repeats the act.
 `unshare_subagents_integration_test.go` also covers a failure half way, two acts at
-once, a stranger, a subagent that appears while the act waits for its locks, the
-content cache, and the check of a pull request that has a subagent attached.
+once, a stranger, a subagent that appears while the act waits for its locks, a
+review of a waiting subagent during the act or a deletion, the content cache, and the check of a pull request that has a subagent attached.
 
 `attachment-legacy-operations.yaml` protects release-under-publish-lock, a stale
 already-released binding and the older marked binding cleared by a reattach,
