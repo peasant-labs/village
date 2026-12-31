@@ -22,10 +22,12 @@ const (
 // servable on read.
 const contentWireLimitBytes = 128 << 20
 
-// retainedUnknownEnvelopeBytes is the retained-unknown family's own envelope
-// cap. Retained evidence keeps this smaller bound (its payload inspection uses
-// the same per-document bound) while the general transcript boundary is
-// contentWireLimitBytes.
+// retainedUnknownEnvelopeBytes is the envelope cap of content that carries
+// retained unread parts. Retained evidence keeps this smaller bound (its payload
+// inspection uses the same per-document bound) while the general transcript
+// boundary is contentWireLimitBytes. diagnostics.partial alone does not select
+// it: a producer that read a session partially but sent no unread part has
+// nothing for the inspection to work through.
 const retainedUnknownEnvelopeBytes = 8 << 20
 
 const contentWireDepth = 64
@@ -135,13 +137,13 @@ func validateContentBoundary(raw []byte, knownHarness string, mode contentBounda
 				return result, err
 			}
 		}
-		// Retained-unknown evidence keeps its own smaller envelope cap while the
-		// general transcript boundary is contentWireLimitBytes. The cap is
-		// enforced here, after the shape is known, so only retained content is
-		// bounded by it; the refusal is the same scanner message the general
-		// boundary produced before the lift.
-		if len(raw) > retainedUnknownEnvelopeBytes &&
-			containsContentCapability(schema.RequiredContentCapabilities(payload), schema.ContentCapabilityRetainedUnknownV1) {
+		// Content that carries retained unread parts keeps its own smaller
+		// envelope cap while the general transcript boundary is
+		// contentWireLimitBytes. The bytes decide, not the retained_unknown_v1
+		// capability: that one is also required by diagnostics alone, and the
+		// typed payload drops a part sent outside its published place. The
+		// refusal is the same scanner message the general boundary produces.
+		if len(raw) > retainedUnknownEnvelopeBytes && carriesRetainedUnknown(raw) {
 			return result, schema.ScanRawJSONDocument(raw, schema.RawJSONPathPolicy{MaxDocumentBytes: retainedUnknownEnvelopeBytes, MaxDocumentDepth: contentWireDepth})
 		}
 		result.canonical = &payload

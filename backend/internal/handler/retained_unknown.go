@@ -115,6 +115,68 @@ func proveRetainedUnknownPreservation(encoder contentRewriteEncoder) error {
 	return nil
 }
 
+// retainedUnknownMember is the wire name of the list of retained unread parts.
+const retainedUnknownMember = "retainedUnknown"
+
+// maxRetainedUnknownKeyBytes bounds the keys worth unescaping: the member name
+// with every character written as a six-byte \u escape, plus the quotes.
+const maxRetainedUnknownKeyBytes = len(retainedUnknownMember)*6 + 2
+
+// carriesRetainedUnknown reports whether raw holds at least one retained unread
+// part. It counts a non-empty retainedUnknown member at any depth and under any
+// spelling encoding/json would match, whatever diagnostics says, so neither an
+// omitted flag nor an unpublished place hides a part. The name inside
+// conversation text is not a member and does not count.
+//
+// raw must already have passed JSON validation. The scan reads the bytes in
+// place and keeps nothing, because it runs on bodies up to
+// contentWireLimitBytes that the caller already holds decoded.
+func carriesRetainedUnknown(raw []byte) bool {
+	for i := 0; i < len(raw); {
+		if raw[i] != '"' {
+			i++
+			continue
+		}
+		start := i
+		for i++; raw[i] != '"'; i++ {
+			if raw[i] == '\\' {
+				i++
+			}
+		}
+		i++
+		// Only a member name is followed by a colon.
+		value, isKey := bytes.CutPrefix(bytes.TrimLeft(raw[i:], jsonWhitespace), []byte(":"))
+		if isKey && isRetainedUnknownKey(raw[start:i]) && !emptyRetainedUnknown(value) {
+			return true
+		}
+	}
+	return false
+}
+
+const jsonWhitespace = " \t\r\n"
+
+func isRetainedUnknownKey(quoted []byte) bool {
+	if len(quoted) > maxRetainedUnknownKeyBytes {
+		return false
+	}
+	if bytes.IndexByte(quoted, '\\') < 0 {
+		return bytes.EqualFold(quoted[1:len(quoted)-1], []byte(retainedUnknownMember))
+	}
+	var key string
+	return json.Unmarshal(quoted, &key) == nil && strings.EqualFold(key, retainedUnknownMember)
+}
+
+// emptyRetainedUnknown reports whether the member value at the start of rest is
+// null or an empty list.
+func emptyRetainedUnknown(rest []byte) bool {
+	rest = bytes.TrimLeft(rest, jsonWhitespace)
+	if bytes.HasPrefix(rest, []byte("null")) {
+		return true
+	}
+	list, ok := bytes.CutPrefix(rest, []byte("["))
+	return ok && bytes.HasPrefix(bytes.TrimLeft(list, jsonWhitespace), []byte("]"))
+}
+
 // Payload is already validated JSON TEXT, not an object to normalize. Decode
 // only for scanning: escaped Unicode and nested JSON strings must not hide a
 // secret. UseNumber accepts arbitrary lexical numbers without float conversion.
