@@ -1,0 +1,36 @@
+# How many rows PostgreSQL may handle to answer each pull read on one library.
+#
+# `library` is what the test seeds. The reader is a contributor to every
+# collective, and every collective holds every transcript of the other author, so
+# the reader has transcripts_shared * collectives shares. `work_mem` is small
+# enough that a list of all those shares does not fit in memory, which is what a
+# large library does to the server's own setting.
+#
+# `rows_at_most` bounds the rows every step of the plan handled, repeats
+# included. It counts work and not time, so a slow machine cannot fail it. Each
+# bound is several times what the served statement needs, and well under what the
+# mistake it guards against costs. `returns` is what the read answers; `limit` is
+# how many ids the by-ids read asks for.
+#   read: list | total | by_ids, with `collectives` for the collectives filter
+library:
+  transcripts_shared: 600
+  transcripts_own: 100
+  collectives: 12
+  annotations_each: 4
+  work_mem: 64kB
+required_names:
+  - first_page
+  - last_page
+  - total
+  - first_page_in_collectives
+  - last_page_in_collectives
+  - total_in_collectives
+  - few_ids
+cases:
+  - {name: first_page, read: list, limit: 50, offset: 0, returns: 50, rows_at_most: 200000}
+  - {name: last_page, read: list, limit: 50, offset: 650, returns: 50, rows_at_most: 200000}
+  - {name: total, read: total, returns: 700, rows_at_most: 200000}
+  - {name: first_page_in_collectives, read: list, collectives: true, limit: 50, offset: 0, returns: 50, rows_at_most: 200000}
+  - {name: last_page_in_collectives, read: list, collectives: true, limit: 50, offset: 550, returns: 50, rows_at_most: 200000}
+  - {name: total_in_collectives, read: total, collectives: true, returns: 600, rows_at_most: 200000}
+  - {name: few_ids, read: by_ids, limit: 5, returns: 5, rows_at_most: 5000}
