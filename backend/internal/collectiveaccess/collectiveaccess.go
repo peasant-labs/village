@@ -130,6 +130,8 @@ const (
 // through authority. member gives StandingMember and GrantReadApprovedShares.
 // contributor gives StandingMember and no grant. pending gives
 // StandingJoinRequest. A value outside the role set gives StandingNone.
+// TEMPORARY: replaced by village#516. The Grant return value goes with it
+// (the signature changes).
 func FromRole(role schema.VillageCollectiveRole) (Standing, Authority, Grant) {
 	switch role {
 	case schema.VillageCollectiveRoleOwner:
@@ -559,6 +561,7 @@ func lacks(f Fact, r Refusal) []refusalEntry {
 var (
 	altOwner = Facts(FactPrincipalOwnsCollective)
 	// altGrant: the principal holds the grant to read every approved share.
+	// TEMPORARY: replaced by village#516. Delete with it.
 	altGrant = Facts(FactPrincipalHoldsReadGrant)
 	// altMemberWhereContributorsRead: an accepted member where the read
 	// setting lets each accepted member read.
@@ -815,6 +818,7 @@ func Allows(req Request) Decision {
 // TEMPORARY: replaced by village#516. Delete with it.
 type principalKind uint8
 
+// The principal kinds. TEMPORARY: replaced by village#516. Delete with it.
 const (
 	principalKindUnset principalKind = iota
 	principalKindSignedOut
@@ -827,6 +831,7 @@ const (
 
 // allPrincipalKinds lists every principal kind, in the order in which kindOf
 // tests them.
+// TEMPORARY: replaced by village#516. Delete with it.
 var allPrincipalKinds = []principalKind{
 	principalKindSignedOut,
 	principalKindOwner,
@@ -837,6 +842,7 @@ var allPrincipalKinds = []principalKind{
 }
 
 // String returns the stable name of the kind. The zero value returns "".
+// TEMPORARY: replaced by village#516. Delete with it.
 func (k principalKind) String() string {
 	switch k {
 	case principalKindSignedOut:
@@ -877,6 +883,7 @@ func kindOf(held FactSet) principalKind {
 }
 
 // whoSentences is the sentence that says who the principal is, for each kind.
+// TEMPORARY: replaced by village#516. Delete with it.
 var whoSentences = map[principalKind]string{
 	principalKindSignedOut:              "You are not signed in.",
 	principalKindOwner:                  "You are an owner of this collective.",
@@ -888,6 +895,7 @@ var whoSentences = map[principalKind]string{
 
 // pageRefusalSentences is the sentence that says why the collective page is
 // refused, for each refusal that its row gives.
+// TEMPORARY: replaced by village#516. Delete with it.
 var pageRefusalSentences = map[Refusal]string{
 	RefusalNotSignedIn:    "A person who is not signed in cannot see the transcripts of this collective.",
 	RefusalJoinRequest:    "A person whose request is not accepted cannot see the transcripts of this collective.",
@@ -898,6 +906,7 @@ var pageRefusalSentences = map[Refusal]string{
 
 // genericRefusalMessage is the message of a refused request of each action
 // other than the collective page, and of the zero Request.
+// TEMPORARY: replaced by village#516. Delete with it.
 const genericRefusalMessage = "You cannot do this in this collective."
 
 // RefusalMessage gives the plain message of a refused request, for the

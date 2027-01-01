@@ -1077,7 +1077,9 @@ its doc comment and `docs/database-invariants.md` show the table, and
 each action's answer cell by cell; the Go policy and the SQL row functions of
 migration 062 must give it, and
 `backend/internal/collectiveaccess/testdata/collective-facts.yaml` tests each
-fact alone in Go and in SQL. Change a row in the matrix first.
+fact alone in Go and in SQL. Change a row in the matrix first. The fact
+functions of migration 062 are temporary: village#516 replaces them and
+rewrites the bodies of the row functions.
 
 - **Router proof.** `TestReaderSurfacesThroughProductionRouter`
   (`handler/reader_surfaces_integration_test.go`, fixture

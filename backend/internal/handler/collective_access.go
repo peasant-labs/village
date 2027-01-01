@@ -17,6 +17,7 @@ import (
 // row; FromRole maps it to no standing). FromRole gives the standing, the
 // authority and the grant of the principal. A role given for a signed-out
 // viewer is ignored: without a session there is no member.
+// The grant (principal.Grant) is TEMPORARY: replaced by village#516. Delete with it.
 func collectivePrincipal(signedIn bool, role string) collectiveaccess.Principal {
 	principal := collectiveaccess.Principal{SignedIn: signedIn}
 	if signedIn {

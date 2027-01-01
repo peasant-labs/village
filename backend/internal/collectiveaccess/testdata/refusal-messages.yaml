@@ -1,4 +1,5 @@
 # The plain message of a refused request (RefusalMessage), typed by hand.
+# TEMPORARY: replaced by village#516. Delete with it.
 # No text here is made by a call of the function.
 #
 # For the collective page (view_collective_page) the message is the sentence

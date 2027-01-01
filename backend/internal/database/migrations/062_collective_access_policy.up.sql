@@ -1,5 +1,6 @@
--- The collective access policy, stated once in SQL, in a form that PostgreSQL
 -- TEMPORARY: the fact functions of this file are replaced by village#516. Delete them with it.
+-- The bodies of the six collective_allows_* row functions are rewritten by village#516.
+-- The collective access policy, stated once in SQL, in a form that PostgreSQL
 -- inlines into each query that calls it. The Go package
 -- internal/collectiveaccess holds the same policy as one table: each action
 -- has a row (its one entry in the table), a row has alternatives, and an
@@ -153,6 +154,7 @@ $$;
 -- collective_is_public too, and the matrix holds the two equal. A NULL consent
 -- refuses that alternative. The argument is referenced one time, so the call
 -- of 058 that a query passes for it stays one call.
+-- TEMPORARY: the body of this row function is rewritten by village#516.
 CREATE FUNCTION collective_allows_read_transcript_from_facts(read_setting pg_catalog.text, member_role pg_catalog.text,
                                                              transcript_visibility pg_catalog.text,
                                                              share_has_public_reading_consent pg_catalog.bool)
@@ -181,6 +183,7 @@ $$;
 -- alternative, so the call of 058 that a query passes for it stays one call,
 -- and an owner, a holder of the read grant and a member where contributors
 -- read never reach it.
+-- TEMPORARY: the body of this row function is rewritten by village#516.
 CREATE FUNCTION collective_allows_pull_transcript_from_facts(read_setting pg_catalog.text, member_role pg_catalog.text,
                                                              transcript_visibility pg_catalog.text,
                                                              share_has_public_reading_consent pg_catalog.bool)
@@ -206,6 +209,7 @@ $$;
 -- The list_transcript_globally row, as a truth function of its facts: whether
 -- this collective puts a transcript in the principal's global lists. The same
 -- alternatives as the pull_transcript row today.
+-- TEMPORARY: the body of this row function is rewritten by village#516.
 CREATE FUNCTION collective_allows_list_transcript_globally_from_facts(read_setting pg_catalog.text, member_role pg_catalog.text,
                                                                       transcript_visibility pg_catalog.text,
                                                                       share_has_public_reading_consent pg_catalog.bool)
@@ -234,6 +238,7 @@ $$;
 --    a sub-select there stops the inlining at that call site.
 --    share_opens_to_every_reader reads two tables, so it stays one call in the
 --    plan: the last operand of the last alternative.
+-- TEMPORARY: the body of this row function is rewritten by village#516.
 CREATE FUNCTION collective_allows_read_transcript(read_setting pg_catalog.text, member_role pg_catalog.text,
                                                   transcript_visibility pg_catalog.text,
                                                   arg_transcript_id pg_catalog.uuid, arg_group_id pg_catalog.uuid)
@@ -244,6 +249,7 @@ AS $$
            public.share_opens_to_every_reader(arg_transcript_id, arg_group_id))
 $$;
 
+-- TEMPORARY: the body of this row function is rewritten by village#516.
 CREATE FUNCTION collective_allows_pull_transcript(read_setting pg_catalog.text, member_role pg_catalog.text,
                                                   transcript_visibility pg_catalog.text,
                                                   arg_transcript_id pg_catalog.uuid, arg_group_id pg_catalog.uuid)
@@ -254,6 +260,7 @@ AS $$
            public.share_opens_to_every_reader(arg_transcript_id, arg_group_id))
 $$;
 
+-- TEMPORARY: the body of this row function is rewritten by village#516.
 CREATE FUNCTION collective_allows_list_transcript_globally(read_setting pg_catalog.text, member_role pg_catalog.text,
                                                            transcript_visibility pg_catalog.text,
                                                            arg_transcript_id pg_catalog.uuid, arg_group_id pg_catalog.uuid)

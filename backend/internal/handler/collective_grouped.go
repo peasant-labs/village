@@ -208,6 +208,7 @@ func (h *Handler) resolveCollectiveGroupedScope(ctx context.Context, request Gro
 	if request.Variant == GroupedRouteCollective {
 		page := collectivePageRequest(GetUser(ctx) != nil, group, role)
 		if !collectiveaccess.Allows(page).Allowed {
+			// RefusalMessage is TEMPORARY: replaced by village#516. Delete with it.
 			reason := strings.TrimSuffix(collectiveaccess.RefusalMessage(page), ".")
 			return result, collectiveGroupedFailure(403, "resolveCollectiveGroupedScope", reason, "refresh the collective page after your access is restored")
 		}

@@ -1,3 +1,4 @@
+// TEMPORARY: replaced by village#516. Delete with it.
 package collectiveaccess
 
 import (

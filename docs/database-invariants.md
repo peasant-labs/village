@@ -498,7 +498,8 @@ boundary are documented in
   finish, run the down, then roll back. The version leaves a gap after 058 for
   migrations that were in review when it was written.
 - **062 states the collective policy once in SQL, as facts and row functions.**
-  It adds no table, column, index or row. Nine fact functions, each named as
+  The fact functions are temporary: village#516 replaces them and rewrites the
+  bodies of the row functions. It adds no table, column, index or row. Nine fact functions, each named as
   its Go fact: `principal_owns_collective(role)`, `principal_is_member(role)`,
   `principal_holds_read_grant(role)`,
   `collective_read_setting_is_known(read_setting)`,
@@ -1971,7 +1972,8 @@ authenticating. Both are custom Postgres parameters read via
   SQL has a row function only for an action whose row a statement asks
   (`read_transcript`, `pull_transcript`, `list_transcript_globally`); a
   statement calls its action's row function and no fact function. The rows of
-  the page, the repositories and the notice are asked in Go only.
+  the page, the repositories, the notice and the sharing log (`read_sharing_log`,
+  no caller yet) are asked in Go only.
 
   **Scope.** The table says which actions one collective allows on a
   transcript through one approved share. A transcript is also readable in three other ways;
