@@ -23,7 +23,8 @@
     "TestReaderSurfacesThroughProductionRouter", "TestPublicCollectiveReads", "TestAbsenteeReads",
     "TestGoBuiltPolicyStatementsInlineTheirRows", "TestEachHandlerFileAsksItsOneAction",
     "TestGoBuiltStatementFiltersFollowTheirRows", "TestCollectiveAccessImportCheckFailsOnSamples",
-    "TestPullListsMatchTheReferenceStatements", "TestTranscriptListsFollowTheReadRule", "TestCollectiveRootPaging"
+    "TestPullListsMatchTheReferenceStatements", "TestTranscriptListsFollowTheReadRule", "TestCollectiveRootPaging",
+    "TestCollectiveOwnerReadWindow"
   ],
   "policy-plan": ["TestPolicyStatementsInlineTheirRows"],
   "policy-db": [
