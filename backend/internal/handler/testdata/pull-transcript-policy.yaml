@@ -24,9 +24,11 @@
 #   the lists, the counts and the batch read omit it.
 # repositories: the answer of the repository list and the repository commits.
 #   allowed                 the gate admits the caller
-#   membership_required     403 "Collective membership required"
+#   membership_required     403 "Collective membership required", also when
+#                           the membership row cannot be read (fail closed)
 #   authentication_required 401, no session
-#   server_error            500, a read failed
+#   The repository reads ask the read_repositories row, which reads no fact of
+#   the collective, so a fault of the collective row does not change them.
 cases:
   - name: no-row-cannot-pull
     read_setting: members_only
@@ -111,19 +113,19 @@ cases:
     read_setting: members_only
     fault: collective_row_missing
     pull: false
-    repositories: membership_required
+    repositories: allowed
   - name: collective-row-error-fails-closed
     role: member
     read_setting: members_only
     fault: collective_row_error
     pull: false
-    repositories: server_error
+    repositories: allowed
   - name: membership-row-error-fails-closed
     role: member
     read_setting: members_only
     fault: membership_row_error
     pull: false
-    repositories: server_error
+    repositories: membership_required
   # A member whose collective holds only a pending share of the transcript
   # pulls nothing: the one-transcript pull and the lists read approved shares
   # only. The repository reads do not depend on the share.

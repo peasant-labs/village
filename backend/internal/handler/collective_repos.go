@@ -2,14 +2,12 @@ package handler
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/peasant-labs/schema"
@@ -229,33 +227,21 @@ func (h *Handler) UnlinkRepository(w http.ResponseWriter, r *http.Request) {
 
 // admitRepositoryReader answers whether the caller may read the collective's
 // repositories: the read_repositories row of the collective policy
-// (collectiveaccess.ReadRepositories). A caller with no row, or with only a
-// join request, gets 403 "Collective membership required". Each accepted
-// member reads, whatever the read setting. A failed read of either row, other than a
-// missing row, answers 500. It writes the refusal and returns false.
+// (collectiveaccess.ReadRepositories). The row reads no fact of the collective,
+// so no collective record is read. A caller with no row, or with only a join
+// request, gets 403 "Collective membership required", and so does any failed
+// read of the membership row (fail closed). Each accepted member reads. It
+// writes the refusal and returns false.
 func (h *Handler) admitRepositoryReader(w http.ResponseWriter, r *http.Request, user *AuthUser, groupID pgtype.UUID) bool {
 	member, err := h.queries.GetGroupMember(r.Context(), sqlc.GetGroupMemberParams{
 		GroupID: groupID,
 		UserID:  user.PgID(),
 	})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusForbidden, "Collective membership required")
-			return false
-		}
-		writeError(w, http.StatusInternalServerError, "Failed to read your membership of this collective; nothing was listed. Retry the request.")
+		writeError(w, http.StatusForbidden, "Collective membership required")
 		return false
 	}
-	group, err := h.queries.GetGroupByID(r.Context(), groupID)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusForbidden, "Collective membership required")
-			return false
-		}
-		writeError(w, http.StatusInternalServerError, "Failed to read the collective's read setting; nothing was listed. Retry the request.")
-		return false
-	}
-	decision := collectiveaccess.Allows(collectiveaccess.ReadRepositories(collectivePrincipalOf(user, &member), collectiveOf(group.DataAccess)))
+	decision := collectiveaccess.Allows(collectiveaccess.ReadRepositories(collectivePrincipalOf(user, &member), collectiveaccess.Collective{}))
 	if decision.Allowed {
 		return true
 	}

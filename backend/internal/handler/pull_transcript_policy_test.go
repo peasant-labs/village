@@ -57,13 +57,12 @@ const (
 	repositoryAllowed                repositoryAnswer = "allowed"
 	repositoryMembershipRequired     repositoryAnswer = "membership_required"
 	repositoryAuthenticationRequired repositoryAnswer = "authentication_required"
-	repositoryServerError            repositoryAnswer = "server_error"
 )
 
 func (a repositoryAnswer) known() bool {
 	switch a {
 	case repositoryAllowed, repositoryMembershipRequired,
-		repositoryAuthenticationRequired, repositoryServerError:
+		repositoryAuthenticationRequired:
 		return true
 	}
 	return false
@@ -356,16 +355,8 @@ func assertRepositoryAnswer(t *testing.T, want repositoryAnswer, list, commits *
 	switch want {
 	case repositoryAuthenticationRequired:
 		status, msg = http.StatusUnauthorized, "Authentication required"
-	case repositoryServerError:
-		status, msg = http.StatusInternalServerError, ""
 	}
 	for name, w := range map[string]*httptest.ResponseRecorder{"repository list": list, "repository commits": commits} {
-		if want == repositoryServerError {
-			if w.Code != status || !strings.Contains(w.Body.String(), "Retry the request") {
-				t.Errorf("%s: got %d %s, want 500 with an error that says to retry", name, w.Code, w.Body.String())
-			}
-			continue
-		}
 		if w.Code != status || !bodyHasError(w.Body.String(), msg) {
 			t.Errorf("%s: got %d %s, want %d %q", name, w.Code, w.Body.String(), status, msg)
 		}
