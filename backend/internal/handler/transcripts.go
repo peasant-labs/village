@@ -2291,8 +2291,9 @@ func buildTranscriptListQuery(in transcriptListQueryInput) discoverySnapshotRequ
 	// ListOwnersMatchingRepositoryFilter write in their query files. Public; the
 	// viewer's own; shared with an approved share where the
 	// list_transcript_globally row (collective_allows_list_transcript_globally,
-	// with the collective's stored data_access) allows; or shared in any state
-	// to a collective the viewer owns. The owner preview is a separate arm
+	// with the collective's stored data_access, the viewer's role and the
+	// consent of the share) allows; or shared in any state to a collective the
+	// viewer owns. The owner preview is a separate arm
 	// because the row is asked for an approved share only. A join request
 	// lists nothing, and the fact collective_is_public is not part of a global
 	// list. Every closed-set value is a
@@ -2310,7 +2311,7 @@ func buildTranscriptListQuery(in transcriptListQueryInput) discoverySnapshotRequ
 				JOIN group_members gm ON gm.group_id = ts.group_id
 				WHERE ts.transcript_id = t.id AND ts.status = $%d
 				  AND gm.user_id = $%d
-				  AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)))
+				  AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility, ts.transcript_id, ts.group_id)))
 			OR (t.visibility = $%d AND EXISTS (
 				SELECT 1 FROM transcript_shares ts
 				JOIN group_members gm ON gm.group_id = ts.group_id

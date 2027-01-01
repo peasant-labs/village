@@ -364,14 +364,19 @@ func TestPullTranscriptPolicy_RealPostgres(t *testing.T) {
 			var group pgtype.UUID
 			if err := pool.QueryRow(ctx, `
 				INSERT INTO groups (name, created_by, data_access) VALUES ($1, $2, $3) RETURNING id
-			`, "policy-"+c.Name, creator, c.ReadSetting).Scan(&group); err != nil {
-				t.Fatalf("insert group with read setting %q: %v", c.ReadSetting, err)
+			`, "policy-"+c.Name, creator, c.submittedUnder()).Scan(&group); err != nil {
+				t.Fatalf("insert group with read setting %q: %v", c.submittedUnder(), err)
 			}
 			if c.Role != nil {
 				pullAddMember(t, ctx, pool, group, viewer, *c.Role)
 			}
 			shared := pullInsertTranscript(t, ctx, pool, creator, "policy-shared-"+c.Name, dbVisibilityShared)
 			pullShare(t, ctx, pool, shared, group, string(c.shareStatus()))
+			// The trigger of migration 058 records the consent from the read
+			// setting at the moment of the share; then the case's setting is set.
+			if _, err := pool.Exec(ctx, `UPDATE groups SET data_access = $2 WHERE id = $1`, group, c.ReadSetting); err != nil {
+				t.Fatalf("set the read setting %q: %v", c.ReadSetting, err)
+			}
 			own := pullInsertTranscript(t, ctx, pool, viewer, "policy-own-"+c.Name, dbVisibilityPrivate)
 
 			want := map[uuid.UUID]bool{uuid.UUID(own.Bytes): true}

@@ -26,7 +26,7 @@
   ],
   "policy-plan": ["TestPolicyStatementsInlineTheirRows"],
   "policy-db": [
-    "TestMigration059CollectiveAccessPolicyLifecycle", "TestCollectiveAccessPolicyIsInlined",
+    "TestMigration062CollectiveAccessPolicyLifecycle", "TestCollectiveAccessPolicyIsInlined",
     "TestReadTranscriptTakesTheConsentFromTheRecord", "TestPolicyStatementsAreDeclared",
     "TestStatementFiltersFollowTheirRows", "TestVisibilityFilterCheckFailsOnSamples"
   ],
@@ -39,7 +39,9 @@
     "TestNotSharedIfAndOnlyIfNoAlternativeHasTheTranscriptFacts",
     "TestPullAskedWithTheTranscriptAloneRefusesNotShared", "TestEveryDecisionHasAnAnswer",
     "TestEveryActionHasOneRow", "TestRowOfReturnsACopy", "TestAllActionsIsComplete",
-    "TestAllFactsIsComplete", "TestAllRefusalsIsComplete", "TestZeroRequestIsNotModelled"
+    "TestAllFactsIsComplete", "TestAllRefusalsIsComplete", "TestZeroRequestIsNotModelled",
+    "TestRefusalMessagesAgreeWithFixture", "TestAPrincipalWhoJoinedIsNeverAnsweredAsAnOutsider",
+    "TestNoRefusalMessageNamesAStoredValue"
   ],
   "schema": ["TestTranscriptCaptureDifferential"]
 }

@@ -48,14 +48,15 @@ WHERE ts.transcript_id = $1;
 -- transcripts, for every viewer: a private transcript with an approved share
 -- cannot be read through the collective, so it is neither listed nor counted.
 -- The list asks the read_transcript row for the viewer, with the viewer's own
--- membership record (none for a signed-out viewer): it lists exactly the
--- transcripts that the row allows that viewer to read. A call with no viewer
--- lists only the transcripts that the alternatives with collective_is_public
--- allow. The aggregates take only_through_collective_is_public instead, because
--- a viewer who cannot read the page still gets the collective's totals: it is
--- set for a viewer whom the page allows only through the fact
--- collective_is_public, and then they count only the transcripts that the row
--- allows a reader with no role to read.
+-- membership record (none for a signed-out viewer): it lists the viewer's own
+-- transcripts and exactly the transcripts that the row allows that viewer to
+-- read. A call with no viewer lists only the transcripts that the alternatives
+-- with collective_is_public allow. The aggregates take
+-- only_through_collective_is_public instead, because a viewer who cannot read
+-- the page still gets the collective's totals: it is set for a viewer whom the
+-- page allows only through the fact collective_is_public, and then they count
+-- the viewer's own transcripts and the transcripts that the row allows a
+-- reader with no role to read.
 SELECT t.id, t.owner_id, t.local_id, t.title, t.description, t.visibility,
        t.model_provider, t.model_name, t.harness_version, t.session_start, t.session_end,
        t.turn_count, t.token_count, t.blob_key, t.blob_size_bytes, t.schema_version,
@@ -83,7 +84,8 @@ JOIN groups g ON g.id = ts.group_id
 LEFT JOIN group_members gm ON gm.group_id = g.id AND gm.user_id = sqlc.narg(viewer_id)::uuid
 WHERE ts.group_id = sqlc.arg(group_id) AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
-  AND collective_allows_read_transcript(g.data_access, gm.role, t.visibility, t.id, g.id)
+  AND (t.owner_id = sqlc.narg(viewer_id)::uuid
+       OR collective_allows_read_transcript(g.data_access, gm.role, t.visibility, t.id, g.id))
 ORDER BY ts.shared_at DESC NULLS LAST, t.id DESC
 LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
 
@@ -247,6 +249,7 @@ JOIN groups g ON g.id = ts.group_id
 WHERE ts.group_id = @group_id AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
   AND (NOT @only_through_collective_is_public::boolean
+       OR t.owner_id = sqlc.narg(viewer_id)::uuid
        OR collective_allows_read_transcript(g.data_access, NULL, t.visibility, t.id, g.id));
 
 -- name: ListGroupModelBreakdown :many
@@ -257,6 +260,7 @@ JOIN groups g ON g.id = ts.group_id
 WHERE ts.group_id = @group_id AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
   AND (NOT @only_through_collective_is_public::boolean
+       OR t.owner_id = sqlc.narg(viewer_id)::uuid
        OR collective_allows_read_transcript(g.data_access, NULL, t.visibility, t.id, g.id))
 GROUP BY t.model_provider
 ORDER BY transcript_count DESC;
@@ -270,6 +274,7 @@ JOIN users u ON t.owner_id = u.id
 WHERE ts.group_id = $1 AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
   AND (NOT @only_through_collective_is_public::boolean
+       OR t.owner_id = sqlc.narg(viewer_id)::uuid
        OR collective_allows_read_transcript(g.data_access, NULL, t.visibility, t.id, g.id))
   -- Listed to the collective's owners and to the person themselves when not
   -- discoverable; a person always sees their own row.

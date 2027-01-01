@@ -227,17 +227,11 @@ func (h *Handler) UnlinkRepository(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "unlinked"})
 }
 
-// collectiveReadSettingUnknown is the refusal of a repository read when the
-// collective's stored read setting is outside its set. Only an owner reads
-// then, so the owner can repair the setting.
-const collectiveReadSettingUnknown = "The read setting of this collective holds a value that this server does not know, so nothing was listed. An owner of the collective must set \"who can read\" again."
-
 // admitRepositoryReader answers whether the caller may read the collective's
 // repositories: the read_repositories row of the collective policy
 // (collectiveaccess.ReadRepositories). A caller with no row, or with only a
-// join request, gets 403 "Collective membership required". A member of a
-// collective whose read setting is outside its set gets 403 with
-// collectiveReadSettingUnknown. A failed read of either row, other than a
+// join request, gets 403 "Collective membership required". Each accepted
+// member reads, whatever the read setting. A failed read of either row, other than a
 // missing row, answers 500. It writes the refusal and returns false.
 func (h *Handler) admitRepositoryReader(w http.ResponseWriter, r *http.Request, user *AuthUser, groupID pgtype.UUID) bool {
 	member, err := h.queries.GetGroupMember(r.Context(), sqlc.GetGroupMemberParams{
@@ -264,10 +258,6 @@ func (h *Handler) admitRepositoryReader(w http.ResponseWriter, r *http.Request, 
 	decision := collectiveaccess.Allows(collectiveaccess.ReadRepositories(collectivePrincipalOf(user, &member), collectiveOf(group.DataAccess)))
 	if decision.Allowed {
 		return true
-	}
-	if decision.Refusal == collectiveaccess.RefusalUnknownSetting {
-		writeError(w, http.StatusForbidden, collectiveReadSettingUnknown)
-		return false
 	}
 	writeError(w, http.StatusForbidden, "Collective membership required")
 	return false

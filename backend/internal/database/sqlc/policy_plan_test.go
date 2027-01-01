@@ -6,18 +6,17 @@ package sqlc
 // carries the key `action` or `facts_for` in
 // queries/testdata/transcript-shares-statements.yaml. This test prepares the
 // generated text of each one on a migrated database and reads its generic
-// plan. No function of migration 059 may show as a call: PostgreSQL inlined
-// the row function and the fact functions inside it. A read_transcript
-// statement and the facts statement keep one call, share_opens_to_every_reader
-// of migration 058, which reads two tables and is never inlined. A
-// pull_transcript or list_transcript_globally statement must not have that
-// call.
+// plan. No function of migration 062 may show as a call: PostgreSQL inlined
+// the row function and the fact functions inside it. Each statement of the
+// three actions and each facts statement keeps one call,
+// share_opens_to_every_reader of migration 058, which reads two tables and is
+// never inlined.
 //
 // Each statement is PREPAREd from its generated text on the migrated database
 // (queryplan.ExplainGeneric), so PostgreSQL resolves each call of a function
 // with the real column types of that production statement. A call that does
 // not resolve fails at PREPARE, for example on a database that applied an
-// earlier text of migration 059: "function collective_allows_read_transcript(
+// earlier text of migration 062: "function collective_allows_pull_transcript(
 // character varying, ...) does not exist".
 //
 // No behaviour test turns red when a function stops inlining; only the plan
@@ -62,6 +61,7 @@ var policyStatementText = map[string]string{
 	"CountPullableTranscriptsInCollective":     countPullableTranscriptsInCollective,
 	"ListPullableTranscriptsByIDs":             listPullableTranscriptsByIDs,
 	"ListTranscriptShareReadFacts":             listTranscriptShareReadFacts,
+	"ListApprovedShareReadFactsForViewer":      listApprovedShareReadFactsForViewer,
 }
 
 type policyLine struct {
@@ -88,10 +88,14 @@ func (a *planAction) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
-// planFunctionNames are the functions of migration 059 whose call must not
+// planFunctionNames are the functions of migration 062 whose call must not
 // show in a plan: every fact that SQL reads and every row function.
 func planFunctionNames() []string {
-	names := []string{"collective_allows_read_transcript_from_facts"}
+	names := []string{
+		"collective_allows_read_transcript_from_facts",
+		"collective_allows_pull_transcript_from_facts",
+		"collective_allows_list_transcript_globally_from_facts",
+	}
 	for _, a := range collectiveaccess.AllActions {
 		names = append(names, "collective_allows_"+a.String())
 	}
@@ -172,14 +176,13 @@ func TestPolicyStatementsInlineTheirRows(t *testing.T) {
 		for _, name := range planFunctionNames() {
 			if fn := name + "("; strings.Contains(plan, fn) {
 				t.Errorf("the plan of %s calls %s instead of inlining it. Pass a column, a parameter or a constant for each "+
-					"argument (no sub-select), and keep the functions of migration 059 free of a SET clause:\n%s", line.Name, fn, plan)
+					"argument (no sub-select), and keep the functions of migration 062 free of a SET clause:\n%s", line.Name, fn, plan)
 			}
 		}
 		hasConsent := strings.Contains(plan, "share_opens_to_every_reader(")
-		wantConsent := line.FactsFor.Action == collectiveaccess.ActionReadTranscript || line.Action.Action == collectiveaccess.ActionReadTranscript
-		if hasConsent != wantConsent {
-			t.Errorf("the plan of %s (action %s, facts_for %s) shows share_opens_to_every_reader = %v, want %v: only the read_transcript row and its facts read the consent record:\n%s",
-				line.Name, line.Action, line.FactsFor, hasConsent, wantConsent, plan)
+		if !hasConsent {
+			t.Errorf("the plan of %s (action %s, facts_for %s) shows no call of share_opens_to_every_reader: each row of the three actions and each facts statement reads the consent record:\n%s",
+				line.Name, line.Action, line.FactsFor, plan)
 		}
 	}
 
@@ -187,7 +190,7 @@ func TestPolicyStatementsInlineTheirRows(t *testing.T) {
 	// show. If this fails on a new major version, the inlining rules changed.
 	if _, err := tx.Exec(ctx, `CREATE FUNCTION pinned_plan_probe(read_setting text, member_role text)
 		RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public
-		AS $$ SELECT collective_allows_pull_transcript(read_setting, member_role, 'shared') $$`); err != nil {
+		AS $$ SELECT collective_allows_pull_transcript_from_facts(read_setting, member_role, 'shared', false) $$`); err != nil {
 		t.Fatalf("create the pinned probe function: %v", err)
 	}
 	probe, err := queryplan.ExplainGeneric(ctx, tx, "policy_probe",

@@ -22,20 +22,23 @@
   action: accept-invitation
   before: neutral
   after: success
-- name: accepting_a_pending_member_refreshes_the_check
+# A join request accepted by an owner and an open join both give the role
+# contributor, which reads no approved share of a members_only collective, so
+# the check stays neutral.
+- name: accepting_a_join_request_to_a_members_only_collective_stays_neutral
   visibility: shared
   share: approved
   member: pending
   action: promote-member
   before: neutral
-  after: success
-- name: an_open_join_refreshes_the_check
+  after: neutral
+- name: an_open_join_to_a_members_only_collective_stays_neutral
   visibility: shared
   share: approved
   member: absent
   action: join
   before: neutral
-  after: success
+  after: neutral
 # collective_access is the collective's data_access (default members_only). An
 # approved share of a shared transcript to a public collective lets anyone read
 # it, so the check succeeds with no other member.
@@ -55,17 +58,17 @@
   action: none
   before: neutral
   after: neutral
-# A stored read setting outside the set (the column has no CHECK) admits only an
-# owner of the collective. The only owner here is the transcript's author, so an
-# accepted member is allowed nothing and the check stays neutral.
-- name: a_member_under_a_stray_read_value_cannot_satisfy_the_check
+# A stored read setting outside the set (the column has no CHECK) admits an
+# owner of the collective and a holder of the read grant. The member here holds
+# the read grant, so the check succeeds.
+- name: a_member_under_a_stray_read_value_satisfies_the_check
   visibility: shared
   share: approved
   member: member
   collective_access: verified_only
   action: none
-  before: neutral
-  after: neutral
+  before: success
+  after: success
 # submitted_under is the collective's data_access when the share was submitted;
 # collective_access is set after the submission. A share submitted while the
 # collective was members_only is not readable by every reader after the

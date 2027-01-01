@@ -1,11 +1,11 @@
 # The predicates of TestCollectiveAccessPolicyIsInlined. Each one calls one row
-# function of migration 059 over a join of a transcript, its share attempt,
+# function of migration 062 over a join of a transcript, its share attempt,
 # the collective and one viewer's membership row. Each row function calls the
-# fact functions, so the plan of each must show no call of any function of 059:
+# fact functions, so the plan of each must show no call of any function of 062:
 # the nested calls are inlined too. consent_call says whether the plan keeps
 # the call of share_opens_to_every_reader (migration 058), which reads two
-# tables and is never inlined: only the function that takes the consent fact
-# from the record reaches it.
+# tables and is never inlined: only the three row functions for a query, which
+# take the consent fact from the record, reach it.
 predicates:
   - name: read-transcript-with-a-fact
     predicate: "collective_allows_read_transcript_from_facts(g.data_access, gm.role, t.visibility, true)"
@@ -14,8 +14,14 @@ predicates:
     predicate: "collective_allows_read_transcript(g.data_access, gm.role, t.visibility, t.id, g.id)"
     consent_call: true
   - name: pull-transcript
-    predicate: "collective_allows_pull_transcript(g.data_access, gm.role, t.visibility)"
+    predicate: "collective_allows_pull_transcript_from_facts(g.data_access, gm.role, t.visibility, true)"
     consent_call: false
   - name: list-transcript-globally
-    predicate: "collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)"
+    predicate: "collective_allows_list_transcript_globally_from_facts(g.data_access, gm.role, t.visibility, true)"
     consent_call: false
+  - name: pull-transcript-from-the-consent-record
+    predicate: "collective_allows_pull_transcript(g.data_access, gm.role, t.visibility, t.id, g.id)"
+    consent_call: true
+  - name: list-transcript-globally-from-the-consent-record
+    predicate: "collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility, t.id, g.id)"
+    consent_call: true

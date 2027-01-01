@@ -169,9 +169,13 @@ var requiredPolicySamples = []string{
 var requiredPolicyStatements = []string{"pagedReadCensusQuery", "pagedReadSampleQuery", "buildTranscriptListQuery"}
 
 // policyFunctionNames are the SQL functions of the collective policy
-// (migration 059): each row function and each fact function.
+// (migration 062): each row function and each fact function.
 var policyFunctionNames = func() []string {
-	names := []string{"collective_allows_read_transcript_from_facts"}
+	names := []string{
+		"collective_allows_read_transcript_from_facts",
+		"collective_allows_pull_transcript_from_facts",
+		"collective_allows_list_transcript_globally_from_facts",
+	}
 	for _, a := range collectiveaccess.AllActions {
 		names = append(names, "collective_allows_"+a.String())
 	}
@@ -181,9 +185,11 @@ var policyFunctionNames = func() []string {
 	return names
 }()
 
-// consentLookupName is the consent lookup of migration 058. Only the function
-// collective_allows_read_transcript and the facts statement of the query files
-// name it.
+// consentLookupName is the consent lookup of migration 058. Only the three row
+// functions for a query (collective_allows_read_transcript,
+// collective_allows_pull_transcript and
+// collective_allows_list_transcript_globally) and the two facts statements of
+// the query files name it.
 const consentLookupName = "share_opens_to_every_reader"
 
 // typedAccessFiles returns every production Go file of the handler package
@@ -598,8 +604,8 @@ func rowFunctionLiteralProblems(name, source string, allowed map[string]string) 
 	seen := map[string]bool{}
 	for _, literal := range literals {
 		if literal.Function == consentLookupName {
-			problems = append(problems, fmt.Sprintf("%s: a string literal in %s names %s. Only the function collective_allows_read_transcript and the facts statement of the query files name it; "+
-				"call collective_allows_read_transcript, or read the facts with ListTranscriptShareReadFacts", literal.Position, functionLabel(literal.Declaration), consentLookupName))
+			problems = append(problems, fmt.Sprintf("%s: a string literal in %s names %s. Only the three row functions for a query and the two facts statements of the query files name it; "+
+				"call the row function for a query of the action, or read the facts with ListTranscriptShareReadFacts or ListApprovedShareReadFactsForViewer", literal.Position, functionLabel(literal.Declaration), consentLookupName))
 			continue
 		}
 		function, listed := allowed[literal.Declaration]
@@ -724,6 +730,7 @@ var actionConstructors = map[string]collectiveaccess.Action{
 	"ListTranscriptGlobally": collectiveaccess.ActionListTranscriptGlobally,
 	"ReadRepositories":       collectiveaccess.ActionReadRepositories,
 	"SeeRetractedNotice":     collectiveaccess.ActionSeeRetractedNotice,
+	"ReadSharingLog":         collectiveaccess.ActionReadSharingLog,
 }
 
 // requiredActionFiles is the deletion guard of action_files, by file.
@@ -733,7 +740,7 @@ var requiredImportSamples = []string{"alias-import", "dot-import", "plain-import
 
 var requiredActionFiles = []string{
 	"attachment_effects.go", "collective_access.go", "collective_read_facts.go", "collective_repos.go",
-	"pull.go", "transcript_absentee.go", "transcripts.go",
+	"pull.go", "sharing_log.go", "transcript_absentee.go", "transcripts.go",
 }
 
 // constructorCalls returns the name of each constructor of package

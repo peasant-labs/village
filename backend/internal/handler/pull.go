@@ -37,13 +37,15 @@ const (
 // canPullTranscript is the pull-surface authorization policy. Owners may pull
 // their own transcripts (outside the collective policy). Other callers may pull
 // only when the transcript has an approved share to a collective whose
-// pull_transcript row allows them (collectiveaccess.PullTranscript): an owner
-// of that collective, or an accepted member when the collective's read setting
-// is in its set, and only for a shared transcript. A join request is refused,
-// and a read setting outside the set admits only an owner. Public visibility,
-// the fact collective_is_public, collective-owner preview, and pending or
-// rejected shares do not allow a pull even when the web viewing policy would
-// allow a read. The SQL of the pull list, the counts and the batch read ask the
+// pull_transcript row allows them (collectiveaccess.PullTranscript), and only
+// for a shared transcript: an owner of that collective; a holder of its read
+// grant; an accepted member where the read setting lets each accepted member
+// read; or an accepted member of a public collective, for a share that opens
+// to every reader. A join request is refused, and a read setting outside the
+// set admits only an owner and a holder of the read grant. Public visibility,
+// collective-owner preview, and pending or rejected shares do not allow a pull
+// even when the web viewing policy would allow a read, and a person who did
+// not join never pulls through a collective. The SQL of the pull list, the counts and the batch read ask the
 // same row through collective_allows_pull_transcript.
 //
 // AuthRequired runs upstream, so user is always non-nil here; the nil guard is
@@ -61,12 +63,12 @@ func (h *Handler) canPullTranscript(ctx context.Context, user *AuthUser, t sqlc.
 	// (TestPullAskedWithTheTranscriptAloneRefusesNotShared holds it). PUBLIC
 	// and collective-owner preview are DELIBERATELY excluded.
 	transcript := transcriptOf(t.Visibility)
-	alone := collectiveaccess.PullTranscript(collectiveaccess.Principal{}, collectiveaccess.Collective{}, transcript)
+	alone := collectiveaccess.PullTranscript(collectiveaccess.Principal{}, collectiveaccess.Collective{}, transcript, collectiveaccess.Share{})
 	if collectiveaccess.Allows(alone).Refusal == collectiveaccess.RefusalNotShared {
 		return false
 	}
-	// One round trip: the read setting and the viewer's role for each
-	// approved share where the viewer has a row.
+	// One round trip: the read setting, the viewer's role and the consent of
+	// the share for each approved share where the viewer has a row.
 	facts, err := h.queries.ListApprovedShareReadFactsForViewer(ctx, sqlc.ListApprovedShareReadFactsForViewerParams{
 		UserID:       user.PgID(),
 		TranscriptID: t.ID,
@@ -83,7 +85,7 @@ func (h *Handler) canPullTranscript(ctx context.Context, user *AuthUser, t sqlc.
 		return false
 	}
 	for _, fact := range facts {
-		req := collectiveaccess.PullTranscript(collectivePrincipal(true, fact.Role), collectiveOf(fact.DataAccess), transcript)
+		req := collectiveaccess.PullTranscript(collectivePrincipal(true, fact.Role), collectiveOf(fact.DataAccess), transcript, shareOf(fact.ShareHasPublicReadingConsent))
 		if collectiveaccess.Allows(req).Allowed {
 			return true
 		}

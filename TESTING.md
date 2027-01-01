@@ -1049,7 +1049,7 @@ its doc comment and `docs/database-invariants.md` show the table, and
 `TestPolicyTableIsDocumented` holds both copies equal to it. The matrix
 `backend/internal/collectiveaccess/testdata/collective-read-matrix.yaml` gives
 each action's answer cell by cell; the Go policy and the SQL row functions of
-migration 059 must give it, and
+migration 062 must give it, and
 `backend/internal/collectiveaccess/testdata/collective-facts.yaml` tests each
 fact alone in Go and in SQL. Change a row in the matrix first.
 
@@ -1082,9 +1082,9 @@ fact alone in Go and in SQL. Change a row in the matrix first.
 - **The row is inlined.** `TestPolicyStatementsInlineTheirRows` (generated
   package) and `TestGoBuiltPolicyStatementsInlineTheirRows` (handler) prepare
   each listed statement on a migrated database and read its generic plan: no
-  call of a function of 059 (row or fact) may show, a `read_transcript` or
-  `facts_for` statement shows the call of `share_opens_to_every_reader`, and a
-  `pull_transcript` or `list_transcript_globally` statement does not. A
+  call of a function of 062 (row or fact) may show, and each statement (of the
+  three actions, and each `facts_for` statement) shows the call of
+  `share_opens_to_every_reader`. A
   probe function with a `SET` clause is the control. Both need the integration
   tag and a migrated database (`go run ./cmd/server -migrate-only` first for the
   generated package); both plan in well under a second. When PostgreSQL cannot
@@ -1248,7 +1248,7 @@ cd backend && go test -tags=integration -race ./...
 `-migrate-only` applies every registered migration and exits without starting the
 HTTP listener (`cmd/server/main.go`). Migrate-only requires database authority,
 not JWT, S3, or KEK authority. A local database that applied an earlier text
-of migration 059 must be created again: the runner skips a recorded version.
+of migration 062 must be created again: the runner skips a recorded version.
 
 ### Skip-when-unreachable
 

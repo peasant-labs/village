@@ -7,10 +7,10 @@ package handler
 // here on a migrated database: the census and its sample with the text of
 // their package constants, and the flat list with each text that
 // buildTranscriptListQuery returns for a signed-in viewer, with no filter and
-// with each filter. No function of migration 059 (row or fact) may show as a
-// call in a plan. A read_transcript statement keeps the call of
-// share_opens_to_every_reader; a list_transcript_globally statement does not
-// have it. The SQL statements of the query files have the same test
+// with each filter. No function of migration 062 (row or fact) may show as a
+// call in a plan. Each statement keeps the call of
+// share_opens_to_every_reader: the rows of read_transcript, pull_transcript
+// and list_transcript_globally each read the consent record. The SQL statements of the query files have the same test
 // in the generated package (TestPolicyStatementsInlineTheirRows).
 //
 // Each text is PREPAREd as the code builds it, so a call of a function that
@@ -32,7 +32,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/peasant-labs/village/backend/internal/collectiveaccess"
 	"github.com/peasant-labs/village/backend/internal/database"
 	"github.com/peasant-labs/village/backend/internal/database/queryplan"
 	"github.com/peasant-labs/village/backend/internal/sessionorigin"
@@ -124,13 +123,12 @@ func TestGoBuiltPolicyStatementsInlineTheirRows(t *testing.T) {
 			for _, fn := range policyFunctionNames {
 				if strings.Contains(plan, fn+"(") {
 					t.Errorf("the plan of %s calls %s instead of inlining it. Pass a column, a parameter or a constant for each argument (no sub-select), "+
-						"and keep the functions of migration 059 free of a SET clause:\n%s", label, fn, plan)
+						"and keep the functions of migration 062 free of a SET clause:\n%s", label, fn, plan)
 				}
 			}
-			hasConsent := strings.Contains(plan, consentLookupName+"(")
-			if want := statement.Action.Action == collectiveaccess.ActionReadTranscript; hasConsent != want {
-				t.Errorf("the plan of %s (action %s) shows the call of %s = %v, want %v: only the read_transcript row reads the consent record:\n%s",
-					label, statement.Action, consentLookupName, hasConsent, want, plan)
+			if !strings.Contains(plan, consentLookupName+"(") {
+				t.Errorf("the plan of %s (action %s) shows no call of %s: each row of the three actions reads the consent record:\n%s",
+					label, statement.Action, consentLookupName, plan)
 			}
 		}
 	}
@@ -139,7 +137,7 @@ func TestGoBuiltPolicyStatementsInlineTheirRows(t *testing.T) {
 	// show.
 	if _, err := tx.Exec(ctx, `CREATE FUNCTION pinned_go_plan_probe(read_setting text, member_role text)
 		RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public
-		AS $$ SELECT collective_allows_list_transcript_globally(read_setting, member_role, 'shared') $$`); err != nil {
+		AS $$ SELECT collective_allows_list_transcript_globally_from_facts(read_setting, member_role, 'shared', false) $$`); err != nil {
 		t.Fatalf("create the pinned probe function: %v", err)
 	}
 	probe, err := queryplan.ExplainGeneric(ctx, tx, "go_policy_probe",

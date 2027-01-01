@@ -53,14 +53,21 @@ func (a statementAction) rowFunction() string {
 }
 
 // consentLookup is the consent lookup of migration 058. A `facts_for` statement
-// names it, so that Go asks the read_transcript row with its answer.
+// names it, so that Go asks its row with its answer. The other places that
+// name it are the three row functions for a query of migration 062
+// (collective_allows_read_transcript, collective_allows_pull_transcript and
+// collective_allows_list_transcript_globally).
 const consentLookup = "share_opens_to_every_reader"
 
-// policyFunctions are the functions of the collective policy (migration 059)
+// policyFunctions are the functions of the collective policy (migration 062)
 // and the consent lookup. A statement that names one of them must say so in
 // the manifest.
 func policyFunctions() []string {
-	out := []string{consentLookup, "collective_allows_read_transcript_from_facts"}
+	out := []string{consentLookup,
+		"collective_allows_read_transcript_from_facts",
+		"collective_allows_pull_transcript_from_facts",
+		"collective_allows_list_transcript_globally_from_facts",
+	}
 	for _, a := range sqlDecidedActions {
 		out = append(out, statementAction{a}.rowFunction())
 	}

@@ -315,12 +315,12 @@ cells:
       main: {can_read: true, page: [subject], pull_ids: [subject], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
   - world: members-only
     viewer: self-joiner
-    web: [subject]
-    global: [subject]
+    web: []
+    global: []
     pull: served
-    pull_ids: [subject]
+    pull_ids: []
     collectives:
-      main: {can_read: true, page: [subject], pull_ids: [subject], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
+      main: {can_read: false, page: [], pull_ids: [], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
   - world: members-only
     viewer: collective-owner
     web: [subject]
@@ -336,7 +336,7 @@ cells:
     pull: served
     pull_ids: [subject]
     collectives:
-      main: {can_read: true, page: [subject], pull_ids: [subject], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
+      main: {can_read: false, page: [], pull_ids: [], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
   # contributors
   - world: contributors
     viewer: signed-out
@@ -478,12 +478,12 @@ cells:
       main: {can_read: false, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 1, models: 1, contributors: 1}}
   - world: stray-read-value
     viewer: invited-member
-    web: []
-    global: []
+    web: [subject]
+    global: [subject]
     pull: served
-    pull_ids: []
+    pull_ids: [subject]
     collectives:
-      main: {can_read: false, page: [], pull_ids: [], repositories: unknown_setting, counts: {stats: 1, models: 1, contributors: 1}}
+      main: {can_read: true, page: [subject], pull_ids: [subject], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
   - world: stray-read-value
     viewer: self-joiner
     web: []
@@ -491,7 +491,7 @@ cells:
     pull: served
     pull_ids: []
     collectives:
-      main: {can_read: false, page: [], pull_ids: [], repositories: unknown_setting, counts: {stats: 1, models: 1, contributors: 1}}
+      main: {can_read: false, page: [], pull_ids: [], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
   - world: stray-read-value
     viewer: collective-owner
     web: [subject]
@@ -507,7 +507,7 @@ cells:
     pull: served
     pull_ids: [subject]
     collectives:
-      main: {can_read: false, page: [], pull_ids: [], repositories: unknown_setting, counts: {stats: 1, models: 1, contributors: 1}}
+      main: {can_read: false, page: [], pull_ids: [], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
   # pending-submission
   - world: pending-submission
     viewer: signed-out
@@ -548,7 +548,7 @@ cells:
     pull: served
     pull_ids: []
     collectives:
-      main: {can_read: true, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
+      main: {can_read: false, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
   - world: pending-submission
     viewer: collective-owner
     web: [subject]
@@ -564,7 +564,7 @@ cells:
     pull: served
     pull_ids: [subject]
     collectives:
-      main: {can_read: true, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
+      main: {can_read: false, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
   # rejected-submission
   - world: rejected-submission
     viewer: signed-out
@@ -605,7 +605,7 @@ cells:
     pull: served
     pull_ids: []
     collectives:
-      main: {can_read: true, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
+      main: {can_read: false, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
   - world: rejected-submission
     viewer: collective-owner
     web: [subject]
@@ -621,7 +621,7 @@ cells:
     pull: served
     pull_ids: [subject]
     collectives:
-      main: {can_read: true, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
+      main: {can_read: false, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
   # retracted-submission
   - world: retracted-submission
     viewer: signed-out
@@ -662,7 +662,7 @@ cells:
     pull: served
     pull_ids: []
     collectives:
-      main: {can_read: true, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
+      main: {can_read: false, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
   - world: retracted-submission
     viewer: collective-owner
     web: []
@@ -678,7 +678,7 @@ cells:
     pull: served
     pull_ids: [subject]
     collectives:
-      main: {can_read: true, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
+      main: {can_read: false, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
   # private-row-in-a-public-collective
   - world: private-row-in-a-public-collective
     viewer: signed-out
@@ -798,7 +798,7 @@ cells:
     pull: served
     pull_ids: [only-a, only-b, both, pending-in-a]
     collectives:
-      a: {can_read: true, page: [only-a, both], pull_ids: [only-a, both], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+      a: {can_read: false, page: [], pull_ids: [], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
       b: {can_read: true, page: [only-b, both], pull_ids: [only-b, both], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
   # two-collectives-stray-and-contributors
   - world: two-collectives-stray-and-contributors
@@ -830,12 +830,12 @@ cells:
       b: {can_read: false, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 2, models: 2, contributors: 2}}
   - world: two-collectives-stray-and-contributors
     viewer: invited-member
-    web: [only-b, both]
-    global: [only-b, both]
+    web: [both, only-a, only-b]
+    global: [both, only-a, only-b]
     pull: served
-    pull_ids: [only-b, both]
+    pull_ids: [both, only-a, only-b]
     collectives:
-      a: {can_read: false, page: [], pull_ids: [], repositories: unknown_setting, counts: {stats: 2, models: 2, contributors: 2}}
+      a: {can_read: true, page: [both, only-a], pull_ids: [both, only-a], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
       b: {can_read: true, page: [only-b, both], pull_ids: [only-b, both], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
   - world: two-collectives-stray-and-contributors
     viewer: self-joiner
@@ -862,7 +862,7 @@ cells:
     pull: served
     pull_ids: [only-a, only-b, both, private-in-both]
     collectives:
-      a: {can_read: false, page: [], pull_ids: [], repositories: unknown_setting, counts: {stats: 2, models: 2, contributors: 2}}
+      a: {can_read: false, page: [], pull_ids: [], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
       b: {can_read: true, page: [only-b, both], pull_ids: [only-b, both], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
   # two-collectives-both-allow
   - world: two-collectives-both-allow
@@ -943,16 +943,16 @@ cells:
         repositories: admitted
   - world: two-collectives-both-allow
     viewer: self-joiner
-    web: [both, only-a]
-    global: [both, only-a]
+    web: [both]
+    global: [both]
     pull: served
-    pull_ids: [both, only-a]
+    pull_ids: [both]
     collectives:
       a:
         counts: {stats: 2, models: 2, contributors: 2}
-        can_read: true
-        page: [both, only-a]
-        pull_ids: [both, only-a]
+        can_read: false
+        page: []
+        pull_ids: []
         repositories: admitted
       b:
         counts: {stats: 1, models: 1, contributors: 1}
@@ -988,9 +988,9 @@ cells:
     collectives:
       a:
         counts: {stats: 2, models: 2, contributors: 2}
-        can_read: true
-        page: [both, only-a]
-        pull_ids: [both, only-a]
+        can_read: false
+        page: []
+        pull_ids: []
         repositories: admitted
       b:
         counts: {stats: 1, models: 1, contributors: 1}
@@ -1085,21 +1085,21 @@ cells:
         pending_review: {answer: listed, rows: [pending-in-b]}
   - world: owner-preview-pairing
     viewer: self-joiner
-    web: [approved-in-a]
-    global: [approved-in-a]
+    web: []
+    global: []
     pull: served
-    pull_ids: [approved-in-a]
+    pull_ids: []
     collectives:
       a:
         counts: {stats: 1, models: 1, contributors: 1}
-        can_read: true
-        page: [approved-in-a]
-        pull_ids: [approved-in-a]
+        can_read: false
+        page: []
+        pull_ids: []
         repositories: admitted
         pending_review: {answer: owner_required}
       b:
         counts: {stats: 0, models: 0, contributors: 0}
-        can_read: true
+        can_read: false
         page: []
         pull_ids: []
         repositories: admitted
@@ -1134,14 +1134,14 @@ cells:
     collectives:
       a:
         counts: {stats: 1, models: 1, contributors: 1}
-        can_read: true
-        page: [approved-in-a]
-        pull_ids: [approved-in-a]
+        can_read: false
+        page: []
+        pull_ids: []
         repositories: admitted
         pending_review: {answer: owner_required}
       b:
         counts: {stats: 0, models: 0, contributors: 0}
-        can_read: true
+        can_read: false
         page: []
         pull_ids: []
         repositories: admitted
@@ -1182,12 +1182,12 @@ cells:
       main: {can_read: true, page: [consented, before-switch, approved-after-switch, before-consent-record, public-row], pull_ids: [consented, before-switch, approved-after-switch, before-consent-record], repositories: admitted, counts: {stats: 5, models: 5, contributors: 5}}
   - world: public-consent-mixed
     viewer: self-joiner
-    web: [consented, before-switch, approved-after-switch, before-consent-record, public-row]
-    global: [consented, before-switch, approved-after-switch, before-consent-record, public-row]
+    web: [consented, public-row]
+    global: [consented, public-row]
     pull: served
-    pull_ids: [consented, before-switch, approved-after-switch, before-consent-record]
+    pull_ids: [consented]
     collectives:
-      main: {can_read: true, page: [consented, before-switch, approved-after-switch, before-consent-record, public-row], pull_ids: [consented, before-switch, approved-after-switch, before-consent-record], repositories: admitted, counts: {stats: 5, models: 5, contributors: 5}}
+      main: {can_read: true, page: [consented, public-row], pull_ids: [consented], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
   - world: public-consent-mixed
     viewer: collective-owner
     web: [consented, before-switch, approved-after-switch, before-consent-record, public-row, private-row, pending-while-public]
@@ -1203,7 +1203,7 @@ cells:
     pull: served
     pull_ids: [consented, before-switch, approved-after-switch, before-consent-record, public-row, private-row, pending-while-public]
     collectives:
-      main: {can_read: true, page: [consented, before-switch, approved-after-switch, before-consent-record, public-row], pull_ids: [consented, before-switch, approved-after-switch, before-consent-record], repositories: admitted, counts: {stats: 5, models: 5, contributors: 5}}
+      main: {can_read: true, page: [consented, before-switch, approved-after-switch, before-consent-record, public-row], pull_ids: [consented], repositories: admitted, counts: {stats: 5, models: 5, contributors: 5}}
   - world: public-switched-back
     viewer: signed-out
     web: [public-row]
@@ -1238,12 +1238,12 @@ cells:
       main: {can_read: true, page: [consented, public-row], pull_ids: [consented], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
   - world: public-switched-back
     viewer: self-joiner
-    web: [consented, public-row]
-    global: [consented, public-row]
+    web: [public-row]
+    global: [public-row]
     pull: served
-    pull_ids: [consented]
+    pull_ids: []
     collectives:
-      main: {can_read: true, page: [consented, public-row], pull_ids: [consented], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+      main: {can_read: false, page: [], pull_ids: [], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
   - world: public-switched-back
     viewer: collective-owner
     web: [consented, public-row]
@@ -1259,7 +1259,7 @@ cells:
     pull: served
     pull_ids: [consented, public-row]
     collectives:
-      main: {can_read: true, page: [consented, public-row], pull_ids: [consented], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+      main: {can_read: false, page: [], pull_ids: [], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
   - world: public-again
     viewer: signed-out
     web: [first-time]
@@ -1294,12 +1294,12 @@ cells:
       main: {can_read: true, page: [first-time, between], pull_ids: [first-time, between], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
   - world: public-again
     viewer: self-joiner
-    web: [first-time, between]
-    global: [first-time, between]
+    web: [first-time]
+    global: [first-time]
     pull: served
-    pull_ids: [first-time, between]
+    pull_ids: [first-time]
     collectives:
-      main: {can_read: true, page: [first-time, between], pull_ids: [first-time, between], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+      main: {can_read: true, page: [first-time], pull_ids: [first-time], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
   - world: public-again
     viewer: collective-owner
     web: [first-time, between]
@@ -1315,7 +1315,7 @@ cells:
     pull: served
     pull_ids: [first-time, between]
     collectives:
-      main: {can_read: true, page: [first-time, between], pull_ids: [first-time, between], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+      main: {can_read: true, page: [first-time, between], pull_ids: [first-time], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
   - world: two-collectives-consent-in-one
     viewer: signed-out
     web: [both]
@@ -1359,7 +1359,7 @@ cells:
     pull: served
     pull_ids: [both]
     collectives:
-      a: {can_read: true, page: [both], pull_ids: [both], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
+      a: {can_read: true, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
       b: {can_read: true, page: [both], pull_ids: [both], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
   - world: two-collectives-consent-in-one
     viewer: collective-owner
@@ -1377,7 +1377,7 @@ cells:
     pull: served
     pull_ids: [both]
     collectives:
-      a: {can_read: true, page: [both], pull_ids: [both], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
+      a: {can_read: true, page: [both], pull_ids: [], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
       b: {can_read: true, page: [both], pull_ids: [both], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
   - world: public-no-consent-yet
     viewer: signed-out
@@ -1413,12 +1413,12 @@ cells:
       main: {can_read: true, page: [old-approval, before-switch], pull_ids: [old-approval, before-switch], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
   - world: public-no-consent-yet
     viewer: self-joiner
-    web: [old-approval, before-switch]
-    global: [old-approval, before-switch]
+    web: []
+    global: []
     pull: served
-    pull_ids: [old-approval, before-switch]
+    pull_ids: []
     collectives:
-      main: {can_read: true, page: [old-approval, before-switch], pull_ids: [old-approval, before-switch], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+      main: {can_read: true, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
   - world: public-no-consent-yet
     viewer: collective-owner
     web: [old-approval, before-switch]
@@ -1434,7 +1434,7 @@ cells:
     pull: served
     pull_ids: [old-approval, before-switch]
     collectives:
-      main: {can_read: true, page: [old-approval, before-switch], pull_ids: [old-approval, before-switch], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+      main: {can_read: true, page: [old-approval, before-switch], pull_ids: [], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
   - world: public-resubmitted
     viewer: signed-out
     web: [closed-then-consented]
@@ -1469,12 +1469,12 @@ cells:
       main: {can_read: true, page: [consented-then-closed, closed-then-consented], pull_ids: [consented-then-closed, closed-then-consented], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
   - world: public-resubmitted
     viewer: self-joiner
-    web: [consented-then-closed, closed-then-consented]
-    global: [consented-then-closed, closed-then-consented]
+    web: [closed-then-consented]
+    global: [closed-then-consented]
     pull: served
-    pull_ids: [consented-then-closed, closed-then-consented]
+    pull_ids: [closed-then-consented]
     collectives:
-      main: {can_read: true, page: [consented-then-closed, closed-then-consented], pull_ids: [consented-then-closed, closed-then-consented], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+      main: {can_read: true, page: [closed-then-consented], pull_ids: [closed-then-consented], repositories: admitted, counts: {stats: 1, models: 1, contributors: 1}}
   - world: public-resubmitted
     viewer: collective-owner
     web: [consented-then-closed, closed-then-consented]
@@ -1490,12 +1490,12 @@ cells:
     pull: served
     pull_ids: [consented-then-closed, closed-then-consented]
     collectives:
-      main: {can_read: true, page: [consented-then-closed, closed-then-consented], pull_ids: [consented-then-closed, closed-then-consented], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
+      main: {can_read: true, page: [consented-then-closed, closed-then-consented], pull_ids: [closed-then-consented], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
 cases:
-  - name: own-join-member-sees-the-members-list
+  - name: self-joiner-of-a-members-only-collective-sees-no-list
     expect:
-      - {cell: members-only/self-joiner, route: can_read, collective: main, answer: true}
-      - {cell: members-only/self-joiner, route: page, collective: main, rows: [subject]}
+      - {cell: members-only/self-joiner, route: can_read, collective: main, answer: false}
+      - {cell: members-only/self-joiner, route: page, collective: main, rows: []}
   - name: join-request-pulls-nothing-and-lists-nothing
     expect:
       - {cell: members-only/join-request, route: pull, rows: []}
@@ -1512,13 +1512,13 @@ cases:
       - {cell: public/join-request, route: repositories, collective: main, answer: membership_required}
       - {cell: stray-read-value/join-request, route: repositories, collective: main, answer: membership_required}
       - {cell: two-collectives-members-only-and-public/invited-member, route: repositories, collective: b, answer: membership_required}
-  - name: unknown-read-value-admits-only-the-owner
+  - name: unknown-read-value-admits-the-owner-and-an-invited-member
     expect:
-      - {cell: stray-read-value/invited-member, route: web, rows: []}
+      - {cell: stray-read-value/invited-member, route: web, rows: [subject]}
       - {cell: stray-read-value/self-joiner, route: web, rows: []}
       - {cell: stray-read-value/collective-owner, route: web, rows: [subject]}
-      - {cell: stray-read-value/invited-member, route: repositories, collective: main, answer: unknown_setting}
-  - name: stray-read-value-admits-only-the-owner-on-each-surface
+      - {cell: stray-read-value/invited-member, route: repositories, collective: main, answer: admitted}
+  - name: stray-read-value-admits-the-owner-and-an-invited-member-on-each-surface
     expect:
       - {cell: stray-read-value/signed-out, route: web, rows: []}
       - {cell: stray-read-value/signed-out, route: global, rows: []}
@@ -1526,8 +1526,8 @@ cases:
       - {cell: stray-read-value/no-row, route: global, rows: []}
       - {cell: stray-read-value/join-request, route: web, rows: []}
       - {cell: stray-read-value/join-request, route: global, rows: []}
-      - {cell: stray-read-value/invited-member, route: web, rows: []}
-      - {cell: stray-read-value/invited-member, route: global, rows: []}
+      - {cell: stray-read-value/invited-member, route: web, rows: [subject]}
+      - {cell: stray-read-value/invited-member, route: global, rows: [subject]}
       - {cell: stray-read-value/self-joiner, route: web, rows: []}
       - {cell: stray-read-value/self-joiner, route: global, rows: []}
       - {cell: stray-read-value/collective-owner, route: web, rows: [subject]}
@@ -1535,12 +1535,12 @@ cases:
       - {cell: stray-read-value/signed-out, route: page, collective: main, rows: []}
       - {cell: stray-read-value/no-row, route: page, collective: main, rows: []}
       - {cell: stray-read-value/join-request, route: page, collective: main, rows: []}
-      - {cell: stray-read-value/invited-member, route: page, collective: main, rows: []}
+      - {cell: stray-read-value/invited-member, route: page, collective: main, rows: [subject]}
       - {cell: stray-read-value/self-joiner, route: page, collective: main, rows: []}
       - {cell: stray-read-value/collective-owner, route: page, collective: main, rows: [subject]}
       - {cell: stray-read-value/no-row, route: pull, rows: []}
       - {cell: stray-read-value/join-request, route: pull, rows: []}
-      - {cell: stray-read-value/invited-member, route: pull, rows: []}
+      - {cell: stray-read-value/invited-member, route: pull, rows: [subject]}
       - {cell: stray-read-value/self-joiner, route: pull, rows: []}
       - {cell: stray-read-value/collective-owner, route: pull, rows: [subject]}
   - name: signed-out-reads-only-a-public-collective
@@ -1567,10 +1567,10 @@ cases:
       - {cell: contributors/self-joiner, route: pull, rows: [subject]}
       - {cell: contributors/invited-member, route: page, collective: main, rows: [subject]}
       - {cell: contributors/self-joiner, route: page, collective: main, rows: [subject]}
-  - name: accepted-member-still-pulls
+  - name: invited-member-pulls-and-self-joiner-does-not
     expect:
       - {cell: members-only/invited-member, route: pull, rows: [subject]}
-      - {cell: members-only/self-joiner, route: pull, rows: [subject]}
+      - {cell: members-only/self-joiner, route: pull, rows: []}
   - name: global-lists-hide-a-pending-submission
     expect:
       - {cell: pending-submission/invited-member, route: global, rows: []}
@@ -1615,7 +1615,7 @@ cases:
       - {cell: private-row-in-a-public-collective/no-row, route: web, rows: []}
       - {cell: private-row-in-a-public-collective/invited-member, route: web, rows: []}
       - {cell: private-row-in-a-public-collective/self-joiner, route: web, rows: []}
-      - {cell: two-collectives-stray-and-contributors/invited-member, route: web, rows: [only-b, both]}
+      - {cell: two-collectives-stray-and-contributors/invited-member, route: web, rows: [both, only-a, only-b]}
   - name: collective-owner-previews-a-private-row-on-the-web-only
     expect:
       - {cell: private-row-in-a-public-collective/collective-owner, route: web, rows: [subject]}
@@ -1629,14 +1629,14 @@ cases:
       - {cell: two-collectives-members-only-and-public/invited-member, route: page, collective: a, rows: [only-a, both]}
       - {cell: two-collectives-members-only-and-public/invited-member, route: pull_collective, collective: b, rows: []}
       - {cell: two-collectives-members-only-and-public/self-joiner, route: global, rows: [only-b, both]}
-      - {cell: two-collectives-stray-and-contributors/invited-member, route: pull, rows: [only-b, both]}
+      - {cell: two-collectives-stray-and-contributors/invited-member, route: pull, rows: [both, only-a, only-b]}
       - {cell: two-collectives-stray-and-contributors/self-joiner, route: global, rows: [only-a, both]}
   - name: a-row-allowed-by-two-collectives-is-listed-once
     expect:
       - {cell: two-collectives-both-allow/invited-member, route: web, rows: [both, only-a]}
       - {cell: two-collectives-both-allow/invited-member, route: global, rows: [both, only-a]}
       - {cell: two-collectives-both-allow/invited-member, route: pull, rows: [both, only-a]}
-      - {cell: two-collectives-both-allow/self-joiner, route: pull, rows: [both, only-a]}
+      - {cell: two-collectives-both-allow/self-joiner, route: pull, rows: [both]}
       - {cell: two-collectives-both-allow/collective-owner, route: global, rows: [both, only-a]}
   - name: owner-preview-pairs-the-owner-with-the-share
     expect:
@@ -1660,7 +1660,7 @@ cases:
       - {cell: public-consent-mixed/join-request, route: web, rows: [consented, public-row]}
       - {cell: public-consent-mixed/join-request, route: page, collective: main, rows: [consented, public-row]}
       - {cell: public-consent-mixed/invited-member, route: page, collective: main, rows: [consented, before-switch, approved-after-switch, before-consent-record, public-row]}
-      - {cell: public-consent-mixed/self-joiner, route: web, rows: [consented, before-switch, approved-after-switch, before-consent-record, public-row]}
+      - {cell: public-consent-mixed/self-joiner, route: web, rows: [consented, public-row]}
       - {cell: public-consent-mixed/collective-owner, route: page, collective: main, rows: [consented, before-switch, approved-after-switch, before-consent-record, public-row]}
       - {cell: public-consent-mixed/transcript-owner, route: page, collective: main, rows: [consented, before-switch, approved-after-switch, before-consent-record, public-row]}
   - name: switched-back-closes-the-public-alternatives

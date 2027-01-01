@@ -129,7 +129,11 @@ var (
 // policyFunctions are the SQL functions of the collective access policy: a
 // mention of the visibility as an argument of one of them is not a filter.
 var policyFunctions = func() map[string]bool {
-	names := map[string]bool{"collective_allows_read_transcript_from_facts": true}
+	names := map[string]bool{
+		"collective_allows_read_transcript_from_facts":          true,
+		"collective_allows_pull_transcript_from_facts":          true,
+		"collective_allows_list_transcript_globally_from_facts": true,
+	}
 	for _, a := range collectiveaccess.AllActions {
 		names["collective_allows_"+a.String()] = true
 	}

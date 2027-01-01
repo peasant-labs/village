@@ -32,10 +32,14 @@ var requiredPullTranscriptPolicyCases = []string{
 	"no-row-public-setting-admits-nobody",
 	"join-request-pulls-nothing",
 	"join-request-public-setting-pulls-nothing",
-	"accepted-member-still-pulls",
+	"self-joiner-of-a-members-only-collective-pulls-nothing",
+	"invited-member-of-a-members-only-collective-pulls",
 	"stored-contributors-collective-is-unchanged",
 	"member-of-a-public-collective-pulls",
-	"stray-read-value-refuses-a-member",
+	"contributor-of-a-public-collective-pulls-a-share-that-opens",
+	"contributor-of-a-public-collective-pulls-no-share-that-does-not-open",
+	"stray-read-value-admits-a-member",
+	"stray-read-value-refuses-a-self-joiner",
 	"stray-read-value-admits-the-owner",
 	"stray-read-value-refuses-a-non-member",
 	"stray-read-value-refuses-a-signed-out-caller",
@@ -52,14 +56,13 @@ type repositoryAnswer string
 const (
 	repositoryAllowed                repositoryAnswer = "allowed"
 	repositoryMembershipRequired     repositoryAnswer = "membership_required"
-	repositoryUnknownSetting         repositoryAnswer = "unknown_setting"
 	repositoryAuthenticationRequired repositoryAnswer = "authentication_required"
 	repositoryServerError            repositoryAnswer = "server_error"
 )
 
 func (a repositoryAnswer) known() bool {
 	switch a {
-	case repositoryAllowed, repositoryMembershipRequired, repositoryUnknownSetting,
+	case repositoryAllowed, repositoryMembershipRequired,
 		repositoryAuthenticationRequired, repositoryServerError:
 		return true
 	}
@@ -95,9 +98,28 @@ type pullTranscriptPolicyCase struct {
 	Fault       readFault `yaml:"fault"`
 	// ShareStatus is the status of the share of the transcript; empty is
 	// approved.
-	ShareStatus  ShareStatus      `yaml:"share_status"`
-	Pull         bool             `yaml:"pull"`
-	Repositories repositoryAnswer `yaml:"repositories"`
+	ShareStatus ShareStatus `yaml:"share_status"`
+	// SubmittedUnder is the stored read setting at the moment of the share;
+	// empty is ReadSetting. The share opens to every reader when both it and
+	// ReadSetting are public.
+	SubmittedUnder string           `yaml:"submitted_under"`
+	Pull           bool             `yaml:"pull"`
+	Repositories   repositoryAnswer `yaml:"repositories"`
+}
+
+// submittedUnder is the stored read setting at the moment of the share.
+func (c pullTranscriptPolicyCase) submittedUnder() string {
+	if c.SubmittedUnder == "" {
+		return c.ReadSetting
+	}
+	return c.SubmittedUnder
+}
+
+// shareOpens is the answer of share_opens_to_every_reader for the seeded
+// share: submitted while the collective was public, and public now.
+func (c pullTranscriptPolicyCase) shareOpens() bool {
+	public := string(schema.VillageCollectiveDataAccessPublic)
+	return c.submittedUnder() == public && c.ReadSetting == public
 }
 
 // shareStatus is the status the case seeds for the share of the transcript.
@@ -168,7 +190,7 @@ func pullFactsFor(c pullTranscriptPolicyCase) func(context.Context, sqlc.ListApp
 		if c.Role == nil || c.shareStatus() != ShareStatusApproved {
 			return nil, nil // the statement reads approved shares only
 		}
-		return []sqlc.ListApprovedShareReadFactsForViewerRow{{DataAccess: c.ReadSetting, Role: *c.Role}}, nil
+		return []sqlc.ListApprovedShareReadFactsForViewerRow{{DataAccess: c.ReadSetting, Role: *c.Role, ShareHasPublicReadingConsent: c.shareOpens()}}, nil
 	}
 }
 
@@ -332,8 +354,6 @@ func assertRepositoryAnswer(t *testing.T, want repositoryAnswer, list, commits *
 	}
 	status, msg := http.StatusForbidden, "Collective membership required"
 	switch want {
-	case repositoryUnknownSetting:
-		msg = collectiveReadSettingUnknown
 	case repositoryAuthenticationRequired:
 		status, msg = http.StatusUnauthorized, "Authentication required"
 	case repositoryServerError:

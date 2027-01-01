@@ -1,0 +1,125 @@
+# The plain message of a refused request (RefusalMessage), typed by hand.
+# No text here is made by a call of the function.
+#
+# For the collective page (view_collective_page) the message is the sentence
+# of "who" for the principal kind, one space, and the sentence that says why
+# the page is refused. A signed-out visitor gets the signed-out message,
+# whatever the refusal. Each other action, and the zero request, gives the
+# text "generic". An allowed request gives the empty text.
+#
+# who: each principal kind (its stable name) with its sentence.
+# cases: a request (the stored values, as in collective-read-matrix.yaml:
+#   role is absent when the principal has no row; visibility and fact only
+#   where the row reads them), its expected refusal (the empty name for an
+#   allowed request), its principal kind (the empty name for the zero
+#   request), and the whole text.
+# required: the exact names of the cases.
+# refusals_of_a_principal_who_joined: the exact set of refusals that a
+#   request with principal_is_member gets, over every request of the matrix.
+# words_no_message_uses: no message has one of these words (whole word, any
+#   case).
+# stray_read_setting: a stored read setting that no message may repeat.
+who:
+  - {kind: signed_out, text: "You are not signed in."}
+  - {kind: owner, text: "You are an owner of this collective."}
+  - {kind: joined_with_read_grant, text: "You joined this collective, and you hold its grant to read every approved transcript."}
+  - {kind: joined_without_read_grant, text: "You joined this collective, and you do not hold its grant to read every approved transcript."}
+  - {kind: join_request, text: "You asked to join this collective, and no owner has accepted your request."}
+  - {kind: not_joined, text: "You are signed in, and you have not joined this collective."}
+generic: "You cannot do this in this collective."
+required:
+  - signed-out-asks-the-page-of-a-members-only-collective
+  - join-request-asks-the-page-of-a-contributors-collective
+  - not-joined-asks-the-page-of-a-members-only-collective
+  - joined-without-the-grant-asks-the-page-of-a-members-only-collective
+  - joined-without-the-grant-asks-the-page-under-a-stray-setting
+  - join-request-asks-the-page-under-a-stray-setting
+  - not-joined-asks-the-page-under-a-stray-setting
+  - signed-out-asks-the-page-under-a-stray-setting
+  - joined-without-the-grant-pulls-in-a-members-only-collective
+  - zero-request-is-not-modelled
+  - an-owner-asks-the-page-and-gets-no-message
+cases:
+  - name: signed-out-asks-the-page-of-a-members-only-collective
+    action: view_collective_page
+    signed_in: false
+    read_setting: members_only
+    refusal: not_signed_in
+    kind: signed_out
+    text: "You are not signed in. A person who is not signed in cannot see the transcripts of this collective."
+  - name: join-request-asks-the-page-of-a-contributors-collective
+    action: view_collective_page
+    signed_in: true
+    role: pending
+    read_setting: contributors
+    refusal: join_request
+    kind: join_request
+    text: "You asked to join this collective, and no owner has accepted your request. A person whose request is not accepted cannot see the transcripts of this collective."
+  - name: not-joined-asks-the-page-of-a-members-only-collective
+    action: view_collective_page
+    signed_in: true
+    read_setting: members_only
+    refusal: not_a_member
+    kind: not_joined
+    text: "You are signed in, and you have not joined this collective. A person who has not joined this collective cannot see the transcripts of this collective."
+  - name: joined-without-the-grant-asks-the-page-of-a-members-only-collective
+    action: view_collective_page
+    signed_in: true
+    role: contributor
+    read_setting: members_only
+    refusal: not_authorized
+    kind: joined_without_read_grant
+    text: "You joined this collective, and you do not hold its grant to read every approved transcript. Only the owners of this collective and the holders of that grant can see the transcripts of this collective."
+  - name: joined-without-the-grant-asks-the-page-under-a-stray-setting
+    action: view_collective_page
+    signed_in: true
+    role: contributor
+    read_setting: owners_only
+    refusal: unknown_setting
+    kind: joined_without_read_grant
+    text: "You joined this collective, and you do not hold its grant to read every approved transcript. The read setting of this collective holds a value that this server does not know. Until an owner sets it again, only the owners of this collective and the holders of its grant to read every approved transcript can see the transcripts of this collective."
+  - name: join-request-asks-the-page-under-a-stray-setting
+    action: view_collective_page
+    signed_in: true
+    role: pending
+    read_setting: owners_only
+    refusal: unknown_setting
+    kind: join_request
+    text: "You asked to join this collective, and no owner has accepted your request. The read setting of this collective holds a value that this server does not know. Until an owner sets it again, only the owners of this collective and the holders of its grant to read every approved transcript can see the transcripts of this collective."
+  - name: not-joined-asks-the-page-under-a-stray-setting
+    action: view_collective_page
+    signed_in: true
+    read_setting: owners_only
+    refusal: unknown_setting
+    kind: not_joined
+    text: "You are signed in, and you have not joined this collective. The read setting of this collective holds a value that this server does not know. Until an owner sets it again, only the owners of this collective and the holders of its grant to read every approved transcript can see the transcripts of this collective."
+  - name: signed-out-asks-the-page-under-a-stray-setting
+    action: view_collective_page
+    signed_in: false
+    read_setting: owners_only
+    refusal: unknown_setting
+    kind: signed_out
+    text: "You are not signed in. A person who is not signed in cannot see the transcripts of this collective."
+  - name: joined-without-the-grant-pulls-in-a-members-only-collective
+    action: pull_transcript
+    signed_in: true
+    role: contributor
+    read_setting: members_only
+    visibility: shared
+    fact: closed
+    refusal: not_authorized
+    kind: joined_without_read_grant
+    text: "You cannot do this in this collective."
+  - name: zero-request-is-not-modelled
+    refusal: not_modelled
+    text: "You cannot do this in this collective."
+  - name: an-owner-asks-the-page-and-gets-no-message
+    action: view_collective_page
+    signed_in: true
+    role: owner
+    read_setting: members_only
+    kind: owner
+    text: ""
+refusals_of_a_principal_who_joined: [not_authorized, not_shared, unknown_setting]
+words_no_message_uses: [member, contributor, pending, role]
+stray_read_setting: zz-stray-setting

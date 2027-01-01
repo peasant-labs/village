@@ -49,11 +49,13 @@ func TestRetractedNoticeFollowsSeeRetractedNoticeOfTheAudience(t *testing.T) {
 	}
 	want := []string{
 		"retracted-through-a-members-only-collective-member-sees-the-notice",
+		"retracted-through-a-members-only-collective-self-joiner-is-404",
 		"retracted-through-a-public-collective-is-404-join-request",
 		"retracted-through-a-public-collective-is-404-no-row",
 		"retracted-through-a-public-collective-is-404-signed-out",
 		"retracted-through-a-public-collective-member-sees-the-notice",
-		"retracted-under-a-stray-read-value-member-is-404",
+		"retracted-through-a-public-collective-self-joiner-is-404",
+		"retracted-under-a-stray-read-value-member-sees-the-notice",
 		"retracted-under-a-stray-read-value-owner-sees-the-notice",
 	}
 	slices.Sort(names)

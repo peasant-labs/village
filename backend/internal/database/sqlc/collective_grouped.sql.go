@@ -29,12 +29,16 @@ JOIN groups g ON g.id = $1
 LEFT JOIN group_members gm ON gm.group_id = g.id AND gm.user_id = $2
 LEFT JOIN transcript_shares ts ON ts.transcript_id = t.id AND ts.group_id = g.id
 WHERE (
-    -- The collective arm asks the read_transcript row for this viewer:
-    -- gm.role is NULL for a signed-out viewer and for a viewer with no
-    -- membership record, so they get only the transcripts that the
-    -- alternatives with collective_is_public allow.
+    -- The collective arm lists a public or shared transcript: the viewer's
+    -- own, or one that the read_transcript row allows this viewer. gm.role is
+    -- NULL for a signed-out viewer and for a viewer with no membership
+    -- record, so they get only the transcripts that the alternatives with
+    -- collective_is_public allow. A private transcript is never listed here,
+    -- also not to its author.
     ($3::text = 'collective' AND ts.status = 'approved'
-        AND collective_allows_read_transcript(g.data_access, gm.role, t.visibility, t.id, g.id))
+        AND t.visibility IN ('public', 'shared')
+        AND (t.owner_id = $2
+             OR collective_allows_read_transcript(g.data_access, gm.role, t.visibility, t.id, g.id)))
     OR ($3::text = 'pending' AND ts.status = 'pending' AND gm.role = 'owner')
     OR ($3::text = 'my-shares' AND ts.transcript_id IS NOT NULL AND t.owner_id = $2)
     OR ($3::text = 'contributable' AND gm.user_id IS NOT NULL AND t.owner_id = $2

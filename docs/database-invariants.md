@@ -448,31 +448,35 @@ boundary are documented in
   grant function, the trigger and the column; the binary that reads them must
   be rolled back first, and a later up migration starts every attempt at false
   again.
-- **059 states the collective policy once in SQL, as facts and row functions.**
-  It adds no table, column, index or row. Seven fact functions, each named as
+- **062 states the collective policy once in SQL, as facts and row functions.**
+  It adds no table, column, index or row. Nine fact functions, each named as
   its Go fact: `principal_owns_collective(role)`, `principal_is_member(role)`,
+  `principal_holds_read_grant(role)`,
   `collective_read_setting_is_known(read_setting)`,
+  `collective_read_setting_is_contributors(read_setting)`,
   `collective_is_public(read_setting)`, `transcript_is_shared(visibility)`,
   `transcript_is_public(visibility)` and
   `transcript_is_shared_or_public(visibility)`; each is `IMMUTABLE`, never
-  NULL. Three row functions (a row function is the SQL function
+  NULL. Six row functions (a row function is the SQL function
   `collective_allows_<action>` that states one action's row, its entry in the
-  policy table), one for each action whose row a statement asks, each a `CASE`
-  with one `WHEN` for each alternative of its row:
-  `collective_allows_read_transcript_from_facts(read_setting, role,
-  visibility, share_has_public_reading_consent)`,
-  `collective_allows_pull_transcript(read_setting, role, visibility)` and
-  `collective_allows_list_transcript_globally(read_setting, role,
-  visibility)`. And `collective_allows_read_transcript(read_setting, role,
-  visibility, transcript, collective)`, the `read_transcript` row with the
-  consent fact
-  taken from `share_opens_to_every_reader()` of 058, which it wraps and does
-  not change. All are `LANGUAGE sql`, not `STRICT`, with no `SET` clause, so
-  PostgreSQL inlines each row function and the fact functions inside it into
+  policy table). Three state a row as a truth function of its facts, one for
+  each action whose row a statement asks, each a `CASE` with one `WHEN` for
+  each alternative of its row:
+  `collective_allows_read_transcript_from_facts`,
+  `collective_allows_pull_transcript_from_facts` and
+  `collective_allows_list_transcript_globally_from_facts`, each with the
+  arguments `(read_setting, role, visibility,
+  share_has_public_reading_consent)`. Three are for a query:
+  `collective_allows_read_transcript`, `collective_allows_pull_transcript` and
+  `collective_allows_list_transcript_globally`, each with the arguments
+  `(read_setting, role, visibility, transcript, collective)`; each takes the
+  consent fact from `share_opens_to_every_reader()` of 058, which it wraps and
+  does not change. All are `LANGUAGE sql`, not `STRICT`, with no `SET` clause,
+  so PostgreSQL inlines each row function and the fact functions inside it into
   each statement (§8 names the tests that hold that). The down migration drops
-  the wrapper, the three row functions, then the facts; 058's function,
-  trigger and column stay. The binary that calls them must be rolled back
-  first.
+  the three functions for a query, the three `_from_facts` functions, then the
+  nine facts; 058's function, trigger and column stay. The binary that calls
+  them must be rolled back first.
 
 ## 2. Licensing data model
 
@@ -1536,7 +1540,7 @@ The audit triggers (migration 026), the share-derivation triggers
 - **Grouped collective candidates and member replay share one scoped read.**
   `ListCollectiveGroupedCandidates` applies the fixed collective, pending,
   my-shares, or contributable predicate before grouping and paging. Collective
-  browsing and the flat collective list ask `collective_allows_read_transcript` (059) for
+  browsing and the flat collective list ask `collective_allows_read_transcript` (062) for
   each row, with the viewer's own membership row, so they list only public and
   shared transcripts, for every viewer; pending review, my-shares and
   contributable keep private rows. A viewer who reads a public collective only
@@ -1731,14 +1735,15 @@ authenticating. Both are custom Postgres parameters read via
   A direct shared-transcript read first asks the `read_transcript` row with
   the share facts of `ListTranscriptShareReadFacts` and no membership, then
   with the viewer's roles; the owner and member alternatives need an accepted
-  role (`owner`, or `member` or `contributor` under a known read setting; a
-  stored read value outside the set admits only an owner). Pending join
+  role: `owner`; `member`, which holds the read grant under every read setting;
+  or `contributor` where the read setting is `contributors`. A stored read
+  value outside the set admits an owner and a `member`. Pending join
   requests and pending or rejected submissions hold no member fact. The
   `pull_transcript`, `read_repositories`, `list_transcript_globally` and
   `see_retracted_notice` rows have the owner and member alternatives alone.
   The transcript owner keeps access, and collective owners keep the separate
   review preview of submissions they must approve or reject. That preview arm is
-  not part of any function of migration 059: the one-transcript read asks
+  not part of any function of migration 062: the one-transcript read asks
   `ListGroupOwnersForTranscript` after the `read_transcript` row refuses, and the page of ids
   and the global lists carry it as their own arm.
 - **A failed read of a fact never allows.** Each read that the policy needs
@@ -1777,12 +1782,16 @@ authenticating. Both are custom Postgres parameters read via
   `share_has_public_reading_consent` (the contributor submitted the share
   while the collective was public, and it is still approved and public): the
   pair's latest attempt is `approved` with
-  `submitted_while_public`, and the collective is `public` now. Two places name
-  that function: `collective_allows_read_transcript` of migration 059, which
-  every list, count, the batched `ListReadableTranscriptIDs` and the
-  paged-read census call, and `ListTranscriptShareReadFacts`, whose facts the
-  one-transcript read and the prompt check's `readableBeyondItsAuthor` ask the
-  `read_transcript` row with in Go. The consent is the alternative
+  `submitted_while_public`, and the collective is `public` now. Five places name
+  that function: the three row functions for a query of migration 062
+  (`collective_allows_read_transcript`, which every list, count, the batched
+  `ListReadableTranscriptIDs` and the paged-read census call;
+  `collective_allows_pull_transcript`; and
+  `collective_allows_list_transcript_globally`); `ListTranscriptShareReadFacts`,
+  whose facts the one-transcript read and the prompt check's
+  `readableBeyondItsAuthor` ask the `read_transcript` row with in Go; and
+  `ListApprovedShareReadFactsForViewer`, whose facts the one-transcript pull
+  asks the `pull_transcript` row with in Go. The consent is the alternative
   `collective_is_public + transcript_is_shared +
   share_has_public_reading_consent` of the `read_transcript` row (the policy
   table below), and this document does not restate it cell by cell: the
@@ -1819,12 +1828,13 @@ authenticating. Both are custom Postgres parameters read via
 
   ```text
   BEGIN POLICY TABLE
-  view_collective_page allows: principal_owns_collective | principal_is_member + collective_read_setting_is_known | collective_is_public; refuses: lacks collective_read_setting_is_known: unknown_setting; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
-  read_transcript allows: principal_owns_collective + transcript_is_shared_or_public | principal_is_member + collective_read_setting_is_known + transcript_is_shared_or_public | collective_is_public + transcript_is_public | collective_is_public + transcript_is_shared + share_has_public_reading_consent; refuses: lacks transcript_is_shared_or_public: not_shared; holds principal_is_member, lacks collective_read_setting_is_known: unknown_setting; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
-  pull_transcript allows: principal_owns_collective + transcript_is_shared | principal_is_member + collective_read_setting_is_known + transcript_is_shared; refuses: lacks transcript_is_shared: not_shared; holds principal_is_member, lacks collective_read_setting_is_known: unknown_setting; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
-  list_transcript_globally allows: principal_owns_collective + transcript_is_shared | principal_is_member + collective_read_setting_is_known + transcript_is_shared; refuses: lacks transcript_is_shared: not_shared; holds principal_is_member, lacks collective_read_setting_is_known: unknown_setting; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
-  read_repositories allows: principal_owns_collective | principal_is_member + collective_read_setting_is_known; refuses: holds principal_is_member, lacks collective_read_setting_is_known: unknown_setting; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
-  see_retracted_notice allows: principal_owns_collective | principal_is_member + collective_read_setting_is_known; refuses: holds principal_is_member, lacks collective_read_setting_is_known: unknown_setting; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
+  view_collective_page allows: principal_owns_collective | principal_holds_read_grant | principal_is_member + collective_read_setting_is_contributors | collective_is_public; refuses: lacks collective_read_setting_is_known: unknown_setting; holds principal_is_member: not_authorized; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
+  read_transcript allows: principal_owns_collective + transcript_is_shared_or_public | principal_holds_read_grant + transcript_is_shared_or_public | principal_is_member + collective_read_setting_is_contributors + transcript_is_shared_or_public | collective_is_public + transcript_is_public | collective_is_public + transcript_is_shared + share_has_public_reading_consent; refuses: lacks transcript_is_shared_or_public: not_shared; holds principal_is_member, lacks collective_read_setting_is_known: unknown_setting; holds principal_is_member: not_authorized; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
+  pull_transcript allows: principal_owns_collective + transcript_is_shared | principal_holds_read_grant + transcript_is_shared | principal_is_member + collective_read_setting_is_contributors + transcript_is_shared | principal_is_member + collective_is_public + transcript_is_shared + share_has_public_reading_consent; refuses: lacks transcript_is_shared: not_shared; holds principal_is_member, lacks collective_read_setting_is_known: unknown_setting; holds principal_is_member: not_authorized; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
+  list_transcript_globally allows: principal_owns_collective + transcript_is_shared | principal_holds_read_grant + transcript_is_shared | principal_is_member + collective_read_setting_is_contributors + transcript_is_shared | principal_is_member + collective_is_public + transcript_is_shared + share_has_public_reading_consent; refuses: lacks transcript_is_shared: not_shared; holds principal_is_member, lacks collective_read_setting_is_known: unknown_setting; holds principal_is_member: not_authorized; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
+  read_repositories allows: principal_owns_collective | principal_is_member; refuses: lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
+  see_retracted_notice allows: principal_owns_collective | principal_holds_read_grant | principal_is_member + collective_read_setting_is_contributors; refuses: holds principal_is_member, lacks collective_read_setting_is_known: unknown_setting; holds principal_is_member: not_authorized; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
+  read_sharing_log allows: principal_owns_collective; refuses: holds principal_is_member: not_authorized; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
   END POLICY TABLE
   ```
 

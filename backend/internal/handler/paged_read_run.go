@@ -138,7 +138,7 @@ type rowShapeFacts struct {
 	// PublicCollective: the read_transcript row allows every reader to read the
 	// transcript through an approved share. It
 	// is the read_transcript row (collective_allows_read_transcript,
-	// migration 059) for a reader with no role, asked for the visibility
+	// migration 062) for a reader with no role, asked for the visibility
 	// shared ($4), not the row's own visibility: with the row's own, a public
 	// row in a public collective would count here, and the census groups its
 	// rows by this fact.
@@ -174,7 +174,7 @@ func (f rowShapeFacts) audienceKinds() []transcriptAudienceKind {
 // setting, so a member of a collective whose setting is outside the set is
 // still counted here, and the sampler confirms each pick with the real read.
 func acceptedMemberRole(role string) bool {
-	standing, _ := collectiveaccess.FromRole(schema.VillageCollectiveRole(role))
+	standing, _, _ := collectiveaccess.FromRole(schema.VillageCollectiveRole(role))
 	return standing == collectiveaccess.StandingMember
 }
 

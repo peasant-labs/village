@@ -15,7 +15,7 @@ import (
 func principalOf(signedIn bool, role *string) Principal {
 	s := Principal{SignedIn: signedIn}
 	if signedIn && role != nil {
-		s.Standing, s.Authority = FromRole(schema.VillageCollectiveRole(*role))
+		s.Standing, s.Authority, s.Grant = FromRole(schema.VillageCollectiveRole(*role))
 	}
 	return s
 }
@@ -37,7 +37,7 @@ func checkAnswer(t *testing.T, cell string, action Action, got Decision, want ma
 }
 
 // TestReadMatrixGoAgreesWithFixture runs Allows over every cell, for the
-// three actions that read no transcript.
+// four actions that read no transcript.
 func TestReadMatrixGoAgreesWithFixture(t *testing.T) {
 	for _, c := range loadReadMatrix(t).Cells {
 		t.Run(c.Name, func(t *testing.T) {
@@ -45,6 +45,7 @@ func TestReadMatrixGoAgreesWithFixture(t *testing.T) {
 			checkAnswer(t, c.Name, ActionViewCollectivePage, Allows(ViewCollectivePage(s, col)), c.ViewCollectivePage)
 			checkAnswer(t, c.Name, ActionReadRepositories, Allows(ReadRepositories(s, col)), c.ReadRepositories)
 			checkAnswer(t, c.Name, ActionSeeRetractedNotice, Allows(SeeRetractedNotice(s, col)), c.SeeRetractedNotice)
+			checkAnswer(t, c.Name, ActionReadSharingLog, Allows(ReadSharingLog(s, col)), c.ReadSharingLog)
 		})
 	}
 }
@@ -77,14 +78,34 @@ func TestShareMatrixGoAgreesWithFixture(t *testing.T) {
 	}
 }
 
+// goTranscriptCells is every transcript cell that Go reads: a null fact
+// exists only in SQL.
+func goTranscriptCells(m readMatrix) []transcriptCell {
+	var out []transcriptCell
+	for _, c := range m.TranscriptCells {
+		if c.Fact != shareFactNull {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// transcriptRequestsOf builds the pull_transcript and list_transcript_globally
+// questions of one transcript cell.
+func transcriptRequestsOf(c transcriptCell) (pull, list Request) {
+	s, col, tr := principalOf(c.SignedIn, c.Role), collectiveOf(c.ReadSetting), transcriptOf(c.Visibility)
+	sh := Share{HasPublicReadingConsent: c.Fact == shareFactOpens}
+	return PullTranscript(s, col, tr, sh), ListTranscriptGlobally(s, col, tr, sh)
+}
+
 // TestTranscriptMatrixGoAgreesWithFixture runs Allows with pull_transcript
-// and list_transcript_globally over every transcript cell.
+// and list_transcript_globally over every transcript cell that Go reads.
 func TestTranscriptMatrixGoAgreesWithFixture(t *testing.T) {
-	for _, c := range loadReadMatrix(t).TranscriptCells {
+	for _, c := range goTranscriptCells(loadReadMatrix(t)) {
 		t.Run(c.Name, func(t *testing.T) {
-			s, col, tr := principalOf(c.SignedIn, c.Role), collectiveOf(c.ReadSetting), transcriptOf(c.Visibility)
-			checkAnswer(t, c.Name, ActionPullTranscript, Allows(PullTranscript(s, col, tr)), c.PullTranscript)
-			checkAnswer(t, c.Name, ActionListTranscriptGlobally, Allows(ListTranscriptGlobally(s, col, tr)), c.ListTranscriptGlobally)
+			pull, list := transcriptRequestsOf(c)
+			checkAnswer(t, c.Name, ActionPullTranscript, Allows(pull), c.PullTranscript)
+			checkAnswer(t, c.Name, ActionListTranscriptGlobally, Allows(list), c.ListTranscriptGlobally)
 		})
 	}
 }
@@ -94,14 +115,14 @@ func allMatrixRequests(m readMatrix) []Request {
 	var out []Request
 	for _, c := range m.Cells {
 		s, col := principalOf(c.SignedIn, c.Role), collectiveOf(c.ReadSetting)
-		out = append(out, ViewCollectivePage(s, col), ReadRepositories(s, col), SeeRetractedNotice(s, col))
+		out = append(out, ViewCollectivePage(s, col), ReadRepositories(s, col), SeeRetractedNotice(s, col), ReadSharingLog(s, col))
 	}
 	for _, c := range goShareCells(m) {
 		out = append(out, shareRequestOf(c))
 	}
-	for _, c := range m.TranscriptCells {
-		s, col, tr := principalOf(c.SignedIn, c.Role), collectiveOf(c.ReadSetting), transcriptOf(c.Visibility)
-		out = append(out, PullTranscript(s, col, tr), ListTranscriptGlobally(s, col, tr))
+	for _, c := range goTranscriptCells(m) {
+		pull, list := transcriptRequestsOf(c)
+		out = append(out, pull, list)
 	}
 	return out
 }
@@ -179,8 +200,9 @@ func TestOwnerAuthorityWithoutMemberStandingIsNotAnOwner(t *testing.T) {
 		for _, read := range []schema.VillageCollectiveDataAccess{schema.VillageCollectiveDataAccessMembersOnly, "owners_only"} {
 			c := Collective{Read: read}
 			for _, req := range []Request{
-				ViewCollectivePage(s, c), ReadTranscript(s, c, shared, Share{}), PullTranscript(s, c, shared),
-				ListTranscriptGlobally(s, c, shared), ReadRepositories(s, c), SeeRetractedNotice(s, c),
+				ViewCollectivePage(s, c), ReadTranscript(s, c, shared, Share{}), PullTranscript(s, c, shared, Share{}),
+				ListTranscriptGlobally(s, c, shared, Share{}), ReadRepositories(s, c), SeeRetractedNotice(s, c),
+				ReadSharingLog(s, c),
 			} {
 				if d := Allows(req); d.Allowed || d.Through.Has(FactPrincipalOwnsCollective) {
 					t.Errorf("standing %d with owner authority, %s on %q: Allows = %+v, want a refusal", standing, req.action, read, d)
@@ -342,7 +364,7 @@ func TestNotSharedIfAndOnlyIfNoAlternativeHasTheTranscriptFacts(t *testing.T) {
 // principal), so a change of that order fails here.
 func TestPullAskedWithTheTranscriptAloneRefusesNotShared(t *testing.T) {
 	for _, v := range []Visibility{visibilityUnset, VisibilityPrivate, VisibilityShared, VisibilityPublic} {
-		d := Allows(PullTranscript(Principal{}, Collective{}, Transcript{Visibility: v}))
+		d := Allows(PullTranscript(Principal{}, Collective{}, Transcript{Visibility: v}, Share{}))
 		if got := d.Refusal == RefusalNotShared; got != (v != VisibilityShared) {
 			t.Errorf("pull_transcript asked with the visibility %d alone: %+v; want not_shared exactly when the transcript is not shared", v, d)
 		}
@@ -431,19 +453,20 @@ func TestFromRoleCoversEveryStoredRole(t *testing.T) {
 	want := map[schema.VillageCollectiveRole]struct {
 		s Standing
 		a Authority
+		g Grant
 	}{
-		schema.VillageCollectiveRoleOwner:       {StandingMember, AuthorityOwner},
-		schema.VillageCollectiveRoleMember:      {StandingMember, AuthorityNone},
-		schema.VillageCollectiveRoleContributor: {StandingMember, AuthorityNone},
-		schema.VillageCollectiveRolePending:     {StandingJoinRequest, AuthorityNone},
+		schema.VillageCollectiveRoleOwner:       {StandingMember, AuthorityOwner, GrantNone},
+		schema.VillageCollectiveRoleMember:      {StandingMember, AuthorityNone, GrantReadApprovedShares},
+		schema.VillageCollectiveRoleContributor: {StandingMember, AuthorityNone, GrantNone},
+		schema.VillageCollectiveRolePending:     {StandingJoinRequest, AuthorityNone, GrantNone},
 	}
 	for _, role := range schema.AllVillageCollectiveRoles {
 		w, ok := want[role]
 		if !ok {
 			t.Fatalf("the contract role set has %q, which FromRole does not map on purpose; decide its standing and add it here", role)
 		}
-		if s, a := FromRole(role); s != w.s || a != w.a {
-			t.Errorf("FromRole(%q) = (%d, %d), want (%d, %d)", role, s, a, w.s, w.a)
+		if s, a, g := FromRole(role); s != w.s || a != w.a || g != w.g {
+			t.Errorf("FromRole(%q) = (%d, %d, %d), want (%d, %d, %d)", role, s, a, g, w.s, w.a, w.g)
 		}
 	}
 }

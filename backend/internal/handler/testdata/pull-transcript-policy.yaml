@@ -16,13 +16,15 @@
 #   membership_row_error    the membership row cannot be read
 # share_status: the status of the share of the transcript: approved (the
 #   default) or pending. The pull reads approved shares only.
+# submitted_under: the stored read setting at the moment of the share (the
+#   default is read_setting). The share opens to every reader when this and
+#   read_setting are both public.
 # pull: true when every pull route of that transcript serves it. false when
 #   each pull route of one transcript answers exactly as a missing id, and
 #   the lists, the counts and the batch read omit it.
 # repositories: the answer of the repository list and the repository commits.
 #   allowed                 the gate admits the caller
 #   membership_required     403 "Collective membership required"
-#   unknown_setting         403 with the text of an unknown read setting
 #   authentication_required 401, no session
 #   server_error            500, a read failed
 cases:
@@ -44,8 +46,13 @@ cases:
     read_setting: public
     pull: false
     repositories: membership_required
-  - name: accepted-member-still-pulls
+  - name: self-joiner-of-a-members-only-collective-pulls-nothing
     role: contributor
+    read_setting: members_only
+    pull: false
+    repositories: allowed
+  - name: invited-member-of-a-members-only-collective-pulls
+    role: member
     read_setting: members_only
     pull: true
     repositories: allowed
@@ -59,11 +66,27 @@ cases:
     read_setting: public
     pull: true
     repositories: allowed
-  - name: stray-read-value-refuses-a-member
+  - name: contributor-of-a-public-collective-pulls-a-share-that-opens
+    role: contributor
+    read_setting: public
+    pull: true
+    repositories: allowed
+  - name: contributor-of-a-public-collective-pulls-no-share-that-does-not-open
+    role: contributor
+    read_setting: public
+    submitted_under: members_only
+    pull: false
+    repositories: allowed
+  - name: stray-read-value-admits-a-member
     role: member
     read_setting: everyone-maybe
+    pull: true
+    repositories: allowed
+  - name: stray-read-value-refuses-a-self-joiner
+    role: contributor
+    read_setting: everyone-maybe
     pull: false
-    repositories: unknown_setting
+    repositories: allowed
   - name: stray-read-value-admits-the-owner
     role: owner
     read_setting: everyone-maybe

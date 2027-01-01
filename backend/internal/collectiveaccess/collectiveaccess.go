@@ -29,17 +29,19 @@
 //	list_transcript_globally  ListTranscriptGlobally  whether this collective puts it in the principal's global lists
 //	read_repositories         ReadRepositories        the repository list and commits
 //	see_retracted_notice      SeeRetractedNotice      the notice of a retracted transcript
+//	read_sharing_log          ReadSharingLog          the log of the sharing actions of the collective
 //
 // A collective's page lists what that collective allows the reader to read, so
 // its lists ask read_transcript; a global list shows a shared transcript only
-// to an owner and a member of a collective that holds it, so it asks
+// to an accepted member whom a collective that holds it admits, so it asks
 // list_transcript_globally.
 //
-// Only members pull today, and that is a policy row, not a property of the
-// operation: pull_transcript has no alternative with collective_is_public. The
-// planned alternative reads the stub fact principal_agreed_to_collective_terms,
-// when the gated pull is designed. Today no row names that fact and it is never
-// held.
+// Only accepted members pull today, and that is a policy row, not a property
+// of the operation: each alternative of pull_transcript needs
+// principal_owns_collective, principal_holds_read_grant or
+// principal_is_member. The planned alternative for a person who did not join
+// reads the stub fact principal_agreed_to_collective_terms, when the gated pull
+// is designed. Today no row names that fact and it is never held.
 //
 // The table, one line for each row: "allows" lists the alternatives in order,
 // each a conjunction of facts joined with "+"; "refuses" lists the refusal
@@ -48,18 +50,20 @@
 // holds both equal to the table in this file.
 //
 //	BEGIN POLICY TABLE
-//	view_collective_page allows: principal_owns_collective | principal_is_member + collective_read_setting_is_known | collective_is_public; refuses: lacks collective_read_setting_is_known: unknown_setting; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
-//	read_transcript allows: principal_owns_collective + transcript_is_shared_or_public | principal_is_member + collective_read_setting_is_known + transcript_is_shared_or_public | collective_is_public + transcript_is_public | collective_is_public + transcript_is_shared + share_has_public_reading_consent; refuses: lacks transcript_is_shared_or_public: not_shared; holds principal_is_member, lacks collective_read_setting_is_known: unknown_setting; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
-//	pull_transcript allows: principal_owns_collective + transcript_is_shared | principal_is_member + collective_read_setting_is_known + transcript_is_shared; refuses: lacks transcript_is_shared: not_shared; holds principal_is_member, lacks collective_read_setting_is_known: unknown_setting; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
-//	list_transcript_globally allows: principal_owns_collective + transcript_is_shared | principal_is_member + collective_read_setting_is_known + transcript_is_shared; refuses: lacks transcript_is_shared: not_shared; holds principal_is_member, lacks collective_read_setting_is_known: unknown_setting; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
-//	read_repositories allows: principal_owns_collective | principal_is_member + collective_read_setting_is_known; refuses: holds principal_is_member, lacks collective_read_setting_is_known: unknown_setting; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
-//	see_retracted_notice allows: principal_owns_collective | principal_is_member + collective_read_setting_is_known; refuses: holds principal_is_member, lacks collective_read_setting_is_known: unknown_setting; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
+//	view_collective_page allows: principal_owns_collective | principal_holds_read_grant | principal_is_member + collective_read_setting_is_contributors | collective_is_public; refuses: lacks collective_read_setting_is_known: unknown_setting; holds principal_is_member: not_authorized; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
+//	read_transcript allows: principal_owns_collective + transcript_is_shared_or_public | principal_holds_read_grant + transcript_is_shared_or_public | principal_is_member + collective_read_setting_is_contributors + transcript_is_shared_or_public | collective_is_public + transcript_is_public | collective_is_public + transcript_is_shared + share_has_public_reading_consent; refuses: lacks transcript_is_shared_or_public: not_shared; holds principal_is_member, lacks collective_read_setting_is_known: unknown_setting; holds principal_is_member: not_authorized; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
+//	pull_transcript allows: principal_owns_collective + transcript_is_shared | principal_holds_read_grant + transcript_is_shared | principal_is_member + collective_read_setting_is_contributors + transcript_is_shared | principal_is_member + collective_is_public + transcript_is_shared + share_has_public_reading_consent; refuses: lacks transcript_is_shared: not_shared; holds principal_is_member, lacks collective_read_setting_is_known: unknown_setting; holds principal_is_member: not_authorized; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
+//	list_transcript_globally allows: principal_owns_collective + transcript_is_shared | principal_holds_read_grant + transcript_is_shared | principal_is_member + collective_read_setting_is_contributors + transcript_is_shared | principal_is_member + collective_is_public + transcript_is_shared + share_has_public_reading_consent; refuses: lacks transcript_is_shared: not_shared; holds principal_is_member, lacks collective_read_setting_is_known: unknown_setting; holds principal_is_member: not_authorized; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
+//	read_repositories allows: principal_owns_collective | principal_is_member; refuses: lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
+//	see_retracted_notice allows: principal_owns_collective | principal_holds_read_grant | principal_is_member + collective_read_setting_is_contributors; refuses: holds principal_is_member, lacks collective_read_setting_is_known: unknown_setting; holds principal_is_member: not_authorized; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
+//	read_sharing_log allows: principal_owns_collective; refuses: holds principal_is_member: not_authorized; lacks principal_is_signed_in: not_signed_in; holds principal_has_join_request: join_request; else not_a_member
 //	END POLICY TABLE
 //
-// Facts read by refusals only: principal_is_signed_in and
-// principal_has_join_request. They change only which refusal answers.
+// Facts read by refusals only: principal_is_signed_in,
+// principal_has_join_request and collective_read_setting_is_known. They change
+// only which refusal answers.
 //
-// SQL. Migration 059 writes the same policy for the three actions that a
+// SQL. Migration 062 writes the same policy for the three actions that a
 // statement asks: a function for each fact that SQL reads (named as the
 // Go fact), and a row function collective_allows_<action> for read_transcript,
 // pull_transcript and list_transcript_globally. A shared fixture,
@@ -97,20 +101,46 @@ const (
 	AuthorityOwner
 )
 
+// Grant is a kind of grant that a principal holds beyond the default of the
+// collective. Today one kind exists, and it comes from the stored role of
+// the principal in the collective of the request (FromRole). A grant may
+// later be held on a collective or on one transcript; nothing here says
+// that a grant belongs to a collective.
+// TEMPORARY: replaced by village#516. Delete with it.
+type Grant uint8
+
+const (
+	GrantNone Grant = iota
+	// GrantReadApprovedShares: the principal reads every approved share of
+	// the collective, whatever its read setting.
+	// TEMPORARY: replaced by village#516. Delete with it.
+	GrantReadApprovedShares
+)
+
+// The stored roles are temporary inputs. Today the stored role "member" (a
+// person that an owner invited, or to whom an owner gave the role) holds the
+// read grant, and the stored role "contributor" (a person who joined by their
+// own act) holds none and reads by the read setting of the collective. A
+// later change replaces the roles with stored grants. No fact, row or refusal
+// of the table names a role.
+//
 // FromRole is the one place that maps a stored role to typed attributes.
-// member and contributor both give StandingMember. owner gives StandingMember
-// and AuthorityOwner. pending gives StandingJoinRequest. A value outside the
-// role set gives StandingNone.
-func FromRole(role schema.VillageCollectiveRole) (Standing, Authority) {
+// owner gives StandingMember and AuthorityOwner, and no grant: an owner reads
+// through authority. member gives StandingMember and GrantReadApprovedShares.
+// contributor gives StandingMember and no grant. pending gives
+// StandingJoinRequest. A value outside the role set gives StandingNone.
+func FromRole(role schema.VillageCollectiveRole) (Standing, Authority, Grant) {
 	switch role {
 	case schema.VillageCollectiveRoleOwner:
-		return StandingMember, AuthorityOwner
-	case schema.VillageCollectiveRoleMember, schema.VillageCollectiveRoleContributor:
-		return StandingMember, AuthorityNone
+		return StandingMember, AuthorityOwner, GrantNone
+	case schema.VillageCollectiveRoleMember:
+		return StandingMember, AuthorityNone, GrantReadApprovedShares
+	case schema.VillageCollectiveRoleContributor:
+		return StandingMember, AuthorityNone, GrantNone
 	case schema.VillageCollectiveRolePending:
-		return StandingJoinRequest, AuthorityNone
+		return StandingJoinRequest, AuthorityNone, GrantNone
 	default:
-		return StandingNone, AuthorityNone
+		return StandingNone, AuthorityNone, GrantNone
 	}
 }
 
@@ -119,6 +149,9 @@ type Principal struct {
 	SignedIn  bool
 	Standing  Standing
 	Authority Authority
+	// Grant is the grant that the principal holds in the collective of the
+	// request. Only an accepted member holds one.
+	Grant Grant
 
 	// InLinkedOrg, InAnyOrg and Invited are declared for the join row. No
 	// code path sets them and no fact reads them yet. They are filled when
@@ -179,7 +212,8 @@ type Transcript struct {
 }
 
 // Share holds the attributes of one approved share of one transcript to the
-// collective. Only read_transcript reads it.
+// collective. read_transcript, pull_transcript and list_transcript_globally
+// read it.
 type Share struct {
 	// HasPublicReadingConsent is the answer of share_opens_to_every_reader
 	// (migration 058) for this transcript and collective: the contributor
@@ -218,6 +252,12 @@ const (
 	// ActionSeeRetractedNotice is the notice of a transcript that was shared
 	// to the collective when it was retracted.
 	ActionSeeRetractedNotice
+	// ActionReadSharingLog is the log of the sharing actions of one collective:
+	// each submission, approval, rejection, withdrawal and removal, with its time
+	// and the class of its actor. It gives no content of a transcript. Only an
+	// owner of the collective reads it.
+	// TODO: will implement as followup to #604 once village#502 is done, design contained in peasant-labs/polyrepo#37
+	ActionReadSharingLog
 )
 
 // AllActions lists every action, in the order of the table.
@@ -228,6 +268,7 @@ var AllActions = []Action{
 	ActionListTranscriptGlobally,
 	ActionReadRepositories,
 	ActionSeeRetractedNotice,
+	ActionReadSharingLog,
 }
 
 // String returns the stable name of the action. The zero value and a value
@@ -246,6 +287,8 @@ func (a Action) String() string {
 		return "read_repositories"
 	case ActionSeeRetractedNotice:
 		return "see_retracted_notice"
+	case ActionReadSharingLog:
+		return "read_sharing_log"
 	default:
 		return ""
 	}
@@ -266,12 +309,22 @@ const (
 	// FactPrincipalIsMember: the principal is signed in and is an accepted member
 	// (member, contributor or owner). It reads no setting.
 	FactPrincipalIsMember
-	// FactPrincipalOwnsCollective: the principal is a member with the owner role.
+	// FactPrincipalHoldsReadGrant: the principal is signed in, is an accepted
+	// member, and holds GrantReadApprovedShares.
+	// TEMPORARY: replaced by village#516. Delete with it.
+	FactPrincipalHoldsReadGrant
+	// FactPrincipalOwnsCollective: the principal is a member with the owner
+	// authority.
 	FactPrincipalOwnsCollective
 	// FactCollectiveReadSettingIsKnown: the stored read setting is a value of
-	// the contract's menu. A member under a value outside the menu fails
-	// closed: only an owner reads, so that the owner can repair the setting.
+	// the contract's menu. Under a value outside the menu only an owner and a
+	// holder of the read grant read, so that an owner can repair the setting.
+	// Only refusal entries read it.
 	FactCollectiveReadSettingIsKnown
+	// FactCollectiveReadSettingIsContributors: the stored read setting is
+	// contributors.
+	// TEMPORARY: replaced by village#516. Delete with it.
+	FactCollectiveReadSettingIsContributors
 	// FactCollectiveIsPublic: the stored read setting is public.
 	FactCollectiveIsPublic
 	// FactTranscriptIsShared: the stored visibility is shared.
@@ -300,8 +353,10 @@ var AllFacts = []Fact{
 	FactPrincipalIsSignedIn,
 	FactPrincipalHasJoinRequest,
 	FactPrincipalIsMember,
+	FactPrincipalHoldsReadGrant,
 	FactPrincipalOwnsCollective,
 	FactCollectiveReadSettingIsKnown,
+	FactCollectiveReadSettingIsContributors,
 	FactCollectiveIsPublic,
 	FactTranscriptIsShared,
 	FactTranscriptIsPublic,
@@ -320,10 +375,14 @@ func (f Fact) String() string {
 		return "principal_has_join_request"
 	case FactPrincipalIsMember:
 		return "principal_is_member"
+	case FactPrincipalHoldsReadGrant:
+		return "principal_holds_read_grant"
 	case FactPrincipalOwnsCollective:
 		return "principal_owns_collective"
 	case FactCollectiveReadSettingIsKnown:
 		return "collective_read_setting_is_known"
+	case FactCollectiveReadSettingIsContributors:
+		return "collective_read_setting_is_contributors"
 	case FactCollectiveIsPublic:
 		return "collective_is_public"
 	case FactTranscriptIsShared:
@@ -401,6 +460,9 @@ const (
 	RefusalNotShared
 	// RefusalNotModelled: the request names no action of the table.
 	RefusalNotModelled
+	// RefusalNotAuthorized: the collective knows the principal (the principal
+	// joined it), and the principal lacks the authorization that the action needs.
+	RefusalNotAuthorized
 )
 
 // allRefusals lists every refusal.
@@ -411,6 +473,7 @@ var allRefusals = []Refusal{
 	RefusalUnknownSetting,
 	RefusalNotShared,
 	RefusalNotModelled,
+	RefusalNotAuthorized,
 }
 
 // String returns the stable name of the refusal. The zero value returns "".
@@ -428,6 +491,8 @@ func (r Refusal) String() string {
 		return "not_shared"
 	case RefusalNotModelled:
 		return "not_modelled"
+	case RefusalNotAuthorized:
+		return "not_authorized"
 	default:
 		return ""
 	}
@@ -460,6 +525,12 @@ var (
 	refusalOfUnknownSettingForMember = refusalEntry{
 		Holds: Facts(FactPrincipalIsMember), Lacks: Facts(FactCollectiveReadSettingIsKnown), Refusal: RefusalUnknownSetting,
 	}
+	// refusalOfMemberWithoutAuthorization: a member that no alternative admits
+	// under a known read setting. It stands before the entries S: a member is
+	// signed in and has no join request, so the place gives the same answers.
+	refusalOfMemberWithoutAuthorization = refusalEntry{
+		Holds: Facts(FactPrincipalIsMember), Refusal: RefusalNotAuthorized,
+	}
 	// refusalsOfPrincipal (entries S): why a principal that no alternative admits
 	// is refused.
 	refusalsOfPrincipal = []refusalEntry{
@@ -485,55 +556,79 @@ func lacks(f Fact, r Refusal) []refusalEntry {
 
 // The alternatives that several rows share.
 var (
-	altOwner  = Facts(FactPrincipalOwnsCollective)
-	altMember = Facts(FactPrincipalIsMember, FactCollectiveReadSettingIsKnown)
+	altOwner = Facts(FactPrincipalOwnsCollective)
+	// altGrant: the principal holds the grant to read every approved share.
+	altGrant = Facts(FactPrincipalHoldsReadGrant)
+	// altMemberWhereContributorsRead: an accepted member where the read
+	// setting lets each accepted member read.
+	altMemberWhereContributorsRead = Facts(FactPrincipalIsMember, FactCollectiveReadSettingIsContributors)
 )
+
+// memberRefusals are the refusal entries of a member under an unknown read
+// setting and of a member without authorization, then the entries S.
+func memberRefusals(first ...[]refusalEntry) []refusalEntry {
+	return refusals(append(first,
+		[]refusalEntry{refusalOfUnknownSettingForMember, refusalOfMemberWithoutAuthorization},
+		refusalsOfPrincipal)...)
+}
 
 // policy is the one policy table. Each action has exactly one row.
 var policy = []row{
 	{
 		Action:       ActionViewCollectivePage,
-		Alternatives: []FactSet{altOwner, altMember, Facts(FactCollectiveIsPublic)},
-		Refusals:     refusals(lacks(FactCollectiveReadSettingIsKnown, RefusalUnknownSetting), refusalsOfPrincipal),
+		Alternatives: []FactSet{altOwner, altGrant, altMemberWhereContributorsRead, Facts(FactCollectiveIsPublic)},
+		Refusals: refusals(lacks(FactCollectiveReadSettingIsKnown, RefusalUnknownSetting),
+			[]refusalEntry{refusalOfMemberWithoutAuthorization}, refusalsOfPrincipal),
 	},
 	{
 		Action: ActionReadTranscript,
 		Alternatives: []FactSet{
 			altOwner | Facts(FactTranscriptIsSharedOrPublic),
-			altMember | Facts(FactTranscriptIsSharedOrPublic),
+			altGrant | Facts(FactTranscriptIsSharedOrPublic),
+			altMemberWhereContributorsRead | Facts(FactTranscriptIsSharedOrPublic),
 			Facts(FactCollectiveIsPublic, FactTranscriptIsPublic),
 			Facts(FactCollectiveIsPublic, FactTranscriptIsShared, FactShareHasPublicReadingConsent),
 		},
-		Refusals: refusals(lacks(FactTranscriptIsSharedOrPublic, RefusalNotShared),
-			[]refusalEntry{refusalOfUnknownSettingForMember}, refusalsOfPrincipal),
+		Refusals: memberRefusals(lacks(FactTranscriptIsSharedOrPublic, RefusalNotShared)),
 	},
 	{
 		Action: ActionPullTranscript,
 		Alternatives: []FactSet{
 			altOwner | Facts(FactTranscriptIsShared),
-			altMember | Facts(FactTranscriptIsShared),
+			altGrant | Facts(FactTranscriptIsShared),
+			altMemberWhereContributorsRead | Facts(FactTranscriptIsShared),
+			Facts(FactPrincipalIsMember, FactCollectiveIsPublic, FactTranscriptIsShared, FactShareHasPublicReadingConsent),
 		},
-		Refusals: refusals(lacks(FactTranscriptIsShared, RefusalNotShared),
-			[]refusalEntry{refusalOfUnknownSettingForMember}, refusalsOfPrincipal),
+		Refusals: memberRefusals(lacks(FactTranscriptIsShared, RefusalNotShared)),
 	},
 	{
 		Action: ActionListTranscriptGlobally,
 		Alternatives: []FactSet{
 			altOwner | Facts(FactTranscriptIsShared),
-			altMember | Facts(FactTranscriptIsShared),
+			altGrant | Facts(FactTranscriptIsShared),
+			altMemberWhereContributorsRead | Facts(FactTranscriptIsShared),
+			Facts(FactPrincipalIsMember, FactCollectiveIsPublic, FactTranscriptIsShared, FactShareHasPublicReadingConsent),
 		},
-		Refusals: refusals(lacks(FactTranscriptIsShared, RefusalNotShared),
-			[]refusalEntry{refusalOfUnknownSettingForMember}, refusalsOfPrincipal),
+		Refusals: memberRefusals(lacks(FactTranscriptIsShared, RefusalNotShared)),
 	},
 	{
+		// An owner also holds principal_is_member, so altOwner adds no
+		// allowed answer here. It stays first so that the answer of an owner
+		// names the owner alternative in its Through. Do not remove it as a
+		// repeated alternative.
 		Action:       ActionReadRepositories,
-		Alternatives: []FactSet{altOwner, altMember},
-		Refusals:     refusals([]refusalEntry{refusalOfUnknownSettingForMember}, refusalsOfPrincipal),
+		Alternatives: []FactSet{altOwner, Facts(FactPrincipalIsMember)},
+		Refusals:     refusals(refusalsOfPrincipal),
 	},
 	{
 		Action:       ActionSeeRetractedNotice,
-		Alternatives: []FactSet{altOwner, altMember},
-		Refusals:     refusals([]refusalEntry{refusalOfUnknownSettingForMember}, refusalsOfPrincipal),
+		Alternatives: []FactSet{altOwner, altGrant, altMemberWhereContributorsRead},
+		Refusals:     memberRefusals(),
+	},
+	{
+		Action:       ActionReadSharingLog,
+		Alternatives: []FactSet{altOwner},
+		Refusals:     refusals([]refusalEntry{refusalOfMemberWithoutAuthorization}, refusalsOfPrincipal),
 	},
 }
 
@@ -574,7 +669,7 @@ func (r row) line() string {
 }
 
 // Request is one question: an action, and the attributes its row reads. It
-// has no exported field; only the six constructors build one. The zero
+// has no exported field; only the constructors of the actions build one. The zero
 // Request is refused with not_modelled.
 type Request struct {
 	action     Action
@@ -597,15 +692,15 @@ func ReadTranscript(s Principal, c Collective, t Transcript, sh Share) Request {
 
 // PullTranscript asks whether this collective lets the principal pull the
 // transcript through one approved share of it.
-func PullTranscript(s Principal, c Collective, t Transcript) Request {
-	return Request{action: ActionPullTranscript, principal: s, collective: c, transcript: t}
+func PullTranscript(s Principal, c Collective, t Transcript, sh Share) Request {
+	return Request{action: ActionPullTranscript, principal: s, collective: c, transcript: t, share: sh}
 }
 
 // ListTranscriptGlobally asks whether this collective puts the transcript in
 // the principal's global lists. Only SQL asks it today; the Go row exists so
 // that the matrix holds the SQL row function equal to it.
-func ListTranscriptGlobally(s Principal, c Collective, t Transcript) Request {
-	return Request{action: ActionListTranscriptGlobally, principal: s, collective: c, transcript: t}
+func ListTranscriptGlobally(s Principal, c Collective, t Transcript, sh Share) Request {
+	return Request{action: ActionListTranscriptGlobally, principal: s, collective: c, transcript: t, share: sh}
 }
 
 // ReadRepositories asks whether the principal may read the collective's
@@ -618,6 +713,11 @@ func ReadRepositories(s Principal, c Collective) Request {
 // transcript that was shared to the collective when it was retracted.
 func SeeRetractedNotice(s Principal, c Collective) Request {
 	return Request{action: ActionSeeRetractedNotice, principal: s, collective: c}
+}
+
+// ReadSharingLog is the request for the sharing log of one collective.
+func ReadSharingLog(s Principal, c Collective) Request {
+	return Request{action: ActionReadSharingLog, principal: s, collective: c}
 }
 
 // EveryAlternativeNeeds reports on the fixed table, not on a request: whether
@@ -652,8 +752,10 @@ func heldFacts(r Request) FactSet {
 	set(FactPrincipalIsSignedIn, s.SignedIn)
 	set(FactPrincipalHasJoinRequest, s.SignedIn && s.Standing == StandingJoinRequest)
 	set(FactPrincipalIsMember, member)
+	set(FactPrincipalHoldsReadGrant, member && s.Grant == GrantReadApprovedShares)
 	set(FactPrincipalOwnsCollective, member && s.Authority == AuthorityOwner)
 	set(FactCollectiveReadSettingIsKnown, slices.Contains(schema.AllVillageCollectiveDataAccessPolicies, c.Read))
+	set(FactCollectiveReadSettingIsContributors, c.Read == schema.VillageCollectiveDataAccessContributors)
 	set(FactCollectiveIsPublic, c.Read == schema.VillageCollectiveDataAccessPublic)
 	set(FactTranscriptIsShared, t.Visibility == VisibilityShared)
 	set(FactTranscriptIsPublic, t.Visibility == VisibilityPublic)
@@ -673,8 +775,8 @@ type Decision struct {
 }
 
 // OnlyThroughCollectiveIsPublic says that the decision allowed through the
-// alternative collective_is_public alone: the principal is neither an owner nor a
-// member. A collective page served on this decision lists and counts only the
+// alternative collective_is_public alone: no alternative of the principal's
+// standing, authority or grant admitted them. A collective page served on this decision lists and counts only the
 // transcripts that read_transcript allows a principal with no role to read. Ask
 // it on a view_collective_page decision only: no other row has an alternative
 // of collective_is_public alone, so on every other action it is false.
@@ -704,4 +806,124 @@ func Allows(req Request) Decision {
 		}
 	}
 	return Decision{Refusal: RefusalNotModelled}
+}
+
+// principalKind is who a principal is for one collective, as the plain
+// message of a refusal says it. It is a closed set, read from the held facts
+// alone (kindOf).
+// TEMPORARY: replaced by village#516. Delete with it.
+type principalKind uint8
+
+const (
+	principalKindUnset principalKind = iota
+	principalKindSignedOut
+	principalKindOwner
+	principalKindJoinedWithReadGrant
+	principalKindJoinedWithoutReadGrant
+	principalKindJoinRequest
+	principalKindNotJoined
+)
+
+// allPrincipalKinds lists every principal kind, in the order in which kindOf
+// tests them.
+var allPrincipalKinds = []principalKind{
+	principalKindSignedOut,
+	principalKindOwner,
+	principalKindJoinedWithReadGrant,
+	principalKindJoinedWithoutReadGrant,
+	principalKindJoinRequest,
+	principalKindNotJoined,
+}
+
+// String returns the stable name of the kind. The zero value returns "".
+func (k principalKind) String() string {
+	switch k {
+	case principalKindSignedOut:
+		return "signed_out"
+	case principalKindOwner:
+		return "owner"
+	case principalKindJoinedWithReadGrant:
+		return "joined_with_read_grant"
+	case principalKindJoinedWithoutReadGrant:
+		return "joined_without_read_grant"
+	case principalKindJoinRequest:
+		return "join_request"
+	case principalKindNotJoined:
+		return "not_joined"
+	default:
+		return ""
+	}
+}
+
+// kindOf tests the held facts in the order of allPrincipalKinds and answers
+// the first kind that fits. It reads facts, never a stored role.
+// TEMPORARY: replaced by village#516. Delete with it.
+func kindOf(held FactSet) principalKind {
+	switch {
+	case !held.Has(FactPrincipalIsSignedIn):
+		return principalKindSignedOut
+	case held.Has(FactPrincipalOwnsCollective):
+		return principalKindOwner
+	case held.Has(FactPrincipalHoldsReadGrant):
+		return principalKindJoinedWithReadGrant
+	case held.Has(FactPrincipalIsMember):
+		return principalKindJoinedWithoutReadGrant
+	case held.Has(FactPrincipalHasJoinRequest):
+		return principalKindJoinRequest
+	default:
+		return principalKindNotJoined
+	}
+}
+
+// whoSentences is the sentence that says who the principal is, for each kind.
+var whoSentences = map[principalKind]string{
+	principalKindSignedOut:              "You are not signed in.",
+	principalKindOwner:                  "You are an owner of this collective.",
+	principalKindJoinedWithReadGrant:    "You joined this collective, and you hold its grant to read every approved transcript.",
+	principalKindJoinedWithoutReadGrant: "You joined this collective, and you do not hold its grant to read every approved transcript.",
+	principalKindJoinRequest:            "You asked to join this collective, and no owner has accepted your request.",
+	principalKindNotJoined:              "You are signed in, and you have not joined this collective.",
+}
+
+// pageRefusalSentences is the sentence that says why the collective page is
+// refused, for each refusal that its row gives.
+var pageRefusalSentences = map[Refusal]string{
+	RefusalNotSignedIn:    "A person who is not signed in cannot see the transcripts of this collective.",
+	RefusalJoinRequest:    "A person whose request is not accepted cannot see the transcripts of this collective.",
+	RefusalNotAMember:     "A person who has not joined this collective cannot see the transcripts of this collective.",
+	RefusalNotAuthorized:  "Only the owners of this collective and the holders of that grant can see the transcripts of this collective.",
+	RefusalUnknownSetting: "The read setting of this collective holds a value that this server does not know. Until an owner sets it again, only the owners of this collective and the holders of its grant to read every approved transcript can see the transcripts of this collective.",
+}
+
+// genericRefusalMessage is the message of a refused request of each action
+// other than the collective page, and of the zero Request.
+const genericRefusalMessage = "You cannot do this in this collective."
+
+// RefusalMessage gives the plain message of a refused request, for the
+// person who asked. For the collective page it says who they are for this
+// collective and what they lack. For each other action it is one fixed
+// text. It is "" for an allowed request. The text comes from the held facts
+// and the refusal alone: it holds no id, no title, no name of a person and
+// no stored value, and it names no stored role.
+// TEMPORARY: replaced by village#516. Delete with it.
+func RefusalMessage(req Request) string {
+	d := Allows(req)
+	if d.Allowed {
+		return ""
+	}
+	if req.action != ActionViewCollectivePage {
+		return genericRefusalMessage
+	}
+	kind := kindOf(heldFacts(req))
+	refusal := d.Refusal
+	if kind == principalKindSignedOut {
+		// A visitor with no session gets the signed-out message, whatever
+		// the refusal, so that no stored fault of the collective is told.
+		refusal = RefusalNotSignedIn
+	}
+	why, ok := pageRefusalSentences[refusal]
+	if !ok {
+		return genericRefusalMessage
+	}
+	return whoSentences[kind] + " " + why
 }

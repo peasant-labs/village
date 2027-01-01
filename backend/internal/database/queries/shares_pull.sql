@@ -11,8 +11,11 @@
 -- collective is public now). It reads no membership, so a read through the
 -- alternative collective_is_public never depends on a membership read. The
 -- handler asks the Go policy (collectiveaccess.ReadTranscript) with these
--- facts. This is the one statement besides collective_allows_read_transcript
--- that names share_opens_to_every_reader.
+-- facts. The statements that name share_opens_to_every_reader are this one,
+-- ListApprovedShareReadFactsForViewer, and the three row functions for a
+-- query of migration 062 (collective_allows_read_transcript,
+-- collective_allows_pull_transcript and
+-- collective_allows_list_transcript_globally).
 SELECT ts.group_id, g.data_access,
     share_opens_to_every_reader(ts.transcript_id, ts.group_id)::boolean AS share_has_public_reading_consent
 FROM transcript_shares ts

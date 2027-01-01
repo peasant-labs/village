@@ -41,7 +41,7 @@
 #             each text with its arguments and holds it to the row as the
 #             query-file check does. Its check reads every file
 #             of the handler package that is not a test: a string literal that
-#             names a function of migration 059 (a row function
+#             names a function of migration 062 (a row function
 #             collective_allows_<action>, or a fact function) must be inside a
 #             listed declaration (or its text_in) and name its row function, and
 #             no string literal names share_opens_to_every_reader.
@@ -337,6 +337,9 @@ action_files:
   - file: transcript_absentee.go
     constructor: SeeRetractedNotice
     reason: The retracted notice asks the see_retracted_notice row of each audience collective.
+  - file: sharing_log.go
+    constructor: ReadSharingLog
+    reason: sharingLogDecision is the read_sharing_log decision of the sharing log of a collective.
   - file: transcripts.go
     constructor: ""
     reason: The one-transcript read asks read_transcript through the helpers of collective_read_facts.go, and the global list decides list_transcript_globally in Go-built SQL (policy_statements); the file calls no constructor itself.

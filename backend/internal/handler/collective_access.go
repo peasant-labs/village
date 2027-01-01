@@ -14,12 +14,13 @@ import (
 
 // collectivePrincipal builds the principal from whether the viewer is signed in
 // and the viewer's stored role in the collective ("" when the viewer has no
-// row; FromRole maps it to no standing). A role given for a signed-out viewer
-// is ignored: without a session there is no member.
+// row; FromRole maps it to no standing). FromRole gives the standing, the
+// authority and the grant of the principal. A role given for a signed-out
+// viewer is ignored: without a session there is no member.
 func collectivePrincipal(signedIn bool, role string) collectiveaccess.Principal {
 	principal := collectiveaccess.Principal{SignedIn: signedIn}
 	if signedIn {
-		principal.Standing, principal.Authority = collectiveaccess.FromRole(schema.VillageCollectiveRole(role))
+		principal.Standing, principal.Authority, principal.Grant = collectiveaccess.FromRole(schema.VillageCollectiveRole(role))
 	}
 	return principal
 }
@@ -57,5 +58,10 @@ func shareOf(hasPublicReadingConsent bool) collectiveaccess.Share {
 // lists and counts only the transcripts that read_transcript allows a principal
 // with no role to read. It reads no database.
 func collectivePageDecision(signedIn bool, group sqlc.Group, role string) collectiveaccess.Decision {
-	return collectiveaccess.Allows(collectiveaccess.ViewCollectivePage(collectivePrincipal(signedIn, role), collectiveOf(group.DataAccess)))
+	return collectiveaccess.Allows(collectivePageRequest(signedIn, group, role))
+}
+
+// collectivePageRequest is the view_collective_page request for one viewer.
+func collectivePageRequest(signedIn bool, group sqlc.Group, role string) collectiveaccess.Request {
+	return collectiveaccess.ViewCollectivePage(collectivePrincipal(signedIn, role), collectiveOf(group.DataAccess))
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/peasant-labs/schema"
 	schemaRoute "github.com/peasant-labs/schema/route"
+	"github.com/peasant-labs/village/backend/internal/collectiveaccess"
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 )
 
@@ -204,8 +205,12 @@ func (h *Handler) resolveCollectiveGroupedScope(ctx context.Context, request Gro
 	if err != nil {
 		return result, err
 	}
-	if request.Variant == GroupedRouteCollective && !collectivePageDecision(GetUser(ctx) != nil, group, role).Allowed {
-		return result, collectiveGroupedFailure(403, "resolveCollectiveGroupedScope", "current collective data access does not permit this read", "refresh the collective page after your access is restored")
+	if request.Variant == GroupedRouteCollective {
+		page := collectivePageRequest(GetUser(ctx) != nil, group, role)
+		if !collectiveaccess.Allows(page).Allowed {
+			reason := strings.TrimSuffix(collectiveaccess.RefusalMessage(page), ".")
+			return result, collectiveGroupedFailure(403, "resolveCollectiveGroupedScope", reason, "refresh the collective page after your access is restored")
+		}
 	}
 	if h.pool == nil {
 		return result, collectiveGroupedFailure(500, "resolveCollectiveGroupedScope", "PostgreSQL is not configured", "configure the database through the handler constructor and retry")

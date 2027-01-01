@@ -293,7 +293,7 @@ func (h *Handler) GetGroup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Collective members could not be loaded because the roster or profile visibility lookup failed. No collective was returned; retry the request.")
 		return
 	}
-	stats, _ := h.queries.GetGroupTranscriptStats(r.Context(), sqlc.GetGroupTranscriptStatsParams{GroupID: pgID, OnlyThroughCollectiveIsPublic: onlyThroughCollectiveIsPublic})
+	stats, _ := h.queries.GetGroupTranscriptStats(r.Context(), sqlc.GetGroupTranscriptStatsParams{GroupID: pgID, OnlyThroughCollectiveIsPublic: onlyThroughCollectiveIsPublic, ViewerID: viewerID(user)})
 	pullRequestCount, err := h.collectivePullRequestCountFor(r.Context(), user, pgID, canRead, onlyThroughCollectiveIsPublic)
 	if err != nil {
 		// Refused rather than served as zero: the page would otherwise say the
@@ -301,7 +301,7 @@ func (h *Handler) GetGroup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Could not read the collective's pull requests; retry the request")
 		return
 	}
-	models, _ := h.queries.ListGroupModelBreakdown(r.Context(), sqlc.ListGroupModelBreakdownParams{GroupID: pgID, OnlyThroughCollectiveIsPublic: onlyThroughCollectiveIsPublic})
+	models, _ := h.queries.ListGroupModelBreakdown(r.Context(), sqlc.ListGroupModelBreakdownParams{GroupID: pgID, OnlyThroughCollectiveIsPublic: onlyThroughCollectiveIsPublic, ViewerID: viewerID(user)})
 
 	groupStats := schema.VillageCollectiveTranscriptStats{
 		TotalTranscripts: stats.TotalTranscripts, ContributorCount: stats.ContributorCount,

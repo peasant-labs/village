@@ -238,8 +238,8 @@ ORDER BY a.id, pt.transcript_id;
 -- transcripts with an approved share to it, which is the set
 -- GetGroupTranscriptStats totals: approved shares of public and shared
 -- transcripts only, and for only_through_collective_is_public only the
--- transcripts that the read_transcript row allows a reader with no role to
--- read.
+-- viewer's own transcripts and the transcripts that the read_transcript row
+-- allows a reader with no role to read.
 SELECT pt.transcript_id,
        a.repo_owner, a.repo_name, a.number, a.state, a.author_id,
        cr.installation_id,
@@ -262,6 +262,7 @@ WHERE ts.group_id = @group_id
   AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
   AND (NOT @only_through_collective_is_public::boolean
+       OR t.owner_id = sqlc.narg(viewer_id)::uuid
        OR collective_allows_read_transcript(g.data_access, NULL, t.visibility, t.id, g.id))
   AND a.state = 'attached'
 ORDER BY a.id, pt.transcript_id;

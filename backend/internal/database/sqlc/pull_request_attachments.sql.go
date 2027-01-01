@@ -283,6 +283,7 @@ WHERE ts.group_id = $2
   AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
   AND (NOT $3::boolean
+       OR t.owner_id = $1::uuid
        OR collective_allows_read_transcript(g.data_access, NULL, t.visibility, t.id, g.id))
   AND a.state = 'attached'
 ORDER BY a.id, pt.transcript_id
@@ -310,8 +311,8 @@ type ListAttachedPullRequestCandidatesByGroupRow struct {
 // transcripts with an approved share to it, which is the set
 // GetGroupTranscriptStats totals: approved shares of public and shared
 // transcripts only, and for only_through_collective_is_public only the
-// transcripts that the read_transcript row allows a reader with no role to
-// read.
+// viewer's own transcripts and the transcripts that the read_transcript row
+// allows a reader with no role to read.
 func (q *Queries) ListAttachedPullRequestCandidatesByGroup(ctx context.Context, arg ListAttachedPullRequestCandidatesByGroupParams) ([]ListAttachedPullRequestCandidatesByGroupRow, error) {
 	rows, err := q.db.Query(ctx, listAttachedPullRequestCandidatesByGroup, arg.ViewerID, arg.GroupID, arg.OnlyThroughCollectiveIsPublic)
 	if err != nil {

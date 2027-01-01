@@ -354,10 +354,10 @@ var requiredReaderWorlds = []string{
 }
 
 var requiredReaderCases = []string{
-	"own-join-member-sees-the-members-list", "join-request-pulls-nothing-and-lists-nothing",
-	"join-request-cannot-read-repositories", "unknown-read-value-admits-only-the-owner",
-	"stray-read-value-admits-only-the-owner-on-each-surface", "signed-out-reads-only-a-public-collective",
-	"stored-contributors-collective-is-unchanged", "accepted-member-still-pulls",
+	"self-joiner-of-a-members-only-collective-sees-no-list", "join-request-pulls-nothing-and-lists-nothing",
+	"join-request-cannot-read-repositories", "unknown-read-value-admits-the-owner-and-an-invited-member",
+	"stray-read-value-admits-the-owner-and-an-invited-member-on-each-surface", "signed-out-reads-only-a-public-collective",
+	"stored-contributors-collective-is-unchanged", "invited-member-pulls-and-self-joiner-does-not",
 	"global-lists-hide-a-pending-submission", "global-lists-hide-a-rejected-submission",
 	"global-lists-keep-the-collective-owners-view", "collective-owner-still-previews",
 	"global-lists-do-not-carry-collective-is-public", "repository-filter-follows-the-list-transcript-globally-row",

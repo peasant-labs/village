@@ -964,7 +964,7 @@ WHERE ($1::text = '' OR t.project_name ILIKE $1::text)
             JOIN group_members gm ON gm.group_id = ts.group_id
             WHERE ts.transcript_id = t.id AND ts.status = 'approved'
               AND gm.user_id = $4::uuid
-              AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)
+              AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility, ts.transcript_id, ts.group_id)
         ))
         OR (t.visibility = 'shared' AND EXISTS (
             SELECT 1 FROM transcript_shares ts
@@ -1054,7 +1054,7 @@ WHERE t.owner_id = $1
             JOIN group_members gm ON gm.group_id = ts.group_id
             WHERE ts.transcript_id = t.id AND ts.status = 'approved'
               AND gm.user_id = $3
-              AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility)
+              AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility, ts.transcript_id, ts.group_id)
         ))
         OR (t.visibility = 'shared' AND EXISTS (
             SELECT 1 FROM transcript_shares ts
@@ -1235,7 +1235,7 @@ type ListReadableTranscriptIDsParams struct {
 // It is the transcript read policy (handler.transcriptViewAccess) in one
 // statement: public; or the viewer owns it; or it is shared with an approved
 // share whose read_transcript row (collective_allows_read_transcript, migration
-// 059) allows this viewer, with the collective's stored read setting and the
+// 062) allows this viewer, with the collective's stored read setting and the
 // viewer's own row in it (absent for a NULL viewer or a viewer with no row); or
 // the viewer owns a collective holding any share of it (the review preview,
 // which also covers a private submission). The row is asked in one EXISTS with

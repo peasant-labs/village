@@ -37,8 +37,11 @@ type ListTranscriptShareReadFactsRow struct {
 // collective is public now). It reads no membership, so a read through the
 // alternative collective_is_public never depends on a membership read. The
 // handler asks the Go policy (collectiveaccess.ReadTranscript) with these
-// facts. This is the one statement besides collective_allows_read_transcript
-// that names share_opens_to_every_reader.
+// facts. The statements that name share_opens_to_every_reader are this one,
+// ListApprovedShareReadFactsForViewer, and the three row functions for a
+// query of migration 062 (collective_allows_read_transcript,
+// collective_allows_pull_transcript and
+// collective_allows_list_transcript_globally).
 func (q *Queries) ListTranscriptShareReadFacts(ctx context.Context, transcriptID pgtype.UUID) ([]ListTranscriptShareReadFactsRow, error) {
 	rows, err := q.db.Query(ctx, listTranscriptShareReadFacts, transcriptID)
 	if err != nil {

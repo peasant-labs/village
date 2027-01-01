@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/peasant-labs/village/backend/internal/collectiveaccess"
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 )
 
@@ -22,11 +23,15 @@ type collectiveGroupedScopeRefusalCase struct {
 	ReadSetting string `yaml:"read_setting"`
 	Role        string `yaml:"role"`
 	Status      int    `yaml:"status"`
-	Message     string `yaml:"message"`
+	// Refusal is the stable name of the refusal of a refused case.
+	Refusal string `yaml:"refusal"`
+	// Message is a part of the error text of an allowed case.
+	Message string `yaml:"message"`
 }
 
 // The 403 branch of the collective grouped scope is reached for every viewer
-// the view_collective_page row refuses, and passed for every viewer it allows.
+// the view_collective_page row refuses, with the plain message of the refusal,
+// and passed for every viewer it allows.
 func TestCollectiveGroupedScopeFollowsViewCollectivePage(t *testing.T) {
 	cases, err := decodeFixtureRows[collectiveGroupedScopeRefusalCase](collectiveGroupedScopeRefusalsYAML)
 	if err != nil {
@@ -38,11 +43,13 @@ func TestCollectiveGroupedScopeFollowsViewCollectivePage(t *testing.T) {
 	}
 	want := []string{
 		"join-request-in-a-contributors-collective-is-refused",
-		"member-under-a-stray-read-setting-is-refused",
+		"member-under-a-stray-read-setting-passes-the-gate",
 		"no-row-in-a-members-only-collective-is-refused",
 		"no-row-in-a-public-collective-passes-the-gate",
 		"owner-under-a-stray-read-setting-passes-the-gate",
-		"self-joiner-in-a-members-only-collective-passes-the-gate",
+		"self-joiner-in-a-contributors-collective-passes-the-gate",
+		"self-joiner-in-a-members-only-collective-is-refused",
+		"self-joiner-under-a-stray-read-setting-is-refused",
 	}
 	slices.Sort(names)
 	if !slices.Equal(names, want) {
@@ -68,9 +75,20 @@ func TestCollectiveGroupedScopeFollowsViewCollectivePage(t *testing.T) {
 			_, err := h.resolveCollectiveGroupedScope(ctx, GroupedScopeRequest{
 				Variant: GroupedRouteCollective, ViewerID: viewer.ID.String(), Collective: collective.String(),
 			})
+			part := c.Message
+			if c.Refusal != "" {
+				// The test builds the page request with its own calls, so a
+				// handler that passes another principal or collective gives
+				// another text.
+				page := collectiveaccess.ViewCollectivePage(collectivePrincipal(true, c.Role), collectiveOf(c.ReadSetting))
+				if got := collectiveaccess.Allows(page).Refusal.String(); got != c.Refusal {
+					t.Fatalf("the view_collective_page row refuses %q as %q with %q, the fixture wants %q", c.ReadSetting, c.Role, got, c.Refusal)
+				}
+				part = strings.TrimSuffix(collectiveaccess.RefusalMessage(page), ".")
+			}
 			var failure *GroupedScopeError
-			if !errors.As(err, &failure) || failure.Status != c.Status || c.Message == "" || !strings.Contains(failure.Message, c.Message) {
-				t.Fatalf("grouped scope under %q as %q answered %v, want status %d with %q", c.ReadSetting, c.Role, err, c.Status, c.Message)
+			if !errors.As(err, &failure) || failure.Status != c.Status || part == "" || !strings.Contains(failure.Message, part) {
+				t.Fatalf("grouped scope under %q as %q answered %v, want status %d with %q", c.ReadSetting, c.Role, err, c.Status, part)
 			}
 		})
 	}

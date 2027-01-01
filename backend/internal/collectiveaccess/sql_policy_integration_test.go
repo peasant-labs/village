@@ -16,7 +16,7 @@ import (
 	"github.com/peasant-labs/village/backend/internal/database"
 )
 
-// The SQL half of the collective policy, defined by migration 059: each fact
+// The SQL half of the collective policy, defined by migration 062: each fact
 // function must give the same yes or no as its Go fact, and each row function
 // the same yes or no as Allows for its action. The SQL driver asks with
 // values; it seeds nothing.
@@ -103,23 +103,25 @@ const (
 // sqlFacts is each fact that SQL reads, with the value its function takes.
 // The name of the function is the String of the fact.
 var sqlFacts = map[Fact]sqlFactArgument{
-	FactPrincipalIsMember:            sqlFactRole,
-	FactPrincipalOwnsCollective:      sqlFactRole,
-	FactCollectiveReadSettingIsKnown: sqlFactReadSetting,
-	FactCollectiveIsPublic:           sqlFactReadSetting,
-	FactTranscriptIsShared:           sqlFactVisibility,
-	FactTranscriptIsPublic:           sqlFactVisibility,
-	FactTranscriptIsSharedOrPublic:   sqlFactVisibility,
+	FactPrincipalIsMember:                   sqlFactRole,
+	FactPrincipalHoldsReadGrant:             sqlFactRole,
+	FactPrincipalOwnsCollective:             sqlFactRole,
+	FactCollectiveReadSettingIsKnown:        sqlFactReadSetting,
+	FactCollectiveReadSettingIsContributors: sqlFactReadSetting,
+	FactCollectiveIsPublic:                  sqlFactReadSetting,
+	FactTranscriptIsShared:                  sqlFactVisibility,
+	FactTranscriptIsPublic:                  sqlFactVisibility,
+	FactTranscriptIsSharedOrPublic:          sqlFactVisibility,
 }
 
 // sqlRowFunctions is the row function of each action that a statement asks,
-// with its consent argument when it reads one. The name is
-// collective_allows_<action>, and _from_facts for the read_transcript row,
-// whose statements call the wrapper that reads the consent record of 058.
+// in the form that takes the consent as its fourth argument. The name is
+// collective_allows_<action>_from_facts; the statements call the wrapper
+// collective_allows_<action>, which reads the consent record of 058.
 var sqlRowFunctions = map[Action]string{
 	ActionReadTranscript:         "collective_allows_" + ActionReadTranscript.String() + "_from_facts",
-	ActionPullTranscript:         "collective_allows_" + ActionPullTranscript.String(),
-	ActionListTranscriptGlobally: "collective_allows_" + ActionListTranscriptGlobally.String(),
+	ActionPullTranscript:         "collective_allows_" + ActionPullTranscript.String() + "_from_facts",
+	ActionListTranscriptGlobally: "collective_allows_" + ActionListTranscriptGlobally.String() + "_from_facts",
 }
 
 // sqlFact asks PostgreSQL for one fact function. role is nil for a NULL role.
@@ -148,8 +150,8 @@ func sqlFact(t *testing.T, pool *pgxpool.Pool, f Fact, role *string, readSetting
 // plan tests, which PREPARE each real statement: TestPolicyStatementsInlineTheirRows
 // and TestGoBuiltPolicyStatementsInlineTheirRows.
 
-// sqlRow asks PostgreSQL for the row function of one action. consent is read
-// only for read_transcript; nil passes NULL.
+// sqlRow asks PostgreSQL for the row function of one action. nil consent
+// passes NULL.
 func sqlRow(t *testing.T, pool *pgxpool.Pool, a Action, readSetting string, role *string, visibility string, consent *bool) bool {
 	t.Helper()
 	fn, ok := sqlRowFunctions[a]
@@ -157,14 +159,8 @@ func sqlRow(t *testing.T, pool *pgxpool.Pool, a Action, readSetting string, role
 		t.Fatalf("action %s has no SQL row function", a)
 	}
 	var allowed bool
-	var err error
-	if a == ActionReadTranscript {
-		err = pool.QueryRow(context.Background(), `SELECT public.`+fn+`($1::text, $2::text, $3::text, $4::boolean)`,
-			readSetting, role, visibility, consent).Scan(&allowed)
-	} else {
-		err = pool.QueryRow(context.Background(), `SELECT public.`+fn+`($1::text, $2::text, $3::text)`,
-			readSetting, role, visibility).Scan(&allowed)
-	}
+	err := pool.QueryRow(context.Background(), `SELECT public.`+fn+`($1::text, $2::text, $3::text, $4::boolean)`,
+		readSetting, role, visibility, consent).Scan(&allowed)
 	if err != nil {
 		t.Fatalf("evaluate %s(%q, %v, %q, %v): %v", fn, readSetting, role, visibility, consent, err)
 	}
@@ -218,14 +214,15 @@ func TestShareMatrixSQLAgreesWithFixture(t *testing.T) {
 }
 
 // TestTranscriptMatrixSQLAgreesWithFixture evaluates the pull_transcript and
-// list_transcript_globally row functions for every transcript cell.
+// list_transcript_globally row functions for every transcript cell, the null
+// cells included.
 func TestTranscriptMatrixSQLAgreesWithFixture(t *testing.T) {
 	pool := newMigratedScratchDatabase(t)
 	for _, c := range loadReadMatrix(t).TranscriptCells {
 		t.Run(c.Name, func(t *testing.T) {
 			role := sqlRole(c.SignedIn, c.Role)
 			for a, want := range map[Action]matrixAnswer{ActionPullTranscript: c.PullTranscript, ActionListTranscriptGlobally: c.ListTranscriptGlobally} {
-				if got := sqlRow(t, pool, a, c.ReadSetting, role, c.Visibility, nil); got != want.Allowed {
+				if got := sqlRow(t, pool, a, c.ReadSetting, role, c.Visibility, c.Fact.sqlArg()); got != want.Allowed {
 					t.Errorf("transcript cell %q: %s = %v, fixture wants %v", c.Name, sqlRowFunctions[a], got, want.Allowed)
 				}
 			}
@@ -269,19 +266,18 @@ func TestSQLPolicyAgreesWithAllowsOverTheContractSets(t *testing.T) {
 					held := heldFacts(req)
 					for f := range sqlFacts {
 						if got := sqlFact(t, pool, f, role, readSetting, visibility); got != held.Has(f) {
-							t.Errorf("%s, read setting %q, visibility %q: fact %s differs: Go %v, SQL %v; make the fact function in migration 059 follow the contract sets", label, readSetting, visibility, f, held.Has(f), got)
+							t.Errorf("%s, read setting %q, visibility %q: fact %s differs: Go %v, SQL %v; make the fact function in migration 062 follow the contract sets", label, readSetting, visibility, f, held.Has(f), got)
 						}
 					}
-					if goRead, sqlRead := Allows(req).Allowed, sqlRow(t, pool, ActionReadTranscript, readSetting, role, visibility, &consent); goRead != sqlRead {
-						t.Errorf("%s, read setting %q, visibility %q, consent %v: read_transcript differs: Go %v, SQL %v", label, readSetting, visibility, consent, goRead, sqlRead)
-					}
-				}
-				for a, req := range map[Action]Request{
-					ActionPullTranscript:         PullTranscript(principal, collective, transcript),
-					ActionListTranscriptGlobally: ListTranscriptGlobally(principal, collective, transcript),
-				} {
-					if goAnswer, sqlAnswer := Allows(req).Allowed, sqlRow(t, pool, a, readSetting, role, visibility, nil); goAnswer != sqlAnswer {
-						t.Errorf("%s, read setting %q, visibility %q: %s differs: Go %v, SQL %v", label, readSetting, visibility, a, goAnswer, sqlAnswer)
+					share := Share{HasPublicReadingConsent: consent}
+					for a, req := range map[Action]Request{
+						ActionReadTranscript:         req,
+						ActionPullTranscript:         PullTranscript(principal, collective, transcript, share),
+						ActionListTranscriptGlobally: ListTranscriptGlobally(principal, collective, transcript, share),
+					} {
+						if goAnswer, sqlAnswer := Allows(req).Allowed, sqlRow(t, pool, a, readSetting, role, visibility, &consent); goAnswer != sqlAnswer {
+							t.Errorf("%s, read setting %q, visibility %q, consent %v: %s differs: Go %v, SQL %v", label, readSetting, visibility, consent, a, goAnswer, sqlAnswer)
+						}
 					}
 				}
 			}

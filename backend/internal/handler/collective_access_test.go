@@ -46,6 +46,7 @@ type collectiveReadRequestCase struct {
 		SignedIn   bool   `yaml:"signed_in"`
 		Standing   string `yaml:"standing"`
 		Authority  string `yaml:"authority"`
+		Grant      string `yaml:"grant"`
 		Read       string `yaml:"read"`
 		Visibility string `yaml:"visibility"`
 		Consent    bool   `yaml:"consent"`
@@ -69,6 +70,12 @@ var fixtureVisibilities = map[string]collectiveaccess.Visibility{
 	"private": collectiveaccess.VisibilityPrivate,
 	"shared":  collectiveaccess.VisibilityShared,
 	"public":  collectiveaccess.VisibilityPublic,
+}
+
+// fixtureGrants maps want.grant.
+var fixtureGrants = map[string]collectiveaccess.Grant{
+	"none":                 collectiveaccess.GrantNone,
+	"read_approved_shares": collectiveaccess.GrantReadApprovedShares,
 }
 
 var fixtureStandings = map[string]collectiveaccess.Standing{
@@ -107,8 +114,9 @@ func TestCollectiveReadRequestBuildsThePolicyQuestion(t *testing.T) {
 			standing, okS := fixtureStandings[c.Want.Standing]
 			authority, okU := fixtureAuthorities[c.Want.Authority]
 			visibility, okV := fixtureVisibilities[c.Want.Visibility]
-			if !okA || !okS || !okU || !okV {
-				t.Fatalf("case %q names an unknown action, standing, authority or visibility; use the keys of fixtureActions, fixtureStandings, fixtureAuthorities and fixtureVisibilities", c.Name)
+			grant, okG := fixtureGrants[c.Want.Grant]
+			if !okA || !okS || !okU || !okV || !okG {
+				t.Fatalf("case %q names an unknown action, standing, authority, visibility or grant; use the keys of fixtureActions, fixtureStandings, fixtureAuthorities, fixtureVisibilities and fixtureGrants", c.Name)
 			}
 			var user *AuthUser
 			if c.SignedIn {
@@ -118,7 +126,7 @@ func TestCollectiveReadRequestBuildsThePolicyQuestion(t *testing.T) {
 			if c.Role != nil {
 				member = &sqlc.GroupMember{Role: *c.Role}
 			}
-			wantPrincipal := collectiveaccess.Principal{SignedIn: c.Want.SignedIn, Standing: standing, Authority: authority}
+			wantPrincipal := collectiveaccess.Principal{SignedIn: c.Want.SignedIn, Standing: standing, Authority: authority, Grant: grant}
 			wantCollective := collectiveaccess.Collective{Read: schema.VillageCollectiveDataAccess(c.Want.Read)}
 			var got, want collectiveaccess.Request
 			switch action {

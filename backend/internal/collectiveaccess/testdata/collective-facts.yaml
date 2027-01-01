@@ -4,9 +4,10 @@
 # Two drivers read this file:
 #   - Go: the held facts of a read_transcript request built from the
 #     attributes (TestFactsGoAgreeWithFixture);
-#   - SQL: the fact function of the same name in migration 059, with the one
+#   - SQL: the fact function of the same name in migration 062, with the one
 #     stored value it reads (TestFactsSQLAgreeWithFixture, integration build
-#     tag). SQL has a function for the seven facts that a row function reads:
+#     tag). SQL has a function for nine facts (collective_read_setting_is_known
+#     has one, though no row function calls it now):
 #     a principal fact takes the role (NULL when role is absent or the principal is
 #     signed out), a collective fact the read setting, a transcript fact the
 #     visibility. principal_is_signed_in, principal_has_join_request and
@@ -35,6 +36,18 @@ required:
   - signed-out-member-is-not-member
   - owner-owns
   - member-does-not-own
+  - member-holds-read-grant
+  - member-under-unknown-setting-holds-read-grant
+  - contributor-does-not-hold-read-grant
+  - owner-does-not-hold-read-grant
+  - join-request-does-not-hold-read-grant
+  - stray-role-does-not-hold-read-grant
+  - wrong-case-member-does-not-hold-read-grant
+  - signed-out-member-does-not-hold-read-grant
+  - contributors-is-contributors
+  - members-only-is-not-contributors
+  - public-is-not-contributors
+  - wrong-case-contributors-is-not-contributors
   - wrong-case-owner-does-not-own
   - signed-out-owner-does-not-own
   - members-only-is-known
@@ -77,6 +90,18 @@ cases:
   - {name: member-does-not-own, fact: principal_owns_collective, signed_in: true, role: member, read_setting: members_only, holds: false}
   - {name: wrong-case-owner-does-not-own, fact: principal_owns_collective, signed_in: true, role: Owner, read_setting: members_only, holds: false}
   - {name: signed-out-owner-does-not-own, fact: principal_owns_collective, signed_in: false, role: owner, read_setting: members_only, holds: false}
+  - {name: member-holds-read-grant, fact: principal_holds_read_grant, signed_in: true, role: member, read_setting: members_only, holds: true}
+  - {name: member-under-unknown-setting-holds-read-grant, fact: principal_holds_read_grant, signed_in: true, role: member, read_setting: owners_only, holds: true}
+  - {name: contributor-does-not-hold-read-grant, fact: principal_holds_read_grant, signed_in: true, role: contributor, read_setting: contributors, holds: false}
+  - {name: owner-does-not-hold-read-grant, fact: principal_holds_read_grant, signed_in: true, role: owner, read_setting: members_only, holds: false}
+  - {name: join-request-does-not-hold-read-grant, fact: principal_holds_read_grant, signed_in: true, role: pending, read_setting: members_only, holds: false}
+  - {name: stray-role-does-not-hold-read-grant, fact: principal_holds_read_grant, signed_in: true, role: steward, read_setting: members_only, holds: false}
+  - {name: wrong-case-member-does-not-hold-read-grant, fact: principal_holds_read_grant, signed_in: true, role: Member, read_setting: members_only, holds: false}
+  - {name: signed-out-member-does-not-hold-read-grant, fact: principal_holds_read_grant, signed_in: false, role: member, read_setting: members_only, holds: false}
+  - {name: contributors-is-contributors, fact: collective_read_setting_is_contributors, read_setting: contributors, holds: true}
+  - {name: members-only-is-not-contributors, fact: collective_read_setting_is_contributors, read_setting: members_only, holds: false}
+  - {name: public-is-not-contributors, fact: collective_read_setting_is_contributors, read_setting: public, holds: false}
+  - {name: wrong-case-contributors-is-not-contributors, fact: collective_read_setting_is_contributors, read_setting: Contributors, holds: false}
   - {name: members-only-is-known, fact: collective_read_setting_is_known, read_setting: members_only, holds: true}
   - {name: contributors-is-known, fact: collective_read_setting_is_known, read_setting: contributors, holds: true}
   - {name: public-is-known, fact: collective_read_setting_is_known, read_setting: public, holds: true}

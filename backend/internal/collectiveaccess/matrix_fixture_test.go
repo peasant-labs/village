@@ -102,6 +102,7 @@ type matrixCell struct {
 	ViewCollectivePage matrixAnswer `yaml:"view_collective_page"`
 	ReadRepositories   matrixAnswer `yaml:"read_repositories"`
 	SeeRetractedNotice matrixAnswer `yaml:"see_retracted_notice"`
+	ReadSharingLog     matrixAnswer `yaml:"read_sharing_log"`
 }
 
 // shareFact is the consent input of a share cell: the answer of
@@ -130,8 +131,8 @@ func (f *shareFact) UnmarshalYAML(node *yaml.Node) error {
 	}
 }
 
-// sqlArg is the consent argument of collective_allows_read_transcript_from_facts
-// for this fact.
+// sqlArg is the consent argument of a row function with the suffix
+// _from_facts for this fact.
 func (f shareFact) sqlArg() *bool {
 	switch f {
 	case shareFactOpens:
@@ -164,6 +165,7 @@ type transcriptCell struct {
 	Role                   *string      `yaml:"role"`
 	ReadSetting            string       `yaml:"read_setting"`
 	Visibility             string       `yaml:"visibility"`
+	Fact                   shareFact    `yaml:"fact"`
 	PullTranscript         matrixAnswer `yaml:"pull_transcript"`
 	ListTranscriptGlobally matrixAnswer `yaml:"list_transcript_globally"`
 }
@@ -219,15 +221,15 @@ func matrixCellName(signedIn bool, role *string, readSetting string) string {
 }
 
 // transcriptCellName derives the one name a transcript cell with this content
-// must carry.
-func transcriptCellName(signedIn bool, role *string, readSetting, visibility string) string {
-	return matrixCellName(signedIn, role, readSetting) + "-row-" + matrixSlug(visibility)
+// must carry. It differs from the name of a share cell with the same content.
+func transcriptCellName(signedIn bool, role *string, readSetting, visibility string, fact shareFact) string {
+	return matrixCellName(signedIn, role, readSetting) + "-pull-" + matrixSlug(visibility) + "-" + string(fact)
 }
 
 // shareCellName derives the one name a share cell with this content must
 // carry.
 func shareCellName(signedIn bool, role *string, readSetting, visibility string, fact shareFact) string {
-	return transcriptCellName(signedIn, role, readSetting, visibility) + "-" + string(fact)
+	return matrixCellName(signedIn, role, readSetting) + "-row-" + matrixSlug(visibility) + "-" + string(fact)
 }
 
 // loadReadMatrix decodes the fixture strictly and checks its manifest: every
@@ -273,15 +275,16 @@ func loadReadMatrix(t *testing.T) readMatrix {
 		answer(c.Name, ActionViewCollectivePage, c.ViewCollectivePage, false)
 		answer(c.Name, ActionReadRepositories, c.ReadRepositories, false)
 		answer(c.Name, ActionSeeRetractedNotice, c.SeeRetractedNotice, false)
+		answer(c.Name, ActionReadSharingLog, c.ReadSharingLog, false)
 	}
 	for _, c := range doc.ShareCells {
 		name(c.Name, c.SignedIn, c.Role, shareCellName(c.SignedIn, c.Role, c.ReadSetting, c.Visibility, c.Fact))
 		answer(c.Name, ActionReadTranscript, c.ReadTranscript, c.Fact == shareFactNull)
 	}
 	for _, c := range doc.TranscriptCells {
-		name(c.Name, c.SignedIn, c.Role, transcriptCellName(c.SignedIn, c.Role, c.ReadSetting, c.Visibility))
-		answer(c.Name, ActionPullTranscript, c.PullTranscript, false)
-		answer(c.Name, ActionListTranscriptGlobally, c.ListTranscriptGlobally, false)
+		name(c.Name, c.SignedIn, c.Role, transcriptCellName(c.SignedIn, c.Role, c.ReadSetting, c.Visibility, c.Fact))
+		answer(c.Name, ActionPullTranscript, c.PullTranscript, c.Fact == shareFactNull)
+		answer(c.Name, ActionListTranscriptGlobally, c.ListTranscriptGlobally, c.Fact == shareFactNull)
 	}
 	for _, n := range doc.Required {
 		if !seen[n] {
@@ -295,7 +298,7 @@ func loadReadMatrix(t *testing.T) readMatrix {
 // contract and every principal kind (signed out, no row, each role of the
 // contract): a cell; a share cell for every visibility of the contract with
 // opens and with closed; and a transcript cell for every visibility of the
-// contract. A value added to the contract fails here until the fixture has
+// contract with opens and with closed. A value added to the contract fails here until the fixture has
 // its cells.
 func TestReadMatrixCoversTheContractSets(t *testing.T) {
 	have := map[string]bool{}
@@ -324,9 +327,9 @@ func TestReadMatrixCoversTheContractSets(t *testing.T) {
 		for _, s := range principals {
 			want = append(want, matrixCellName(s.signedIn, s.role, r))
 			for _, v := range schema.AllVillageTranscriptVisibilities {
-				want = append(want, transcriptCellName(s.signedIn, s.role, r, string(v)))
 				for _, f := range []shareFact{shareFactOpens, shareFactClosed} {
 					want = append(want, shareCellName(s.signedIn, s.role, r, string(v), f))
+					want = append(want, transcriptCellName(s.signedIn, s.role, r, string(v), f))
 				}
 			}
 		}
