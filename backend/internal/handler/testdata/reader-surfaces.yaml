@@ -839,7 +839,7 @@ cells:
       b: {can_read: true, page: [only-b, both], pull_ids: [only-b, both], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
   - world: two-collectives-stray-and-contributors
     viewer: self-joiner
-    web: [only-a, both, private-in-both]
+    web: [only-a, both]
     global: [only-a, both]
     pull: served
     pull_ids: [only-a, both]
@@ -848,7 +848,7 @@ cells:
       b: {can_read: false, page: [], pull_ids: [], repositories: membership_required, counts: {stats: 2, models: 2, contributors: 2}}
   - world: two-collectives-stray-and-contributors
     viewer: collective-owner
-    web: [only-a, both, private-in-both]
+    web: [only-a, both]
     global: [only-a, both]
     pull: served
     pull_ids: [only-a, both]
@@ -1190,7 +1190,7 @@ cells:
       main: {can_read: true, page: [consented, public-row], pull_ids: [consented], repositories: admitted, counts: {stats: 2, models: 2, contributors: 2}}
   - world: public-consent-mixed
     viewer: collective-owner
-    web: [consented, before-switch, approved-after-switch, before-consent-record, public-row, private-row, pending-while-public]
+    web: [consented, before-switch, approved-after-switch, before-consent-record, public-row, pending-while-public]
     global: [consented, before-switch, approved-after-switch, before-consent-record, public-row, pending-while-public]
     pull: served
     pull_ids: [consented, before-switch, approved-after-switch, before-consent-record]
