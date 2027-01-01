@@ -77,7 +77,7 @@ WHERE (
     OR (t.visibility = 'shared' AND EXISTS (
         SELECT 1 FROM transcript_shares ts
         JOIN group_members gm ON gm.group_id = ts.group_id
-        WHERE ts.transcript_id = t.id
+        WHERE ts.transcript_id = t.id AND ts.status = 'pending'
           AND gm.user_id = $1::uuid
           AND gm.role = 'owner'
     ))

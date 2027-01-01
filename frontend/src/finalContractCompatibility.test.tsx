@@ -4,7 +4,7 @@ import { Harness as SchemaHarness, isHarness, type Harness } from "@peasant-labs
 import type { SessionDetailPayload } from "@peasant-labs/schema";
 import { afterEach, describe, expect, it } from "vitest";
 import { SessionDetailV2 } from "@/components/session-detail/v2/SessionDetailV2";
-import { adaptExplore } from "@/lib/adapters/explore";
+import { discoverRow } from "@/lib/adapters/explore";
 import type { Transcript, TranscriptListResponse, User } from "@/lib/types";
 import { loadFinalContractCompatibilityFixtures } from "@/test/finalContractCompatibilityFixtures";
 import { profileOwner } from "@/test/publicOwnerFixture";
@@ -147,11 +147,11 @@ function renderSession(detail: SessionDetailPayload): void {
 afterEach(cleanup);
 
 describe("final package compatibility on production paths", () => {
-  it("accepts the complete published Schema Harness enum through the Explore boundary", () => {
+  it("accepts the complete published Schema Harness enum through the discover boundary", () => {
     expect(new Set(fixtures.harnesses.map(({ value }) => value))).toEqual(new Set(Object.values(SchemaHarness)));
     for (const fixture of fixtures.harnesses) {
       expect(isHarness(fixture.value)).toBe(true);
-      expect(adaptExplore(transcriptList(fixture.value, `transcript-${fixture.name}`), { collectives: [] }, []).transcripts.transcripts[0]?.modelProvider)
+      expect(discoverRow(transcriptList(fixture.value, `transcript-${fixture.name}`).transcripts[0]).harness)
         .toBe(fixture.value as Harness);
     }
   });
@@ -159,7 +159,7 @@ describe("final package compatibility on production paths", () => {
   it(fixtures.offContractHarness.name, () => {
     const fixture = fixtures.offContractHarness;
     expect(isHarness(fixture.value)).toBe(false);
-    expect(() => adaptExplore(transcriptList(fixture.value, fixture.transcriptId), { collectives: [] }, []))
+    expect(() => discoverRow(transcriptList(fixture.value, fixture.transcriptId).transcripts[0]))
       .toThrowError(fixture.expectedError);
   });
 

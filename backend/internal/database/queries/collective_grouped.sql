@@ -29,7 +29,7 @@ WHERE (
         AND t.visibility IN ('public', 'shared')
         AND (t.owner_id = sqlc.narg(viewer_id)
              OR collective_allows_read_transcript(g.data_access, gm.role, t.visibility, t.id, g.id)))
-    OR (@route_kind::text = 'pending' AND ts.status = 'pending' AND gm.role = 'owner')
+    OR (@route_kind::text = 'pending' AND ts.status = 'pending' AND t.visibility <> 'private' AND gm.role = 'owner')
     OR (@route_kind::text = 'my-shares' AND ts.transcript_id IS NOT NULL AND t.owner_id = sqlc.narg(viewer_id))
     OR (@route_kind::text = 'contributable' AND gm.user_id IS NOT NULL AND t.owner_id = sqlc.narg(viewer_id)
         AND NOT EXISTS (

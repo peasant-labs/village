@@ -84,6 +84,9 @@ type RequestFields = {
 export function villagePositionedTransport(
   transcriptId: string,
   now: () => number = Date.now,
+  /** Told of every 404, so a host can check whether the transcript itself is
+   *  still readable. A 404 alone can also mean one missing segment. */
+  onNotFound?: () => void,
 ): PositionedReadTransport {
   const base = `${API_URL_BASE}/transcripts/${encodeURIComponent(transcriptId)}`;
 
@@ -95,6 +98,7 @@ export function villagePositionedTransport(
       signal,
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
+    if (response.status === 404) onNotFound?.();
     const value: unknown = await response.json().catch(() => undefined);
     const seconds = retryAfterSeconds(response.headers.get("Retry-After"), now);
     return { status: response.status, body: value, ...(seconds === undefined ? {} : { retryAfterSeconds: seconds }) };

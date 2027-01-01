@@ -23,6 +23,8 @@ import {
 } from "@/lib/queries/repositories";
 import type { GroupTranscript, LinkedRepository } from "@/lib/types";
 import CommitTimeline from "./CommitTimeline";
+import RequestFailureState from "@/components/RequestFailureState";
+import { useRequestFailure } from "@/lib/requestFailure";
 
 interface LinkedRepositoriesProps {
   groupId: string;
@@ -103,8 +105,9 @@ function RepositoryCommits({
     refresh,
     enabled: true,
   });
+  const commitsFailure = useRequestFailure(commits, `${repo.owner}/${repo.name}`);
 
-  if (commits.isLoading) {
+  if (commits.isLoading && !commitsFailure) {
     return (
       <div className="flex items-center gap-2 px-4 py-3 text-[length:var(--fs-body)] text-ink-3">
         <Loader2 className="size-3.5 animate-spin" />
@@ -113,11 +116,11 @@ function RepositoryCommits({
     );
   }
 
-  if (commits.isError) {
-    if (isNotConfigured(commits.error)) return <NotConfiguredNotice />;
+  if (commitsFailure) {
+    if (isNotConfigured(commitsFailure.error)) return <NotConfiguredNotice />;
     return (
-      <div className="px-4 py-3 text-[length:var(--fs-body)] text-danger">
-        couldn&apos;t load commits: {commits.error.message}
+      <div className="px-4 py-3">
+        <RequestFailureState title="the commits could not be loaded" failure={commitsFailure} />
       </div>
     );
   }
@@ -178,6 +181,7 @@ function LinkRepoForm({ groupId }: { groupId: string }) {
   const [validationError, setValidationError] = useState<string | null>(null);
   const link = useLinkRepository();
   const available = useAvailableRepositories(groupId);
+  const availableFailure = useRequestFailure(available, groupId);
   const repos = available.data?.repositories ?? [];
 
   function handleSubmit(e: React.FormEvent) {
@@ -217,17 +221,17 @@ function LinkRepoForm({ groupId }: { groupId: string }) {
           connect github
         </Button>
       </div>
-      {available.isLoading ? (
+      {available.isLoading && !availableFailure ? (
         <div className="flex items-center gap-2 text-[length:var(--fs-body)] text-ink-3">
           <Loader2 className="size-4 animate-spin" />
           loading repositories…
         </div>
-      ) : available.isError ? (
-        <p className="text-[length:var(--fs-body)] text-danger">
-          {isNotConfigured(available.error)
-            ? "github isn't set up on this server."
-            : available.error.message}
-        </p>
+      ) : availableFailure ? (
+        isNotConfigured(availableFailure.error) ? (
+          <p className="text-[length:var(--fs-body)] text-ink-3">github isn&apos;t set up on this server.</p>
+        ) : (
+          <RequestFailureState title="the repositories you can link could not be loaded" failure={availableFailure} />
+        )
       ) : repos.length === 0 ? (
         <p className="text-[length:var(--fs-body)] text-ink-3">
           no repositories available. connect the github app to this collective&apos;s
@@ -297,6 +301,7 @@ export default function LinkedRepositories({
   transcripts = [],
 }: LinkedRepositoriesProps) {
   const repos = useRepositories(groupId);
+  const reposFailure = useRequestFailure(repos, groupId);
   const unlink = useUnlinkRepository();
   const [expanded, setExpanded] = useState<string | null>(null);
   const [confirmingUnlink, setConfirmingUnlink] = useState<string | null>(null);
@@ -308,7 +313,7 @@ export default function LinkedRepositories({
   // 501 from the list endpoint == the GitHub App is not configured. Show the
   // calm inline notice in place of the list (and hide the owner link form,
   // since linking can't work either).
-  const notConfigured = repos.isError && isNotConfigured(repos.error);
+  const notConfigured = reposFailure !== null && isNotConfigured(reposFailure.error);
 
   return (
     <div className="border border-rule bg-surface">
@@ -335,14 +340,14 @@ export default function LinkedRepositories({
           <>
             {isOwner && <LinkRepoForm groupId={groupId} />}
 
-            {repos.isLoading ? (
+            {repos.isLoading && !reposFailure ? (
               <div className="flex items-center gap-2 px-5 py-6 text-[length:var(--fs-body)] text-ink-3">
                 <Loader2 className="size-4 animate-spin" />
                 loading repositories…
               </div>
-            ) : repos.isError ? (
-              <div className="px-5 py-6 text-[length:var(--fs-body)] text-danger">
-                {repos.error.message}
+            ) : reposFailure ? (
+              <div className="px-4 py-3">
+                <RequestFailureState title="the linked repositories could not be loaded" failure={reposFailure} />
               </div>
             ) : (repos.data?.repositories.length ?? 0) === 0 ? (
               <div className="px-5 py-8 text-center">

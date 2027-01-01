@@ -109,7 +109,7 @@
     results: [{ref: a}]
 
 - name: rejected_share_edit_is_checked
-  why: a rejected share is still readable by the collective owner, so new content under it is checked
+  why: a rejected share keeps its row, so new content under it is checked, although nobody else reads it any more
   steps:
     - {do: publish, ref: a}
     - {do: share, collective: curated}

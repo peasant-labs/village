@@ -3,7 +3,7 @@
    One script, every surface, because the answers are one design and a reviewer
    has to read them together:
 
-     explore  /explore. The started session is folded away and the grid keeps
+     explore  /discover?view=transcripts, as cards. The started session is folded away and the grid keeps
               the parent card alone. NO control reveals it here: a browse card
               names no parent, so a count hanging off one would ask a visitor to
               guess whose it was. Captures: cex-explore-child-folded.
@@ -76,6 +76,7 @@
 */
 import { mkdirSync, statSync } from 'node:fs'
 import { SurfaceGate } from './surface-gate.mjs'
+import { EXPLORE_PATH, ROW_COUNT, ROW_LINK } from './discover-list.mjs'
 import { applyDeterminism } from './determinism.mjs'
 import { ChildSessionDisclosureTestId } from '../../src/components/transcript/childSessionDisclosureTestId.ts'
 const puppeteer = (await import(process.env.PUPPETEER_CORE || 'puppeteer-core')).default
@@ -85,7 +86,7 @@ const GROUP_ID = process.env.MOCK_GROUP_ID || '9a11e000-0000-4000-8000-000000000
 
 const SURFACES = {
   explore: {
-    path: '/explore',
+    path: EXPLORE_PATH,
     // The explore mock's row whose parent it does not carry.
     unmatched: 'c1a099',
   },
@@ -392,21 +393,21 @@ const shoot = async (name) => {
 // ── explore: the fold, and no control ────────────────────────────────────────
 
 if (surface === 'explore') {
-  if (!(await waitFor('.cex-tcard'))) {
-    await stop(2, 'the Explore browse cards never mounted.',
+  if (!(await waitFor(ROW_LINK))) {
+    await stop(2, 'the Explore rows never mounted.',
       'the browse payload is missing, or NEXT_PUBLIC_API_URL points at a backend that does not serve the explore fixtures.',
       'the capture would be blank or a loading skeleton.',
       'start the explore mock REST server, point NEXT_PUBLIC_API_URL at it, and retry.')
   }
 
   // Provenance: the fold is what this build introduces, so the served page must
-  // show it happening. The mock's two started rows must be off the grid, and the
+  // show it happening. The mock's two started rows must be out of the list, and the
   // row whose parent it does not carry must still be on it.
   const FOLDED = (process.env.FOLDED_CHILD_IDS || 'c1a002,c1a001').split(',')
   const browsed = await linkedIDs()
   const stillBrowsing = FOLDED.filter((id) => browsed.includes(id))
   if (stillBrowsing.length > 0) {
-    await stop(2, `the grid still browses ${stillBrowsing.join(', ')}, which another row in this response started.`,
+    await stop(2, `the list still shows ${stillBrowsing.join(', ')}, which another row in this response started.`,
       'the served build predates the fold, or the mock served no row naming a visible parent session.',
       'the capture would prove nothing about this change.',
       'rebuild and restart the app from THIS worktree, confirm the mock serves parent_session_id, and retry.')
@@ -423,25 +424,21 @@ if (surface === 'explore') {
   if (controls > 0) {
     await stop(1, `discovery rendered ${controls} control(s) for the rows it folded away.`,
       'a chip of started sessions reached the browse column.',
-      'the capture would contradict the surface it is evidence for: a browse card names no parent for a count to hang off.',
+      'the capture would contradict the surface it is evidence for: a row names no parent for a count to hang off.',
       'remove the control from the discovery route and rebuild.')
   }
 
-  // The count above the grid must describe the cards under it.
-  const headerCount = await page.$$eval('.cex-eyebrow', (els) => {
-    const eyebrow = els.find((el) => (el.textContent || '').trim().startsWith('transcripts'))
-    const count = eyebrow && eyebrow.querySelector('.cex-count')
-    return count ? count.textContent.trim() : null
-  })
+  // The count under the list must describe its rows.
+  const headerCount = await page.$eval(ROW_COUNT, (el) => el.textContent.trim().split(' ')[0]).catch(() => null)
   if (headerCount === null) {
-    await stop(2, 'the browse list rendered no transcripts count above the grid.',
+    await stop(2, 'the browse list rendered no count of transcripts.',
       'the served build is not the Explore surface this gate expects.',
       'the capture would prove nothing about the count.',
       'rebuild from this worktree and retry.')
   }
-  const browseCards = await page.$$eval('.cex-tcard', (els) => els.length)
-  if (headerCount !== String(browseCards)) {
-    await stop(1, `the count above the grid reads ${headerCount} over ${browseCards} cards.`,
+  const rowCount = await page.$$eval(ROW_LINK, (els) => els.length)
+  if (headerCount !== String(rowCount)) {
+    await stop(1, `the count under the list reads ${headerCount} over ${rowCount} rows.`,
       'the count still counts rows this page folded away.',
       'the capture would show a count disagreeing with the list under it.',
       'rebuild from this worktree and retry.')
@@ -449,7 +446,7 @@ if (surface === 'explore') {
 
   await shoot('cex-explore-child-folded')
   console.log('provenance', `folded-off-the-grid=${FOLDED.join(',')}`, `unmatched-row-browsing=${UNMATCHED}`,
-    `controls=${controls}`, `header-count=${headerCount}`, `browse-cards=${browseCards}`)
+    `controls=${controls}`, `header-count=${headerCount}`, `rows=${rowCount}`)
   console.log('console errors:', errs.length ? errs.slice(0, 6) : 'none')
   await browser.close()
   process.exit(0)

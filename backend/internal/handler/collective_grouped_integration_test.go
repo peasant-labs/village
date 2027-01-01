@@ -472,7 +472,7 @@ func TestCollectiveGroupedRegisteredRoutesRealSQL(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "approve-second":
-				if err := h.queries.UpdateShareStatus(ctx, sqlc.UpdateShareStatusParams{TranscriptID: ids["G2"], GroupID: groupID, Status: "approved", DecidedBy: owner}); err != nil {
+				if _, err := h.queries.UpdateShareStatus(ctx, sqlc.UpdateShareStatusParams{TranscriptID: ids["G2"], GroupID: groupID, Status: "approved", DecidedBy: owner}); err != nil {
 					t.Fatal(err)
 				}
 			default:

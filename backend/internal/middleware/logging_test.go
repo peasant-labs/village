@@ -3,11 +3,13 @@ package middleware
 import (
 	"bytes"
 	_ "embed"
+	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/peasant-labs/schema/route"
@@ -119,5 +121,37 @@ func TestRequestLoggerRecordsRouteTemplates(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestRequestLoggerAllowsResponseControllerDeadlines proves the logging
+// response writer wrapper unwraps to the connection so http.ResponseController
+// can set read and write deadlines through the production middleware chain.
+func TestRequestLoggerAllowsResponseControllerDeadlines(t *testing.T) {
+	logger := log.New(io.Discard, "", 0)
+	handler := RequestLogger(logger)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		rc := http.NewResponseController(w)
+		if err := rc.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+			t.Errorf("SetReadDeadline through RequestLogger: %v", err)
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		if err := rc.SetWriteDeadline(time.Now().Add(2 * time.Second)); err != nil {
+			t.Errorf("SetWriteDeadline through RequestLogger: %v", err)
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+
+	resp, err := srv.Client().Get(srv.URL)
+	if err != nil {
+		t.Fatalf("request through RequestLogger failed: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204", resp.StatusCode)
 	}
 }

@@ -39,8 +39,7 @@ export interface HeaderCase {
   name: string;
   viewer: HeaderViewer;
   expectEntries: HeaderEntry[];
-  expectAccessCaption: string | null;
-  readsCollectives: boolean;
+  expectAudience: string | null;
   visibility?: "private" | "shared" | "public";
 }
 
@@ -53,7 +52,7 @@ export interface ManageAccessCase {
   reopen?: boolean;
   expectRequest: string;
   expectAccess: string[];
-  expectAccessCaption: string;
+  expectAudience: string;
   expectMessage: string | null;
 }
 
@@ -69,7 +68,7 @@ export interface TranscriptHeaderActionsFixtures {
   cases: HeaderCase[];
   manageAccessCases: ManageAccessCase[];
   download: DownloadCase;
-  readRecovery: Array<{ name: string; path: string; message: string }>;
+  readRecovery: Array<{ name: string; paths: string[]; message: string }>;
   consentCancel: { name: string; collective: string };
   departedCollective: { name: string; id: string; collective: string };
   rawDownloads: Array<{ name: string; format: "json" | "jsonl"; expectFileName: string }>;
@@ -91,7 +90,7 @@ const VIEWERS: readonly HeaderViewer[] = ["owner", "reader", "signed-out", "prev
 
 const requiredCaseNames = [
   "the-owner-sees-every-entry",
-  "a-public-owner-sees-everyone-in-the-audience-caption",
+  "a-public-transcript-is-readable-by-anyone",
   "a-signed-in-reader-can-copy-and-download-only",
   "a-signed-out-reader-can-copy-and-download-only",
   "the-preview-column-shows-no-header-entries",
@@ -133,7 +132,7 @@ export function loadTranscriptHeaderActionsFixtures(): TranscriptHeaderActionsFi
 
   assertNamesMatch(fixtures.cases.map((c) => c.name), requiredCaseNames, "transcript-header-actions cases");
   for (const c of fixtures.cases) {
-    assertExactKeys(c, ["name", "viewer", "expectEntries", "expectAccessCaption", "readsCollectives"].concat("visibility" in c ? ["visibility"] : []), `case ${c.name}`);
+    assertExactKeys(c, ["name", "viewer", "expectEntries", "expectAudience"].concat("visibility" in c ? ["visibility"] : []), `case ${c.name}`);
     if (!VIEWERS.includes(c.viewer)) throw new Error(`case ${c.name}: unknown viewer ${c.viewer}`);
     for (const e of c.expectEntries) {
       if (!HEADER_ENTRIES.includes(e)) throw new Error(`case ${c.name}: unknown header entry ${e}`);
@@ -142,8 +141,8 @@ export function loadTranscriptHeaderActionsFixtures(): TranscriptHeaderActionsFi
     if (ownerOnly !== (c.viewer === "owner")) {
       throw new Error(`case ${c.name}: only the owner may be offered manage access and edit title`);
     }
-    if ((c.expectAccessCaption != null) !== c.expectEntries.includes("manage access")) {
-      throw new Error(`case ${c.name}: a who-can-read-it caption is stated exactly when manage access shows`);
+    if ((c.expectAudience !== null) !== c.expectEntries.includes("manage access")) {
+      throw new Error(`case ${c.name}: who can read it is stated exactly when manage access shows`);
     }
   }
 
@@ -155,7 +154,7 @@ export function loadTranscriptHeaderActionsFixtures(): TranscriptHeaderActionsFi
   for (const c of fixtures.manageAccessCases) {
     assertExactKeys(
       c,
-      ["name", "action", "collective", "answer", "expectRequest", "expectAccess", "expectAccessCaption", "expectMessage"].concat(["visibility", "reopen"].filter((key) => key in c)),
+      ["name", "action", "collective", "answer", "expectRequest", "expectAccess", "expectAudience", "expectMessage"].concat(["visibility", "reopen"].filter((key) => key in c)),
       `manage access case ${c.name}`,
     );
     if (!fixtures.content.groups.some((g) => g.name === c.collective)) {
@@ -169,8 +168,9 @@ export function loadTranscriptHeaderActionsFixtures(): TranscriptHeaderActionsFi
   assertNamesMatch(fixtures.readRecovery.map((c) => c.name), [
     "approved-audience-read-failure-is-retryable", "owner-contribution-read-failure-is-retryable",
     "owner-submission-read-failure-is-retryable", "picker-membership-read-failure-is-retryable",
+    "one-notice-and-one-retry-when-both-lists-fail",
   ], "read recovery");
-  for (const c of fixtures.readRecovery) assertExactKeys(c, ["name", "path", "message"], c.name);
+  for (const c of fixtures.readRecovery) assertExactKeys(c, ["name", "paths", "message"], c.name);
   assertExactKeys(fixtures.consentCancel, ["name", "collective"], "consent cancellation");
   assertNamesMatch([fixtures.consentCancel.name], ["cancelling-private-sharing-sends-no-request"], "consent cancellation");
   assertExactKeys(fixtures.departedCollective, ["name", "id", "collective"], "departed collective");

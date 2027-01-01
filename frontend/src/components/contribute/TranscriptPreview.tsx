@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect } from "react";
 import RequestFailureState from "@/components/RequestFailureState";
 import { isApiErrorStatus } from "@/lib/api";
 import { useTranscript, useTranscriptContent } from "@/lib/queries/transcripts";
@@ -9,12 +9,17 @@ import { SessionDetailV2 } from "@/components/session-detail/v2/SessionDetailV2"
 import { isSessionDetailPayload } from "@/lib/sessionDetailPayload";
 import type { SessionDetailPayload } from "@/types/messages";
 import { FileText, FileX2 } from "lucide-react";
+import { TranscriptPreviewTestId } from "./contributeTestId";
+import { useRequestFailure } from "@/lib/requestFailure";
 
 interface TranscriptPreviewProps {
   /** The clicked session's transcript id, or `null` before any row has been
    *  clicked. `null` (never an empty string) is the one "nothing selected"
    *  value the empty state gates on. */
   transcriptId: string | null;
+  /** Called once the server answers that the viewer may not read this
+   *  transcript any more, or that it is gone. The review page moves on. */
+  onUnavailable?: (transcriptId: string) => void;
 }
 
 /**
@@ -25,11 +30,10 @@ interface TranscriptPreviewProps {
  * `SessionDetailV2`'s `variant="preview"` — turns + tool calls, read-only,
  * every owner action and the trajectory graph hidden.
  */
-export default function TranscriptPreview({ transcriptId }: TranscriptPreviewProps) {
+export default function TranscriptPreview({ transcriptId, onUnavailable }: TranscriptPreviewProps) {
   const metadata = useTranscript(transcriptId ?? "");
   const { data, isLoading } = metadata;
-  const [retryingId, setRetryingId] = useState<string | null>(null);
-  const retrying = transcriptId != null && retryingId === transcriptId;
+  const failure = useRequestFailure(metadata, transcriptId ?? "");
   // The same reader choice the full route makes, made before the preview
   // mounts. The preview stays read-only either way.
   const capability = useSegmentedReadCapability(transcriptId != null);
@@ -45,6 +49,14 @@ export default function TranscriptPreview({ transcriptId }: TranscriptPreviewPro
 
   const content = contentRead?.content;
 
+  // A refetch that answers 404 keeps the earlier answer in the cache, so the
+  // error decides, not the data. A read still running has not answered yet.
+  const unavailable =
+    (isApiErrorStatus(metadata.error, 404) && !metadata.isFetching) || isApiErrorStatus(contentError, 404);
+  useEffect(() => {
+    if (transcriptId != null && unavailable) onUnavailable?.(transcriptId);
+  }, [transcriptId, unavailable, onUnavailable]);
+
   if (transcriptId == null) {
     return (
       <div
@@ -59,19 +71,12 @@ export default function TranscriptPreview({ transcriptId }: TranscriptPreviewPro
     );
   }
 
-  if (!isApiErrorStatus(metadata.error, 404) && (metadata.isError || retrying)) {
+  if (failure && !isApiErrorStatus(failure.error, 404)) {
     return (
       <div className="on-preview-state">
         <RequestFailureState
-          title="the transcript preview could not load"
-          message={metadata.error instanceof Error ? metadata.error.message : "the transcript details could not be read. retry to load the preview."}
-          retryLabel="retry transcript preview"
-          retryDisabled={metadata.isFetching || retrying}
-          onRetry={() => {
-            const id = transcriptId;
-            setRetryingId(id);
-            void metadata.refetch().finally(() => setRetryingId((current) => current === id ? null : current));
-          }}
+          title="the preview could not be loaded"
+          failure={failure}
         />
       </div>
     );
@@ -83,6 +88,16 @@ export default function TranscriptPreview({ transcriptId }: TranscriptPreviewPro
         <div className="h-4 w-1/3 animate-shimmer" />
         <div className="h-8 w-2/3 animate-shimmer" />
         <div className="h-64 w-full animate-shimmer" />
+      </div>
+    );
+  }
+
+  if (data && unavailable) {
+    return (
+      <div className="on-preview-state">
+        <p className="text-[length:var(--fs-body)] text-ink-3" data-testid={TranscriptPreviewTestId.Ended.wire}>
+          this transcript is no longer available
+        </p>
       </div>
     );
   }
@@ -119,6 +134,7 @@ export default function TranscriptPreview({ transcriptId }: TranscriptPreviewPro
       sessionId={t.local_id || transcriptId}
       transcriptId={t.id}
       transcriptVisibility={t.visibility}
+      onReadNotFound={metadata.refetch}
       transcriptTitle={t.title}
       transcriptDescription={t.description}
       owner={data.owner}

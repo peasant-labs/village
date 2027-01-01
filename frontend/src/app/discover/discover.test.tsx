@@ -14,6 +14,7 @@ import {
   type WorldCollective,
   type WorldRefusal,
 } from "@/test/mountedCollectivesSurfaces";
+import { RequestFailureLabel } from "@/components/requestFailureLabel";
 
 /**
  * The real `/discover` route, driven by `src/testdata/discover.yaml`: the
@@ -35,7 +36,7 @@ interface JoinCase {
   why: string;
   card: string;
   discoverable: boolean;
-  expect: { request: string; consent: boolean; tags: string[]; action: CardRead["action"]; message: string };
+  expect: { request: string; consent: boolean; joined: string; action: CardRead["action"]; message: string };
 }
 
 const fixture = readFixture("discover.yaml");
@@ -55,6 +56,8 @@ assertCaseNames("discover.yaml listCases", listCases.map((c) => c.name), [
 ]);
 assertCaseNames("discover.yaml joinCases", joinCases.map((c) => c.name), [
   "joining-an-open-collective-uses-the-join-route",
+  "joining-where-only-members-read-does-not-promise-reading",
+  "joining-a-public-collective-says-publishing-is-public",
   "a-refused-join-shows-the-server-reason",
   "a-person-who-is-not-discoverable-consents-before-joining",
 ]);
@@ -74,11 +77,16 @@ function search(query: string) {
   fireEvent.keyDown(box, { key: "Enter" });
 }
 
+/** The page once its list of collectives is drawn. */
+async function openDiscover() {
+  await renderDiscoverPage();
+  await screen.findByRole("list", { name: "collectives you can join" });
+}
+
 describe("the discover page lists", () => {
   it.each(listCases.map((c) => [c.name, c] as const))("%s", async (_name, c) => {
     const requests = installSurfacesREST(worldFrom({ ...base, visible: freshVisible() }));
-    await renderDiscoverPage();
-    await screen.findByRole("list", { name: "collectives you can join" });
+    await openDiscover();
 
     if (c.query) search(c.query);
 
@@ -104,13 +112,13 @@ describe("joining from discover", () => {
   it.each(joinCases.map((c) => [c.name, c] as const))("%s", async (_name, c) => {
     const world = worldFrom({ ...base, visible: freshVisible(), viewer: { id: "user-viewer", username: "alice-dev", discoverable: c.discoverable } });
     const requests = installSurfacesREST(world);
-    await renderDiscoverPage();
-    await screen.findByRole("list", { name: "collectives you can join" });
+    await openDiscover();
 
     fireEvent.click(within(cardNamed(c.card)).getByRole("button", { name: `join ${c.card}` }));
 
     if (c.expect.consent) {
       const consent = await screen.findByRole("dialog");
+      expect(consent).toHaveTextContent("who sees your profile");
       // Nothing is sent before the person consents.
       expect(requests.some((r) => r.method === "POST")).toBe(false);
       fireEvent.click(within(consent).getByRole("checkbox"));
@@ -120,17 +128,31 @@ describe("joining from discover", () => {
     await waitFor(() => expect(requests.filter((r) => r.method === "POST").map((r) => r.path)).toEqual([c.expect.request]));
     await waitFor(() => {
       const card = cards().find((read) => read.name === c.card);
-      expect(card, c.why).toMatchObject({ tags: c.expect.tags, action: c.expect.action, message: c.expect.message });
+      expect(card, c.why).toMatchObject({ joined: c.expect.joined, tags: [], action: c.expect.action, message: c.expect.message });
     });
+    // The join button is gone, so the same line is announced.
+    expect(textOf(screen.getByRole("status"))).toBe(c.expect.joined && `${c.card}: ${c.expect.joined}`);
     if (c.expect.message) {
       expect(within(cardNamed(c.card)).getByRole("alert")).toHaveTextContent(c.expect.message);
     }
   });
 
+  it("keeps one primary action when a search leaves out what was just joined", async () => {
+    const after = fixture.afterJoining as { join: string; query: string; primary: string[] };
+    installSurfacesREST(worldFrom({ ...base, visible: freshVisible() }));
+    await openDiscover();
+    const primaries = () => cards().filter((card) => card.action?.primary).map((card) => card.name);
+    fireEvent.click(within(cardNamed(after.join)).getByRole("button", { name: `join ${after.join}` }));
+    await waitFor(() => expect(primaries()).toEqual([after.join]));
+    await waitFor(() => expect(cards().find((card) => card.name === after.join)?.joined).not.toBe(""));
+    search(after.query);
+    await screen.findByRole("list", { name: `collectives matching ${after.query}` });
+    await waitFor(() => expect(primaries()).toEqual(after.primary));
+  });
+
   it("offers no join on an invite-only collective", async () => {
     installSurfacesREST(worldFrom({ ...base, visible: freshVisible() }));
-    await renderDiscoverPage();
-    await screen.findByRole("list", { name: "collectives you can join" });
+    await openDiscover();
     const curated = visible.find((row) => row.mode === "curated" && row.role === null);
     if (!curated) throw new Error("discover.yaml must hold a curated collective the viewer has not joined");
     const card = cardNamed(curated.name);
@@ -156,10 +178,10 @@ describe("the discover page's other states", () => {
     });
     const requests = installSurfacesREST(world);
     await renderDiscoverPage();
-    expect(await screen.findByRole("alert")).toHaveTextContent("the collectives service is unavailable");
+    expect(await screen.findByRole("alert")).toHaveTextContent("the collectives could not be loaded");
     world.refusals = [];
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "try again" }));
+      fireEvent.click(screen.getByRole("button", { name: RequestFailureLabel.Retry.wire }));
     });
     await screen.findByRole("list", { name: "collectives you can join" });
     expect(requests.filter((r) => r.path === "/collectives/visible").length).toBeGreaterThan(1);
@@ -169,14 +191,13 @@ describe("the discover page's other states", () => {
     installSurfacesREST(worldFrom({ ...base, signedIn: false, visible: freshVisible() }));
     await renderDiscoverPage();
     const signedOut = await screen.findByTestId("discover-signed-out");
-    expect(within(signedOut).getByRole("link", { name: "sign in" })).toHaveAttribute("href", "/login?next=%2Fdiscover");
+    expect(within(signedOut).getByRole("link", { name: "log in" })).toHaveAttribute("href", "/login?next=%2Fdiscover");
     expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
   });
 
   it("writes its chrome in lowercase", async () => {
     installSurfacesREST(worldFrom({ ...base, visible: freshVisible() }));
-    await renderDiscoverPage();
-    await screen.findByRole("list", { name: "collectives you can join" });
+    await openDiscover();
     const box = screen.getByRole("searchbox", { name: "find a collective" });
     // The search box says what it finds; the heading stands alone, with no
     // sentence explaining the page beside it.
@@ -184,7 +205,7 @@ describe("the discover page's other states", () => {
     const heading = screen.getByRole("heading", { level: 1, name: "discover" });
     expect(heading.parentElement!.querySelectorAll("p")).toHaveLength(0);
     for (const card of cards()) {
-      const chrome = [card.members, card.who, card.transcripts, card.action?.label ?? "", ...card.tags];
+      const chrome = [card.members, card.who, card.read, card.transcripts, card.action?.label ?? "", ...card.tags];
       expect(chrome.join(" "), textOf(cardNamed(card.name))).toBe(chrome.join(" ").toLowerCase());
     }
   });

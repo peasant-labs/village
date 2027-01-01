@@ -166,7 +166,7 @@ var requiredPolicySamples = []string{
 
 // requiredPolicyStatements is the deletion guard of policy_statements, by
 // declaration: the fixture's list must equal it.
-var requiredPolicyStatements = []string{"pagedReadCensusQuery", "pagedReadSampleQuery", "buildTranscriptListQuery"}
+var requiredPolicyStatements = []string{"pagedReadCensusQuery", "pagedReadSampleQuery", "pagedReadOneReaderQuery", "buildTranscriptListQuery"}
 
 // policyFunctionNames are the SQL functions of the collective policy
 // (migration 062): each row function and each fact function.
@@ -886,6 +886,8 @@ func goBuiltStatementTexts(t *testing.T, declaration string) []string {
 		return []string{pagedReadCensusQuery}
 	case "pagedReadSampleQuery":
 		return []string{pagedReadSampleQuery}
+	case "pagedReadOneReaderQuery":
+		return []string{pagedReadOneReaderQuery}
 	case "buildTranscriptListQuery":
 		viewer := &AuthUser{ID: uuid.MustParse("00000000-0000-0000-0000-000000000001"), Username: "filter-viewer"}
 		built := buildTranscriptListQuery(transcriptListQueryInput{Viewer: viewer, Query: url.Values{}, Paging: transcriptListPage{page: 1, perPage: 20}})

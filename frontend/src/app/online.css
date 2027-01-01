@@ -445,187 +445,6 @@
   width: var(--ic-lg);
   height: var(--ic-lg);
 }
-
-.on-ctl {
-  position: relative;
-}
-.on-ctl > .btn {
-  height: auto;
-  min-height: var(--target-comfortable);
-}
-.on-ctl > .btn b {
-  font-weight: 600;
-  color: var(--ink-strong);
-}
-.on-menu {
-  position: absolute;
-  top: calc(100% + var(--sp-1) + 2px);
-  left: 0;
-  z-index: var(--z-dropdown);
-  display: grid;
-  gap: 2px;
-  min-width: var(--menu-min-w);
-  max-width: min(22rem, calc(100vw - var(--sp-6)));
-  padding: var(--sp-2) calc(var(--sp-1) + 2px);
-  border: 1px solid var(--rule-strong);
-  background: var(--surface);
-  box-shadow: var(--overlay-shadow);
-  transform-origin: top left;
-  animation: on-pop var(--dur-2) var(--on-ease);
-}
-.on-ctl.is-end .on-menu {
-  left: auto;
-  right: 0;
-  transform-origin: top right;
-}
-/* on a phone a view menu opens under the whole toolbar, so it can never run
-   off the right edge whichever button opened it */
-@media (max-width: 767px) {
-  .on-tools .on-ctl {
-    position: static;
-  }
-  .on-tools .on-menu,
-  .on-tools .on-ctl.is-end .on-menu {
-    left: 0;
-    right: 0;
-    max-width: none;
-    transform-origin: top center;
-  }
-}
-@keyframes on-pop {
-  from {
-    opacity: 0;
-    transform: scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .on-menu {
-    animation: none;
-  }
-}
-.on-mlabel {
-  padding: var(--sp-2) calc(var(--sp-2) + 2px) var(--sp-1);
-  font-family: var(--font-mono);
-  font-weight: 600;
-  font-size: var(--fs-sm);
-  letter-spacing: 0;
-  color: var(--ink-strong);
-}
-.on-menu-acts {
-  display: flex;
-  gap: var(--sp-1);
-  padding: 0 var(--sp-1) calc(var(--sp-1) + 2px);
-}
-.on-mi {
-  display: flex;
-  align-items: center;
-  gap: calc(var(--sp-2) + 2px);
-  width: 100%;
-  min-height: var(--control-h);
-  padding: 0 calc(var(--sp-2) + 2px);
-  border: 0;
-  background: none;
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-  letter-spacing: 0;
-  color: var(--ink-2);
-  text-align: left;
-  cursor: pointer;
-}
-.on-mi:focus-visible {
-  outline: var(--focus-ring-width) solid var(--focus-ring);
-  outline-offset: var(--focus-ring-offset-inset);
-}
-@media (hover: hover) and (pointer: fine) {
-  .on-mi:hover {
-    background: var(--surface-hover);
-  }
-}
-.on-mi[role="radio"][aria-checked="true"] {
-  color: var(--ink-strong);
-  background: var(--surface-2);
-  box-shadow: inset 2px 0 0 var(--amber);
-}
-.on-mi .on-k {
-  margin-left: auto;
-  color: var(--ink-4);
-  font-variant-numeric: tabular-nums;
-}
-.on-mi .on-mi-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* square check and radio marks drawn for the view menus and group rows */
-.on-cb {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: calc(var(--sp-4) + 2px);
-  height: calc(var(--sp-4) + 2px);
-  border: 1px solid var(--rule-strong);
-  background: var(--canvas);
-  color: var(--on-amber);
-  box-sizing: border-box;
-}
-.on-cb[data-state="on"],
-.on-cb[data-state="some"] {
-  background: var(--amber);
-  border-color: var(--amber);
-}
-.on-cb[data-state="some"]::after {
-  content: "";
-  width: var(--sp-2);
-  height: 2px;
-  background: var(--on-amber);
-}
-.on-cb svg {
-  width: var(--ic-sm);
-  height: var(--ic-sm);
-}
-.on-radio {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: calc(var(--sp-4) + 2px);
-  height: calc(var(--sp-4) + 2px);
-  border: 1px solid var(--rule-strong);
-  box-sizing: border-box;
-}
-.on-radio[data-state="on"]::after {
-  content: "";
-  width: var(--sp-2);
-  height: var(--sp-2);
-  background: var(--amber);
-}
-
-.on-cell-title {
-  display: grid;
-  gap: var(--sp-2);
-  min-width: 0;
-}
-.on-cell-title > a {
-  font-weight: 700;
-  color: var(--ink-strong);
-  text-decoration: none;
-  overflow-wrap: anywhere;
-}
-.on-cell-title > a:focus-visible {
-  outline: var(--focus-ring-width) solid var(--focus-ring);
-  outline-offset: var(--focus-ring-offset);
-}
-@media (hover: hover) and (pointer: fine) {
-  .on-cell-title > a:hover {
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
-}
 .on-cell-link {
   color: var(--ink-2);
   text-decoration: none;
@@ -641,17 +460,6 @@
     text-underline-offset: 3px;
   }
 }
-.on-sub {
-  display: block;
-  margin-top: 2px;
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-  letter-spacing: 0;
-  color: var(--ink-4);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .on-agent {
   display: inline-flex;
   align-items: center;
@@ -659,11 +467,17 @@
   min-width: 0;
   white-space: nowrap;
 }
+/* the first reader and how many more; the rest open under it, one to a line */
 .on-readers {
-  display: inline;
+  display: inline-flex;
 }
-.on-readers > span + span::before {
-  content: ", ";
+.on-readers .ovl-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-2);
+}
+.on-readers .ovl-item::before {
+  content: none;
 }
 .on-none {
   color: var(--ink-4);
@@ -733,6 +547,69 @@
     text-underline-offset: 3px;
   }
 }
+/* A short table that never scrolls sideways: once its own box is too narrow for
+   columns, each row becomes a block with its actions on a line of their own.
+   The markup carries explicit table roles, because a table drawn as blocks can
+   lose them. */
+.on-tbl.on-stack {
+  container: on-stack / inline-size;
+  overflow-x: visible;
+}
+.on-stack table {
+  min-width: 0;
+}
+.on-stack td {
+  overflow-wrap: anywhere;
+}
+.on-stack td:has(time),
+.on-stack .on-stack-actions {
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+/* the column's name, said in the row once the column headings are gone */
+.on-stack-word {
+  display: none;
+}
+@container on-stack (max-width: 34rem) {
+  .on-stack :is(table, tbody, tr, td) {
+    display: block;
+  }
+  .on-stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .on-stack tr {
+    padding-block: var(--sp-3);
+    border-bottom: 1px solid var(--rule);
+  }
+  .on-stack tbody tr:first-child {
+    border-top: 1px solid var(--rule);
+  }
+  .on-stack td {
+    padding: 0;
+    border-bottom: 0;
+    color: var(--ink-2);
+  }
+  .on-stack td:first-child {
+    color: var(--ink-strong);
+  }
+  .on-stack .on-stack-word {
+    display: inline;
+  }
+  .on-stack .on-stack-actions {
+    padding-top: var(--sp-2);
+  }
+  .on-stack .on-stack-actions .btn {
+    min-height: var(--target-comfortable);
+  }
+  /* a plain action on its own lines up with the text above it */
+  .on-stack .on-stack-actions > .btn-ghost {
+    margin-inline-start: calc(-1 * var(--sp-3));
+  }
+}
 .on-name {
   display: inline-flex;
   align-items: center;
@@ -787,30 +664,6 @@
 .on-tag svg {
   width: var(--ic-sm);
   height: var(--ic-sm);
-}
-
-.on-rules {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-3);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.on-rule {
-  display: inline-flex;
-  align-items: center;
-  gap: calc(var(--sp-2) + 2px);
-  padding: calc(var(--sp-2) + 2px) calc(var(--sp-3) + 2px);
-  border: 1px solid var(--rule-strong);
-  background: var(--surface);
-  color: var(--ink-2);
-}
-.on-rule svg {
-  flex: none;
-  width: var(--ic-lg);
-  height: var(--ic-lg);
-  color: var(--ink-strong);
 }
 
 /* ---------- tabs ---------- */
@@ -938,22 +791,48 @@
 .on-notice[data-tone="danger"] {
   border-color: var(--clay);
 }
+/* a load that failed: what, then what to do about it */
+.on-fail {
+  display: grid;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.on-notice .on-fail-title {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--fs-body);
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: var(--tracking-prose);
+  word-spacing: var(--word-spacing-prose);
+  color: var(--ink-strong);
+}
+/* home's lines about the viewer's own transcripts in collectives: one each, ending in what to do */
 .on-waiting {
   display: grid;
-  justify-content: stretch;
-  gap: var(--sp-2);
-}
-.on-waiting h2 {
-  margin: 0;
-  text-transform: none;
-}
-.on-waiting ul {
+  gap: var(--sp-1);
   margin: 0;
   padding: 0;
   list-style: none;
-  display: grid;
-  gap: var(--sp-1);
   color: var(--ink-2);
+}
+.on-waiting li {
+  max-width: none;
+  overflow-wrap: anywhere;
+}
+.on-waiting .on-link {
+  color: inherit;
+}
+/* after the sentence, so what to do starts at the edge when it wraps alone */
+.on-waiting li > span {
+  margin-inline-end: var(--sp-2);
+}
+.on-waiting button.on-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
 }
 
 /* ---------- choices, fields, settings ---------- */

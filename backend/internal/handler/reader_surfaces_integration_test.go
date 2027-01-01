@@ -362,7 +362,7 @@ var requiredReaderCases = []string{
 	"global-lists-keep-the-collective-owners-view", "collective-owner-still-previews",
 	"global-lists-do-not-carry-collective-is-public", "repository-filter-follows-the-list-transcript-globally-row",
 	"a-retracted-submission-allows-nothing", "a-private-row-with-an-approved-share-allows-no-read",
-	"collective-owner-previews-a-private-row-on-the-web-only", "visible-ids-are-exact",
+	"an-owner-does-not-read-after-the-decision", "visible-ids-are-exact",
 	"a-row-allowed-by-two-collectives-is-listed-once", "owner-preview-pairs-the-owner-with-the-share",
 	"signed-out-reads-only-a-consented-share-of-a-public-collective", "approved-before-the-switch-stays-with-members",
 	"switched-back-closes-the-public-alternatives", "public-again-allows-only-consented-submissions",

@@ -1,13 +1,16 @@
 "use client";
 
 import { closed } from "@peasant-labs/fairtrade/closed-value";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Pencil, Trash2 } from "lucide-react";
-import { Avatar, Button, formatCount, ProviderName, Tag, VisibilityEye } from "@/lib/ft-ui";
+import { Avatar, formatCount, ProviderName, Tag, VisibilityEye } from "@/lib/ft-ui";
 import { isHarness } from "@/lib/harness";
 import TranscriptEditDialog from "./TranscriptEditDialog";
+import { EditTranscriptLabel } from "./editTranscriptLabel";
 import ChildSessionDisclosure from "./ChildSessionDisclosure";
+import DeleteTranscriptQuestion from "./DeleteTranscriptQuestion";
+import { openTranscriptLabel, TranscriptRowLabel, TranscriptRowTestId } from "./transcriptRowLabel";
 import type { Transcript, TranscriptRow } from "@/lib/types";
 import {
   formatModelName,
@@ -15,8 +18,8 @@ import {
   transcriptTokens,
 } from "@/lib/format";
 import { isAgentSession } from "@/lib/sessionOrigin";
-import { useDeleteTranscript } from "@/lib/queries/transcripts";
 import { isOwnedBy } from "@/lib/publicOwner";
+import { NO_READERS, readersOf } from "@/lib/homeView";
 import { useAuth } from "@/providers/AuthProvider";
 import { cn } from "@/lib/utils";
 import { transcriptHref, type TranscriptContext } from "@/lib/transcriptContext";
@@ -154,6 +157,7 @@ export default function TranscriptList({
             <Row
               item={item}
               canManage={showOwnerActions && isOwnedBy(item.owner, viewerId)}
+              viewerId={viewerId}
               hideOwner={hideOwner}
               hideVisibility={hideVisibility}
               bottomSpace={carriesChip ? "tight" : "default"}
@@ -238,12 +242,11 @@ function factNode(fact: TranscriptRowFact, t: Transcript): React.ReactNode {
       ) : (
         <Tag>{t.model_provider}</Tag>
       );
-    case "model": {
-      const name = formatModelName(t.model_name, t.model_provider);
-      return name === "" ? null : (
-        <span className="font-mono">{name}</span>
-      );
-    }
+    // A session that names no model is named by its harness, as other lists name it.
+    case "model":
+      return t.model_name ? (
+        <span className="font-mono">{formatModelName(t.model_name, t.model_provider)}</span>
+      ) : t.model_provider ? factNode("provider", t) : null;
     case "date":
       return (
         <span className="font-mono tabular-nums">
@@ -288,9 +291,18 @@ function assertFactExhaustive(fact: never): never {
   throw new Error(`unhandled transcript row fact: ${String(fact)}`);
 }
 
+/** Who can read a row, in words: a phone has no hover to explain an icon. Null
+ *  when the server names nobody to a reader who isn't the owner. */
+function readersWords(item: TranscriptRow, isOwn: boolean): string | null {
+  const [first, ...others] = readersOf(item);
+  if (first === undefined) return isOwn ? NO_READERS : null;
+  return others.length === 0 ? first : `${first} +${others.length}`;
+}
+
 function Row({
   item,
   canManage,
+  viewerId,
   hideOwner,
   hideVisibility = false,
   bottomSpace = "default",
@@ -301,6 +313,7 @@ function Row({
 }: {
   item: TranscriptRow;
   canManage: boolean;
+  viewerId: string | undefined;
   hideOwner: boolean;
   hideVisibility?: boolean;
   bottomSpace?: RowBottomSpace;
@@ -314,7 +327,14 @@ function Row({
   const profile = attribution.profile;
   const [editOpen, setEditOpen] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const del = useDeleteTranscript();
+  // The question takes the keyboard with it when it opens; calling it off gives
+  // it back to `delete`.
+  const deleteRef = useRef<HTMLButtonElement>(null);
+  const wasAsking = useRef(false);
+  useEffect(() => {
+    if (!confirmingDelete && wasAsking.current) deleteRef.current?.focus();
+    wasAsking.current = confirmingDelete;
+  }, [confirmingDelete]);
 
   const displayTitle = t.title || "untitled";
   // Only the facts this row can actually state, paired with the fact that
@@ -328,6 +348,9 @@ function Row({
     .map((fact) => ({ fact, node: factNode(fact, t) }))
     .filter((stated) => stated.node !== null);
   const selectable = selection !== undefined;
+  // One person's own list: on a phone its rows say who can read them, in words.
+  const saysReaders = hideOwner && !hideVisibility;
+  const readers = saysReaders ? readersWords(item, isOwnedBy(owner, viewerId)) : null;
   const selected = selection?.selectedIDs.has(t.id) ?? false;
 
   const ownerFace = (
@@ -343,17 +366,13 @@ function Row({
     </Link>
   ) : <span className="on-transcript-owner">{ownerFace}{ownerLabel}</span>;
 
-  function handleDelete(e: React.MouseEvent) {
-    e.preventDefault();
-    e.stopPropagation();
-    del.mutate(t.id);
-  }
-
   return (
     <div
       className={cn(
         "group on-transcript-list-row relative flex items-center gap-3 px-5 transition-colors hover:bg-surface-hover",
         selectable && "is-selectable",
+        saysReaders && "says-readers",
+        confirmingDelete && "is-asking",
         // One design-system spacing step closer when the row's own chip follows
         // it. The chip's control cannot close the gap from its own side: it
         // carries a 44px minimum for its hit target, which its content does not
@@ -379,7 +398,7 @@ function Row({
       <Link
         href={transcriptHref(t.id, context)}
         className="absolute inset-0 focus-mono cursor-pointer"
-        aria-label={`open transcript ${displayTitle}`}
+        aria-label={openTranscriptLabel(displayTitle)}
       />
 
       {/* In front of the row-wide link, so picking a row out does not open it.
@@ -412,8 +431,9 @@ function Row({
               of them does not open with a stray mark or end with one. It
               travels with the fact before it, so a wrapped line never starts
               with one. */}
+          {readers && <span className="on-transcript-readers" data-testid={TranscriptRowTestId.Readers.wire}>{readers}</span>}
           {statedFacts.map(({ fact, node }, i) => (
-            <span key={`${fact}-${i}`} className="inline-flex items-center gap-1.5 whitespace-nowrap">
+            <span key={`${fact}-${i}`} data-fact={fact} className="inline-flex items-center gap-1.5 whitespace-nowrap">
               {node}
               {(i < statedFacts.length - 1 || isAgentSession(t.session_origin)) && (
                 <span className="text-rule">&middot;</span>
@@ -461,29 +481,13 @@ function Row({
           onClick={(e) => e.stopPropagation()}
         >
           {confirmingDelete ? (
-            <>
-              <span className="font-mono text-[length:var(--fs-label)] text-ink-3">delete?</span>
-              <Button type="button" variant="danger" size="sm" disabled={del.isPending} onClick={handleDelete}>
-                {del.isPending ? "removing…" : "yes"}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={(e) => {
-                  e.preventDefault();
-                  setConfirmingDelete(false);
-                }}
-              >
-                cancel
-              </Button>
-            </>
+            <DeleteTranscriptQuestion id={t.id} title={displayTitle} onCancel={() => setConfirmingDelete(false)} />
           ) : (
             <>
               <button
                 type="button"
                 title="edit"
-                aria-label="edit transcript"
+                aria-label={EditTranscriptLabel.Dialog.wire}
                 onClick={(e) => {
                   e.preventDefault();
                   setEditOpen(true);
@@ -497,9 +501,10 @@ function Row({
                 <Pencil size={12} strokeWidth={1.75} />
               </button>
               <button
+                ref={deleteRef}
                 type="button"
                 title="delete"
-                aria-label="delete transcript"
+                aria-label={TranscriptRowLabel.Delete.wire}
                 onClick={(e) => {
                   e.preventDefault();
                   setConfirmingDelete(true);

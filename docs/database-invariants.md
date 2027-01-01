@@ -317,10 +317,22 @@ boundary are documented in
   decision that deletes or retains a body generation (candidate, superseded,
   or delete target) applies to its metadata object too, so a republish that
   switches to legacy deletes the old metadata object with the old body.
-  A single-transcript delete takes the session publish lock and re-reads its
-  row under a transaction row lock, then retains the advisory lock through
-  post-commit object cleanup. Account deletion does not take that advisory
-  lock, so the row re-read must also tolerate an account cascade winning.
+  A transcript delete also deletes its subagent transcripts: every session of
+  the same owner whose `parent_session_id` leads to it, at any depth
+  (`ListOwnedSubagentTranscripts`). A session whose parent is not published is
+  under nothing, and sessions that name each other in a circle are not each
+  other's subagents. The delete takes the publish lock of every one of these
+  sessions, re-reads their rows under transaction row locks, and removes them in
+  ONE transaction: all of them go or none does. That transaction locks the
+  owner's `users` row first (`LockOwnerPublishes`, `FOR UPDATE`). A publish
+  transaction takes the same row `FOR KEY SHARE` before anything else, so the two
+  wait for each other, and no session can be published or gain its parent between
+  the list of subagents and the commit. A new writer of `parent_session_id` must
+  take that lock too. A subagent it finds without holding its publish lock rolls
+  it back, and it starts over with the wider set. It then
+  retains the advisory locks through post-commit object cleanup, which runs
+  detached from the request. Account deletion does not take those advisory
+  locks, so the row re-reads must also tolerate an account cascade winning.
   Attachment refresh follows a committed delete even when object cleanup
   fails, after the advisory lock is released. A committed delete removes the body and metadata objects that
   `DeleteTranscriptReturningDescriptor` returned, never the handler's earlier
@@ -448,6 +460,43 @@ boundary are documented in
   grant function, the trigger and the column; the binary that reads them must
   be rolled back first, and a later up migration starts every attempt at false
   again.
+- **061 holds the parts of a publish that has not happened yet.**
+  `transcript_uploads` is one unfinished publish and `transcript_upload_parts`
+  has one row per encrypted object. Neither is a transcript: no query that serves
+  transcripts reads them, and the `transcripts` row is written by the publish
+  itself after every part arrived.
+  - An upload is open while it has an owner and is younger than 24 hours. A null
+    `owner_id` means it is over (published, cancelled, or its account was
+    deleted), and its parts are waiting for removal. The `users` foreign key is
+    `ON DELETE SET NULL` for that reason: a cascade would drop the only record of
+    the object keys.
+  - A part's row is written before its object, and is deleted after it. An object
+    therefore always has a row, also after a crash. `ON DELETE RESTRICT` keeps
+    the upload until its last part row is gone.
+  - `stored` is false while the object is on its way and after a newer copy
+    replaced it. `idx_transcript_upload_parts_stored` allows one stored copy of a
+    part. The sweep leaves a part that is not stored alone for one hour, because
+    the request that sends it may still be running.
+  - The number of parts, a part's size and the expiry are not stored. The two
+    document sizes, `part_bytes` and `created_at` give them.
+  - An upload ends in the transaction that stores its transcript. A cancel that
+    was answered therefore stops a publish that is still running, and one upload
+    publishes once.
+  - The transaction that stores a transcript, first or again, locks the
+    publisher's `users` row (`LockPublishOwner`, `FOR KEY SHARE`) before the
+    transcript row and before it ends the upload. An account deletion locks the
+    `users` row first and reaches the transcripts and uploads through their
+    foreign keys, so the two always wait for each other in one order. A new
+    statement in that transaction must stay after the lock.
+  - A part whose write failed keeps its row, because a write whose answer was lost
+    can still land. The sweep removes every copy that never counted after one
+    hour, also while its upload is open.
+
+  The down migration refuses while a part exists, because it would forget the
+  part's object. Only the binary that serves uploads removes parts, so run the
+  down before that binary is rolled back: refuse new uploads, let the sweep
+  finish, run the down, then roll back. The version leaves a gap after 058 for
+  migrations that were in review when it was written.
 - **062 states the collective policy once in SQL, as facts and row functions.**
   It adds no table, column, index or row. Nine fact functions, each named as
   its Go fact: `principal_owns_collective(role)`, `principal_is_member(role)`,
@@ -1541,18 +1590,18 @@ The audit triggers (migration 026), the share-derivation triggers
   `ListCollectiveGroupedCandidates` applies the fixed collective, pending,
   my-shares, or contributable predicate before grouping and paging. Collective
   browsing and the flat collective list ask `collective_allows_read_transcript` (062) for
-  each row, with the viewer's own membership row, so they list only public and
-  shared transcripts, for every viewer; pending review, my-shares and
-  contributable keep private rows. A viewer who reads a public collective only
-  because it is public (the page decision's
+  each row, with the viewer's own membership row, plus the viewer's own rows,
+  so they list only public and shared transcripts, for every viewer; pending
+  review, my-shares and contributable keep private rows. A viewer who reads a
+  public collective only because it is public (the page decision's
   `OnlyThroughCollectiveIsPublic()`, package `collectiveaccess`) is listed and
   counted only the transcripts that the `read_transcript` row allows them to
-  read: public transcripts and the shares with the fact
+  read, and their own: public transcripts and the shares with the fact
   `share_has_public_reading_consent`. The stats, models, contributors
   and attached pull-request count take that decision as their
-  `only_through_collective_is_public` parameter and then ask the same row for
-  a reader with no role, so every number equals the transcripts that viewer is
-  shown;
+  `only_through_collective_is_public` parameter and then count the viewer's
+  own transcripts and ask the same row for a reader with no role, so every
+  number equals the transcripts that viewer is shown;
   a viewer who cannot read the page still gets the collective's totals. Pending
   review requires the current owner role. My-shares stays owner-scoped even
   after membership ends.
@@ -1635,6 +1684,8 @@ authenticating. Both are custom Postgres parameters read via
 - **`users → transcripts` is `ON DELETE CASCADE`** (migration 010); groups
   cascade from their creator. Account deletion is a DB-level cascade - any
   future per-transcript bookkeeping must therefore live in triggers, not Go.
+  Unfinished uploads are the exception: they lose their owner and stay until the
+  sweep has deleted their encrypted parts (migration 061).
 - **A session lives only as long as its `users` row.** A session cookie or
   bearer JWT is accepted only after `authenticate`
   (`internal/handler/auth_middleware.go`) reads the account it names by primary
@@ -1692,6 +1743,24 @@ authenticating. Both are custom Postgres parameters read via
   advisory lock as the re-publish, so that condition is defensive: under the
   lock nothing else can have moved the row, and if a later decision were ever
   found there it would stand.
+- **Re-publish keeps the title and description the owner wrote online**
+  (`pinRepublishOwnerText`, on the FOR-UPDATE pre-image inside the replacement
+  transaction). The description is always kept, because a publish request
+  carries none. The title is kept when it differs from the title the stored row's
+  own session values make: `title_generated`, or project and model when that is
+  empty (`storedSessionTitle`). A publish writes `title` together with those
+  values and an owner PATCH writes only `title`, so a difference means the owner
+  changed or emptied it, and a match means the title follows the session. Keep
+  it that way: a writer that changes `title_generated`, `project_name`,
+  `git_remote`, `model_provider` or `model_name` on its own makes an untouched
+  title look like the owner's. A row without `title_generated` whose title came
+  from an older rule, migration 007 included, can differ too, and its title is
+  kept. Tags are not part of a publish request, so a re-publish leaves them.
+- **The title backfill leaves a title its owner emptied empty**
+  (`OwnerEmptiedTitle`, read by `server -backfill-titles`). It is the same rule:
+  an empty `title` beside stored session values that make one is the owner's
+  choice. `title_generated` is still cleaned there. A row whose stored values
+  make no title never had one, and the backfill gives it one.
 - **Content replacement is private-before-write, and the private window closes
   by outcome.** Publish, owner PATCH, sharing (single and whole-project), and
   the owner's unshare serialize on the owner/local-session advisory-lock key.
@@ -1731,6 +1800,26 @@ authenticating. Both are custom Postgres parameters read via
   read: it cannot turn a restored public transcript into a shared-only one, and
   it cannot share a transcript made private while it waited without
   `visibility_confirmed`.
+- **A collective's `data_access` decides which of its contributors read.** An
+  approved share opens a `shared` transcript to the collective's owners always
+  (they own it) and to every person who holds the read grant (the fact
+  `principal_holds_read_grant`; today the stored role `member`: a person that an
+  owner invited, or to whom an owner gave the role), whatever the read setting.
+  A contributor (the stored role `contributor`: a person who joined by their own
+  act) holds no grant and reads by the read setting: while `data_access` is
+  `contributors` (the fact `collective_read_setting_is_contributors`) every
+  approved share; in a `members_only` collective, the default, nothing through
+  the collective, and the refusal is `not_authorized`. In a `public` collective a
+  contributor reads what every reader may, plus their own; what was approved
+  before the collective went public stays with its owners and members. Under a
+  stored read setting outside the three values an owner and a holder of the
+  grant read, and a contributor is refused with `unknown_setting`. Each member,
+  contributors included, reads the collective's repositories. Switching to
+  `contributors` does open earlier approvals to the contributors: that is the
+  collective owner's choice, for people in the collective only. It is read at
+  the time of the request, so changing `data_access` or a role takes effect on
+  the next one. Someone in several collectives that hold the transcript reads
+  it when any one of them lets them.
 - **Collective membership allows a transcript read only after acceptance.**
   A direct shared-transcript read first asks the `read_transcript` row with
   the share facts of `ListTranscriptShareReadFacts` and no membership, then
@@ -1741,11 +1830,52 @@ authenticating. Both are custom Postgres parameters read via
   requests and pending or rejected submissions hold no member fact. The
   `pull_transcript`, `read_repositories`, `list_transcript_globally` and
   `see_retracted_notice` rows have the owner and member alternatives alone.
+  A pending join request also does not list a collective's repositories
+  or their commits, and cannot submit (`acceptedRole`).
   The transcript owner keeps access, and collective owners keep the separate
-  review preview of submissions they must approve or reject. That preview arm is
+  review preview of submissions they must decide. That preview lasts only
+  while the submission is `pending` and the transcript is not `private`: the
+  decision ends it, and so does the author making the transcript private. After
+  an approval a collective's owner reads through the approved share, like every
+  other member, so only while the transcript is `shared`. That preview arm is
   not part of any function of migration 062: the one-transcript read asks
   `ListGroupOwnersForTranscript` after the `read_transcript` row refuses, and the page of ids
-  and the global lists carry it as their own arm.
+  (`ListReadableTranscriptIDs`), the global lists
+  (`ListOwnersMatchingRepositoryFilter` among them) and the paged-read census
+  carry it as their own arm, for a `shared` transcript whose submission waits.
+  `TestCollectiveOwnerReadWindow` walks a submission through its states and
+  holds the first three equal.
+- **A list shows a row only to someone its transcript page opens for.** The flat
+  and grouped transcript lists and the project page show a `shared` transcript
+  to its owner, to whoever the `list_transcript_globally` row of a collective
+  that approved it allows, and, while it waits, to the owners of the collective
+  that must decide it. A request to join that was not accepted, and a rejected
+  submission, show nothing. Totals and filters read the same condition, so a
+  count never includes a row that is not shown. One case is narrower than the
+  page: a transcript open to everyone through a public collective is listed to
+  that collective's members here, and to everyone else on the collective's own
+  page. `TestTranscriptListsFollowTheReadRule` compares every list, pull and the
+  collective's own page with the transcript page, for every role,
+  `data_access`, share status and visibility.
+- **Pull asks for the same membership.** `canPullTranscript` and the pull lists
+  open a transcript to whoever the `pull_transcript` row of a collective that
+  approved it allows (`collective_allows_pull_transcript`).
+- **A collective's transcript count leaves private transcripts out.** Every read
+  that says how many transcripts a collective holds counts approved shares of
+  transcripts that are not `private`, as its own page does. The project page's
+  collectives and the repository picker's publisher count follow the same rule.
+- **The tag lists name and count tags of public transcripts only.** `ListTags`
+  and `ListPopularTags` answer anyone, signed in or not.
+- **A private transcript waits for nobody's decision.** Its submission stays
+  `pending`, because the author withdrew nothing, but the waiting list
+  (`ListPendingGroupShares` and its grouped view), the author's count of waiting
+  transcripts (`ListOwnerCollectiveContributions`) and both decisions
+  (`UpdateShareStatus`, `BatchUpdateShareStatus`) leave it out: a collective's
+  owner must not decide what they may not read. A single decision answers 403
+  with the reason, and a batch reports the id in `already_decided`. The
+  submission returns to the list when the author shares the transcript again.
+  Stored publish metadata follows the same rule
+  (`ListSubmittedCollectiveOwnersForTranscript`).
 - **A failed read of a fact never allows.** Each read that the policy needs
   answers a fault without allowing: a fault on the viewer's membership read of
   the collective page answers as no membership record (200, `can_read` false,
@@ -1851,7 +1981,7 @@ authenticating. Both are custom Postgres parameters read via
   |---|---|---|
   | A public transcript is readable by each reader | Go: `transcriptViewAccess` (`handler/transcripts.go`). SQL: the arm `t.visibility = 'public'` of the three global lists, the Go-built list and `ListReadableTranscriptIDs` | the router proof, each world |
   | An author reads, lists and pulls their own transcript | Go: `transcriptViewAccess`, `canPullTranscript`. SQL: `t.owner_id = <viewer>` in the same five statements and in three pull statements | the router proof, viewer `transcript-owner` |
-  | An owner of a collective previews a submission to it, in any state | Go: `ListGroupOwnersForTranscript` (also read by `attachment_effects.go` and `paged_read_run.go`), after the `read_transcript` row refuses. SQL: `gm.role = 'owner'` in `transcripts.sql`, `grouped_transcripts.sql` and the Go-built list (in a list: for a `shared` transcript only) | router world `owner-preview-pairing`; router check D2 |
+  | An owner of a collective previews a submission to it while it waits for the decision and the transcript is not private; the decision ends it | Go: `ListGroupOwnersForTranscript` (also read by `attachment_effects.go` and `paged_read_run.go`), after the `read_transcript` row refuses. SQL: `gm.role = 'owner'` in `transcripts.sql`, `grouped_transcripts.sql` and the Go-built list (in a list: for a `shared` transcript only) | router world `owner-preview-pairing`; router check D2 |
 
   Also outside the table: the test `ts.status = 'approved'` at each call site;
   collective discovery (`SearchCollectives`, `ListVisibleGroups`,
@@ -1859,10 +1989,12 @@ authenticating. Both are custom Postgres parameters read via
   `ListProjectCollectiveRollup` and `ListTranscriptCollectivesForViewer`; the
   `viewer_is_member` of the pull-request statements; the pending-review route.
   A statement's own filter on a fact of the table can only narrow: the row
-  function holds the policy. The pull statements have no such filter. The
-  global lists keep `t.visibility = 'shared'` before the `EXISTS` that asks
-  their row, because it spares a sub-select per row; the manifest key
-  `filter` names it. `TestStatementFiltersFollowTheirRows` (and
+  function holds the policy. The global lists keep `t.visibility = 'shared'`
+  before the `EXISTS` that asks their row, because it spares a sub-select per
+  row. The pull statements test `t.visibility = 'shared'` outside the
+  sub-select that asks their row, and pass the constant `'shared'` to the row,
+  so that the sub-select does not depend on the transcript row. The manifest
+  key `filter` names both. `TestStatementFiltersFollowTheirRows` (and
   `TestGoBuiltStatementFiltersFollowTheirRows` for the Go-built list) strip
   the SQL comments, find each comparison of the transcript's visibility in the
   scope of each call of the row function, and fail when a declared filter is
@@ -1871,6 +2003,16 @@ authenticating. Both are custom Postgres parameters read via
   that does not need the fact.
   `t.visibility IN ('public', 'shared')` in the collective's list and
   aggregates narrows the same way.
+  That check reads the text of a statement. It cannot read a statement with
+  UNION or WITH, or a comparison in another form than `=`, `IN` and `= ANY`.
+  Such a statement names in the manifest key `filter_held_by` the test that
+  holds its comparisons by its rows on PostgreSQL, with a private transcript
+  that a collective approved: `TestPullListsMatchTheReferenceStatements`
+  (three pull lists), `TestTranscriptListsFollowTheReadRule` (the list and
+  the grouped list of a collective's page) and `TestCollectiveRootPaging` (a
+  collective's totals). The check refuses the key on a statement that it can
+  read, and the group `access` of `scripts/gate-required-tests.yaml` requires
+  the three tests.
 - **Transcript association disclosure is separate from content access.** A
   non-owner's detail response filters both `shares` and `enriched_shares` through
   `ListTranscriptCollectivesForViewer`, exactly the accepted association set the
@@ -1978,6 +2120,32 @@ authenticating. Both are custom Postgres parameters read via
   policy matrix itself is owned by the external auth docs), so the pinned places
   (one Go predicate, two membership queries: the pull list and the skip-gate
   batch, plus `CountPullableTranscripts` for count-consistency) cannot drift.
+- **A `metadata.session_scope` annotation is neither stored nor served.** Released
+  Peasant versions attach one to a session, and it can carry details of the
+  author's computer. `UploadAnnotations` leaves the type out and answers
+  `skipped` for it, and the manual route refuses it. Every query that lists,
+  counts or hashes annotations excludes it, and a new one must do the same. The
+  match is exact, because Peasant sends this one constant. Rows stored before
+  this rule stay in the table, unserved and unchanged. The manifest lists neither
+  those nor what was left out, so a released Peasant offers it again on each push
+  and is told `skipped` again.
+- **A pull page is cut before its annotations are counted.** The two pull lists
+  select the page's transcripts first (`page`) and then count annotations for
+  those rows only, in one pass per way an annotation can target a transcript.
+  The cost of a page therefore does not grow with its depth or with the number
+  of collectives holding a transcript. `annotations.entry_session_id` has no
+  index, so `owned_entries` stays `MATERIALIZED`: it reads the entry annotations
+  of the page's owners once, where an inlined join may read them once per row.
+  The unfiltered list and its total read the caller's own transcripts and the
+  shared ones in two arms, never with one `OR`: PostgreSQL can answer that `OR`
+  from a hash only while every share the caller has fits in `work_mem`, and
+  otherwise searches them all again for each transcript. The arms cannot overlap
+  (`owner_id = caller` and `owner_id <> caller`), so nothing is listed twice.
+  The by-ids read takes the shares of the requested ids first (`asked`), so its
+  cost follows the request and not the caller's shares.
+  `TestPullListsHandleABoundedNumberOfRows` bounds the rows each read handles.
+  `TestPullListsMatchTheReferenceStatements` holds the rows, order, counts and
+  totals equal to the plain statements these replaced.
 - **Pull request reads apply one visibility rule over the collective's CURRENT
   repository link.** The transcript pull request list, the list-row summaries,
   and the collective and personal counts read their candidates from one

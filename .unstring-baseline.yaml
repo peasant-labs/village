@@ -42,7 +42,7 @@ rules:
     frontend/scripts/visual/explore-agent-group-shoot.mjs: 1
     frontend/scripts/visual/explore-pagination-shoot.mjs: 2
     frontend/scripts/visual/explore-shoot.mjs: 1
-    frontend/scripts/visual/grouped-helper-shoot.mjs: 6
+    frontend/scripts/visual/grouped-helper-shoot.mjs: 2
     frontend/scripts/visual/home-shoot.mjs: 4
     frontend/scripts/visual/integrity-shoot.mjs: 7
     frontend/scripts/visual/manage-boot-village.mjs: 2
@@ -70,7 +70,7 @@ rules:
     frontend/src/accountSettings.test.tsx: 7
     frontend/src/app/HomePage.tsx: 2
     frontend/src/app/collectives/[id]/contribute/page.test.tsx: 2
-    frontend/src/app/collectives/[id]/page.tsx: 7
+    frontend/src/app/collectives/[id]/page.tsx: 5
     frontend/src/app/collectives/[id]/review/page.test.tsx: 6
     frontend/src/app/collectives/[id]/review/page.tsx: 2
     frontend/src/app/collectives/[id]/settings/page.tsx: 7
@@ -88,13 +88,12 @@ rules:
     frontend/src/app/transcripts/[id]/TranscriptDetailPage.tsx: 1
     frontend/src/app/transcripts/[id]/shareCardMetadata.test.ts: 1
     frontend/src/collectiveInviteSearch.test.tsx: 2
-    frontend/src/collectivePage.test.tsx: 26
+    frontend/src/collectivePage.test.tsx: 25
     frontend/src/collectivePagination.test.tsx: 5
     frontend/src/collectiveReadAccount.test.tsx: 11
     frontend/src/collectiveRemovalAccount.test.tsx: 4
     frontend/src/collectiveSettings.test.tsx: 10
     frontend/src/components/ProviderIcon.tsx: 5
-    frontend/src/components/collective/page/PolicyChips.tsx: 2
     frontend/src/components/collective/page/useCollectiveGithub.ts: 1
     frontend/src/components/collective/settings/ChoiceCards.tsx: 7
     frontend/src/components/collectives/NewCollectiveDialog.tsx: 5
@@ -102,32 +101,25 @@ rules:
     frontend/src/components/contribute/ContributeTree.tsx: 3
     frontend/src/components/contribute/TranscriptPreview.test.tsx: 2
     frontend/src/components/dev/DevAnnotateOverlay.tsx: 6
-    frontend/src/components/group/CollectiveTranscriptLibrary.tsx: 3
-    frontend/src/components/group/LeaveCollectiveDialog.tsx: 2
-    frontend/src/components/online/ViewMenu.tsx: 2
     frontend/src/components/session-detail/v2/SessionDetailV2.tsx: 2
     frontend/src/components/session-detail/v2/transcriptChrome.ts: 2
     frontend/src/components/shell/OnlineSidebar.tsx: 2
     frontend/src/components/shell/PublicTopBar.tsx: 2
-    frontend/src/components/transcript/ContributePicker.tsx: 1
     frontend/src/components/transcript/ManageAccessDialog.tsx: 6
     frontend/src/components/transcript/PendingApprovalBar.tsx: 2
     frontend/src/components/transcript/ScopedHelperGroups.test.tsx: 4
     frontend/src/components/transcript/ScopedHelperGroups.tsx: 3
     frontend/src/components/transcript/TranscriptEditDialog.tsx: 5
-    frontend/src/components/transcript/TranscriptHeaderActions.tsx: 1
     frontend/src/components/transcript/TranscriptList.tsx: 7
     frontend/src/finalContractCompatibility.test.tsx: 3
     frontend/src/headerLogoutRecovery.test.tsx: 5
     frontend/src/hiddenSurfaces.test.tsx: 2
-    frontend/src/homePage.test.tsx: 14
-    frontend/src/homeView.test.tsx: 1
+    frontend/src/homePage.test.tsx: 13
     frontend/src/hooks/useTheme.ts: 2
     frontend/src/lib/adapters/collective.ts: 17
-    frontend/src/lib/adapters/exploreProfilePath.test.ts: 2
     frontend/src/lib/childSessions.ts: 1
     frontend/src/lib/collectivePolicyCopy.ts: 8
-    frontend/src/lib/collectiveSections.ts: 4
+    frontend/src/lib/collectiveSections.ts: 3
     frontend/src/lib/contribute/collectiveGroupedSelection.test.ts: 2
     frontend/src/lib/contribute/selection.ts: 1
     frontend/src/lib/contribute/tree.test.ts: 7
@@ -147,13 +139,12 @@ rules:
     frontend/src/lib/server/shareCardImage.test.tsx: 7
     frontend/src/lib/transcriptContext.ts: 5
     frontend/src/lib/transcriptExport.ts: 2
-    frontend/src/lib/transcriptPageRequest.ts: 1
-    frontend/src/lowercaseChrome.test.tsx: 10
+    frontend/src/lowercaseChrome.test.tsx: 9
     frontend/src/manageAccessAccount.test.tsx: 2
     frontend/src/mountedAgentSessionGrouping.test.tsx: 3
-    frontend/src/mountedChildSessionGroupingCollective.test.tsx: 3
-    frontend/src/mountedCollectiveGroupedActions.test.tsx: 10
-    frontend/src/mountedCollectiveGroupedFallback.test.tsx: 13
+    frontend/src/mountedChildSessionGroupingCollective.test.tsx: 1
+    frontend/src/mountedCollectiveGroupedActions.test.tsx: 7
+    frontend/src/mountedCollectiveGroupedFallback.test.tsx: 11
     frontend/src/mountedCollectiveGroupedMyShares.test.tsx: 10
     frontend/src/mountedGroupedHelperBrowse.test.tsx: 1
     frontend/src/mountedGroupedHelperSurfaces.test.tsx: 3
@@ -206,50 +197,49 @@ rules:
   copy-query-literal:
     frontend/scripts/journey/account-settings.journey.mjs: 10
     frontend/scripts/journey/collective-settings.journey.mjs: 27
-    frontend/scripts/journey/collective.journey.mjs: 35
+    frontend/scripts/journey/collective.journey.mjs: 30
     frontend/scripts/journey/collectives-built.journey.mjs: 16
     frontend/scripts/journey/discover.journey.mjs: 25
-    frontend/scripts/journey/explore.journey.mjs: 12
-    frontend/scripts/journey/home.journey.mjs: 14
+    frontend/scripts/journey/explore.journey.mjs: 7
+    frontend/scripts/journey/home.journey.mjs: 12
     frontend/scripts/journey/pull-request.journey.mjs: 8
     frontend/scripts/journey/sign-in.journey.mjs: 21
-    frontend/scripts/journey/transcript.journey.mjs: 39
+    frontend/scripts/journey/transcript.journey.mjs: 29
     frontend/src/accountAutoLink.test.tsx: 2
     frontend/src/accountEmail.test.tsx: 1
     frontend/src/accountProfileRecovery.test.tsx: 24
     frontend/src/accountSettings.test.tsx: 9
     frontend/src/app/collectives/[id]/contribute/page.test.tsx: 3
     frontend/src/app/collectives/[id]/groupContributeNav.test.tsx: 2
-    frontend/src/app/collectives/[id]/review/page.test.tsx: 8
+    frontend/src/app/collectives/[id]/review/page.test.tsx: 7
     frontend/src/app/collectives/collectivesList.test.tsx: 7
-    frontend/src/app/discover/discover.test.tsx: 18
-    frontend/src/app/discover/unifiedDiscover.test.tsx: 6
+    frontend/src/app/discover/discover.test.tsx: 14
+    frontend/src/app/discover/unifiedDiscover.test.tsx: 4
     frontend/src/app/sessionPageOrchestration.test.tsx: 4
-    frontend/src/collectiveInviteSearch.test.tsx: 5
-    frontend/src/collectivePage.test.tsx: 44
+    frontend/src/collectivePage.test.tsx: 40
     frontend/src/collectivePagination.test.tsx: 6
     frontend/src/collectiveReadAccount.test.tsx: 6
-    frontend/src/collectiveRemovalAccount.test.tsx: 8
+    frontend/src/collectiveRemovalAccount.test.tsx: 7
     frontend/src/collectiveSettings.test.tsx: 19
     frontend/src/components/collectives/newCollectiveDialog.test.tsx: 23
-    frontend/src/components/contribute/TranscriptPreview.test.tsx: 5
+    frontend/src/components/contribute/TranscriptPreview.test.tsx: 3
     frontend/src/components/transcript/ScopedHelperGroups.test.tsx: 3
     frontend/src/components/transcript/TranscriptEditDialog.test.tsx: 3
     frontend/src/emailUnsubscribe.test.tsx: 2
     frontend/src/headerLogoutRecovery.test.tsx: 8
     frontend/src/hiddenSurfaces.test.tsx: 2
-    frontend/src/homePage.test.tsx: 8
-    frontend/src/homeView.test.tsx: 4
+    frontend/src/homePage.test.tsx: 7
+    frontend/src/homeView.test.tsx: 2
     frontend/src/homeWaitingActions.test.tsx: 1
-    frontend/src/lowercaseChrome.test.tsx: 26
+    frontend/src/lowercaseChrome.test.tsx: 24
     frontend/src/manageAccessAccount.test.tsx: 6
     frontend/src/manageAccessDisclosure.test.tsx: 4
-    frontend/src/mountedChildSessionGroupingCollective.test.tsx: 14
+    frontend/src/mountedChildSessionGroupingCollective.test.tsx: 13
     frontend/src/mountedCollectiveGroupedActions.test.tsx: 3
     frontend/src/mountedCollectiveGroupedFallback.test.tsx: 2
-    frontend/src/mountedCollectiveGroupedMyShares.test.tsx: 5
+    frontend/src/mountedCollectiveGroupedMyShares.test.tsx: 4
     frontend/src/mountedGroupedHelperSurfaces.test.tsx: 1
-    frontend/src/mountedSessionListPagination.test.tsx: 2
+    frontend/src/mountedSessionListPagination.test.tsx: 1
     frontend/src/myInvitations.test.tsx: 2
     frontend/src/privacyLinks.test.tsx: 1
     frontend/src/privacyNoticeRoute.test.tsx: 1
@@ -257,16 +247,14 @@ rules:
     frontend/src/projectPage.test.tsx: 3
     frontend/src/pullRequestPage.test.tsx: 5
     frontend/src/pullsIndex.test.tsx: 1
-    frontend/src/repoPicker.test.tsx: 9
-    frontend/src/sidebar.test.tsx: 17
+    frontend/src/repoPicker.test.tsx: 6
+    frontend/src/sidebar.test.tsx: 15
     frontend/src/signInPage.test.tsx: 2
     frontend/src/signedOutTranscript.test.tsx: 7
     frontend/src/test/mountedCollectivePages.tsx: 2
     frontend/src/test/mountedCollectivesSurfaces.tsx: 3
-    frontend/src/transcriptContextRoute.test.tsx: 5
-    frontend/src/transcriptCopyFeedback.test.tsx: 1
-    frontend/src/transcriptHeaderActions.test.tsx: 32
-    frontend/src/transcriptPullRequests.test.tsx: 4
+    frontend/src/transcriptContextRoute.test.tsx: 3
+    frontend/src/transcriptHeaderActions.test.tsx: 29
   data-path-literal:
     frontend/scripts/journey/collectives-built.journey.mjs: 1
     frontend/scripts/journey/evidence-paths.test.mjs: 1
@@ -287,7 +275,6 @@ rules:
     frontend/src/collectivePagination.test.tsx: 1
     frontend/src/components/AppShellGeometry.test.ts: 1
     frontend/src/homePage.test.tsx: 1
-    frontend/src/lib/adapters/exploreProfilePath.test.ts: 1
     frontend/src/lib/contentHashHeader.test.ts: 1
     frontend/src/lib/contractTypes.test.ts: 1
     frontend/src/lib/contribute/collectiveGroupedSelection.test.ts: 1
@@ -400,7 +387,7 @@ rules:
     frontend/src/lib/queries/pulls.ts: 3
     frontend/src/lib/queries/repositories.ts: 6
     frontend/src/lib/queries/tags.ts: 1
-    frontend/src/lib/queries/transcripts.ts: 11
+    frontend/src/lib/queries/transcripts.ts: 10
     frontend/src/lib/server/loadShareCard.test.ts: 3
     frontend/src/lib/server/shareCardImage.test.tsx: 1
     frontend/src/lib/transcriptPageRequest.ts: 1
@@ -520,7 +507,7 @@ rules:
     backend/internal/handler/publish_ordering_integration_test.go: 1
     backend/internal/handler/pull_content_withholding_test.go: 1
     backend/internal/handler/pull_contract_test.go: 16
-    backend/internal/handler/pull_publish_metadata_integration_test.go: 7
+    backend/internal/handler/pull_publish_metadata_integration_test.go: 6
     backend/internal/handler/pull_request_read_failures_integration_test.go: 1
     backend/internal/handler/pull_request_reads_github_fake_test.go: 1
     backend/internal/handler/pull_request_reads_test.go: 3
@@ -767,7 +754,7 @@ rules:
     frontend/src/lib/queries/publishedGroupedContribution.test.tsx: 1
     frontend/src/lib/queries/repositories.ts: 1
     frontend/src/lib/queries/transcriptPaging.test.tsx: 1
-    frontend/src/lib/queries/transcripts.ts: 4
+    frontend/src/lib/queries/transcripts.ts: 3
     frontend/src/onlineHint.test.tsx: 2
     frontend/src/projectPage.test.tsx: 1
     frontend/src/signInRoute.test.ts: 1
@@ -776,81 +763,75 @@ rules:
     frontend/src/transcriptContextRoute.test.tsx: 1
     frontend/src/transcriptPullRequests.test.tsx: 1
   jsx-literal-testid:
-    frontend/src/app/HomePage.tsx: 11
+    frontend/src/app/HomePage.tsx: 7
     frontend/src/app/auth/start/SignInStart.tsx: 1
-    frontend/src/app/collectives/[id]/page.tsx: 3
-    frontend/src/app/collectives/[id]/review/page.tsx: 5
+    frontend/src/app/collectives/[id]/page.tsx: 2
+    frontend/src/app/collectives/[id]/review/page.tsx: 3
     frontend/src/app/collectives/[id]/settings/page.tsx: 1
     frontend/src/app/explore/ExplorePage.tsx: 3
     frontend/src/app/global-error.tsx: 1
     frontend/src/app/pulls/[owner]/[name]/[number]/page.tsx: 19
-    frontend/src/app/pulls/page.tsx: 6
-    frontend/src/app/settings/AccountSettingsPage.tsx: 18
+    frontend/src/app/pulls/page.tsx: 4
+    frontend/src/app/settings/AccountSettingsPage.tsx: 16
     frontend/src/app/settings/EmailSettings.tsx: 6
     frontend/src/app/users/[username]/page.tsx: 3
     frontend/src/app/users/[username]/projects/[projectHash]/page.tsx: 7
     frontend/src/app/welcome/page.tsx: 1
-    frontend/src/components/collective/CollectiveSubmissions.tsx: 4
-    frontend/src/components/collective/ProfileCollectives.tsx: 2
-    frontend/src/components/collective/ShareEventLog.tsx: 3
+    frontend/src/components/collective/CollectiveSubmissions.tsx: 3
+    frontend/src/components/collective/ProfileCollectives.tsx: 1
+    frontend/src/components/collective/ShareEventLog.tsx: 2
     frontend/src/components/collective/page/CollectiveMembers.tsx: 1
     frontend/src/components/collective/page/CollectiveRepositories.tsx: 1
-    frontend/src/components/collective/page/CollectiveTranscriptsTable.tsx: 1
-    frontend/src/components/collective/page/CollectiveWaiting.tsx: 1
-    frontend/src/components/collective/settings/SettingsSections.tsx: 5
-    frontend/src/components/collectives/InvitationsBlock.tsx: 3
+    frontend/src/components/collective/settings/SettingsSections.tsx: 4
     frontend/src/components/contribute/ContributeTree.tsx: 1
     frontend/src/components/contribute/TranscriptPreview.test.tsx: 1
     frontend/src/components/contribute/TranscriptPreview.tsx: 1
-    frontend/src/components/group/CollectiveTranscriptLibrary.tsx: 3
     frontend/src/components/home/HomeRecent.tsx: 1
-    frontend/src/components/home/HomeWaiting.tsx: 3
     frontend/src/components/home/PullRequestCell.tsx: 2
-    frontend/src/components/session-detail/v2/SessionDetailV2.tsx: 2
+    frontend/src/components/session-detail/v2/SessionDetailV2.tsx: 1
     frontend/src/components/shell/PublicTopBar.tsx: 1
     frontend/src/components/transcript/AgentSessionGroup.tsx: 1
     frontend/src/components/transcript/ScopedGroupedContinuation.tsx: 1
     frontend/src/components/transcript/ScopedGroupedHelperSection.tsx: 1
-    frontend/src/components/transcript/ScopedHelperGroups.tsx: 6
-    frontend/src/components/transcript/TranscriptHeaderActions.tsx: 1
+    frontend/src/components/transcript/ScopedHelperGroups.tsx: 5
     frontend/src/components/transcript/TranscriptList.tsx: 1
     frontend/src/components/transcript/TranscriptPullRequests.tsx: 2
     frontend/src/privacyLinks.test.tsx: 1
   testid-query-literal:
     frontend/scripts/journey/account-settings.journey.mjs: 17
     frontend/scripts/journey/collective-settings.journey.mjs: 3
-    frontend/scripts/journey/collective.journey.mjs: 16
+    frontend/scripts/journey/collective.journey.mjs: 7
     frontend/scripts/journey/discover.journey.mjs: 1
-    frontend/scripts/journey/home.journey.mjs: 21
+    frontend/scripts/journey/home.journey.mjs: 9
     frontend/scripts/journey/project.journey.mjs: 4
     frontend/scripts/journey/pull-request.journey.mjs: 21
     frontend/scripts/journey/sign-in.journey.mjs: 9
-    frontend/scripts/journey/transcript.journey.mjs: 8
-    frontend/src/accountAutoLink.test.tsx: 4
+    frontend/scripts/journey/transcript.journey.mjs: 4
+    frontend/src/accountAutoLink.test.tsx: 3
     frontend/src/accountEmail.test.tsx: 2
-    frontend/src/accountOrgs.test.tsx: 8
+    frontend/src/accountOrgs.test.tsx: 7
     frontend/src/accountProfileRecovery.test.tsx: 7
     frontend/src/accountSettings.test.tsx: 5
     frontend/src/app/collectives/[id]/groupContributeNav.test.tsx: 4
-    frontend/src/app/collectives/[id]/review/page.test.tsx: 24
+    frontend/src/app/collectives/[id]/review/page.test.tsx: 22
     frontend/src/app/collectives/collectivesList.test.tsx: 2
     frontend/src/app/discover/discover.test.tsx: 3
     frontend/src/app/sessionPageOrchestration.test.tsx: 8
     frontend/src/collectiveInviteSearch.test.tsx: 1
     frontend/src/collectivePage.test.tsx: 5
     frontend/src/collectiveSettings.test.tsx: 1
-    frontend/src/components/contribute/TranscriptPreview.test.tsx: 6
+    frontend/src/components/contribute/TranscriptPreview.test.tsx: 4
     frontend/src/components/transcript/ScopedHelperGroups.test.tsx: 2
     frontend/src/emailUnsubscribe.test.tsx: 1
     frontend/src/hiddenSurfaces.test.tsx: 1
-    frontend/src/homePage.test.tsx: 9
-    frontend/src/homeView.test.tsx: 3
+    frontend/src/homePage.test.tsx: 8
+    frontend/src/homeView.test.tsx: 2
     frontend/src/homeWaitingActions.test.tsx: 1
-    frontend/src/lowercaseChrome.test.tsx: 6
+    frontend/src/lowercaseChrome.test.tsx: 5
     frontend/src/mountedAgentSessionGrouping.test.tsx: 10
     frontend/src/mountedChildSessionGrouping.test.tsx: 5
-    frontend/src/mountedCollectiveGroupedFallback.test.tsx: 3
-    frontend/src/mountedCollectiveGroupedMyShares.test.tsx: 4
+    frontend/src/mountedCollectiveGroupedFallback.test.tsx: 2
+    frontend/src/mountedCollectiveGroupedMyShares.test.tsx: 2
     frontend/src/mountedGroupedHelperBrowse.test.tsx: 1
     frontend/src/mountedGroupedHelperSurfaces.test.tsx: 3
     frontend/src/mountedSessionListPagination.test.tsx: 3
@@ -859,14 +840,14 @@ rules:
     frontend/src/profileDeleteAccount.test.tsx: 1
     frontend/src/projectOrphanGrouping.test.tsx: 11
     frontend/src/projectPage.test.tsx: 1
-    frontend/src/pullRequestPage.test.tsx: 41
+    frontend/src/pullRequestPage.test.tsx: 40
     frontend/src/pullsIndex.test.tsx: 18
     frontend/src/repoPicker.test.tsx: 2
     frontend/src/sidebar.test.tsx: 3
     frontend/src/signInPage.test.tsx: 1
-    frontend/src/signedOutTranscript.test.tsx: 11
-    frontend/src/transcriptHeaderActions.test.tsx: 4
-    frontend/src/transcriptPullRequests.test.tsx: 6
+    frontend/src/signedOutTranscript.test.tsx: 8
+    frontend/src/transcriptHeaderActions.test.tsx: 1
+    frontend/src/transcriptPullRequests.test.tsx: 3
   testid-selector-string:
     frontend/scripts/journey/account-settings.journey.mjs: 1
     frontend/scripts/journey/collective-settings.journey.mjs: 1
@@ -898,7 +879,6 @@ rules:
     frontend/src/mountedAgentSessionDeepLink.test.tsx: 1
     frontend/src/mountedAgentSessionGrouping.test.tsx: 2
     frontend/src/mountedChildSessionGrouping.test.tsx: 1
-    frontend/src/mountedChildSessionGroupingCollective.test.tsx: 1
     frontend/src/mountedCollectiveGroupedActions.test.tsx: 3
     frontend/src/mountedCollectiveGroupedFallback.test.tsx: 5
     frontend/src/mountedCollectiveGroupedMyShares.test.tsx: 4
@@ -913,13 +893,12 @@ rules:
     frontend/src/transcriptHeaderActions.test.tsx: 2
   textcontent-locator:
     frontend/scripts/journey/collective.journey.mjs: 1
-    frontend/scripts/visual/child-session-shoot.mjs: 3
+    frontend/scripts/visual/child-session-shoot.mjs: 2
     frontend/scripts/visual/integrity-shoot.mjs: 3
     frontend/scripts/visual/manage-shoot.mjs: 1
     frontend/scripts/visual/profile-collectives-shoot.mjs: 2
     frontend/scripts/visual/project-page-shoot.mjs: 1
     frontend/scripts/visual/village-shoot.mjs: 1
-    frontend/src/mountedChildSessionGrouping.test.tsx: 1
     frontend/src/projectPage.test.tsx: 3
   ts-enum:
     frontend/src/lib/transcriptPageRequest.ts: 1

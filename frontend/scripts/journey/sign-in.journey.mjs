@@ -4,7 +4,7 @@
  * holds the sign-in itself; `/login` hands the visitor on, keeping the page they
  * asked for so `/auth/start` and `/auth/callback` can bring them back to it
  * after the provider answers. A signed-in visitor gets the sidebar and an
- * account menu holding profile, settings and sign out. Each test ends on the
+ * account menu holding profile, settings and log out. Each test ends on the
  * state its evidence screenshot shows, in both themes. Assertions are on roles
  * and names, and the public privacy notice's ARIA tree and axe report are kept
  * as artifacts.
@@ -377,10 +377,10 @@ test.describe('sign-in', () => {
     await expect(page.getByRole('link', { name: 'settings' })).toHaveAttribute('href', '/settings')
     // Signed in, the page never offers sign-in.
     await expect(page.getByRole('button', { name: /continue with/i })).toHaveCount(0)
-    await expect(page.getByRole('link', { name: 'sign in' })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'log in' })).toHaveCount(0)
   })
 
-  test('the account menu holds profile, settings and sign out', async ({ page, theme }) => {
+  test('the account menu holds profile, settings and log out', async ({ page, theme }) => {
     await page.goto('/')
     await expectTheme(page, theme)
 
@@ -388,7 +388,7 @@ test.describe('sign-in', () => {
     await expect(trigger).toHaveAttribute('aria-haspopup', 'menu')
     await trigger.click()
     const menu = page.getByRole('menu')
-    await expect(menu.getByRole('menuitem')).toHaveText(['profile', 'settings', 'sign out'])
+    await expect(menu.getByRole('menuitem')).toHaveText(['profile', 'settings', 'log out'])
     await expect(trigger).toHaveAttribute('aria-expanded', 'true')
     // Opening moves focus to the first row one frame later (fairtrade's Menu
     // defers it to the next animation frame). Keys go to the row, not the
@@ -419,10 +419,10 @@ test.describe('sign-in', () => {
     await page.goto('/')
     await expectTheme(page, theme)
     await page.getByRole('button', { name: '@alice-dev' }).click()
-    await page.getByRole('menuitem', { name: 'sign out' }).click()
+    await page.getByRole('menuitem', { name: 'log out' }).click()
     const dialog = page.getByRole('dialog')
-    await expect(page.getByRole('dialog', { name: 'signing out' })).toBeVisible()
-    await expect(dialog.getByRole('status')).toHaveText('waiting for the sign-out request.')
+    await expect(page.getByRole('dialog', { name: 'logging out' })).toBeVisible()
+    await expect(dialog.getByRole('status')).toHaveText('waiting for the log-out request.')
     await expect.poll(() => posts).toBe(1)
     await expectFairtradeDisabledButton(dialog.getByRole('button', { name: 'close dialog' }))
     await page.evaluate(() => window.scrollTo(0, 0))
@@ -430,7 +430,7 @@ test.describe('sign-in', () => {
     await page.screenshot({ path: pending, fullPage: false })
     await testInfo.attach('header-sign-out-pending', { path: pending, contentType: 'image/png' })
     await pendingRoute.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'sign-out service unavailable' }) })
-    await expect(page.getByRole('dialog', { name: 'could not sign out' })).toBeVisible()
+    await expect(page.getByRole('dialog', { name: 'could not log out' })).toBeVisible()
     await expect(dialog.getByRole('alert')).toContainText('sign-out service unavailable')
     await expect(dialog.getByRole('button', { name: 'try again' })).toBeEnabled()
     const failed = testInfo.outputPath(`header-sign-out-failed-${theme}.png`)

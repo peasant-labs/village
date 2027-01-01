@@ -98,3 +98,19 @@ cases:
         saved: linked acme/worker. could not link acme/cli: the github app
         cannot reach acme/cli. not tried: unlink acme/web.
       orgLine: "acme: 3 of 4 repos linked"
+
+  - name: linked-while-the-picker-is-open
+    why: >-
+      somebody else links acme/worker while the owner has the picker open. The
+      picker takes the longer list, so saving links what the owner ticked and
+      unlinks nothing.
+    steps:
+      - { linkedMeanwhile: acme/worker }
+      - { tick: acme/cli }
+    failOn: null
+    expect:
+      calls:
+        - { method: POST, repo: acme/cli }
+      title: repositories saved
+      message: linked acme/cli.
+      orgLine: "acme: 4 of 4 repos linked"

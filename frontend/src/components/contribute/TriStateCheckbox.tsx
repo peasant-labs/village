@@ -12,7 +12,7 @@ import { CheckState } from "@/lib/contribute/checkState";
  * A row the collective already holds is `contributed`: its box is locked and
  * carries a muted tick, so it reads as finished rather than as a faint empty
  * box. The input itself stays unchecked, because the row is not part of the
- * member's selection; the row's "already contributed" tag says why.
+ * member's selection; the row's "already here" tag says why.
  */
 export default function TriStateCheckbox({
   state,

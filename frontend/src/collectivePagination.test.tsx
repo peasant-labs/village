@@ -6,6 +6,7 @@ import { expect, it, vi } from "vitest";
 import { loadCollectivePageFixtures } from "@/test/collectivePageFixtures";
 import { assertNamesMatch } from "@/test/fixtureAssertions";
 import { installCollectivePagesTeardown, installCollectiveREST, renderCollectivePage } from "@/test/mountedCollectivePages";
+import { RequestFailureLabel } from "@/components/requestFailureLabel";
 
 interface PageStep { page: number; first: number; last: number; range: string; query: string }
 interface PaginationCase {
@@ -102,9 +103,9 @@ for (const row of fixture.cases) {
       return;
     }
     fireEvent.click(within(pager).getByRole("button", { name: `page ${row.target!.page}` }));
-    await screen.findByText(new RegExp(row.error!));
+    await screen.findByText("these transcripts could not be loaded");
     expect(titles()).toEqual([]);
-    fireEvent.click(screen.getByRole("button", { name: "retry" }));
+    fireEvent.click(screen.getByRole("button", { name: RequestFailureLabel.Retry.wire }));
     await expectPage(row.target!);
     expect(reads.map((request) => request.path)).toContain(`/collectives/${world.group.id}${row.target!.query}`);
   });

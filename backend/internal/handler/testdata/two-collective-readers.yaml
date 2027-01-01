@@ -1,0 +1,8 @@
+# One person, two collectives that both approved the same shared transcript:
+# either one that lets them read is enough, and neither lends its access to the
+# other. An empty role is no membership.
+- {name: neither_lets_a_contributor_read, first: {role: contributor, data_access: members_only}, second: {role: contributor, data_access: members_only}, reads: false}
+- {name: the_second_lets_contributors_read, first: {role: contributor, data_access: members_only}, second: {role: contributor, data_access: contributors}, reads: true}
+- {name: a_member_of_the_second, first: {role: contributor, data_access: members_only}, second: {role: member, data_access: members_only}, reads: true}
+- {name: contributors_read_only_where_they_are_not, first: {role: contributor, data_access: members_only}, second: {role: "", data_access: contributors}, reads: false}
+- {name: a_waiting_join_request_where_contributors_read, first: {role: contributor, data_access: members_only}, second: {role: pending, data_access: contributors}, reads: false}

@@ -2,12 +2,11 @@ import { type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { CollectiveHeadLabel, CollectivePageTestId } from "@/components/collective/page/collectiveHeadLabel";
+import { PublishedBy } from "@/components/collective/page/collectiveView";
 import { AuthProvider } from "@/providers/AuthProvider";
 import { providerDisplayName } from "@peasant-labs/fairtrade/ui";
 import LinkedRepositories from "@/components/group/LinkedRepositories";
-import { VillageCollectiveDataAccess } from "@peasant-labs/schema";
-import ContributePicker from "@/components/transcript/ContributePicker";
-import { PublicReadNotice, PublicReadTestId } from "@/components/collective/publicReadNotice";
 import PendingApprovalBar from "@/components/transcript/PendingApprovalBar";
 import {
   installHomeRouteREST,
@@ -164,6 +163,7 @@ function groupTranscript(): GroupTranscript {
     source_format: null,
     subagents: null,
     owner: profileOwner({ id: `user-${content.viewer}`, github_username: content.viewer }),
+    contributed_at: WHEN,
   };
 }
 
@@ -203,7 +203,7 @@ async function mountSurface(c: LowercaseChromeCase): Promise<Element> {
       // Signed out, the public bar is drawn only on the privacy notice.
       await renderHeaderAt(signedIn ? "/collectives" : "/privacy");
       if (!signedIn) {
-        await screen.findByRole("link", { name: "sign in" });
+        await screen.findByRole("link", { name: "log in" });
         return screen.getByTestId("public-top-bar");
       }
       await screen.findByRole("link", { name: content.collective });
@@ -326,7 +326,7 @@ async function mountSurface(c: LowercaseChromeCase): Promise<Element> {
         window.history.replaceState(null, "", `/collectives/${GROUP_ID}/settings?section=members`);
         await renderGroupSettingsRoute(GROUP_ID);
         fireEvent.click(await screen.findByRole("button", { name: /find a github user to invite/i }));
-        const dialog = await screen.findByRole("dialog", { name: /invite by username/i });
+        const dialog = await screen.findByRole("dialog", { name: /invite someone/i });
         fireEvent.change(within(dialog).getByPlaceholderText("github username"), {
           target: { value: "octo" },
         });
@@ -372,20 +372,25 @@ async function mountSurface(c: LowercaseChromeCase): Promise<Element> {
       await waitFor(() => expect(document.body.textContent).toContain(content.collective));
       if (!owner) {
         await screen.findAllByText(/data access restricted/i);
-        if (c.state === "signed-out") await screen.findByRole("link", { name: "sign in to join" });
+        if (c.state === "signed-out") await screen.findByRole("link", { name: "log in to join" });
         return document.body;
       }
-      await screen.findByTestId("my-contributions-panel");
-      await screen.findAllByText(/connection isn.t set up/i);
-      await screen.findByText("pending");
+      await screen.findByTestId(CollectivePageTestId.Waiting.wire);
       if (c.state === "confirm-remove") {
-        // The select-all control lives inside the transcript-groups disclosure,
-        // which starts folded. The destructive confirm swaps in place.
-        fireEvent.click(await screen.findByRole("button", { name: /transcript groups/i }));
-        fireEvent.click(await screen.findByRole("checkbox", { name: "select all" }));
-        fireEvent.click(await screen.findByRole("button", { name: /remove selected/i }));
-        await screen.findByText("remove from collective?");
+        // The page's menu puts a tick box on each row. The destructive confirm
+        // swaps in place.
+        fireEvent.click(await screen.findByRole("button", { name: CollectiveHeadLabel.More.wire }));
+        fireEvent.click(await screen.findByRole("menuitem", { name: "remove transcripts" }));
+        fireEvent.click(await screen.findByRole("checkbox", { name: "select all on this page" }));
+        fireEvent.click(await screen.findByRole("button", { name: "remove 1 from here" }));
+        await screen.findByText("remove 1 from here?");
+        return document.body;
       }
+      // The list's menu stays open, with the viewer's own transcripts behind
+      // it: one of them still waits for approval.
+      fireEvent.click(await screen.findByRole("button", { name: /^show/ }));
+      fireEvent.click(await screen.findByRole("radio", { name: PublishedBy.You.label }));
+      await screen.findByText("waits for approval");
       return document.body;
     }
 
@@ -423,71 +428,6 @@ async function mountSurface(c: LowercaseChromeCase): Promise<Element> {
       if (c.state === "delete-confirm") {
         fireEvent.click(screen.getByRole("button", { name: "delete collective" }));
         await screen.findByRole("dialog");
-      }
-      return document.body;
-    }
-
-    case "contribute-picker": {
-      const shared: string[] = [];
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-          const url = String(input);
-          if (url.endsWith("/collectives")) {
-            return json(
-              c.state === "no-collectives"
-                ? []
-                : [
-                    {
-                      id: GROUP_ID,
-                      name: content.collective,
-                      description: null,
-                      linked_github_org: null,
-                      display_members: true,
-                      transcript_deletion_policy: "user_choice",
-                      creator: profileOwner({ id: "user-owner", github_username: "collective-owner" }),
-                      created_at: WHEN,
-                      updated_at: WHEN,
-                      acceptance_mode: "open",
-                      data_access: c.state === "public-selected" ? VillageCollectiveDataAccess.Public : VillageCollectiveDataAccess.MembersOnly,
-                      role: "member",
-                      member_since: WHEN,
-                    },
-                  ],
-            );
-          }
-          if (url.endsWith(`/transcripts/${TRANSCRIPT_ID}/share`) && init?.method === "POST") {
-            shared.push(String(init.body));
-            return json({ ok: true });
-          }
-          throw new Error(`contribute-picker fixture received an unexpected request to ${url}`);
-        }),
-      );
-      await mount(
-        <ContributePicker
-          open
-          onClose={() => {}}
-          transcriptId={TRANSCRIPT_ID}
-          transcriptTitle={content.transcript}
-          transcriptVisibility="shared"
-        />,
-      );
-      if (c.state === "no-collectives") {
-        await screen.findByText(/joined any collectives yet/);
-        return document.body;
-      }
-      await screen.findByText(content.collective);
-      if (c.state === "public-selected") {
-        expect(screen.queryByTestId(PublicReadTestId.ContributePicker.wire)).toBeNull();
-        fireEvent.click(screen.getByRole("button", { name: new RegExp(content.collective) }));
-        expect(screen.getByTestId(PublicReadTestId.ContributePicker.wire).textContent).toBe(PublicReadNotice.Line.wire);
-        expect(shared).toEqual([]);
-      }
-      if (c.state === "contributed") {
-        fireEvent.click(screen.getByRole("button", { name: new RegExp(content.collective) }));
-        fireEvent.click(screen.getByRole("button", { name: "contribute" }));
-        await screen.findByText(`contributed to ${content.collective}.`);
-        expect(shared).toEqual([JSON.stringify({ group_ids: [GROUP_ID] })]);
       }
       return document.body;
     }

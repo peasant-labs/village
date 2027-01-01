@@ -112,7 +112,7 @@ func (h *Handler) CreateGroupInvitation(w http.ResponseWriter, r *http.Request) 
 	recorder := &committedStatus{ResponseWriter: w}
 	h.mutateCollective(recorder, r, func(scoped *Handler, w http.ResponseWriter, r *http.Request) {
 		notice = scoped.createGroupInvitationLocked(w, r)
-	}, false)
+	}, nil)
 	if recorder.status == http.StatusAccepted && notice != nil {
 		h.dispatchInvitationNotice(*notice)
 	}
@@ -276,7 +276,7 @@ func (h *Handler) ListGroupInvitations(w http.ResponseWriter, r *http.Request) {
 // DELETE /groups/{id}/invitations/{invitationID} (AuthRequired, owner only).
 // Any listed invitation answers 200, whatever became of its invitee.
 func (h *Handler) RevokeGroupInvitation(w http.ResponseWriter, r *http.Request) {
-	h.mutateCollective(w, r, (*Handler).revokeGroupInvitationLocked, false)
+	h.mutateCollective(w, r, (*Handler).revokeGroupInvitationLocked, nil)
 }
 
 func (h *Handler) revokeGroupInvitationLocked(w http.ResponseWriter, r *http.Request) {

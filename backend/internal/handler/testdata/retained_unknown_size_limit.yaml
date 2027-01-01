@@ -1,0 +1,145 @@
+# Which envelope limit a published session detail gets: the retained-evidence
+# limit (8 MiB) when the upload carries at least one unread part, and the general
+# limit (128 MiB) otherwise.
+#
+# Every case is `content` with its markers replaced, then padded inside the last
+# turn's text to exactly `bytes`. `partial` writes diagnostics.partial=true.
+# `member` is inserted at `place`:
+#   detail        a member of sessionDetail, the only published place
+#   envelope      beside sessionDetail
+#   turn          in a turn
+#   tool_call     in a tool call
+#   earlier_turn  in a turn of an earlier-history section
+#   other_object  in an object member the contract does not name
+#   text          not a member: the member text quoted inside a turn's content
+#
+# `limit` is the limit the refusal must name; it is absent when the content is
+# accepted. `publish` also drives the case through the publish handler. A refused
+# one states the whole answer: `message` for one request, `message_in_parts` for a
+# publish whose parts were uploaded first. The byte counts are literals, never
+# derived from production constants.
+required_names:
+  - partial_without_parts_one_byte_above_retained_limit
+  - partial_without_parts_far_above_retained_limit
+  - partial_with_empty_list_one_byte_above_retained_limit
+  - partial_with_spaced_empty_list_one_byte_above_retained_limit
+  - partial_without_parts_one_byte_above_general_limit
+  - part_named_only_in_text_one_byte_above_retained_limit
+  - part_at_retained_limit
+  - part_one_byte_above_retained_limit
+  - part_beside_detail_with_flag
+  - part_beside_detail_without_flag
+  - part_in_turn_with_flag
+  - part_in_turn_without_flag
+  - part_in_tool_call_without_flag
+  - part_in_earlier_turn_without_flag
+  - part_in_other_object_with_flag
+  - part_in_other_object_without_flag
+  - part_under_other_letter_case_without_flag
+  - part_under_escaped_name_without_flag
+  - part_in_turn_below_retained_limit
+content: >-
+  {"contractVersion":"0.0.9","kind":"session_detail"@envelope@,"sessionDetail":{"id":"550e8400-e29b-41d4-a716-446655440165","harness":"claude-code",
+  "startTime":"2026-01-01T00:00:00Z","endTime":"2026-01-01T00:01:00Z","durationMins":1,"totalTokens":0,"tokensIn":0,"tokensOut":0,"turnCount":2,"toolCallCount":1@partial@@detail@,
+  "futureObject":{"known":false@other_object@},
+  "earlierHistory":[{"state":"uncertain_migrated","turns":[{"index":0,"role":"user","content":"earlier","timestamp":"2026-01-01T00:00:00Z","depth":0@earlier_turn@}]}],
+  "turns":[{"index":0,"role":"user","content":"question@text@","timestamp":"2026-01-01T00:00:00Z","depth":0@turn@},
+  {"index":1,"role":"assistant","content":"@padding@","timestamp":"2026-01-01T00:01:00Z","depth":0,"toolCalls":[{"id":"call-1","name":"read","arguments":"{}","result":"done"@tool_call@}]}]}}
+cases:
+  - name: partial_without_parts_one_byte_above_retained_limit
+    partial: true
+    bytes: 8388609
+  - name: partial_without_parts_far_above_retained_limit
+    publish: true
+    partial: true
+    bytes: 9437184
+  - name: partial_with_empty_list_one_byte_above_retained_limit
+    partial: true
+    place: detail
+    member: '"retainedUnknown":[]'
+    bytes: 8388609
+  - name: partial_with_spaced_empty_list_one_byte_above_retained_limit
+    partial: true
+    place: detail
+    member: '"retainedUnknown" : [ ]'
+    bytes: 8388609
+  - name: partial_without_parts_one_byte_above_general_limit
+    partial: true
+    bytes: 134217729
+    limit: 134217728
+  - name: part_named_only_in_text_one_byte_above_retained_limit
+    partial: true
+    place: text
+    member: '"retainedUnknown":[{"payload":"{}"}]'
+    bytes: 8388609
+  - name: part_at_retained_limit
+    partial: true
+    place: detail
+    member: &part '"retainedUnknown":[{"sourceRef":"source-0","recordIndex":1,"position":1,"pointer":"","namespace":"future.record","kind":"future","payload":"{\"type\":\"future\"}"}]'
+    bytes: 8388608
+  - name: part_one_byte_above_retained_limit
+    partial: true
+    place: detail
+    member: *part
+    bytes: 8388609
+    limit: 8388608
+  - name: part_beside_detail_with_flag
+    partial: true
+    place: envelope
+    member: *part
+    bytes: 8388609
+    limit: 8388608
+  - name: part_beside_detail_without_flag
+    place: envelope
+    member: *part
+    bytes: 8388609
+    limit: 8388608
+  - name: part_in_turn_with_flag
+    partial: true
+    place: turn
+    member: *part
+    bytes: 8388609
+    limit: 8388608
+  - name: part_in_turn_without_flag
+    publish: true
+    message: This transcript is too large for your version of Peasant to publish (8.1 MB). Nothing was uploaded. Update Peasant, then try again.
+    message_in_parts: This transcript is too large for your version of Peasant to publish (8.1 MB). Nothing was published. Update Peasant, then try again.
+    place: turn
+    member: *part
+    bytes: 8388609
+    limit: 8388608
+  - name: part_in_tool_call_without_flag
+    place: tool_call
+    member: *part
+    bytes: 8388609
+    limit: 8388608
+  - name: part_in_earlier_turn_without_flag
+    place: earlier_turn
+    member: *part
+    bytes: 8388609
+    limit: 8388608
+  - name: part_in_other_object_with_flag
+    partial: true
+    place: other_object
+    member: *part
+    bytes: 8388609
+    limit: 8388608
+  - name: part_in_other_object_without_flag
+    place: other_object
+    member: *part
+    bytes: 8388609
+    limit: 8388608
+  - name: part_under_other_letter_case_without_flag
+    place: turn
+    member: '"RetainedUnKnown":[{"payload":"{}"}]'
+    bytes: 8388609
+    limit: 8388608
+  - name: part_under_escaped_name_without_flag
+    place: turn
+    member: '"retained\u0055nknown":[{"payload":"{}"}]'
+    bytes: 8388609
+    limit: 8388608
+  - name: part_in_turn_below_retained_limit
+    place: turn
+    member: *part
+    bytes: 65536

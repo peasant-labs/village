@@ -22,10 +22,12 @@ const (
 // servable on read.
 const contentWireLimitBytes = 128 << 20
 
-// retainedUnknownEnvelopeBytes is the retained-unknown family's own envelope
-// cap. Retained evidence keeps this smaller bound (its payload inspection uses
-// the same per-document bound) while the general transcript boundary is
-// contentWireLimitBytes.
+// retainedUnknownEnvelopeBytes is the envelope cap of content that carries
+// retained unread parts. Retained evidence keeps this smaller bound (its payload
+// inspection uses the same per-document bound) while the general transcript
+// boundary is contentWireLimitBytes. diagnostics.partial alone does not select
+// it: a producer that read a session partially but sent no unread part has
+// nothing for the inspection to work through.
 const retainedUnknownEnvelopeBytes = 8 << 20
 
 const contentWireDepth = 64
@@ -34,6 +36,51 @@ type contentBoundary struct {
 	shape     EnvelopeShape
 	canonical *schema.SessionDetailPayload
 	observed  bool
+}
+
+// contentTooLargeError is content over one of the two limits above. Its text is
+// the scanner's, which a stored read keeps. A publish answers with
+// publishTooLargeMessage instead.
+type contentTooLargeError struct {
+	// unreadParts reports that the limit is the one for retained unread parts.
+	unreadParts bool
+	err         error
+}
+
+func (e *contentTooLargeError) Error() string { return e.err.Error() }
+func (e *contentTooLargeError) Unwrap() error { return e.err }
+
+// publishTooLargeMessage tells the person who published how large the transcript
+// is and what the limit is. inParts is a publish whose parts were uploaded before
+// it, so "uploaded" would be wrong.
+//
+// Peasant has left unread parts out of every publish since v0.40.0, so an upload
+// that carries them comes from an older version. An updated one sends less, and
+// what it sends has the general limit.
+func publishTooLargeMessage(size int64, unreadParts, inParts bool) string {
+	outcome := "Nothing was uploaded."
+	if inParts {
+		outcome = "Nothing was published."
+	}
+	if unreadParts {
+		return fmt.Sprintf("This transcript is too large for your version of Peasant to publish (%s). %s Update Peasant, then try again.", sizeOverLimit(size, retainedUnknownEnvelopeBytes), outcome)
+	}
+	return fmt.Sprintf("This transcript is too large to publish (%s), and the limit is %d MB. %s", sizeOverLimit(size, contentWireLimitBytes), contentWireLimitBytes>>20, outcome)
+}
+
+// publishTooLargeUnmeasured answers a publish refused before its transcript was
+// read, so neither its size nor its unread parts are known.
+var publishTooLargeUnmeasured = fmt.Sprintf("This transcript is too large to publish. The limit is %d MB. Nothing was published.", contentWireLimitBytes>>20)
+
+// sizeOverLimit writes a size that is over limit in whole MB. When that would
+// read as the limit itself, it adds one decimal and rounds up.
+func sizeOverLimit(size, limit int64) string {
+	const mb = 1 << 20
+	if whole := (size + mb/2) / mb; whole*mb > limit {
+		return fmt.Sprintf("%d MB", whole)
+	}
+	tenths := (size*10 + mb - 1) / mb
+	return fmt.Sprintf("%d.%d MB", tenths/10, tenths%10)
 }
 
 // validateContentBoundary dispatches from original bytes, never from a failed
@@ -49,7 +96,7 @@ func validateContentBoundary(raw []byte, knownHarness string, mode contentBounda
 		OpaqueMetadataPointers: []string{"/nativeMetadata/*/data", "/sessionDetail/nativeMetadata/*/data"},
 	}
 	if len(raw) > policy.MaxDocumentBytes {
-		return result, schema.ScanRawJSONDocument(raw, policy)
+		return result, &contentTooLargeError{err: schema.ScanRawJSONDocument(raw, policy)}
 	}
 	jsonShaped := len(trimmed) > 0 && (trimmed[0] == '{' || trimmed[0] == '[')
 	if !jsonShaped && !knownPi {
@@ -109,6 +156,19 @@ func validateContentBoundary(raw []byte, knownHarness string, mode contentBounda
 				return result, fmt.Errorf("Pi content validation failed in handler.validateContentBoundary before decoding or storage because Pi identity or trusted context disagrees with the canonical public harness; no content was served or written; republish a complete Pi session detail without changing its harness")
 			}
 		}
+		// Content that carries retained unread parts keeps its own smaller
+		// envelope cap while the general transcript boundary is
+		// contentWireLimitBytes. The bytes decide, not the retained_unknown_v1
+		// capability: that one is also required by diagnostics alone, and the
+		// typed payload drops a part sent outside its published place. The
+		// refusal is the same scanner message the general boundary produces. It comes
+		// before the decode, which refuses one oversized part without naming a size.
+		if len(raw) > retainedUnknownEnvelopeBytes && carriesRetainedUnknown(raw) {
+			return result, &contentTooLargeError{
+				unreadParts: true,
+				err:         schema.ScanRawJSONDocument(raw, schema.RawJSONPathPolicy{MaxDocumentBytes: retainedUnknownEnvelopeBytes, MaxDocumentDepth: contentWireDepth}),
+			}
+		}
 		var payload schema.SessionDetailPayload
 		var err error
 		if result.shape == ShapeEnvelope {
@@ -134,15 +194,6 @@ func validateContentBoundary(raw []byte, knownHarness string, mode contentBounda
 			if err := validateThinkingLevelValues(&payload); err != nil {
 				return result, err
 			}
-		}
-		// Retained-unknown evidence keeps its own smaller envelope cap while the
-		// general transcript boundary is contentWireLimitBytes. The cap is
-		// enforced here, after the shape is known, so only retained content is
-		// bounded by it; the refusal is the same scanner message the general
-		// boundary produced before the lift.
-		if len(raw) > retainedUnknownEnvelopeBytes &&
-			containsContentCapability(schema.RequiredContentCapabilities(payload), schema.ContentCapabilityRetainedUnknownV1) {
-			return result, schema.ScanRawJSONDocument(raw, schema.RawJSONPathPolicy{MaxDocumentBytes: retainedUnknownEnvelopeBytes, MaxDocumentDepth: contentWireDepth})
 		}
 		result.canonical = &payload
 		return result, nil

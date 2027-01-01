@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parse } from "yaml";
 import { assertExactKeys, assertNamesMatch } from "@/test/fixtureAssertions";
+import { providerDisplayName } from "@/lib/ft-ui";
+import { isHarness } from "@/lib/harness";
 import { ALL_VILLAGE_COLUMNS } from "@/lib/homeView";
 
 /**
@@ -79,18 +81,11 @@ export type HomeSurface =
   | "skeleton"
   | "no-handle";
 
-export type HomeStatsCase = {
-  transcripts: number;
-  turns: number;
-  durationMs: number;
-  tokens: number;
-  pullRequests: number;
-};
-
 export type HomeCollectiveCase = {
   id: string;
   name: string;
-  role: "owner" | "member" | "contributor";
+  /** `pending` is an invitation: the server lists it, and it is no membership. */
+  role: "owner" | "member" | "contributor" | "pending";
   members: number;
 };
 
@@ -98,6 +93,9 @@ export type HomeContributionCase = {
   id: string;
   name: string;
   pending: number;
+  /** Transcripts the collective holds. One when left out. */
+  approved?: number;
+  withdrawn?: number;
 };
 
 /** What the pull requests column does past the numbers it shows. */
@@ -133,8 +131,6 @@ export type HomeCase = {
   /** What the table lists once settled: the first page, or the clamp target. */
   expectRowTitles: string[];
   expectProjectLinks: { title: string; href: string | null }[];
-  stats?: HomeStatsCase;
-  expectStats?: string[];
   collectives?: HomeCollectiveCase[];
   contributions?: HomeContributionCase[];
   expectWaiting?: string[];
@@ -294,7 +290,7 @@ const requiredHomeCaseNames = [
   "returning-to-page-one-restores-full-group-labels",
   "changing-the-page-size-resets-to-the-first-page",
   "recent-sessions-lead-and-projects-follow",
-  "public-link-access-is-named-alongside-approved-collectives",
+  "public-access-is-named-alongside-approved-collectives",
   "pending-private-submission-does-not-claim-author-only-access",
   "private-visibility-does-not-claim-retained-approved-members-can-read",
   "a-long-library-pages-without-dropping-transcripts",
@@ -305,7 +301,6 @@ const requiredHomeCaseNames = [
   "a-failed-refresh-keeps-the-rows-it-already-had",
   "a-handle-still-being-chosen-asks-for-nothing",
   "a-chosen-handle-that-is-blank-says-so",
-  "the-stats-line-states-the-personal-totals",
   "a-search-lists-only-the-matching-transcripts",
   "a-search-that-matches-nothing-says-so",
   "the-pull-request-column-with-none-one-and-several",
@@ -327,8 +322,6 @@ const homeCaseKeys = [
   "expectProjectLinks",
 ];
 const optionalHomeCaseKeys = [
-  "stats",
-  "expectStats",
   "collectives",
   "contributions",
   "expectWaiting",
@@ -368,7 +361,6 @@ function assertKeysWithin(
 /** Optional fields that only mean something as a pair: a served input and
  *  what the page must show for it. One without the other is a dead field. */
 const pairedFields: ReadonlyArray<readonly [keyof HomeCase, keyof HomeCase]> = [
-  ["stats", "expectStats"],
   ["contributions", "expectWaiting"],
 ];
 
@@ -468,16 +460,16 @@ export function loadHomePageFixtures(): HomePageFixtures {
       throw new Error(
         `route case ${c.name}: expectSurface is ${c.expectSurface} for path ${c.path} viewed by ` +
           `${c.viewerUsername ?? "an anonymous visitor"}. Each of these pages sends an anonymous visitor to ` +
-          `the marketing site; "/" is home to a signed-in visitor and "/explore" is discovery; ` +
+          `the marketing site; "/" is home to a signed-in visitor and "/discover" is discovery; ` +
           `fix the expectation rather than the rule.`,
       );
     }
   }
   // Both answers at `/` must be present, or the corpus proves only one branch
-  // and a page that ignored the session entirely would still pass. `/explore`
+  // and a page that ignored the session entirely would still pass. `/discover`
   // must be visited both ways too: a page other than the root must send an
   // anonymous visitor away just the same.
-  for (const path of ["/", "/explore"]) {
+  for (const path of ["/", "/discover?view=transcripts"]) {
     const atPath = fixtures.routeCases.filter((c) => c.path === path);
     if (!atPath.some((c) => c.viewerUsername === null) || !atPath.some((c) => c.viewerUsername !== null)) {
       throw new Error(
@@ -642,10 +634,11 @@ export function loadHomePageFixtures(): HomePageFixtures {
             (mark.brand !== null && (typeof mark.brand !== "string" || !mark.brand))) {
           throw new Error(`home case ${c.name}: each provider mark must state a received input and complete expected identity`);
         }
-        // The name beside the mark is the harness the row arrived with, never
-        // a display name invented for it.
-        if (mark.name !== received) {
-          throw new Error(`home case ${c.name}: ${mark.title} arrived as ${received}, so its agent cell names ${received}; got ${mark.name}`);
+        // The name beside the mark is the one the design system gives the harness
+        // the row arrived with; a value outside the contract keeps its own words.
+        const named = isHarness(received) ? providerDisplayName(received) : received;
+        if (mark.name !== named) {
+          throw new Error(`home case ${c.name}: ${mark.title} arrived as ${received}, so its agent cell names ${named}; got ${mark.name}`);
         }
       }
     }
@@ -968,14 +961,6 @@ export function loadHomePageFixtures(): HomePageFixtures {
         );
       }
     }
-    if (c.stats !== undefined) {
-      assertExactKeys(
-        c.stats,
-        ["transcripts", "turns", "durationMs", "tokens", "pullRequests"],
-        `home case ${c.name} stats`,
-      );
-    }
-
     const malformedCount = c.transcripts.filter((t) => t.projectHash === "").length;
     loadedHomeCases.push({ ...c, malformedCount });
   }
@@ -1063,10 +1048,6 @@ export function loadHomePageFixtures(): HomePageFixtures {
   ) {
     throw new Error("home-page homeCases: the waiting section needs a case with something waiting and one with nothing");
   }
-  if (!loadedHomeCases.some((c) => c.expectStats !== undefined)) {
-    throw new Error("home-page homeCases: no case states the stats line");
-  }
-
   assertNamesMatch(
     fixtures.sortCases.map((c) => c.name),
     requiredSortCaseNames,

@@ -5,9 +5,9 @@ import Link from "next/link";
 import { ExternalLink, GitPullRequest, LogIn } from "lucide-react";
 import { OnEmpty, OnHead, OnPage } from "@/components/online/Page";
 import PullStateTag from "@/components/pulls/PullStateTag";
-import RetryButton from "@/components/RetryButton";
-import { formatRelativeTime } from "@/lib/format";
+import RequestFailureState from "@/components/RequestFailureState";
 import { loginHref } from "@/lib/signIn";
+import { useRequestFailure } from "@/lib/requestFailure";
 import { pullPath, useMyPromptRequests } from "@/lib/queries/pulls";
 import { useAuth } from "@/providers/AuthProvider";
 import type { VillagePromptRequest } from "@peasant-labs/schema";
@@ -49,11 +49,11 @@ export default function PullRequestsPage() {
         <OnHead title="pull requests" />
         <OnEmpty
           icon={<LogIn aria-hidden="true" />}
-          title="sign in to see your pull requests"
-          body="the pull requests waiting for your transcripts are listed here once you sign in."
+          title="log in to see your pull requests"
+          body="the pull requests waiting for your transcripts are listed here once you log in."
           actions={
             <Link href={loginHref("/pulls")} className="btn btn-primary" data-testid="pulls-sign-in">
-              sign in
+              log in
             </Link>
           }
         />
@@ -121,7 +121,7 @@ function groupByDay(requests: VillagePromptRequest[], now: number): DayGroup[] {
     if (!group) {
       group = {
         key,
-        label: Number.isNaN(at) ? "date not known" : dayLabel(Number(key), todayStart),
+        label: Number.isNaN(at) ? "date not known" : `asked ${dayLabel(Number(key), todayStart)}`,
         requests: [],
       };
       groups.push(group);
@@ -133,41 +133,24 @@ function groupByDay(requests: VillagePromptRequest[], now: number): DayGroup[] {
 
 function WaitingPullRequests({ handle }: { handle: string }) {
   const requests = useMyPromptRequests(true, handle);
-  // One clock for every row, read once per mount.
+  const failure = useRequestFailure(requests);
+  // One clock for every day, read once per mount.
   const [now] = useState(() => Date.now());
 
   const head = (
     <OnHead
       title="pull requests"
       lede="waiting for your transcripts"
-      actions={<DocsLink href={DOCS_PULL_REQUESTS_URL}>how pull requests get transcripts</DocsLink>}
+      actions={<DocsLink href={DOCS_PULL_REQUESTS_URL} className="on-quiet-link">how pull requests get transcripts</DocsLink>}
     />
   );
-  const retry = (
-    <RetryButton
-      label={requests.isFetching ? "retrying" : "retry"}
-      busy={requests.isFetching}
-      onRetry={() => requests.refetch()}
-      testId="pulls-retry"
-    />
-  );
-
   // A failed read is never shown as an empty list: "nothing is waiting" and
   // "we could not find out" are different answers.
-  if (requests.data == null && requests.isError) {
+  if (requests.data == null && failure) {
     return (
       <OnPage testId="pulls-page">
         {head}
-        <div className="on-notice" data-tone="danger" data-testid="pulls-failure">
-          <div role="alert" className="on-pr-fail">
-            <p className="on-pr-fail-title">your pull requests could not be loaded</p>
-            <p>
-              The request for the pull requests waiting on you failed, so this is not an empty list.
-              Retrying asks again.
-            </p>
-          </div>
-          {retry}
-        </div>
+        <RequestFailureState title="your pull requests could not be loaded" failure={failure} testId="pulls-failure" />
       </OnPage>
     );
   }
@@ -184,12 +167,12 @@ function WaitingPullRequests({ handle }: { handle: string }) {
   if (requests.data.length === 0) {
     return (
       <OnPage testId="pulls-page">
-        {head}
+        <OnHead title="pull requests" />
         <OnEmpty
           testId="pulls-empty"
           icon={<GitPullRequest aria-hidden="true" />}
           title="nothing is waiting on you"
-          actions={<DocsLink href={DOCS_PULL_REQUESTS_URL}>how pull requests get transcripts</DocsLink>}
+          actions={<DocsLink href={DOCS_PULL_REQUESTS_URL} className="on-quiet-link">how pull requests get transcripts</DocsLink>}
         />
       </OnPage>
     );
@@ -199,23 +182,20 @@ function WaitingPullRequests({ handle }: { handle: string }) {
   return (
     <OnPage testId="pulls-page">
       {head}
-      {requests.isError && (
+      {failure && (
         // A refresh that failed keeps the rows already here, and says so.
-        <div className="on-notice" data-tone="danger" data-testid="pulls-stale">
-          <p role="alert">This list could not be refreshed, so it shows what was loaded before.</p>
-          {retry}
-        </div>
+        <RequestFailureState title="this list may be out of date" failure={failure} testId="pulls-stale" />
       )}
       <div className="on-pr-feed">
         {groups.map((group) => (
-          <DaySection key={group.key} group={group} now={now} />
+          <DaySection key={group.key} group={group} />
         ))}
       </div>
     </OnPage>
   );
 }
 
-function DaySection({ group, now }: { group: DayGroup; now: number }) {
+function DaySection({ group }: { group: DayGroup }) {
   const labelId = useId();
   return (
     <section className="on-pr-day" aria-labelledby={labelId} data-testid="pulls-day">
@@ -223,7 +203,7 @@ function DaySection({ group, now }: { group: DayGroup; now: number }) {
       <ul className="on-pr-list">
         {group.requests.map((request) => (
           <li key={`${request.owner}/${request.name}#${request.number}`}>
-            <RequestRow request={request} now={now} />
+            <RequestRow request={request} />
           </li>
         ))}
       </ul>
@@ -236,10 +216,9 @@ function DaySection({ group, now }: { group: DayGroup; now: number }) {
  * state and when it was asked for, but no title, so the row is named by its
  * repository and number, and links to its prompts page.
  */
-function RequestRow({ request, now }: { request: VillagePromptRequest; now: number }) {
+function RequestRow({ request }: { request: VillagePromptRequest }) {
   const titleId = useId();
   const repo = `${request.owner}/${request.name}`;
-  const asked = formatRelativeTime(request.requested_at, now);
   // A pull request from a fork names the fork its commits come from.
   const fork =
     request.head_remote && request.head_remote.toLowerCase() !== request.remote.toLowerCase()
@@ -258,10 +237,11 @@ function RequestRow({ request, now }: { request: VillagePromptRequest; now: numb
           </h3>
           <PullStateTag state={request.state} />
         </div>
-        <p className="on-prcard-meta">
-          {asked && <span>asked {asked}</span>}{" "}
-          {fork && <span className="on-pr-repo-name">from {fork}</span>}
-        </p>
+        {fork && (
+          <p className="on-prcard-meta">
+            <span className="on-pr-repo-name">from {fork}</span>
+          </p>
+        )}
       </div>
       <a className="on-pr-gh" href={githubHref} target="_blank" rel="noreferrer">
         view on github

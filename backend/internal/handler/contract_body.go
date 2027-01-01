@@ -148,6 +148,7 @@ var (
 	opCreateTranscriptAnnotation = contractOperation(schemaRoute.VillageCreateTranscriptAnnotation)
 	opCreateAttestation          = contractOperation(schemaRoute.VillageCreateTranscriptAttestation)
 	opSetProjectDisplayName      = contractOperation(schemaRoute.VillageSetMyProjectDisplayName)
+	opStartTranscriptUpload      = contractOperation(schemaRoute.VillageStartTranscriptUpload)
 )
 
 // contractOperation reads an operation's method and path from the contract's
@@ -184,6 +185,7 @@ func ContractEnforcedOperations() []ContractOperation {
 		opCreateTranscriptAnnotation,
 		opCreateAttestation,
 		opSetProjectDisplayName,
+		opStartTranscriptUpload,
 	}
 	for _, op := range operations {
 		if strings.HasPrefix(op.Path, "/api/v1/groups") {

@@ -1,18 +1,22 @@
 "use client";
 
-import { VillageCollectiveViewerRole, VillageShareStatus } from "@peasant-labs/schema";
+import { VillageCollectiveViewerRole, VillageShareStatus, type VillageCollectiveAcceptanceMode, type VillageCollectiveDataAccess } from "@peasant-labs/schema";
 
-import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import type { VillageUserCollectiveShare } from "@peasant-labs/schema";
 import ConfirmContributeDialog from "./ConfirmContributeDialog";
-import IntegrityDisclosure from "./IntegrityDisclosure";
+import { PublicAudience } from "@/lib/publicAudience";
+import PrivacyPolicyLink from "./PrivacyPolicyLink";
+import RequestFailureState from "@/components/RequestFailureState";
+import { joinFailures, joinReads, nameList, useRequestFailure } from "@/lib/requestFailure";
+import { ManageAccessLabel } from "./transcriptHeaderActionsNames";
 import { AccessList, CollectivePicker, Dialog } from "@/lib/ft-ui";
 import { useTranscriptCollectives } from "@/lib/queries/collectives";
 import { useCollectiveReadBinding } from "@/lib/queries/groups";
+import { heldCollectives, heldConsentTarget } from "@/lib/transcriptAudience";
 import type { ContributedCollective, Group } from "@/lib/types";
 import { useShareTranscript, useTranscript, useUnshareTranscript } from "@/lib/queries/transcripts";
-import { listedTranscriptTitle } from "@/lib/untitledTranscript";
 import { PublicReadNotice, readsPublicly } from "@/components/collective/publicReadNotice";
 
 type AccessItem = ComponentProps<typeof AccessList>["items"][number];
@@ -25,7 +29,12 @@ const ACCEPTANCE_NOTE: Record<string, string | undefined> = {
   verified_only: "verified members only",
 };
 
+/** The picker's note on a collective that holds the private transcript. */
+const HELD_NOTE = "holds it: add it to share it again";
+
 type Change = { kind: "add" | "remove"; id: string; name: string };
+/** An `add` waiting for consent, with the policies the consent is about. */
+type Consent = Change & { dataAccess: VillageCollectiveDataAccess; acceptanceMode: VillageCollectiveAcceptanceMode };
 
 interface ManageAccessDialogProps {
   open: boolean;
@@ -40,6 +49,8 @@ interface ManageAccessDialogProps {
  * the server once the request settles, so it only ever shows what village
  * holds.
  *
+ * - a private transcript: nobody else, and the collectives that hold it are
+ *   listed apart, from the detail read's own shares.
  * - who can read it: `GET /transcripts/{id}/collectives` (approved
  *   submissions). Owner-only contribution reads supply recorded pending and
  *   accepted submissions, including collectives the owner has left.
@@ -74,8 +85,17 @@ export default function ManageAccessDialog({ open, onClose, transcriptId }: Mana
   const [query, setQuery] = useState("");
   const [change, setChange] = useState<Change | null>(null);
   const [failed, setFailed] = useState<Change | null>(null);
-  const [consent, setConsent] = useState<Change | null>(null);
+  const [consent, setConsent] = useState<Consent | null>(null);
   const [recorded, setRecorded] = useState<boolean | null>(null);
+
+  // The button that opened it, read before either modal takes the focus. Left to
+  // itself, a modal remembers what has the focus when its own effect runs: that can
+  // be its own close button when a frame below comes first, and it is nothing once
+  // the consent question was in between.
+  const openerRef = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (open) openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }, [open]);
 
   // Replacing one modal with the other runs its focus-return frame. Move focus
   // after that frame, and only when it ended outside the current modal.
@@ -102,12 +122,23 @@ export default function ManageAccessDialog({ open, onClose, transcriptId }: Mana
     [groups.data],
   );
 
-  const items: AccessItem[] = (collectives.data ?? []).map((c) => ({
+  // While it is private nobody else reads it, whatever collectives hold it. The
+  // detail read names those, waiting ones included.
+  const isPrivate = transcript.data?.transcript.visibility === "private";
+  const held = isPrivate ? heldCollectives(transcript.data?.enriched_shares ?? []) : [];
+  const heldItems: AccessItem[] = held.map((c) => ({
+    id: c.id,
+    name: c.name,
+    members: memberCounts.get(c.id),
+    ...(c.waiting ? { pending: "approval" as const } : {}),
+  }));
+
+  const items: AccessItem[] = isPrivate ? [] : (collectives.data ?? []).map((c) => ({
     id: c.id,
     name: c.name,
     members: memberCounts.get(c.id),
   }));
-  for (let index = 0; index < liveGroups.length; index++) {
+  for (let index = 0; !isPrivate && index < liveGroups.length; index++) {
     const group = liveGroups[index];
     const row = submissions[index].data?.find((s) => s.id === transcriptId);
     if (!row || (row.status !== VillageShareStatus.Approved && row.status !== VillageShareStatus.Pending)) continue;
@@ -134,7 +165,11 @@ export default function ManageAccessDialog({ open, onClose, transcriptId }: Mana
         members: g.member_count ?? undefined,
         // A public collective says so before `add`: the submission is the
         // contributor's consent to be read by anyone.
-        note: [readsPublicly(g.data_access) ? PublicReadNotice.Note.wire : null, ACCEPTANCE_NOTE[g.acceptance_mode]]
+        note: [
+          held.some((c) => c.id === g.id) ? HELD_NOTE : null,
+          readsPublicly(g.data_access) ? PublicReadNotice.Note.wire : null,
+          ACCEPTANCE_NOTE[g.acceptance_mode],
+        ]
           .filter((note): note is string => Boolean(note))
           .join(" · ") || undefined,
       }));
@@ -156,15 +191,18 @@ export default function ManageAccessDialog({ open, onClose, transcriptId }: Mana
 
   function add(id: string) {
     if (busy) return;
-    const name = groups.data?.find((g) => g.id === id)?.name ?? "that collective";
-    const next: Change = { kind: "add", id, name };
-    if (transcript.data?.transcript.visibility === "private") setConsent(next);
+    const group = groups.data?.find((g) => g.id === id);
+    if (!group) return;
+    const next: Change = { kind: "add", id, name: group.name };
+    const heldHere = held.find((c) => c.id === id);
+    if (heldHere) setConsent({ ...next, ...heldConsentTarget(heldHere, group.data_access) });
+    else if (isPrivate) setConsent({ ...next, dataAccess: group.data_access, acceptanceMode: group.acceptance_mode });
     else submit(next);
   }
 
   function remove(id: string) {
     if (busy) return;
-    const name = items.find((item) => item.id === id)?.name ?? "that collective";
+    const name = [...items, ...heldItems].find((item) => item.id === id)?.name ?? "that collective";
     const next: Change = { kind: "remove", id, name };
     setChange(next);
     setFailed(null);
@@ -188,24 +226,32 @@ export default function ManageAccessDialog({ open, onClose, transcriptId }: Mana
   }
 
   const visibility = transcript.data?.transcript.visibility;
-  const readFailed = collectives.isError || contributions.isError || transcript.isError || submissions.some((q) => q.isError);
+  // Who can read it, and what could be added, are two answers. When both fail
+  // there is one notice, with one `retry` for both.
+  const readersFailure = useRequestFailure(joinReads([collectives, contributions, transcript, ...submissions]), transcriptId);
+  const groupsFailure = useRequestFailure(groups, transcriptId);
+  const failure = joinFailures(readersFailure, groupsFailure);
+  const failureNotice = failure && (
+    <RequestFailureState
+      title={`${nameList([
+        ...(readersFailure ? ["the collectives it is shared with"] : []),
+        ...(groupsFailure ? ["your collectives"] : []),
+      ])} could not be loaded`}
+      failure={failure}
+    />
+  );
   const loading = collectives.isLoading || contributions.isLoading || transcript.isLoading || submissions.some((q) => q.isLoading);
-  const ready = !readFailed && !loading;
-  function retryReads() {
-    void collectives.refetch();
-    void contributions.refetch();
-    void transcript.refetch();
-    for (const read of submissions) void read.refetch();
-  }
+  const ready = !readersFailure && !loading;
 
   return (
     <>
     <Dialog
       open={open && !consent}
       onClose={onClose}
-      title="manage access"
+      title={ManageAccessLabel.Title.wire}
       labelId="manage-access-title"
       className="pub-dialog"
+      returnFocusRef={openerRef}
       footer={
         <button type="button" className="btn btn-primary btn-sm" ref={doneRef} onClick={onClose}>
           done
@@ -216,15 +262,8 @@ export default function ManageAccessDialog({ open, onClose, transcriptId }: Mana
         <h4 className="pub-section-title" id="manage-access-readers">
           who can read it
         </h4>
-        {visibility === "public" && <p className="pub-line">anyone with the link can read it.</p>}
-        {readFailed ? (
-          <p className="pub-line pub-line-alert" role="alert">
-            the collectives could not load.{" "}
-            <button type="button" className="btn btn-ghost btn-sm" onClick={retryReads}>
-              retry
-            </button>
-          </p>
-        ) : loading ? (
+        {visibility === "public" && <p className="pub-line">{PublicAudience.Can.wire}.</p>}
+        {readersFailure ? failureNotice : loading ? (
           <p className="pub-line" role="status">
             loading who can read it…
           </p>
@@ -235,12 +274,13 @@ export default function ManageAccessDialog({ open, onClose, transcriptId }: Mana
             empty={visibility === "public" ? "no collective holds it." : "only you can read it."}
           />
         )}
-        {groups.isError ? (
-          <p className="pub-line pub-line-alert" role="alert">
-            your collectives could not load.{" "}
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => void groups.refetch()}>retry</button>
-          </p>
-        ) : groups.isLoading ? (
+        {ready && heldItems.length > 0 && (
+          <>
+            <p className="pub-line">these collectives hold it, and can read it again once you share it.</p>
+            <AccessList items={heldItems} onRemove={remove} label={ManageAccessLabel.HeldList.wire} />
+          </>
+        )}
+        {groupsFailure ? (readersFailure ? null : failureNotice) : groups.isLoading ? (
           <p className="pub-line" role="status">loading your collectives…</p>
         ) : ready && !busy ? <CollectivePicker
           suggestions={suggestions}
@@ -249,7 +289,7 @@ export default function ManageAccessDialog({ open, onClose, transcriptId }: Mana
           onAdd={add}
           empty="none of your collectives matches that name."
         /> : null}
-        <IntegrityDisclosure />
+        <PrivacyPolicyLink />
         {/* Always mounted, so a screen reader hears each change as it lands. */}
         <p className={status ? "pub-line" : "sr-only"} role="status" aria-live="polite">
           {status}
@@ -267,13 +307,9 @@ export default function ManageAccessDialog({ open, onClose, transcriptId }: Mana
       open={open && consent !== null}
       onClose={() => setConsent(null)}
       onConfirm={() => { if (consent) submit(consent); }}
-      transcripts={[{ id: transcriptId, title: listedTranscriptTitle(transcript.data?.transcript.title) }]}
-      collectives={consent ? [{
-        id: consent.id,
-        name: consent.name,
-        memberCount: memberCounts.get(consent.id),
-        readsPublicly: groups.data?.some((g) => g.id === consent.id && readsPublicly(g.data_access)) ?? false,
-      }] : []}
+      transcripts={[{ id: transcriptId, title: transcript.data?.transcript.title ?? null, privateNow: true }]}
+      collective={consent}
+      alsoReopens={held.filter((c) => c.id !== consent?.id)}
       isSubmitting={busy}
     />
     </>

@@ -22,7 +22,8 @@
     "TestPull_AuthorizationEquivalence_RealPostgres", "TestPullTranscriptPolicy_RealPostgres",
     "TestReaderSurfacesThroughProductionRouter", "TestPublicCollectiveReads", "TestAbsenteeReads",
     "TestGoBuiltPolicyStatementsInlineTheirRows", "TestEachHandlerFileAsksItsOneAction",
-    "TestGoBuiltStatementFiltersFollowTheirRows", "TestCollectiveAccessImportCheckFailsOnSamples"
+    "TestGoBuiltStatementFiltersFollowTheirRows", "TestCollectiveAccessImportCheckFailsOnSamples",
+    "TestPullListsMatchTheReferenceStatements", "TestTranscriptListsFollowTheReadRule", "TestCollectiveRootPaging"
   ],
   "policy-plan": ["TestPolicyStatementsInlineTheirRows"],
   "policy-db": [

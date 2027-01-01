@@ -56,7 +56,7 @@ const caseKeys = [
 ];
 
 /** The routes the mounted fixture registers (`routeElement` in mountedHomeRoute). */
-const routes = ["/", "/login", "/explore", "/auth/start", "/privacy"];
+const routes = ["/", "/login", "/discover", "/auth/start", "/privacy"];
 
 export function loadSignInPageFixtures(): SignInPageFixtures {
   const fixturePath = resolve(process.cwd(), "src/testdata/sign-in-page.yaml");

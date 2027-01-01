@@ -285,6 +285,7 @@ func contractBodyRouter(t *testing.T) http.Handler {
 		r.Post("/transcripts/{id}/annotations", h.CreateTranscriptAnnotation)
 		r.Post("/transcripts/{id}/attestations", h.CreateAttestation)
 		r.Patch("/users/me/projects/{projectHash}", h.SetProjectDisplayName)
+		r.Post(MountPattern(schemaRoute.VillageStartTranscriptUpload), h.StartTranscriptUpload)
 	})
 	return r
 }

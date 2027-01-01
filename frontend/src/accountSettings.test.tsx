@@ -73,7 +73,7 @@ async function act_(c: SettingsCase): Promise<boolean> {
     case "sign-out-everywhere":
     case "delete-account": {
       const scope = within(row(c.action === "delete-account" ? "settings-delete" : "settings-peasant"));
-      const label = c.action === "delete-account" ? "delete account" : "sign out everywhere";
+      const label = c.action === "delete-account" ? "delete account" : "log out everywhere";
       // The first press only asks: nothing is sent until the person confirms.
       await act(async () => {
         fireEvent.click(scope.getByRole("button", { name: label }));
@@ -151,7 +151,7 @@ describe("mounted settings route", () => {
       // A button that signs peasant out is offered exactly when it is signed in
       // somewhere.
       expect(
-        within(row("settings-peasant")).queryByRole("button", { name: "sign out everywhere" }) !== null,
+        within(row("settings-peasant")).queryByRole("button", { name: "log out everywhere" }) !== null,
       ).toBe(c.expectPeasant !== "peasant is not signed in on any computer");
 
       await waitFor(() => expect(alerts()).toEqual(c.expectAlert === null ? [] : [c.expectAlert]));
@@ -164,7 +164,7 @@ describe("mounted settings route", () => {
     const account = await screen.findByTestId("settings-sign-in-account");
     expect(text(account.querySelector(".srow-label"))).toBe("signed in with github as alice-dev");
     await act(async () => {
-      fireEvent.click(within(account).getByRole("button", { name: "sign out" }));
+      fireEvent.click(within(account).getByRole("button", { name: "log out" }));
     });
     await waitFor(() => expect(backend.writes).toEqual(["POST /auth/logout"]));
   });
@@ -175,7 +175,7 @@ describe("the settings page's frame", () => {
     const backend = installSettingsRouteREST(cases[0], undefined, { signedOut: true });
     await renderSettingsRoute();
     const signIn = await screen.findByTestId("settings-sign-in");
-    expect(text(signIn)).toBe("sign in");
+    expect(text(signIn)).toBe("log in");
     // Signing in returns to this page, never to the root.
     expect(signIn.getAttribute("href")).toBe(`/login?next=${encodeURIComponent("/settings")}`);
     expect(screen.queryByTestId("settings-page")).toBeNull();

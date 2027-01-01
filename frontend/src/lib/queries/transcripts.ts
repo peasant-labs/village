@@ -1,11 +1,13 @@
+import { useMemo } from "react";
 import {
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { readContentHashHeader } from "@/lib/contentHashHeader";
 import { ApiError, api, API_URL_BASE, getAuthHeaders } from "../api";
-import type { VillageTranscriptShare } from "@peasant-labs/schema";
+import { PageSize, type VillageTranscriptShare } from "@peasant-labs/schema";
 import type {
   ResolvedProject,
   TranscriptDetailResponse,
@@ -17,6 +19,9 @@ import type {
   ListAnnotationsResponse,
 } from "../annotations";
 import { TRANSCRIPT_LIST_ENDPOINT, TranscriptListQueryErrorCode } from "../transcriptPageRequest";
+import { AGENT_ORIGIN } from "../sessionOrigin";
+import { countSubagentTranscripts, type TranscriptParent } from "../subagentTranscripts";
+import { useAuth } from "@/providers/AuthProvider";
 import { parseTranscriptRead } from "./transcriptContent";
 import { adaptTranscriptPaging } from "./transcriptPaging";
 
@@ -83,7 +88,7 @@ function assertTranscriptListResponseMatchesRequest(
 }
 
 /**
- * The transcript list query, shared by discovery at `/explore` and by the
+ * The transcript list query, shared by discovery at `/discover` and by the
  * owner-scoped list the signed-in home page and the profile page read.
  *
  * `params` already carries every server-affecting value (page, limit, sort,
@@ -101,10 +106,13 @@ function assertTranscriptListResponseMatchesRequest(
  *   real. A filter value that is not yet known is dropped by the list handler
  *   rather than narrowing anything, so an unconditional request would answer a
  *   narrow question with the whole commons.
+ * @param options.staleTime how long an answer may be reused without asking
+ *   again; the app's default when left out. A reader that must never show a row
+ *   the person can no longer read passes 0 and waits for `isFetchedAfterMount`.
  */
 export function useTranscripts(
   params?: Record<string, string>,
-  options?: { enabled?: boolean },
+  options?: { enabled?: boolean; staleTime?: number },
 ) {
   const searchParams = new URLSearchParams(params);
   return useQuery({
@@ -123,7 +131,42 @@ export function useTranscripts(
     },
     placeholderData: (previousData) => previousData,
     enabled: options?.enabled ?? true,
+    ...(options?.staleTime === undefined ? {} : { staleTime: options.staleTime }),
   });
+}
+
+/** How many rows each read of {@link useTranscriptPages} asks for. */
+export const TRANSCRIPT_PAGES_SIZE = PageSize.P100;
+
+/**
+ * The same list, read from its start and continued one page per `fetchNextPage`,
+ * for a page that keeps every row it has shown.
+ *
+ * Each answer is held to the page it was asked for before it can be cached, and
+ * whether another page exists is the server's answer. A row published between
+ * two reads moves the later ones along by one, so a row already shown is not
+ * shown twice.
+ */
+export function useTranscriptPages(params: Record<string, string>) {
+  const query = useInfiniteQuery({
+    queryKey: ["transcripts", "pages", params],
+    queryFn: async ({ pageParam, signal }) => {
+      const asked = { ...params, page: String(pageParam), per_page: String(TRANSCRIPT_PAGES_SIZE) };
+      const response = await api<TranscriptListResponse>(`/transcripts?${new URLSearchParams(asked)}`, { signal });
+      const paging = adaptTranscriptPaging(response);
+      assertTranscriptListResponseMatchesRequest(asked, response);
+      return { ...response, paging };
+    },
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.paging.hasMore ? last.paging.page + 1 : undefined),
+  });
+  const pages = query.data?.pages;
+  const items = useMemo(() => {
+    const byID = new Map((pages ?? []).flatMap((page) => page.transcripts).map((item) => [item.transcript.id, item]));
+    return [...byID.values()];
+  }, [pages]);
+  const latest = pages?.at(-1);
+  return { ...query, items, total: latest?.paging.total ?? 0, agentTotal: latest?.agent_total ?? 0 };
 }
 
 /**
@@ -233,15 +276,74 @@ export function useUpdateTranscript() {
   });
 }
 
+/** Deletes a transcript and, on the server, every subagent transcript under it. */
 export function useDeleteTranscript() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) =>
       api(`/transcripts/${id}`, { method: "DELETE" }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["transcripts"] });
-    },
+    // Also after a failure: it can come after the transcripts are gone, or
+    // because somebody already deleted them, and the lists then have to say so.
+    // The answer waits for the lists, so a row that is gone reports no failure.
+    onSettled: () => Promise.all([
+      qc.invalidateQueries({ queryKey: ["transcripts"] }),
+      qc.invalidateQueries({ queryKey: ["user-project"] }),
+      qc.invalidateQueries({ queryKey: [SUBAGENT_COUNT_KEY] }),
+    ]),
   });
+}
+
+const SUBAGENT_COUNT_KEY = "subagent-transcript-count";
+
+/**
+ * How many subagent transcripts go when the viewer deletes their transcript
+ * `id`. No read answers that for one transcript, so this reads the viewer's own
+ * list to the end, each row with the parent the server resolved for it. A list
+ * that changed while it was read is an error: a count is shown only when every
+ * row was there.
+ */
+export function useSubagentTranscriptCount(id: string) {
+  const { user } = useAuth();
+  const qc = useQueryClient();
+  const username = user?.github_username;
+  return useQuery({
+    queryKey: [SUBAGENT_COUNT_KEY, user?.id, id],
+    queryFn: async ({ signal }) => {
+      const list = { owner: username!, per_page: PageSize.P100 };
+      const listed = await readWholeList(list, signal);
+      // The list leaves out what an agent started, and counts it.
+      const rows = listed.agentTotal > 0
+        ? [...listed.rows, ...(await readWholeList({ ...list, origin: AGENT_ORIGIN }, signal)).rows]
+        : listed.rows;
+      if (!rows.some((row) => row.id === id)) {
+        // Deleted somewhere else: the lists on the page have to say so.
+        void qc.invalidateQueries({ queryKey: ["transcripts"] });
+        void qc.invalidateQueries({ queryKey: ["user-project"] });
+        throw new Error("the transcript is not in its owner's list; read it again");
+      }
+      return countSubagentTranscripts(rows, id);
+    },
+    enabled: !!username,
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** Every row of one list. A response carries the page asked for and the next one. */
+async function readWholeList(params: Record<string, string | number>, signal: AbortSignal) {
+  const rows = new Map<string, TranscriptParent>();
+  for (let page = 1; ; page += 2) {
+    const query = new URLSearchParams(Object.entries({ ...params, page }).map(([key, value]) => [key, String(value)]));
+    const response = await api<TranscriptListResponse>(`/transcripts?${query}`, { signal });
+    for (const { transcript } of [...response.transcripts, ...response.next_items]) {
+      rows.set(transcript.id, { id: transcript.id, parentId: transcript.parent_transcript_id });
+    }
+    if (response.next_items.length < response.per_page) {
+      if (rows.size !== response.total) throw new Error("the list changed while it was read; read it again");
+      return { rows: [...rows.values()], agentTotal: response.agent_total };
+    }
+  }
 }
 
 /**
@@ -344,33 +446,6 @@ function invalidateTranscriptAudience(
     qc.invalidateQueries({ queryKey: ["group-my-shares", groupId] }),
     qc.invalidateQueries({ queryKey: ["my-collective-contributions"] }),
   ]);
-}
-
-/**
- * Share several owned transcripts to one collective at once, for the
- * transcript page's contribute picker. Each share settles on its own, so one
- * refusal does not hide the others' outcomes; the caller reads the results.
- */
-export function useBulkShareTranscripts() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ transcriptIds, groupId }: { transcriptIds: string[]; groupId: string }) => {
-      const results = await Promise.allSettled(
-        transcriptIds.map((tid) =>
-          api(`/transcripts/${tid}/share`, {
-            method: "POST",
-            body: JSON.stringify({ group_ids: [groupId] }),
-          })
-        )
-      );
-      return results;
-    },
-    onSuccess: (_, vars) => {
-      qc.invalidateQueries({ queryKey: ["transcripts"] });
-      qc.invalidateQueries({ queryKey: ["group", vars.groupId] });
-      qc.invalidateQueries({ queryKey: ["groups-public"] });
-    },
-  });
 }
 
 /**

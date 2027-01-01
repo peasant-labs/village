@@ -1,0 +1,57 @@
+# What a profile tells the person it belongs to, and what it never tells anybody else.
+# The names are held by profileOwnView.test.tsx, so a case can't be dropped quietly.
+#
+# The profile is always @alice-dev's.
+#
+# numbers: `says` is the whole line of counts under the name, in order. `asks` is whether the page
+#          may ask the server for the person's own totals at all.
+numbers:
+  - name: the-owner-reads-every-total
+    viewer: alice-dev
+    stats: {pull_request_count: 9, total_tokens: 19100000}
+    memberships: 3
+    asks: true
+    says: [3 transcripts, 1 project, 3 collectives, 9 pull requests linked, 19.1M tokens indexed]
+  - name: one-of-each-is-singular
+    viewer: alice-dev
+    stats: {pull_request_count: 1, total_tokens: 900}
+    memberships: 1
+    asks: true
+    says: [3 transcripts, 1 project, 1 collective, 1 pull request linked, 900 tokens indexed]
+  - name: a-zero-of-the-owners-is-left-out
+    viewer: alice-dev
+    stats: {pull_request_count: 0, total_tokens: 900}
+    memberships: 0
+    asks: true
+    says: [3 transcripts, 1 project, 900 tokens indexed]
+  - name: another-person-reads-the-public-counts-only
+    viewer: bob-ai
+    stats: {pull_request_count: 9, total_tokens: 19100000}
+    memberships: 3
+    asks: false
+    says: [3 transcripts, 1 project]
+  - name: a-signed-out-visitor-reads-the-public-counts-only
+    viewer: null
+    stats: {pull_request_count: 9, total_tokens: 19100000}
+    memberships: 3
+    asks: false
+    says: [3 transcripts, 1 project]
+  - name: automated-sessions-are-listed-apart-from-the-projects
+    viewer: null
+    agent_total: 2
+    asks: false
+    says: [5 transcripts, 1 projects in the main library]
+  - name: totals-that-fail-say-so-and-keep-the-rest
+    viewer: alice-dev
+    stats: 500
+    memberships: 3
+    asks: true
+    says: [3 transcripts, 1 project, 3 collectives]
+    notice: your totals could not be loaded
+# readers: the words a row uses on a phone for who can read it, the same ones home uses.
+readers:
+  - {name: a-public-row, viewer: alice-dev, visibility: public, says: anyone}
+  - {name: a-private-row, viewer: alice-dev, visibility: private, says: no collective members}
+  - {name: a-row-one-collective-holds, viewer: alice-dev, visibility: shared, shares: [Acme Platform], says: Acme Platform}
+  - {name: a-row-several-collectives-hold, viewer: alice-dev, visibility: shared, shares: [Acme Platform, Acme Company, ML Reading Group], says: Acme Platform +2}
+  - {name: a-row-whose-collectives-are-not-named, viewer: bob-ai, visibility: shared, says: null}

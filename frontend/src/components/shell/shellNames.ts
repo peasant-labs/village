@@ -8,7 +8,7 @@ import { closed } from "@peasant-labs/fairtrade/closed-value";
  * directly under Node.
  */
 export const PublicTopBarLabel = {
-  SignIn: closed("sign in", "the public bar's link to sign in"),
+  SignIn: closed("log in", "the public bar's link to sign in"),
 } as const;
 
 export const AppFrameTestId = {

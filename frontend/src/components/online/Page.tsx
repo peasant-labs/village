@@ -18,24 +18,21 @@ export function OnPage({
   tight = false,
   testId,
   label,
+  className = "",
 }: {
   children: ReactNode;
   /** Pages with a breadcrumb start a little higher. */
   tight?: boolean;
   testId?: string;
   label?: string;
+  className?: string;
 }) {
   return (
-    <AppPage className={tight ? "on-page is-tight" : "on-page"} data-testid={testId} aria-label={label}>
+    <AppPage className={`on-page ${tight ? "is-tight " : ""}${className}`.trim()} data-testid={testId} aria-label={label}>
       {children}
     </AppPage>
   );
 }
-
-/** Where OnHead stacks to one column and its actions move to the left edge.
- *  Keep in step with the `.on-head` breakpoint in online.css. A menu among
- *  the actions opens from its start edge here, or it runs off the screen. */
-export const ON_HEAD_STACKED = "(max-width: 767px)";
 
 /** The page's title on the left, its actions on the right, one line under both. */
 export function OnHead({

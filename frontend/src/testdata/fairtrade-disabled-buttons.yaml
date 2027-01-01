@@ -106,14 +106,13 @@ allowed:
     classes: enabled:opacity-100
 
 # Production files the walk must reach, so a walk that reads nothing, or loses
-# a kind of file, cannot pass. The five components carried the fade before they
+# a kind of file, cannot pass. The four components carried the fade before they
 # moved onto fairtrade's Button; the stylesheet and the root layout prove the
 # walk still reads CSS and the app directory.
 walked:
   - src/components/transcript/TranscriptEditDialog.tsx
-  - src/components/transcript/ContributePicker.tsx
   - src/components/transcript/TranscriptList.tsx
-  - src/components/group/CollectiveTranscriptLibrary.tsx
+  - src/components/collective/page/CollectiveYours.tsx
   - src/components/group/CommitTimeline.tsx
   - src/app/online.css
   - src/app/layout.tsx

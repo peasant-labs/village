@@ -17,6 +17,7 @@ import { whoCanPublishChoices, whoCanReadChoices } from "@/lib/adapters/collecti
 import { CollectivePolicyLabel } from "@/lib/collectivePolicyLabel";
 import { ChoiceCards, type Choice } from "./ChoiceCards";
 import { NewCollectiveLabel } from "./newCollectiveLabel";
+import "@/app/online-collectives.css";
 
 const STEPS = ["name and purpose", "access", "invite"] as const;
 
@@ -443,7 +444,7 @@ export default function NewCollectiveDialog({ onClose }: { onClose: () => void }
             ) : null}
             <p className="on-muted" style={{ margin: 0 }}>
               each person gets an invitation once the collective exists and joins only if they accept. if a name has a
-              village account they&apos;ll see it; we don&apos;t say whether it does. you can invite more people later
+              peasant online account they&apos;ll see it; we don&apos;t say whether it does. you can invite more people later
               from settings.
             </p>
             {createError ? (

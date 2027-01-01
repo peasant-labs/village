@@ -1,0 +1,15 @@
+# Who a row of discover names as its publisher, and the profile the name opens.
+# An anonymous publisher has neither a handle nor a profile.
+cases:
+  - name: profile_owner
+    owner: { kind: profile, id: 11111111-1111-4111-8111-111111111111, username: ada, display_name: null, avatar_url: null }
+    publisher: ada
+    profileHref: /users/ada
+  - name: a_handle_is_escaped_in_its_address
+    owner: { kind: profile, id: 11111111-1111-4111-8111-111111111111, username: "a/da", display_name: null, avatar_url: null }
+    publisher: "a/da"
+    profileHref: /users/a%2Fda
+  - name: anonymous_owner
+    owner: { kind: anonymous }
+    publisher: anon
+    profileHref: null

@@ -12,13 +12,17 @@ import {
 import { cn } from "@/lib/utils";
 import type { ContributedCollective } from "@/lib/types";
 import CollectiveSubmissions from "./CollectiveSubmissions";
+import { ProfileCollectivesLabel, ProfileCollectivesTestId } from "./profileCollectivesLabel";
+import RequestFailureState from "@/components/RequestFailureState";
+import { joinFailures, nameList, useRequestFailure, type RequestFailure } from "@/lib/requestFailure";
 
 /**
  * One counter: its label and its value.
  *
  * The four counters do not all measure the same unit — two count transcripts,
  * two count submission attempts — so each label names its own unit (see
- * {@link CONTRIBUTION_COUNTER_LABELS} for why the distinction matters).
+ * {@link CONTRIBUTION_COUNTER_LABELS} for why the distinction matters). A zero
+ * says nothing about what the person offered, so it is left out.
  */
 function ContributionCounter({
   testId,
@@ -31,6 +35,7 @@ function ContributionCounter({
   shortLabel?: string;
   value: number;
 }) {
+  if (value === 0) return null;
   return (
     <div data-testid={testId} className="on-contribution-counter">
       <dt>{shortLabel ? <><span aria-hidden="true">{shortLabel}</span><span className="sr-only">{label}</span></> : label}</dt>
@@ -103,7 +108,7 @@ function ContributedCollectiveRow({
             )}
           >
             <ChevronDown className={cn("size-3.5", open && "rotate-180")} />
-            submissions
+            {ProfileCollectivesLabel.Submissions.wire}
           </button>
         </div>
       </div>
@@ -116,6 +121,17 @@ function ContributedCollectiveRow({
   );
 }
 
+interface ProfileCollectivesProps {
+  isOwnProfile: boolean;
+  /** The page already shows one notice that covers this read too. */
+  hideFailure?: boolean;
+  /** The person's totals failed: when this read failed too, one notice covers both. */
+  totalsFailure?: RequestFailure | null;
+}
+
+/** What a failure notice calls the numbers under the person's name. */
+export const OWN_TOTALS = "your totals";
+
 /**
  * The collectives the profile's OWNER has offered transcripts to.
  *
@@ -127,30 +143,32 @@ function ContributedCollectiveRow({
  * answer is the same disclosure moved onto the network.
  *
  * A collective with zero approved contributions and some still awaiting review
- * IS listed, with approved 0. Saying nothing until something is accepted is
+ * IS listed, with what is awaiting review. Saying nothing until something is accepted is
  * how a person loses track of what they offered.
  */
-export default function ProfileCollectives({ isOwnProfile }: { isOwnProfile: boolean }) {
-  return <Suspense fallback={null}><ProfileCollectivesLocation isOwnProfile={isOwnProfile} /></Suspense>;
+export default function ProfileCollectives(props: ProfileCollectivesProps) {
+  return <Suspense fallback={null}><ProfileCollectivesLocation {...props} /></Suspense>;
 }
 
-function ProfileCollectivesLocation({ isOwnProfile }: { isOwnProfile: boolean }) {
+function ProfileCollectivesLocation(props: ProfileCollectivesProps) {
   const initialCollectiveId = useSearchParams().get("collective");
-  return <ProfileCollectivesBody key={initialCollectiveId ?? ""} isOwnProfile={isOwnProfile} initialCollectiveId={initialCollectiveId} />;
+  return <ProfileCollectivesBody key={initialCollectiveId ?? ""} {...props} initialCollectiveId={initialCollectiveId} />;
 }
 
-function ProfileCollectivesBody({ isOwnProfile, initialCollectiveId }: { isOwnProfile: boolean; initialCollectiveId: string | null }) {
-  const { data, isLoading, isError, error } = useMyCollectiveContributions(isOwnProfile);
+function ProfileCollectivesBody({ isOwnProfile, hideFailure = false, totalsFailure = null, initialCollectiveId }: ProfileCollectivesProps & { initialCollectiveId: string | null }) {
+  const contributions = useMyCollectiveContributions(isOwnProfile);
+  const { data, isLoading } = contributions;
+  const failure = useRequestFailure(contributions);
   const [openCollectiveId, setOpenCollectiveId] = useState(initialCollectiveId);
 
-  if (!isOwnProfile) return null;
+  if (!isOwnProfile || (failure && hideFailure)) return null;
 
   const collectives = data ?? [];
 
   return (
     <section
       id="contributions"
-      data-testid="profile-collectives"
+      data-testid={ProfileCollectivesTestId.Section.wire}
       className="on-profile-collectives"
     >
       <div className="on-library-heading">
@@ -159,16 +177,15 @@ function ProfileCollectivesBody({ isOwnProfile, initialCollectiveId }: { isOwnPr
             section and is out of scope here. */}
         <span className="inline-flex items-center gap-2 text-sm font-medium text-ink">
           <Boxes size={14} className="text-ink-3" />
-          collectives you contribute to
+          collectives you publish to
         </span>
       </div>
 
-      {isError ? (
-        <p className="px-5 py-4 text-[length:var(--fs-body)] text-danger">
-          your contributed collectives could not be loaded:{" "}
-          {String((error as Error)?.message ?? "the request failed")}. your contributions are
-          unchanged and nothing was written. retry, or reload this page.
-        </p>
+      {failure ? (
+        <RequestFailureState
+          title={`${nameList([...(totalsFailure ? [OWN_TOTALS] : []), "the collectives you publish to"])} could not be loaded`}
+          failure={joinFailures(failure, totalsFailure) ?? failure}
+        />
       ) : (
         <div className="on-contribution-list">
           <DataState
@@ -178,7 +195,7 @@ function ProfileCollectivesBody({ isOwnProfile, initialCollectiveId }: { isOwnPr
               <TeachingEmptyState
                 icon={Boxes}
                 title="you have not offered a transcript to a collective yet"
-                body="open a transcript of yours and contribute it to a collective. what you offer, and how each collective answered, is recorded here."
+                body="open a transcript of yours and publish it to a collective. what you offer, and how each collective answered, shows here."
                 privacy={null}
                 style={{ border: "none", background: "transparent" }}
               />

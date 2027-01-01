@@ -49,6 +49,8 @@ interface ParentNavigationTarget {
 interface ParentNavigationExpected {
   labels: string[];
   links: string[];
+  /** Each link's own words, which say which session it opens. */
+  actions: string[];
   statuses?: string[];
   note?: string;
   earlier_content?: string;
@@ -248,7 +250,7 @@ describe("mounted parent/context navigation on the production transcript route",
       );
 
       const links = [...document.querySelectorAll<HTMLButtonElement>(".txn-context-link")];
-      expect(links.map((link) => link.textContent)).toEqual(c.expected.links.map(() => "open current session"));
+      expect(links.map((link) => link.textContent)).toEqual(c.expected.actions);
 
       if (c.expected.statuses) {
         const statuses = [...document.querySelectorAll(".txn-context-status")].map((node) => node.textContent);

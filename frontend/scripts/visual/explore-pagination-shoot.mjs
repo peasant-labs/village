@@ -106,14 +106,14 @@ const readState = () =>
     // Scope the current-page marker to the pagination landmark: the persistent
     // top-nav also marks the active route with aria-current="page", so a
     // document-wide selector would read the nav, not the pager.
-    const pager = document.querySelector('nav[aria-label="pagination"]')
+    const pager = document.querySelector('nav[aria-label="transcript pages"]')
     const marker = pager?.querySelector('[aria-current="page"]') ?? null
     const results = document.querySelector('[data-testid="session-list-results"]')
     const status = document.querySelector('[data-testid="session-list-status"]')
     // The visible (non-sr-only) transient loading cue, distinct from the sr-only
     // polite announcer. Sighted users must see loading text while prior rows stay.
     const cue = document.querySelector('[data-testid="session-list-loading"]')
-    const titles = [...document.querySelectorAll('.cex-title, .cex-trow-title')].map((el) => el.textContent?.trim() || '')
+    const titles = [...document.querySelectorAll('.cex-discover tbody a[href^="/transcripts/"]')].map((el) => el.textContent?.trim() || '')
     const ids = [...document.querySelectorAll('a[href^="/transcripts/"]')].map((a) => a.getAttribute('href'))
     return {
       hasPager: !!pager,
@@ -142,8 +142,8 @@ await pause(700)
 const actualTheme = await page.evaluate(() => document.documentElement.getAttribute('data-theme'))
 if (actualTheme !== theme) await fail(`requested theme "${theme}" but document is "${actualTheme}"; the theme handshake did not settle.`)
 
-if (!(await waitFor('.cex-tcard, .cex-trow'))) await fail(`browse rows never mounted at ${URL}.`)
-if (!(await waitFor('nav[aria-label="pagination"]'))) await fail('the numbered pagination landmark never rendered; the dataset must exceed one page.')
+if (!(await waitFor('.cex-discover tbody a[href^="/transcripts/"]'))) await fail(`browse rows never mounted at ${URL}.`)
+if (!(await waitFor('nav[aria-label="transcript pages"]'))) await fail('the numbered pagination landmark never rendered; the dataset must exceed one page.')
 
 await assertBuildProvenance()
 

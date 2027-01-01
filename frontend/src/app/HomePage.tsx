@@ -2,13 +2,10 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { FileText, Search, Terminal } from "lucide-react";
+import { Search } from "lucide-react";
 import { useTranscripts } from "@/lib/queries/transcripts";
-import { transcriptListFailureNote } from "@/lib/transcriptPageRequest";
 import { useGroupedTranscriptsPaged } from "@/lib/queries/helperGroups";
-import { useGroups } from "@/lib/queries/groups";
 import { useMyCollectiveContributions } from "@/lib/queries/collectives";
-import { useMyStats } from "@/lib/queries/account";
 import {
   ScopedContextContainerList,
   ScopedOwnerHelperGroups,
@@ -16,31 +13,30 @@ import {
 } from "@/components/transcript/ScopedHelperGroups";
 import { useAuth } from "@/providers/AuthProvider";
 import AgentSessionGroup from "@/components/transcript/AgentSessionGroup";
+import HomeFirstRun from "@/components/home/HomeFirstRun";
 import HomeWaiting from "@/components/home/HomeWaiting";
-import DocsLink from "@/components/online/DocsLink";
-import { DOCS_PUBLISH_URL } from "@/lib/appLinks";
-import { OnEmpty, OnHead, OnPage } from "@/components/online/Page";
-import { CheckRow, ViewMenu } from "@/components/online/ViewMenu";
+import { OnHead, OnPage } from "@/components/online/Page";
 import RequestFailureState from "@/components/RequestFailureState";
 import MalformedProjectNotice from "@/components/MalformedProjectNotice";
-import RetryButton from "@/components/RetryButton";
 import { formatRelativeTime, publishedAtDescending } from "@/lib/format";
 import {
   ColumnAlign,
-  ProviderName,
+  OverflowList,
   TranscriptLibraryTable,
-  formatCount,
-  formatInteger,
+  TranscriptRowTitle,
+  ViewMenu,
+  ViewMenuMany,
+  ViewMenuOne,
   groupKeysFor,
   type SavedView,
   type TranscriptLibraryColumn,
 } from "@/lib/ft-ui";
-import { isHarness } from "@/lib/harness";
 import ChildSessionDisclosure from "@/components/transcript/ChildSessionDisclosure";
 import type { TranscriptRowFact } from "@/components/transcript/TranscriptList";
 import PullRequestCell from "@/components/home/PullRequestCell";
 import {
   ALL_GROUP_BYS,
+  ALL_VILLAGE_COLUMNS,
   ColumnId,
   GroupBy,
   NO_READERS,
@@ -63,17 +59,18 @@ import {
 import { childSessionsByParentID, groupChildSessions } from "@/lib/childSessions";
 import type { TranscriptListItem, TranscriptRow } from "@/lib/types";
 import { transcriptHref } from "@/lib/transcriptContext";
-import { HomeTestId } from "./homeTestId";
+import { HomeTestId, HomeViewPart } from "./homeTestId";
+import { joinFailures, useRequestFailure } from "@/lib/requestFailure";
+import { OPERATOR } from "@/app/privacy/notice";
 
 /**
- * The signed-in landing surface: the caller's own transcripts, their totals,
- * the newest few as cards, and the shared transcript library table.
+ * The signed-in landing surface: what is waiting for a collective's approval and
+ * the caller's own transcripts, one line each. Their totals are on their profile.
  *
  * Every read is the caller's own and already served: the owner-scoped
- * transcript list (one numbered page at a time, with search), `GET /users/me/stats`
- * for the totals, `GET /collectives` for the collectives they belong to, and
- * `GET /users/me/collectives/contributions` for what is still waiting for a
- * collective's approval. The collectives themselves are listed in the sidebar.
+ * transcript list (one numbered page at a time, with search) and
+ * `GET /users/me/collectives/contributions` for what is still waiting. The
+ * collectives themselves are listed in the sidebar.
  *
  * The table is controlled. The URL owns the page, the page size, and the
  * grouping; this device owns the visible columns and the closed groups. The
@@ -88,6 +85,14 @@ import { HomeTestId } from "./homeTestId";
  * which tool recorded it.
  */
 export const HOME_STARTED_SESSION_FACTS: readonly TranscriptRowFact[] = ["branch", "date", "turns"];
+
+const GROUP_BY_OPTIONS = ALL_GROUP_BYS.map((by) => ({ value: by.wire, label: by.label }));
+
+/** How many readers a row names before the rest fold behind `+N`. */
+const READERS_SHOWN = 1;
+
+/** A phone row's facts need no word after them, except a count. */
+const NO_UNIT = () => "";
 
 /** How long typing has to pause before the list is asked again. */
 const SEARCH_SETTLE_MS = 250;
@@ -135,10 +140,6 @@ export function mostRecentGroupFirst(
   );
 }
 
-function counted(n: number, one: string, many: string): { label: string; value: number } {
-  return { label: n === 1 ? one : many, value: n };
-}
-
 /** The last page `total` rows divide into at `perPage`, never below one. The one
  *  division both the clamp and the pager agree on. */
 function lastPageIndex(total: number, perPage: number): number {
@@ -172,10 +173,9 @@ export default function HomePage() {
         <OnHead title="your transcripts" />
         <div role="alert" className="on-notice" data-tone="danger">
           <p>
-            <strong>your account has no handle.</strong> your transcripts are stored under your
-            handle, and this account is recorded as having chosen one while carrying none, so they
-            cannot be looked up. nothing has been lost. sign out and back in; if the page still says
-            this, the account needs a maintainer.
+            <strong>your account has no handle.</strong> your transcripts are listed under your handle, so they can&apos;t
+            be shown yet. nothing has been deleted. log out and log in again. if this page comes back, write to{" "}
+            <a className="on-link normal-case" href={`mailto:${OPERATOR.contact}`}>{OPERATOR.contact}</a>.
           </p>
         </div>
       </OnPage>
@@ -288,8 +288,6 @@ function HomeBody({ username }: { username: string }) {
   const helperGroups = helperGroupsByTranscript(groupedItems);
   const refreshGrouped = grouped.refreshOrigin;
 
-  const stats = useMyStats(username, true);
-  const collectives = useGroups();
   const contributions = useMyCollectiveContributions(true);
 
   // Rows of the list's OWN answer. While a new search or page loads, the
@@ -298,27 +296,13 @@ function HomeBody({ username }: { username: string }) {
   const own = list.isPlaceholderData ? undefined : list.data;
   const listKey = `${username}\u0000${query}\u0000${page}`;
 
-  // The failure has to OUTLIVE its own retry. With no rows to fall back on, a
-  // refetch puts the query back into its pending state, so `isError` goes false
-  // while the retry is in flight: reading it directly would drop the panel for
-  // a loading state the moment the button was pressed, taking the alert, the
-  // focus and the retry with it. The cause is therefore remembered until a
-  // request actually succeeds, together with the question it answered, so a
-  // failure recorded for one question never describes another.
-  const listFailed = list.isError;
-  const reportedCause = listFailed ? (transcriptListFailureNote(list.error) ?? "") : null;
-  const [remembered, setRemembered] = useState<{ key: string; cause: string } | null>(null);
-  if (reportedCause !== null && (remembered?.key !== listKey || remembered?.cause !== reportedCause)) {
-    setRemembered({ key: listKey, cause: reportedCause });
-  }
-  if (!list.isError && own != null && remembered !== null) {
-    setRemembered(null);
-  }
-  const failureCause = remembered?.key === listKey ? remembered.cause : null;
-  const failed = failureCause !== null;
-
-  const retrying = failed && list.isFetching;
-  const retryText = retrying ? "retrying" : "retry";
+  // Every read on the page shares one notice and one `retry`. The list's
+  // failure speaks for the others, which are the smaller loss.
+  const listFailure = useRequestFailure(list, listKey);
+  const waitingFailure = useRequestFailure(contributions);
+  const failure = listFailure && joinFailures(listFailure, waitingFailure);
+  const partFailure = failure ? null : waitingFailure;
+  const retrying = failure?.retrying ?? false;
 
   const data = list.data;
   const loaded = data?.transcripts ?? [];
@@ -398,29 +382,11 @@ function HomeBody({ username }: { username: string }) {
       ? "searching your transcripts"
       : "";
 
-  const statItems =
-    stats.data == null
-      ? []
-      : [
-          counted(stats.data.total_transcripts, "transcript", "transcripts"),
-          ...(collectives.data != null
-            ? [counted(collectives.data.length, "collective", "collectives")]
-            : []),
-          counted(stats.data.pull_request_count, "pull request linked", "pull requests linked"),
-          { label: "tokens recorded", value: formatCount(stats.data.total_tokens) },
-        ];
   const libraryEmpty = own != null && total === 0 && agentTotal === 0 && query === "";
-  const showStats = statItems.length > 0 && stats.data!.total_transcripts > 0;
 
-  const toggleProject = (key: string) => {
-    const next = new Set(hiddenProjects);
-    if (next.has(key)) next.delete(key);
-    else next.add(key);
-    setHiddenProjects(next);
-  };
-  const shownProjects = projects.filter((p) => !hiddenProjects.has(p.key)).length;
-  const projectsLabel =
-    shownProjects === projects.length ? "all" : shownProjects === 0 ? "none" : `${shownProjects} of ${projects.length}`;
+  const shownProjects = projects.filter((p) => !hiddenProjects.has(p.key));
+  const showProjects = (shown: readonly string[]) =>
+    setHiddenProjects(new Set(projects.filter((p) => !shown.includes(p.key)).map((p) => p.key)));
 
   const goToPage = (index: number) => {
     const target = Math.min(Math.max(1, Math.floor(index)), lastPage);
@@ -442,7 +408,10 @@ function HomeBody({ username }: { username: string }) {
     // set unchanged, and the host clears it when the grouping changes, so a
     // group closed under projects cannot close an unrelated agent group.
     const deviceView: HomeView = {
-      columns: next.visibleColumns,
+      columns:
+        projectNamesGroup && view.columns.includes(ColumnId.Project)
+          ? ALL_VILLAGE_COLUMNS.filter((id) => id === ColumnId.Project || next.visibleColumns.includes(id))
+          : next.visibleColumns,
       collapsed: groupingChanged ? [] : [...next.collapsed],
     };
     setView(deviceView);
@@ -455,6 +424,9 @@ function HomeBody({ username }: { username: string }) {
     }
   };
 
+  const projectHref = (hash: string) => `/users/${encodeURIComponent(username)}/projects/${hash}`;
+  const projectNamesGroup = groupBy === GroupBy.Project;
+
   const columns: readonly TranscriptLibraryColumn<TranscriptListItem, ColumnIdType>[] = [
     {
       id: ColumnId.Transcript,
@@ -462,22 +434,15 @@ function HomeBody({ username }: { username: string }) {
       align: ColumnAlign.Start,
       render: (item) => {
         const t = item.transcript;
-        const started = childSessions.get(t.id);
+        const title = t.title || "untitled";
         return (
-          <div className="on-cell-title" data-testid={HomeTestId.TranscriptRow.wire} data-transcript-id={t.id}>
-            <Link href={transcriptHref(t.id, { kind: "home" })}>{t.title || "untitled"}</Link>
-            {helperGroupSlot(item)}
-            {started !== undefined && started.length > 0 && (
-              <ChildSessionDisclosure
-                parentTranscriptID={t.id}
-                childSessions={started}
-                hideOwner
-                facts={HOME_STARTED_SESSION_FACTS}
-                helperGroupSlot={helperGroupSlot}
-                context={{ kind: "home" }}
-              />
-            )}
-          </div>
+          <TranscriptRowTitle
+            data-testid={HomeTestId.TranscriptRow.wire}
+            data-transcript-id={t.id}
+            harness={t.model_provider}
+            title={<Link href={transcriptHref(t.id, { kind: "home" })}>{title}</Link>}
+            titleText={title}
+          />
         );
       },
     },
@@ -485,26 +450,18 @@ function HomeBody({ username }: { username: string }) {
       id: ColumnId.Project,
       label: ColumnId.Project.label,
       align: ColumnAlign.Start,
+      unit: NO_UNIT,
       render: (item) => {
         const t = item.transcript;
-        const branch = t.git_branch?.trim() ?? "";
         // A project is routed on its hash. A row that arrived without one is a
         // server contract violation: it is still listed, and its project is
         // named but not linked, never folded into a made-up project.
-        return (
-          <>
-            {t.project_hash ? (
-              <Link
-                href={`/users/${encodeURIComponent(username)}/projects/${t.project_hash}`}
-                className="on-cell-link"
-              >
-                {t.project_display_name}
-              </Link>
-            ) : (
-              <span>{t.project_display_name}</span>
-            )}
-            {branch !== "" && <span className="on-sub">{branch}</span>}
-          </>
+        return t.project_hash ? (
+          <Link href={projectHref(t.project_hash)} className="on-cell-link libt-name">
+            {t.project_display_name}
+          </Link>
+        ) : (
+          <span className="libt-name">{t.project_display_name}</span>
         );
       },
     },
@@ -512,34 +469,27 @@ function HomeBody({ username }: { username: string }) {
       id: ColumnId.Readers,
       label: ColumnId.Readers.label,
       align: ColumnAlign.Start,
+      unit: NO_UNIT,
       render: (item) => {
         const readers = readersOf(item);
         return readers.length > 0 ? (
-          <span className="on-readers">
-            {readers.map((name) => (
-              <span key={name}>{name}</span>
-            ))}
-          </span>
+          <OverflowList
+            className="on-readers"
+            items={readers.map((name) => <span key={name}>{name}</span>)}
+            limit={READERS_SHOWN}
+            label={ColumnId.Readers.label}
+            noun={["reader", "readers"]}
+          />
         ) : (
-          <span className="on-none">{NO_READERS}</span>
+          <span className="on-readers on-none">{NO_READERS}</span>
         );
       },
-    },
-    {
-      id: ColumnId.Agent,
-      label: ColumnId.Agent.label,
-      align: ColumnAlign.Start,
-      render: (item) =>
-        isHarness(item.transcript.model_provider) ? (
-          <ProviderName harness={item.transcript.model_provider} className="on-agent" />
-        ) : (
-          <span className="on-agent">{agentLabel(item)}</span>
-        ),
     },
     {
       id: ColumnId.PullRequests,
       label: ColumnId.PullRequests.label,
       align: ColumnAlign.Start,
+      unit: (item) => ((item.pull_requests?.count ?? 0) > 0 ? "" : null),
       render: (item) => (
         <PullRequestCell transcriptID={item.transcript.id} summary={item.pull_requests} />
       ),
@@ -549,6 +499,7 @@ function HomeBody({ username }: { username: string }) {
       label: ColumnId.Turns.label,
       align: ColumnAlign.End,
       numeric: true,
+      unit: ({ transcript: { displayed_turn_count: turns } }) => (turns == null ? null : turns === 1 ? "turn" : "turns"),
       render: (item) =>
         item.transcript.displayed_turn_count == null ? (
           <span className="on-none">not counted</span>
@@ -561,6 +512,7 @@ function HomeBody({ username }: { username: string }) {
       label: ColumnId.When.label,
       align: ColumnAlign.End,
       numeric: true,
+      unit: NO_UNIT,
       render: (item) => (
         <time dateTime={item.transcript.published_at}>
           {formatRelativeTime(item.transcript.published_at, now)}
@@ -568,6 +520,22 @@ function HomeBody({ username }: { username: string }) {
       ),
     },
   ];
+
+  // Under a heading that names the project, its own column would say it again in
+  // every row. The device keeps the column for the other groupings.
+  const shownColumns = projectNamesGroup ? columns.filter((column) => column.id !== ColumnId.Project) : columns;
+  const visibleColumns = projectNamesGroup ? view.columns.filter((id) => id !== ColumnId.Project) : view.columns;
+
+  /** The way to a project's own page, beside the heading that names it. */
+  const projectNote = (groupId: string): React.ReactNode => {
+    if (!projectNamesGroup) return null;
+    const row = [...visibleRows, ...nextItems].find((item) => `${groupBy.wire}:${projectKey(item)}` === groupId);
+    return row?.transcript.project_hash ? (
+      <Link href={projectHref(row.transcript.project_hash)} className="on-cell-link" aria-label={`open project ${projectLabel(row)}`}>
+        open project
+      </Link>
+    ) : null;
+  };
 
   function helperGroupSlot(item: TranscriptRow) {
     return (
@@ -578,8 +546,29 @@ function HomeBody({ username }: { username: string }) {
     );
   }
 
+  /** The sessions a row's session started, and its saved helper threads. */
+  const startedFrom = (item: TranscriptListItem): React.ReactNode => {
+    const started = childSessions.get(item.transcript.id) ?? [];
+    if (started.length === 0 && !helperGroups.get(item.transcript.id)?.length) return null;
+    return (
+      <>
+        {helperGroupSlot(item)}
+        {started.length > 0 && (
+          <ChildSessionDisclosure
+            parentTranscriptID={item.transcript.id}
+            childSessions={started}
+            hideOwner
+            facts={HOME_STARTED_SESSION_FACTS}
+            helperGroupSlot={helperGroupSlot}
+            context={{ kind: "home" }}
+          />
+        )}
+      </>
+    );
+  };
+
   let listRegion: React.ReactNode;
-  if (failed && own == null && !searching) {
+  if (failure && own == null && !searching) {
     // A failed request is NOT an empty library. The teaching empty state here
     // would tell somebody with a shelf full of transcripts that they have
     // published nothing. The failure panel says what failed and offers the same
@@ -588,12 +577,8 @@ function HomeBody({ username }: { username: string }) {
       <div data-testid="home-page-error">
         <RequestFailureState
           title="your transcripts could not be loaded"
-          message={
-            `${failureCause ? `${failureCause}. ` : ""}nothing has been deleted. retry to load them again.`
-          }
-          onRetry={() => list.refetch()}
-          retryLabel={retryText}
-          retryDisabled={retrying}
+          note="nothing has been deleted."
+          failure={failure}
         />
       </div>
     );
@@ -613,28 +598,6 @@ function HomeBody({ username }: { username: string }) {
         <p>sessions with your own prompts appear in the main library.</p>
       </div>
     );
-  } else if (libraryEmpty) {
-    listRegion = (
-      <div className="on-section" data-testid="home-empty-state">
-        <OnEmpty
-          icon={<Terminal />}
-          title="publish the session behind your next change"
-          body="open a session in peasant, review what will leave your machine, then choose the collectives that can read it."
-          actions={<DocsLink href={DOCS_PUBLISH_URL}>how to publish</DocsLink>}
-        />
-        {collectives.data != null && collectives.data.length === 0 && (
-          <div className="on-row" data-testid="home-no-collective">
-            <span className="on-muted">not in a collective yet?</span>
-            <Link href="/collectives" className="btn btn-primary">
-              new collective
-            </Link>
-            <Link href="/discover" className="btn btn-secondary">
-              discover
-            </Link>
-          </div>
-        )}
-      </div>
-    );
   } else if (rows.length === 0) {
     listRegion = (
       <div data-testid="home-no-match" className="on-nomatch">
@@ -647,22 +610,11 @@ function HomeBody({ username }: { username: string }) {
   } else {
     listRegion = (
       <div className="on-section" data-testid={HomeTestId.Transcripts.wire} aria-busy={searching || undefined}>
-        {failed && (
+        {failure && (
           // The rows below are the last ones the server confirmed. They are
           // kept deliberately: a failed refresh is not news that the library
           // shrank.
-          <div data-testid="home-stale-notice" className="on-notice">
-            <p role="alert">
-              these transcripts could not be refreshed and may be out of date.
-              {failureCause ? ` ${failureCause}.` : ""}
-            </p>
-            <RetryButton
-              label={retryText}
-              busy={retrying}
-              onRetry={() => list.refetch()}
-              testId="home-stale-retry"
-            />
-          </div>
+          <RequestFailureState title="this list may be out of date" failure={failure} testId="home-stale-notice" />
         )}
         <MalformedProjectNotice
           count={malformed}
@@ -680,17 +632,21 @@ function HomeBody({ username }: { username: string }) {
           ) : (
             <TranscriptLibraryTable
               caption="your transcripts"
+              oneLine
+              tools={false}
+              rowMore={startedFrom}
               rows={visibleRows}
               rowKey={(row) => row.transcript.id}
-              columns={columns}
+              columns={shownColumns}
               groupBy={groupBy}
               groupByOptions={ALL_GROUP_BYS}
               groupKeys={(row) => groupKeysOf(row, groupBy)}
               groupLabel={(id) => groupLabelOf(id, groupBy, groupLabels)}
+              groupNote={projectNote}
               nextGroupKeys={nextGroupKeys}
               continuedGroupKeys={continuedGroupKeys}
               page={{ index: list.data!.paging.page, size: perPage, total: list.data!.paging.total }}
-              viewState={{ groupBy, visibleColumns: view.columns, collapsed: view.collapsed }}
+              viewState={{ groupBy, visibleColumns, collapsed: view.collapsed }}
               onViewStateChange={changeView}
               onPageChange={goToPage}
               onPageSizeChange={changePageSize}
@@ -702,7 +658,31 @@ function HomeBody({ username }: { username: string }) {
     );
   }
 
-  const showTools = !libraryEmpty && list.data != null && !(failed && own == null && !searching);
+  const waiting = (
+    <>
+      {partFailure && (
+        <RequestFailureState
+          title="what is waiting for approval could not be loaded"
+          failure={partFailure}
+          testId="home-part-failure"
+        />
+      )}
+      <HomeWaiting contributions={contributions.data ?? []} />
+    </>
+  );
+
+  if (libraryEmpty) {
+    return (
+      <OnPage testId="home-page">
+        <p role="status" aria-live="polite" className="sr-only" data-testid="home-status">
+          {statusText}
+        </p>
+        <HomeFirstRun waiting={waiting} />
+      </OnPage>
+    );
+  }
+
+  const showTools = list.data != null && !(failure && own == null && !searching);
 
   return (
     <OnPage testId="home-page">
@@ -712,31 +692,9 @@ function HomeBody({ username }: { username: string }) {
 
       <OnHead title="your transcripts" />
 
-      {showStats ? (
-        <ul className="on-stats" data-testid="home-stats" aria-label="your transcripts in numbers">
-          {statItems.map((item) => (
-            <li key={item.label} className="on-stat">
-              <b className="tabular-nums">{typeof item.value === "number" ? formatInteger(item.value) : item.value}</b> <span>{item.label}</span>
-            </li>
-          ))}
-        </ul>
-      ) : stats.isError ? (
-        <p className="on-muted" data-testid="home-stats-failed">
-          your totals could not be loaded.
-        </p>
-      ) : null}
+      {waiting}
 
-      <HomeWaiting
-        contributions={{
-          data: contributions.data,
-          isError: contributions.isError,
-          isFetching: contributions.isFetching,
-          refetch: contributions.refetch,
-        }}
-      />
-
-      <section className="on-home-library" aria-labelledby="home-library-title">
-      <h2 id="home-library-title" className="on-h2">library</h2>
+      <div className="on-home-library">
       {showTools && (
         <div className="on-tools" role="toolbar" aria-label="view">
           <div className="on-search" role="search">
@@ -749,31 +707,37 @@ function HomeBody({ username }: { username: string }) {
               onChange={(event) => setDraft(event.target.value)}
             />
           </div>
-          {projects.length > 1 && (
-            <ViewMenu icon={<FileText aria-hidden="true" />} label="projects" value={projectsLabel} title="projects" testId="home-projects">
-              {() => (
-                <>
-                  <div className="on-menu-acts">
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setHiddenProjects(new Set())}>
-                      select all
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => setHiddenProjects(new Set(projects.map((p) => p.key)))}
-                    >
-                      clear
-                    </button>
-                  </div>
-                  {projects.map((p) => (
-                    <CheckRow key={p.key} checked={!hiddenProjects.has(p.key)} onToggle={() => toggleProject(p.key)} count={p.count}>
-                      {p.label}
-                    </CheckRow>
-                  ))}
-                </>
-              )}
-            </ViewMenu>
-          )}
+          <ViewMenu
+            value={shownProjects.length < projects.length ? `${shownProjects.length} of ${projects.length} projects` : undefined}
+            alignEnd
+            iconOnPhone
+          >
+            <ViewMenuOne
+              label={HomeViewPart.GroupBy.wire}
+              options={GROUP_BY_OPTIONS}
+              value={groupBy.wire}
+              onChange={(wire) =>
+                changeView({ groupBy: ALL_GROUP_BYS.find((by) => by.wire === wire) ?? groupBy, visibleColumns, collapsed: view.collapsed })
+              }
+            />
+            {projects.length > 1 && (
+              <ViewMenuMany
+                label={HomeViewPart.Projects.wire}
+                bulk
+                options={projects.map(({ key, label, count }) => ({ value: key, label, count, ownCase: true }))}
+                value={shownProjects.map((p) => p.key)}
+                onChange={showProjects}
+              />
+            )}
+            <ViewMenuMany
+              label={HomeViewPart.Columns.wire}
+              options={shownColumns.filter(({ id }) => id !== ColumnId.Transcript).map(({ id, label }) => ({ value: id.wire, label }))}
+              value={visibleColumns.map((id) => id.wire)}
+              onChange={(wires) =>
+                changeView({ groupBy, visibleColumns: ALL_VILLAGE_COLUMNS.filter((id) => wires.includes(id.wire)), collapsed: view.collapsed })
+              }
+            />
+          </ViewMenu>
         </div>
       )}
 
@@ -781,7 +745,7 @@ function HomeBody({ username }: { username: string }) {
       {list.data != null && (
         <AgentSessionGroup agentTotal={agentTotal} baseParams={listParams} showOwnerActions />
       )}
-      </section>
+      </div>
     </OnPage>
   );
 }

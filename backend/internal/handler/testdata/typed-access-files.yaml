@@ -206,6 +206,9 @@ policy_statements:
     declaration: pagedReadSampleQuery
     action: read_transcript
     text_in: shapeFactColumns
+  - file: paged_read_run.go
+    declaration: pagedReadOneReaderQuery
+    action: read_transcript
   - file: transcripts.go
     declaration: buildTranscriptListQuery
     action: list_transcript_globally

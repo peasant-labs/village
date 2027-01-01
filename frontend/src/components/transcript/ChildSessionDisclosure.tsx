@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import TranscriptList from "./TranscriptList";
 import { ChildSessionDisclosureTestId } from "./childSessionDisclosureTestId";
 import { SessionGroupDisclosure } from "@/lib/ft-ui";
@@ -36,9 +36,6 @@ interface ChildSessionDisclosureProps {
   helperGroupSlot?: (item: TranscriptRow) => React.ReactNode;
   /** Carried through so a revealed row's link names the same place. */
   context?: TranscriptContext;
-  /** Draw the chip for a table title cell: no indent, no trailing show/hide
-   *  hint, and the count on one line, so it fits a narrow phone column. */
-  compact?: boolean;
 }
 
 /**
@@ -71,8 +68,57 @@ export default function ChildSessionDisclosure({
   linkOwner = false,
   helperGroupSlot,
   context,
-  compact = false,
 }: ChildSessionDisclosureProps) {
+  const disclosure = useChildSessionDisclosure(childSessions, selection);
+
+  if (childSessions.length === 0) return null;
+
+  return (
+    // The chip sits directly under the row above it, so it reads as belonging
+    // to that row rather than as another row of the list.
+    <ChildSessionDisclosureControl parentTranscriptID={parentTranscriptID} state={disclosure}>
+      <div
+        id={disclosure.rowsID}
+        data-testid={ChildSessionDisclosureTestId.Rows.wire}
+        className="border-t border-rule"
+      >
+        <TranscriptList
+          items={childSessions}
+          showOwnerActions={showOwnerActions}
+          hideOwner={hideOwner}
+          hideVisibility={hideVisibility}
+          facts={facts}
+          selection={selection}
+          linkOwner={linkOwner}
+          helperGroupSlot={helperGroupSlot}
+          context={context}
+          bare
+        />
+      </div>
+    </ChildSessionDisclosureControl>
+  );
+}
+
+/** What one child-session control needs: whether it is open, how to toggle it,
+ *  the id of the element it reveals, and its label. */
+export interface ChildSessionDisclosureState {
+  expanded: boolean;
+  toggle: () => void;
+  /** The id of the element the control reveals; the caller puts it there. */
+  rowsID: string;
+  /** The control's text: the count, and how many are selected when any are. */
+  label: string;
+}
+
+/**
+ * The state of one child-session control, for a caller that draws the revealed
+ * rows itself (a table puts them in its own rows). Call it on every render,
+ * above any early return, as with any hook.
+ */
+export function useChildSessionDisclosure(
+  childSessions: readonly TranscriptRow[],
+  selection?: TranscriptRowSelection,
+): ChildSessionDisclosureState {
   const [expanded, setExpanded] = useState(false);
   // How many of the rows behind this control the viewer has picked out.
   //
@@ -87,51 +133,50 @@ export default function ChildSessionDisclosure({
     selection === undefined
       ? 0
       : childSessions.filter((child) => selection.selectedIDs.has(child.transcript.id)).length;
-  // One id per mounted chip: a list carries one chip per parent row, and each
-  // control must name its own rows.
+  // One id per mounted control: a list carries one control per parent row, and
+  // each control must name its own rows.
   const rowsID = `child-session-disclosure-rows-${useId()}`;
+  return {
+    expanded,
+    toggle: () => setExpanded((open) => !open),
+    rowsID,
+    label: childSessionGroupSelectionLabel(childSessions.length, selectedCount),
+  };
+}
 
-  if (childSessions.length === 0) return null;
-
-  const text = childSessionGroupSelectionLabel(childSessions.length, selectedCount);
-  const label = compact ? <span className="whitespace-nowrap">{text}</span> : text;
-
+/**
+ * The one child-session control. The list form passes the revealed rows as
+ * children; a table leaves them out and renders them as its own rows, after the
+ * row that holds this control. The wrapper keeps only the parent marker the
+ * tests observe.
+ */
+export function ChildSessionDisclosureControl({
+  parentTranscriptID,
+  state,
+  children,
+}: {
+  /** The id of the row this control hangs under. */
+  parentTranscriptID: string;
+  state: ChildSessionDisclosureState;
+  /** The revealed rows, shown only while open; left out when the caller draws them. */
+  children?: ReactNode;
+}) {
+  // The shared control is always compact: no indent, no trailing show/hide
+  // hint, and the label on one line (clipped with its full text in `title`).
   return (
-    // Indented by the control itself, so the chip reads as belonging to the
-    // row above it rather than as another row of the list. The wrapper keeps
-    // only the parent marker the tests observe.
     <div data-parent-transcript-id={parentTranscriptID}>
       <SessionGroupDisclosure
-        label={label}
+        label={state.label}
         // No leading `+`. The chip hangs off its own parent's row, where the
         // count reads as part of that row rather than as an item being offered.
-        collapsedLabel={label}
-        expanded={expanded}
-        onToggle={() => setExpanded((open) => !open)}
-        rowsID={rowsID}
+        collapsedLabel={state.label}
+        expanded={state.expanded}
+        onToggle={state.toggle}
+        rowsID={state.rowsID}
         testID={ChildSessionDisclosureTestId.Root.wire}
         bare
-        indent={!compact}
-        showActionHint={!compact}
       >
-        <div
-          id={rowsID}
-          data-testid={ChildSessionDisclosureTestId.Rows.wire}
-          className="border-t border-rule"
-        >
-          <TranscriptList
-            items={childSessions}
-            showOwnerActions={showOwnerActions}
-            hideOwner={hideOwner}
-            hideVisibility={hideVisibility}
-            facts={facts}
-            selection={selection}
-            linkOwner={linkOwner}
-            helperGroupSlot={helperGroupSlot}
-            context={context}
-            bare
-          />
-        </div>
+        {children}
       </SessionGroupDisclosure>
     </div>
   );

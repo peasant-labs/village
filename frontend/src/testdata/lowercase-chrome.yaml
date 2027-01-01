@@ -140,27 +140,6 @@ cases:
     state: not-owner
     expectContent: [collective]
 
-  - name: the-contribute-picker-open
-    surface: contribute-picker
-    state: open
-    expectContent: [collective]
-
-  - name: the-contribute-picker-with-no-collectives
-    surface: contribute-picker
-    state: no-collectives
-    expectContent: []
-
-  - name: the-contribute-picker-after-contributing
-    surface: contribute-picker
-    state: contributed
-    expectContent: [collective]
-
-  # A public collective's notice is chrome: lowercase, shown once picked.
-  - name: the-contribute-picker-with-a-public-collective-selected
-    surface: contribute-picker
-    state: public-selected
-    expectContent: [collective]
-
   - name: the-pending-approval-bar
     surface: pending-approval-bar
     state: pending

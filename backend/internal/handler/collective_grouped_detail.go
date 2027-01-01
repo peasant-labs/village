@@ -91,9 +91,7 @@ func (h *Handler) collectiveGroupedDetail(r *http.Request, group sqlc.Group, rol
 	if err != nil {
 		return failure()
 	}
-	response.Stats = schema.VillageCollectiveTranscriptStats{TotalTranscripts: stats.TotalTranscripts,
-		ContributorCount: stats.ContributorCount, TotalTurns: stats.TotalTurns, TotalDurationMs: stats.TotalDurationMs, TotalTokens: stats.TotalTokens,
-		PullRequestCount: pullRequestCount}
+	response.Stats = collectiveTranscriptStats(stats, pullRequestCount)
 	models, err := h.queries.ListGroupModelBreakdown(ctx, sqlc.ListGroupModelBreakdownParams{GroupID: group.ID, OnlyThroughCollectiveIsPublic: onlyThroughCollectiveIsPublic, ViewerID: viewerID(GetUser(ctx))})
 	if err != nil {
 		return failure()

@@ -88,6 +88,7 @@ const requiredNameSourceDescriptionCaseNames = [
 
 const requiredRepoGroupLabelCaseNames = [
   "label-reads-project-remote-label-not-project-display-name",
+  "another-host-keeps-its-name",
   "missing-remote-label-falls-back-to-the-raw-remote",
   "no-remote-at-all-stays-unattributed-regardless-of-labels",
 ] as const;

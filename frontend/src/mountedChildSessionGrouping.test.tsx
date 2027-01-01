@@ -2,7 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import ExploreRoute from "@/app/explore/page";
+import ExploreRoute from "@/app/explore/ExplorePage";
+import { DiscoverLabel } from "@/app/explore/discoverLabel";
 import { AuthProvider } from "@/providers/AuthProvider";
 import {
   installHomeRouteREST,
@@ -43,7 +44,7 @@ import { ChildSessionDisclosureTestId } from "@/components/transcript/childSessi
  * Three REAL routes answer the same question differently, and each is mounted
  * here as the app mounts it, with only HTTP controlled:
  *
- *   /explore   public discovery. A started session is folded away under the
+ *   /discover  public discovery. A started session is folded away under the
  *              session that started it and the grid keeps the parent row alone.
  *              There is NO control to reveal what was folded: a browse card
  *              names no parent, so a count hanging off one card would ask a
@@ -168,7 +169,7 @@ async function assertChips(
   }
 }
 
-// ── /explore ─────────────────────────────────────────────────────────────────
+// ── /discover ────────────────────────────────────────────────────────────────
 
 function agentRow(id: string): ChildSessionRow {
   return { name: id, ownerID: "owner-agent", localID: id, parentSessionID: null };
@@ -270,17 +271,6 @@ async function renderExplore(): Promise<void> {
   await flush();
 }
 
-/** The number the list header shows above the browse grid. */
-function headerTranscriptCount(): string {
-  const eyebrow = [...document.querySelectorAll<HTMLElement>(".cex-eyebrow")].find((el) =>
-    (el.textContent ?? "").trim().startsWith("transcripts"),
-  );
-  if (eyebrow == null) throw new Error("the browse list rendered no transcripts count above the grid");
-  const count = eyebrow.querySelector(".cex-count");
-  if (count == null) throw new Error("the transcripts eyebrow rendered no count element");
-  return (count.textContent ?? "").trim();
-}
-
 describe("discovery folds a started session away and offers no control", () => {
   for (const testCase of casesFor("explore")) {
     it(testCase.name, async () => {
@@ -308,13 +298,13 @@ describe("discovery folds a started session away and offers no control", () => {
         ).toBe(1);
       }
 
-      // The count above the grid describes the cards under it.
-      expect(headerTranscriptCount(), `${testCase.name}: the count above the browse grid`).toBe(
-        String(testCase.expectedVisibleCount),
+      // The count under the list describes its rows.
+      expect(document.querySelector(".cex-discover-pages > span"), `${testCase.name}: the count under the list`).toHaveTextContent(
+        new RegExp(`^${testCase.expectedVisibleCount} transcripts?$`),
       );
 
       // Discovery carries NO control for the rows it folded, on any case,
-      // whether or not this one folded anything. A card here names no parent,
+      // whether or not this one folded anything. A row here names no parent,
       // so a count hanging off one would ask a visitor to guess whose it was.
       expect(
         chippedParentIDs(),
@@ -346,10 +336,10 @@ describe("discovery folds a started session away and offers no control", () => {
           linkedIDs(screen.getByTestId("agent-session-group-rows")).sort(),
           `${testCase.name}: the rows in the agent group`,
         ).toEqual([...testCase.agentSessions].sort());
-        // Opening the agent group never let a folded row back into the grid.
+        // Opening the agent group never let a folded row back into the list.
         for (const id of foldedRows) {
           expect(
-            linkedIDs(document.querySelector<HTMLElement>(".cex-results")!.parentElement!),
+            linkedIDs(screen.getByRole("table", { name: DiscoverLabel.List.wire })),
             `${testCase.name}: ${id} stays folded while the agent group is open`,
           ).not.toContain(id);
         }
@@ -389,17 +379,19 @@ describe("the home page lists a started session inside its parent's chip", () =>
       await flush();
 
       const table = await screen.findByTestId("home-transcripts");
-      // The home list is a table, so the chip cannot be a row of its own: it
-      // sits in the title cell of the row whose sessions it holds, which is
-      // what makes it read as that row's rather than the next one's.
+      // The chip is directly under the row whose sessions it holds, across every
+      // column, which is what makes it read as that row's.
       const shownGroups = testCase.expectedGroups.filter((group) =>
         testCase.expectedHomeRows.includes(group.parent),
       );
       for (const group of shownGroups) {
         const chip = table.querySelector(`[data-parent-transcript-id="${group.parent}"]`);
         expect(
-          chip?.closest('[data-testid="home-transcript-row"]')?.getAttribute("data-transcript-id"),
-          `${testCase.name}: the chip of ${group.parent}'s sessions sits in its title cell`,
+          chip
+            ?.closest("tr")
+            ?.previousElementSibling?.querySelector('[data-testid="home-transcript-row"]')
+            ?.getAttribute("data-transcript-id"),
+          `${testCase.name}: the chip of ${group.parent}'s sessions sits under its row`,
         ).toBe(group.parent);
         for (const id of group.children) {
           expect(

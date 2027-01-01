@@ -12,10 +12,12 @@ import {
 } from "@/test/groupsReviewPageFixtures";
 import { profileOwner } from "@/test/publicOwnerFixture";
 import { makeTranscriptFixture } from "@/test/transcriptRowFixture";
+import { ContributeLabel } from "@/components/contribute/contributeLabel";
 import { ContributeRowTestId } from "@/components/contribute/contributeTestId";
 import { ChildSessionDisclosureTestId } from "@/components/transcript/childSessionDisclosureTestId";
 import type { VillageErrorResponse } from "@peasant-labs/schema";
 import { ReviewPageTestId } from "@/app/collectives/[id]/review/reviewTestId";
+import { RequestFailureLabel } from "@/components/requestFailureLabel";
 
 /**
  * The REAL `/collectives/{id}/review` route, mounted inside the real
@@ -47,6 +49,7 @@ function installReviewRouteREST(testCase: ReviewPageCase): RecordedRequest[] {
       : pending.filter((row) => testCase.pendingAfterRefetch!.includes(row.transcript_id));
   let pendingReads = 0;
   let decisionWrites = 0;
+  const transcriptReads = new Map<string, number>();
 
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -87,6 +90,12 @@ function installReviewRouteREST(testCase: ReviewPageCase): RecordedRequest[] {
       if (transcriptMatch[2] === "/collectives") return json({ collectives: [] });
       if (transcriptMatch[2] === "/pull-requests") return json({ pull_requests: [], unverified_pull_requests: [] });
       if (transcriptMatch[2] === "/content") return json({ turns: [], harness: "claude-code" });
+      const readable = testCase.readableReads?.[transcriptMatch[1]];
+      if (readable !== undefined && !transcriptMatch[2]) {
+        const reads = (transcriptReads.get(transcriptMatch[1]) ?? 0) + 1;
+        transcriptReads.set(transcriptMatch[1], reads);
+        if (reads > readable) return json({ error: "Transcript not found" }, 404);
+      }
       if (row) return json({ transcript: makeTranscriptFixture({ id: row.transcript_id, title: row.title, local_id: row.local_id }), owner: row.owner, tags: [], shares: [] });
     }
     if (new RegExp(`/collectives/${GROUP_ID}$`).test(url)) {
@@ -181,6 +190,28 @@ describe("/collectives/{id}/review", () => {
     }
     for (const id of testCase.expect.sessionIds as string[]) {
       expect(screen.getByTestId(ContributeRowTestId.session(id))).toBeTruthy();
+    }
+  });
+
+  it("names a submission without a title, and tells several apart", async () => {
+    const testCase = reviewCaseByName(cases, "submissions_without_a_title_have_a_name_and_a_short_id");
+    await mountReviewRoute(testCase);
+
+    await screen.findByTestId(ReviewPageTestId.Panel.wire);
+    for (const [id, name] of Object.entries(testCase.expect.names as Record<string, string>)) {
+      const row = within(screen.getByTestId(ContributeRowTestId.session(id)));
+      expect(row.getByRole("button", { name })).toBeVisible();
+      expect(row.getByRole("checkbox", { name: `select transcript ${name}` })).toBeVisible();
+      for (const action of ["approve", "reject"]) {
+        expect(row.getByRole("button", { name: `${action} ${name}` })).toBeVisible();
+      }
+    }
+    const search = screen.getByRole("textbox", { name: ContributeLabel.Search.wire });
+    for (const [text, ids] of Object.entries(testCase.expect.found as Record<string, string[]>)) {
+      fireEvent.change(search, { target: { value: text } });
+      await waitFor(() => expect(
+        testCase.pending.map((row) => row.transcript_id).filter((id) => screen.queryByTestId(ContributeRowTestId.session(id)) !== null),
+      ).toEqual(ids));
     }
   });
 
@@ -357,8 +388,38 @@ describe("/collectives/{id}/review", () => {
     );
     // The stale row is still on screen, marked, and no longer selectable.
     const staleRow = screen.getByTestId(ContributeRowTestId.session(testCase.alreadyDecided[0]));
-    expect(within(staleRow).getByText("already decided")).toBeTruthy();
+    expect(within(staleRow).getByText("no longer waiting")).toBeTruthy();
     expect((within(staleRow).getByRole("checkbox") as HTMLInputElement).disabled).toBe(true);
+  });
+
+  it.each([
+    { name: "preview_that_turned_private_says_so_and_moves_on", reread: null },
+    { name: "open_preview_that_turns_private_moves_on", reread: ["transcript", "private"] },
+    { name: "queue_drops_the_open_preview", reread: ["group-pending", GROUP_ID] },
+    { name: "last_preview_turned_private_leaves_an_explained_empty_queue", reread: null },
+  ])("says the transcript being read is no longer available: $name", async ({ name, reread }) => {
+    const testCase = reviewCaseByName(cases, name);
+    const { client, requests } = await mountReviewRoute(testCase);
+    if (reread) {
+      await waitFor(() => expect(client.getQueryData(["transcript", "private"])).toBeTruthy());
+      expect(screen.queryByTestId(ReviewPageTestId.PreviewLost.wire)).toBeNull();
+      await act(async () => {
+        await client.invalidateQueries({ queryKey: reread });
+      });
+    }
+
+    const notice = await screen.findByTestId(ReviewPageTestId.PreviewLost.wire);
+    expect(notice.textContent).toContain("no longer available to review");
+    await waitFor(() =>
+      expect(screen.queryByTestId(ContributeRowTestId.session(testCase.expect.rowGone as string))).toBeNull(),
+    );
+    const next = testCase.expect.previewed as string | null;
+    if (next == null) {
+      expect(await screen.findByTestId(ReviewPageTestId.EmptyQueue.wire)).toBeTruthy();
+    } else {
+      await waitFor(() => expect(requests.some((r) => r.url.endsWith(`/transcripts/${next}`))).toBe(true));
+      expect(screen.getByTestId(ContributeRowTestId.session(next))).toBeTruthy();
+    }
   });
 
   it("tells a non-owner the route is owner-only instead of rendering a reviewer's controls", async () => {
@@ -405,7 +466,7 @@ describe("/collectives/{id}/review", () => {
     await mountRoute();
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(failure.error);
+    expect(alert).toHaveTextContent("this collective could not be loaded");
     expect(screen.queryByTestId(ReviewPageTestId.NonOwnerNotice.wire)).toBeNull();
   });
 
@@ -413,7 +474,7 @@ describe("/collectives/{id}/review", () => {
     const testCase = reviewCaseByName(cases, "empty_queue_says_nothing_is_waiting");
     await mountReviewRoute(testCase);
 
-    await screen.findByTestId("review-empty-queue");
+    await screen.findByTestId(ReviewPageTestId.EmptyQueue.wire);
     expect(screen.queryByTestId("review-panel")).toBeNull();
   });
 });
@@ -422,11 +483,11 @@ describe("/collectives/{id}/review", () => {
 describe("review queue read failures", () => {
   it.each(cases.filter((c) => c.readFailures != null))("$name", async (testCase) => {
     const { requests } = await mountReviewRoute(testCase);
-    const retry = await screen.findByRole("button", { name: "retry review queue" });
+    const retry = await screen.findByRole("button", { name: RequestFailureLabel.Retry.wire });
     await waitFor(() => expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1));
     for (let read = 1; read <= testCase.readFailures!.length; read += 1) {
-      expect(screen.getByRole("alert")).toHaveTextContent("the review queue could not load");
-      expect(screen.queryByTestId("review-empty-queue")).not.toBeInTheDocument();
+      expect(screen.getByRole("alert")).toHaveTextContent("the transcripts waiting for review could not be loaded");
+      expect(screen.queryByTestId(ReviewPageTestId.EmptyQueue.wire)).not.toBeInTheDocument();
       retry.focus();
       fireEvent.click(retry);
       await waitFor(() => expect(requests.filter((r) => r.url.endsWith("/pending"))).toHaveLength(read + 1));

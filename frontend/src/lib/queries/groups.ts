@@ -219,14 +219,20 @@ export function useRemoveGroupMember() {
       qc.invalidateQueries({ queryKey: ["visible-groups"] });
       qc.invalidateQueries({ queryKey: ["transcripts"] });
       qc.invalidateQueries({ queryKey: ["group-my-shares", vars.groupId] });
+      // Leaving can take the person's transcripts out. Home compares this read with the
+      // memberships, so it is read again now and not when home next opens.
+      qc.invalidateQueries({ queryKey: ["my-collective-contributions"], exact: true, refetchType: "all" });
     },
   });
 }
 
-export function useSearchCollectives(query: string) {
+/** @param options.staleTime how long an answer may be reused without asking
+ *  again; 0 asks every time. The app's default when left out. */
+export function useSearchCollectives(query: string, options?: { staleTime?: number }) {
   return useQuery({
     queryKey: ["collective-search", query],
     queryFn: () => api<CollectiveSearchResponse>(`/collectives/search?q=${encodeURIComponent(query)}`),
     enabled: query.trim().length > 0,
+    ...(options?.staleTime === undefined ? {} : { staleTime: options.staleTime }),
   });
 }

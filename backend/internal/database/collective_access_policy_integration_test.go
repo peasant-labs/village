@@ -28,9 +28,9 @@ import (
 // fixtures.
 
 const (
-	// migrationBoundaryBefore062 is the version before migration 062: the
-	// lifecycle case seeds there.
-	migrationBoundaryBefore062 migrationTestBoundary = 58
+	// migrationBoundaryBefore062 is the version before migration 062, the
+	// deployed state (migration 061): the lifecycle case seeds there.
+	migrationBoundaryBefore062 migrationTestBoundary = 61
 	migrationBoundary062       migrationTestBoundary = 62
 )
 
@@ -357,6 +357,22 @@ type migration058State struct {
 	opens      map[string]bool
 }
 
+// readMigration061Tables is the catalog of the two tables of migration 061,
+// transcript_uploads and transcript_upload_parts: each column with its type,
+// nullability and default, in order. It is empty when the tables are missing.
+func readMigration061Tables(t *testing.T, pool *pgxpool.Pool) string {
+	t.Helper()
+	var columns string
+	if err := pool.QueryRow(context.Background(), `SELECT COALESCE(string_agg(
+			table_name || '.' || column_name || ' ' || data_type || ' ' || is_nullable || ' ' || COALESCE(column_default, ''),
+			E'\n' ORDER BY table_name, ordinal_position), '')
+		FROM information_schema.columns
+		WHERE table_schema = 'public' AND table_name IN ('transcript_uploads', 'transcript_upload_parts')`).Scan(&columns); err != nil {
+		t.Fatalf("read the tables of migration 061: %v", err)
+	}
+	return columns
+}
+
 func readMigration058State(t *testing.T, pool *pgxpool.Pool, group string, transcripts map[string]string) migration058State {
 	t.Helper()
 	ctx := context.Background()
@@ -391,10 +407,11 @@ func execMigrationFile(t *testing.T, pool *pgxpool.Pool, file string) {
 	}
 }
 
-// TestMigration062CollectiveAccessPolicyLifecycle migrates to the version before 062 and seeds three
-// shares, one in each consent state; applies 062; reverses it; and applies it
-// again. It compares the catalog with itself across the steps and holds no
-// copy of the text of migration 058.
+// TestMigration062CollectiveAccessPolicyLifecycle migrates to the version before 062 (061, the
+// deployed state) and seeds three shares, one in each consent state; applies
+// 062; reverses it; and applies it again. It compares the catalog with itself
+// across the steps, also the two tables of 061, and holds no copy of the text
+// of migration 058 or 061.
 func TestMigration062CollectiveAccessPolicyLifecycle(t *testing.T) {
 	pairs, _ := loadMigration062(t)
 	pool := newMigrationScratchDatabase(t)
@@ -403,6 +420,10 @@ func TestMigration062CollectiveAccessPolicyLifecycle(t *testing.T) {
 	migrateTestDatabaseThrough(t, pool, migrationBoundaryBefore062)
 	group, transcripts := seedLifecyclePairs(t, pool)
 	before := readMigration058State(t, pool, group, transcripts)
+	uploadsBefore := readMigration061Tables(t, pool)
+	if uploadsBefore == "" {
+		t.Fatal("at the version before 062 the tables of migration 061 are missing; the lifecycle case must seed at the deployed state")
+	}
 
 	// 2. Up to 062.
 	migrateTestDatabaseThrough(t, pool, migrationBoundary062)
@@ -435,6 +456,9 @@ func TestMigration062CollectiveAccessPolicyLifecycle(t *testing.T) {
 		if after.opens[name] != open {
 			t.Fatalf("after the down step share_opens_to_every_reader for pair %q = %v, want %v as before 062", name, after.opens[name], open)
 		}
+	}
+	if uploadsAfter := readMigration061Tables(t, pool); uploadsAfter != uploadsBefore {
+		t.Fatalf("the down step of 062 changed the tables of migration 061:\nbefore:\n%s\nafter:\n%s", uploadsBefore, uploadsAfter)
 	}
 
 	// 4. Up to 062 again.

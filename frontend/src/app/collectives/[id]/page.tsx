@@ -2,47 +2,48 @@
 
 import { VillageCollectiveAcceptanceMode, VillageCollectiveDataAccess } from "@peasant-labs/schema";
 
-import { use, useState } from "react";
+import { use, useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { ClipboardCheck, FileStack, Github, Lock, LogIn, LogOut, MoreHorizontal, Settings, UserPlus } from "lucide-react";
-import { Menu, RepoPicker, Toast } from "@/lib/ft-ui";
-import { ON_HEAD_STACKED, OnCrumb, OnEmpty, OnHead, OnPage } from "@/components/online/Page";
-import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { ClipboardCheck, FolderGit2, Github, Lock, LogIn, LogOut, MoreHorizontal, Settings, Trash2, UserPlus } from "lucide-react";
+import { Dialog, Menu, RepoPicker, Toast } from "@/lib/ft-ui";
+import { OnCrumb, OnEmpty, OnHead, OnPage } from "@/components/online/Page";
+import { useNarrowColumn } from "@/hooks/useNarrowColumn";
 import { CollectiveHeadLabel, CollectivePageTestId } from "@/components/collective/page/collectiveHeadLabel";
-import { useGroup, useGroupTranscripts, useJoinGroup, useMyGroupShares, useRemoveGroupMember } from "@/lib/queries/groups";
+import { useGroup, useJoinGroup, useRemoveGroupMember } from "@/lib/queries/groups";
 import { usePendingShares } from "@/lib/queries/groupReview";
 import { githubInstallURL } from "@/lib/githubInstall";
 import { isApiErrorStatus } from "@/lib/api";
 import { loginHref } from "@/lib/signIn";
+import { saveHiddenLeft } from "@/lib/transcriptsLeft";
 import { useAuth } from "@/providers/AuthProvider";
 import {
   collectiveMembers,
-  collectiveStats,
-  collectiveTranscriptRow,
   isMemberRole,
-  pullRequestCells,
+  rootChildCounts,
   type PolicyInput,
 } from "@/lib/adapters/collective";
 import {
+  FormerCollectiveTab,
   TAB_PARAM,
   collectiveTabFrom,
   collectiveTabsFor,
+  formerCollectiveTabFrom,
   settingsSectionHref,
   type CollectiveTabId,
 } from "@/lib/collectiveSections";
-import { collectiveTranscriptRow as collectiveTranscriptRowFromWire } from "@/lib/format";
-import { childSessionsByParentID, groupChildSessions } from "@/lib/childSessions";
 import LeaveCollectiveDialog from "@/components/group/LeaveCollectiveDialog";
-import CollectiveTranscriptLibrary from "@/components/group/CollectiveTranscriptLibrary";
 import JoinConsentDialog from "@/components/group/JoinConsentDialog";
 import CollectiveTabs, { type CollectiveTab } from "@/components/collective/page/CollectiveTabs";
-import CollectiveTranscriptsTable from "@/components/collective/page/CollectiveTranscriptsTable";
+import CollectiveTranscripts from "@/components/collective/page/CollectiveTranscripts";
+import CollectiveYours from "@/components/collective/page/CollectiveYours";
+import { useCollectiveYours } from "@/components/collective/page/useCollectiveYours";
+import { CollectiveGroupBy, DEFAULT_COLLECTIVE_VIEW, PublishedBy, type CollectiveView } from "@/components/collective/page/collectiveView";
 import CollectiveWaiting from "@/components/collective/page/CollectiveWaiting";
 import CollectiveMembers from "@/components/collective/page/CollectiveMembers";
 import CollectiveRepositories from "@/components/collective/page/CollectiveRepositories";
 import CollectiveStats from "@/components/collective/page/CollectiveStats";
-import PolicyChips from "@/components/collective/page/PolicyChips";
+import CollectiveAccess from "@/components/collective/page/CollectiveAccess";
 import {
   CollectiveNotFound,
   CollectiveReadError,
@@ -51,9 +52,7 @@ import {
 } from "@/components/collective/page/CollectiveStates";
 import { useCollectiveGithub } from "@/components/collective/page/useCollectiveGithub";
 import "@/app/online-collective.css";
-
-/** How many transcripts the table reads per page. */
-const PAGE_SIZE = 20;
+import { useRequestFailure } from "@/lib/requestFailure";
 
 /** One line the page tells the viewer after an action: saved, or what went wrong. */
 interface Notice {
@@ -61,6 +60,11 @@ interface Notice {
   title: string;
   detail: string;
 }
+
+/** The narrowest page column, in rem, that holds the transcripts table with all
+ *  its columns. Under it the page takes its phone layout (`.is-narrow` in
+ *  online-collective.css): beside an open sidebar a tablet is as narrow as a phone. */
+const TABLE_FITS_FROM_REM = 44;
 
 const CRUMB_ROOT = { label: "collectives", href: "/collectives" };
 
@@ -75,6 +79,7 @@ export default function GroupDetailPage({
   const searchParams = useSearchParams();
   const { user, isLoading: authLoading } = useAuth();
   const collective = useGroup(id);
+  const collectiveFailure = useRequestFailure(collective, id);
   const { data } = collective;
 
   const role = data?.your_role ?? "";
@@ -85,34 +90,34 @@ export default function GroupDetailPage({
   const acceptanceMode = data?.group.acceptance_mode ?? "open";
   const reviews = isOwner && acceptanceMode === VillageCollectiveAcceptanceMode.Curated;
 
-  // The collective response already holds page one. Later pages read bounded
-  // offsets, and a new account or collective always starts at page one.
-  const pageScope = `${id}:${user?.id ?? "anonymous"}`;
-  const [pagination, setPagination] = useState({ scope: pageScope, page: 0 });
-  const requestedPage = pagination.scope === pageScope ? pagination.page : 0;
-  const pageCount = Math.max(1, Math.ceil((data?.stats?.total_transcripts ?? 0) / PAGE_SIZE));
-  const page = Math.min(requestedPage, pageCount - 1);
-  const transcriptPage = useGroupTranscripts(id, page, PAGE_SIZE, canRead && page > 0);
-
   // Linked repositories are readable by members; what the App offers is the owner's alone.
   const github = useCollectiveGithub(id, { isOwner, canReadLinks: isMember, linkedOrg });
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const headStacked = useMediaQuery(ON_HEAD_STACKED);
+  const [column, narrow] = useNarrowColumn(TABLE_FITS_FROM_REM);
 
   // The owner of a curated collective reads the queue the review page decides.
   const pending = usePendingShares(id, reviews);
+  const pendingFailure = useRequestFailure(pending, id);
 
   const joinGroup = useJoinGroup();
   const removeMember = useRemoveGroupMember();
   const canLeave = !!role && role !== "owner";
-  const { data: myShares } = useMyGroupShares(id, !!user && canLeave);
+  // The viewer's own transcripts here, the helper threads they started included.
+  const yours = useCollectiveYours(id, !!user);
   const [confirmingLeave, setConfirmingLeave] = useState(false);
   const [showJoinConsent, setShowJoinConsent] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
 
+  // What the list shows belongs to one account reading one collective, so a
+  // changed account or collective starts from the whole list again.
+  const listScope = `${id}:${user?.id ?? "anonymous"}`;
+  const [list, setList] = useState({ scope: listScope, view: DEFAULT_COLLECTIVE_VIEW, removing: false });
+  const { view, removing } = list.scope === listScope ? list : { view: DEFAULT_COLLECTIVE_VIEW, removing: false };
+  const showList = (next: { view?: CollectiveView; removing?: boolean }) => setList({ scope: listScope, view, removing, ...next });
+
   // The open tab lives in the address, so a link can open one and a reload keeps it.
-  const offeredTabs = collectiveTabsFor({ role, acceptanceMode });
+  const offeredTabs = collectiveTabsFor({ canRead });
   const askedTab = searchParams.get(TAB_PARAM);
+  const formerTab = formerCollectiveTabFrom(askedTab);
   const [chosenTab, setChosenTab] = useState<string | null>(askedTab);
   // A link that changes the tab while the page is open (the sidebar, say) wins.
   const [lastAsked, setLastAsked] = useState(askedTab);
@@ -130,23 +135,34 @@ export default function GroupDetailPage({
     window.history.replaceState(null, "", `${pathname}${search ? `?${search}` : ""}`);
   };
 
+  // An older link can name a tab that is now somewhere else: the review page,
+  // or the repositories the menu opens.
+  const [reposOpen, setReposOpen] = useState(false);
+  const showRepos = isMember && !github.loading && (reposOpen || formerTab === FormerCollectiveTab.Repositories);
+  const closeRepos = () => {
+    setReposOpen(false);
+    if (formerTab) selectTab("transcripts");
+  };
+  const toReview = reviews && formerTab === FormerCollectiveTab.Waiting;
+  useEffect(() => {
+    if (toReview) router.replace(`/collectives/${id}/review`);
+  }, [toReview, router, id]);
+
   // The page's title, the collective's name, when the app already holds it, so
   // the heading reads the same before and after the read lands.
   const knownName = useKnownCollectiveName(id);
 
   // Pending covers the wait for the session too: the read is not sent until the
   // viewer is known, and "not found" must never show before it has answered.
-  if (collective.isPending) return <CollectiveSkeleton crumb={[CRUMB_ROOT]} title={knownName} />;
+  if (collective.isPending && !collectiveFailure) return <CollectiveSkeleton crumb={[CRUMB_ROOT]} title={knownName} />;
 
   // A 404 is the friendly not-found state below; other failures say what broke.
-  if (collective.isError && !isApiErrorStatus(collective.error, 404)) {
+  if (collectiveFailure && !isApiErrorStatus(collectiveFailure.error, 404)) {
     return (
       <CollectiveReadError
         crumb={[CRUMB_ROOT]}
         title={knownName}
-        message={collective.error.message}
-        retrying={collective.isFetching}
-        onRetry={() => void collective.refetch()}
+        failure={collectiveFailure}
       />
     );
   }
@@ -158,23 +174,14 @@ export default function GroupDetailPage({
   const members = collectiveMembers(data.members ?? []);
   const membersVisible = group.display_members || isOwner;
 
-  // A placeholder belongs to the previous page. Never label those rows as the
-  // newly selected page, including while its request is delayed or fails.
-  const pageLoading = page > 0 && (transcriptPage.isPending || transcriptPage.isPlaceholderData);
-  const pageError = page > 0 && transcriptPage.isError ? transcriptPage.error.message : undefined;
-  const readable = page === 0
-    ? (data.transcripts ?? [])
-    : !transcriptPage.isPlaceholderData && !pageError ? (transcriptPage.data ?? []) : [];
-  const cells = pullRequestCells(readable);
-  // A session another session started folds under the row that started it,
-  // exactly as the transcript library and home fold it. A row folds only when
-  // its starter is in this same response; otherwise it keeps its own row.
-  // Roots keep the server's order (newest submission first).
-  const folded = groupChildSessions(readable.map(collectiveTranscriptRowFromWire));
-  const childSessions = childSessionsByParentID(folded);
-  const rootIDs = new Set(folded.rootItems.map((item) => item.transcript.id));
-  const rows = readable.filter((t) => rootIDs.has(t.id)).map((t) => collectiveTranscriptRow(t, cells, now));
-  const total = stats?.total_transcripts ?? readable.length;
+  // The counts come from the collective's stats, never from a page's rows, so
+  // the tab, the caption and the pager agree. A response without stats is
+  // described by the page it holds, so rows are never hidden behind an empty
+  // state.
+  const firstPage = data.transcripts ?? [];
+  const counts = stats ? rootChildCounts(stats) : { roots: firstPage.length, children: 0 };
+  const empty = stats ? counts.roots === 0 : firstPage.length === 0;
+  const listed = canRead && !empty;
 
   const policy: PolicyInput = {
     name: group.name,
@@ -206,42 +213,52 @@ export default function GroupDetailPage({
     setNotice(await github.saveLinks(diff));
   };
 
+  // In a narrow column the head keeps the title and this menu; the rest moves into it.
+  const connectGithub = () => window.location.assign(githubInstallURL(id));
   const moreItems = [
-    ...(isMember
-      ? [{ label: "contribute transcripts", icon: FileStack, onSelect: () => router.push(`/collectives/${id}/contribute`) }]
+    ...(isOwner && narrow
+      ? [{ label: "invite people", icon: UserPlus, onSelect: () => router.push(settingsSectionHref(id, "members")) }]
       : []),
+    ...(github.needsInstall && narrow ? [{ label: CollectiveHeadLabel.ConnectGithub.wire, icon: Github, onSelect: connectGithub }] : []),
+    ...(isMember ? [{ label: "repositories", icon: FolderGit2, onSelect: () => setReposOpen(true) }] : []),
+    ...(isOwner ? [{ label: "settings", icon: Settings, onSelect: () => router.push(`/collectives/${id}/settings`) }] : []),
     ...(reviews
       ? [{ label: "review transcripts", icon: ClipboardCheck, onSelect: () => router.push(`/collectives/${id}/review`) }]
       : []),
+    ...(isOwner && listed
+      ? [{
+          label: "remove transcripts",
+          icon: Trash2,
+          onSelect: () => {
+            selectTab("transcripts");
+            showList({ removing: true });
+          },
+        }]
+      : []),
+    ...(canLeave ? [{ label: "leave", icon: LogOut, onSelect: () => setConfirmingLeave(true) }] : []),
   ];
 
+  const publish = (primary: boolean) => (
+    <Link key="publish" href={`/collectives/${id}/contribute`} className={primary ? "btn btn-primary" : "btn btn-secondary"}>
+      publish
+    </Link>
+  );
+  /** In a narrow column "publish" stands with the list, not in the head. */
+  const listAction = isMember && narrow ? publish(true) : undefined;
+
   const actions = [
-    moreItems.length > 0 ? <Menu key="more" icon={MoreHorizontal} ariaLabel={CollectiveHeadLabel.More.wire} align={headStacked ? "start" : "end"} items={moreItems} /> : null,
-    github.needsInstall ? (
-      <button
-        key="connect"
-        type="button"
-        className="btn btn-secondary"
-        onClick={() => window.location.assign(githubInstallURL(id))}
-      >
-        <Github size={16} aria-hidden="true" /> connect github
+    github.needsInstall && !narrow ? (
+      <button key="connect" type="button" className="btn btn-secondary" onClick={connectGithub}>
+        <Github size={16} aria-hidden="true" /> {CollectiveHeadLabel.ConnectGithub.wire}
       </button>
     ) : null,
-    canLeave ? (
-      <button key="leave" type="button" className="btn btn-secondary" onClick={() => setConfirmingLeave(true)}>
-        <LogOut size={16} aria-hidden="true" /> leave
-      </button>
-    ) : null,
-    isOwner ? (
-      <Link key="settings" href={`/collectives/${id}/settings`} className="btn btn-secondary">
-        <Settings size={16} aria-hidden="true" /> settings
-      </Link>
-    ) : null,
-    isOwner ? (
+    isMember && !narrow ? publish(!isOwner) : null,
+    isOwner && !narrow ? (
       <Link key="invite" href={settingsSectionHref(id, "members")} className="btn btn-primary">
         <UserPlus size={16} aria-hidden="true" /> invite people
       </Link>
     ) : null,
+    moreItems.length > 0 ? <Menu key="more" icon={MoreHorizontal} ariaLabel={CollectiveHeadLabel.More.wire} align="end" items={moreItems} /> : null,
     canJoin ? (
       <button
         key="join"
@@ -278,67 +295,68 @@ export default function GroupDetailPage({
           : "only members and contributors can read this collective's transcripts."
       }
       headingLevel={3}
-      testId="collective-restricted"
+      testId={CollectivePageTestId.Restricted.wire}
       actions={
         // Where the head already offers a sign-in to join, one way in is enough.
         offerSignIn && !joinable ? (
           <Link href={signInHere} className="btn btn-secondary">
-            <LogIn size={16} aria-hidden="true" /> sign in
+            <LogIn size={16} aria-hidden="true" /> log in
           </Link>
-        ) : undefined
+        ) : listAction
       }
     />
   );
 
-  const transcriptsPanel = (
-    <div className="on-section on-cpanel">
-      {!canRead ? (
-        restricted
-      ) : total === 0 ? (
-        <OnEmpty
-          icon={<FileStack />}
-          title="no transcripts yet"
-          body="sessions published to this collective show up here."
-          headingLevel={3}
-          testId="collective-no-transcripts"
-        />
-      ) : (
-        <CollectiveTranscriptsTable
-          collectiveId={id}
-          rows={rows}
-          childSessions={childSessions}
-          pageRowCount={readable.length}
-          pullRequestHref={(label) => cells.hrefs.get(label)}
-          total={total}
-          page={page + 1}
-          pageSize={PAGE_SIZE}
-          onPageChange={(next) => setPagination({ scope: pageScope, page: next - 1 })}
-          loading={pageLoading}
-          error={pageError}
-          retrying={transcriptPage.isFetching}
-          onRetry={() => void transcriptPage.refetch()}
-        />
+  const ownTranscripts = !listed && yours.any && (
+    <section className="on-section" aria-labelledby="collective-own-title">
+      <h3 className="on-label" id="collective-own-title">your transcripts here</h3>
+      <CollectiveYours groupID={id} yours={yours} />
+    </section>
+  );
+
+  // Somebody who can't read the list may still have transcripts here, and those
+  // come before what they can't read. Nothing is drawn until it is known whether
+  // there are any, so the box never moves down under them.
+  const ownKnown = !user || yours.answered;
+
+  const transcriptsPanel = !canRead ? (
+    <div className="on-section on-cpanel" aria-busy={!ownKnown || undefined}>
+      {ownKnown && (
+        <>
+          {ownTranscripts}
+          {restricted}
+        </>
       )}
-      <CollectiveTranscriptLibrary
-        key={user?.id ?? "anonymous"}
+    </div>
+  ) : (
+    <div className="on-section on-cpanel">
+      <CollectiveTranscripts
+        key={listScope}
         groupID={id}
-        transcripts={data.transcripts ?? []}
-        canRead={canRead}
-        isOwner={isOwner}
+        viewerID={user?.id}
+        firstPage={firstPage}
+        stats={stats}
+        empty={empty}
+        view={view}
+        onView={(next) => showList({ view: next })}
+        yours={yours}
+        removing={removing && isOwner}
+        onRemovingDone={() => showList({ removing: false })}
+        action={listAction}
+        narrow={narrow}
       />
+      {ownTranscripts}
     </div>
   );
 
   const tabs: CollectiveTab<CollectiveTabId>[] = offeredTabs.map((def) => {
     switch (def.id) {
       case "transcripts":
-        return { id: def.id, label: def.label, count: canRead ? total : undefined, panel: transcriptsPanel };
-      case "waiting":
         return {
           id: def.id,
           label: def.label,
-          count: pending.data?.length,
-          panel: <CollectiveWaiting collectiveId={id} pending={pending} canReview={isOwner} />,
+          count: canRead ? counts.roots : undefined,
+          panel: transcriptsPanel,
         };
       case "members":
         return {
@@ -353,18 +371,17 @@ export default function GroupDetailPage({
             />
           ),
         };
-      case "repositories":
-        return { id: def.id, label: def.label, panel: <CollectiveRepositories github={github} onResult={setNotice} /> };
       case "stats":
         return {
           id: def.id,
           label: def.label,
-          panel: (
+          panel: stats && (
             <CollectiveStats
               name={group.name}
-              stats={collectiveStats(stats, members.length)}
-              github={github}
-              onManage={github.canManage ? () => setPickerOpen(true) : undefined}
+              stats={stats}
+              models={data.models}
+              contributors={data.contributors}
+              now={now}
             />
           ),
         };
@@ -373,14 +390,18 @@ export default function GroupDetailPage({
 
   return (
     <>
-    <OnPage tight testId={CollectivePageTestId.Page.wire}>
+    <OnPage
+      tight
+      testId={CollectivePageTestId.Page.wire}
+      className={narrow ? "on-collective is-narrow" : "on-collective"}
+    >
       <OnCrumb items={[CRUMB_ROOT, { label: group.name }]} />
       <OnHead
         title={<span className="on-keep-case">{group.name}</span>}
         lede={group.description || undefined}
         actions={
           actions.length > 0 ? (
-            <div className="on-cactions" data-testid="collective-header-actions">
+            <div className={isMember ? "on-cactions is-beside-title" : "on-cactions"} data-testid={CollectivePageTestId.HeadActions.wire}>
               {actions}
             </div>
           ) : undefined
@@ -393,24 +414,53 @@ export default function GroupDetailPage({
           </Toast>
         </div>
       )}
-      <PolicyChips policy={policy} />
+      {/* spans the page's column, so its width is the column's */}
+      <div className="on-about" ref={column}>
+        <CollectiveAccess policy={policy} />
+        {reviews ? (
+          <CollectiveWaiting count={pending.data?.length ?? 0} failure={pendingFailure} reviewHref={`/collectives/${id}/review`} />
+        ) : listed && !isOwner && (
+          <CollectiveWaiting
+            count={yours.waiting}
+            failure={null}
+            onShowYours={() => {
+              selectTab("transcripts");
+              showList({ view: { by: PublishedBy.You, groupBy: CollectiveGroupBy.Nothing }, removing: false });
+            }}
+          />
+        )}
+      </div>
       <CollectiveTabs tabs={tabs} selected={tab} onSelect={selectTab} label="collective sections" />
 
     </OnPage>
 
-      {github.canManage && (
+      {github.canManage ? (
         <RepoPicker
-          open={pickerOpen}
-          onClose={() => setPickerOpen(false)}
+          // The picker takes the linked list when it mounts. A list that changed while it is
+          // open mounts it again, or saving would unlink what somebody else just linked.
+          key={github.linkedIds.join("\n")}
+          open={showRepos}
+          onClose={closeRepos}
           owners={github.owners}
           initialSelected={github.linkedIds}
           title={`link repositories from ${linkedOrg ?? "github"}`}
           description={`pull requests in linked repos show the transcripts published to ${group.name}.`}
           onSave={(diff) => {
-            setPickerOpen(false);
+            closeRepos();
             void handleLinkRepos(diff);
           }}
         />
+      ) : (
+        <Dialog
+          open={showRepos}
+          onClose={closeRepos}
+          title="repositories"
+          labelId="collective-repositories-title"
+          className="pub-dialog"
+          footer={<button type="button" className="btn btn-primary btn-sm" onClick={closeRepos}>done</button>}
+        >
+          <CollectiveRepositories github={github} />
+        </Dialog>
       )}
 
       {user && canLeave && (
@@ -421,7 +471,11 @@ export default function GroupDetailPage({
             removeMember.mutate(
               { groupId: id, userId: user.id, retract },
               {
-                onSuccess: () => setConfirmingLeave(false),
+                onSuccess: () => {
+                  // Whoever chose to let them stay needs no line on home about it.
+                  if (!retract && yours.rows?.length) saveHiddenLeft(user.id, [{ collectiveID: id, count: yours.rows.length }]);
+                  setConfirmingLeave(false);
+                },
                 onError: (error) => {
                   setConfirmingLeave(false);
                   setNotice({ ok: false, title: "could not leave", detail: error.message });
@@ -431,7 +485,9 @@ export default function GroupDetailPage({
           }
           collectiveName={group.name}
           policy={group.transcript_deletion_policy ?? "user_choice"}
-          shareCount={myShares?.length ?? 0}
+          acceptanceMode={group.acceptance_mode}
+          linkedOrg={group.linked_github_org ?? null}
+          shareCount={yours.rows ? yours.rows.length : null}
           isSubmitting={removeMember.isPending}
         />
       )}

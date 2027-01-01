@@ -974,7 +974,7 @@ cases:
     expect_error: null
     route_number: "7"
     attachment_status: 500
-    expect_route_error: this pull request page could not be loaded
+    expect_route_error: this pull request could not be loaded
     expect_digest_text: null
     expect_audience_sentence: null
 forbiddenClaims:

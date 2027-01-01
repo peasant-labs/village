@@ -3,14 +3,17 @@ package handler
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/peasant-labs/village/backend/internal/collectiveaccess"
@@ -204,6 +207,7 @@ func (h *Handler) ListPullableTranscripts(w http.ResponseWriter, r *http.Request
 		limit = maxPullListPageSize
 	}
 	offset := (page - 1) * limit
+	failure := pullListFailure{page: page, limit: limit, collectives: len(collectives), started: time.Now()}
 
 	// ONE query for the page (every column pullTranscriptInfo needs, incl.
 	// content_hash, owner username, and a per-row annotation count) + ONE COUNT —
@@ -225,16 +229,19 @@ func (h *Handler) ListPullableTranscripts(w http.ResponseWriter, r *http.Request
 			Offset: int32(offset),
 		})
 		if listErr != nil {
+			failure.log(r.Context(), pullListStageRows, listErr)
 			writeError(w, http.StatusInternalServerError, "Failed to list pullable transcripts")
 			return
 		}
 		total, listErr = h.queries.CountPullableTranscripts(r.Context(), user.PgID())
 		if listErr != nil {
+			failure.log(r.Context(), pullListStageCount, listErr)
 			writeError(w, http.StatusInternalServerError, "Failed to count pullable transcripts")
 			return
 		}
 		owners, ownerErr := h.resolvePublicOwners(r.Context(), user, pullRowOwners(rows))
 		if ownerErr != nil {
+			failure.log(r.Context(), pullListStageOwners, ownerErr)
 			writeError(w, http.StatusInternalServerError, "Failed to resolve the owners of pullable transcripts")
 			return
 		}
@@ -250,6 +257,7 @@ func (h *Handler) ListPullableTranscripts(w http.ResponseWriter, r *http.Request
 			PageOffset:  int32(offset),
 		})
 		if listErr != nil {
+			failure.log(r.Context(), pullListStageRows, listErr)
 			writeError(w, http.StatusInternalServerError, "Failed to list pullable transcripts")
 			return
 		}
@@ -258,6 +266,7 @@ func (h *Handler) ListPullableTranscripts(w http.ResponseWriter, r *http.Request
 			Collectives: collectives,
 		})
 		if listErr != nil {
+			failure.log(r.Context(), pullListStageCount, listErr)
 			writeError(w, http.StatusInternalServerError, "Failed to count pullable transcripts")
 			return
 		}
@@ -270,6 +279,7 @@ func (h *Handler) ListPullableTranscripts(w http.ResponseWriter, r *http.Request
 		}
 		owners, ownerErr := h.resolvePublicOwners(r.Context(), user, pullRowOwners(converted))
 		if ownerErr != nil {
+			failure.log(r.Context(), pullListStageOwners, ownerErr)
 			writeError(w, http.StatusInternalServerError, "Failed to resolve the owners of pullable transcripts")
 			return
 		}
@@ -290,6 +300,46 @@ func (h *Handler) ListPullableTranscripts(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusOK, list)
+}
+
+// pullListStage names the read of a pullable listing that failed.
+type pullListStage string
+
+const (
+	pullListStageRows   pullListStage = "rows"
+	pullListStageCount  pullListStage = "count"
+	pullListStageOwners pullListStage = "owners"
+)
+
+// pullListFailure is what an operator needs to tell why a pullable listing
+// answered 500: which page was asked for and how long the reads had run.
+type pullListFailure struct {
+	page, limit, collectives int
+	started                  time.Time
+}
+
+// log records a failed read before the caller receives the generic 500. The
+// SQLSTATE separates a time limit from a resource limit or a lost connection,
+// and request_ended says whether the caller had already gone. The error carries
+// the failing read and the database's own message, never the caller, a title or
+// a transcript.
+func (f pullListFailure) log(ctx context.Context, stage pullListStage, err error) {
+	sqlState := ""
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		sqlState = pgErr.Code
+	}
+	slog.Error("pullable listing failed",
+		"operation", "list_pullable_transcripts",
+		"stage", string(stage),
+		"page", f.page,
+		"limit", f.limit,
+		"collective_filter_count", f.collectives,
+		"elapsed_ms", time.Since(f.started).Milliseconds(),
+		"sqlstate", sqlState,
+		"request_ended", ctx.Err() != nil,
+		"consequence", "the caller received a 500 and no transcripts",
+		"error", err)
 }
 
 // parseCollectiveFilter parses the optional collectives query value: a

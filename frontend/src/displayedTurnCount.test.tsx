@@ -6,7 +6,6 @@ import TranscriptCard, { TranscriptCardTestId } from "@/components/transcript/Tr
 import TranscriptList, { TranscriptListTestId } from "@/components/transcript/TranscriptList";
 import TranscriptRow, { TranscriptRowTestId } from "@/components/transcript/TranscriptRow";
 import { collectiveTranscriptRow, pullRequestCells } from "@/lib/adapters/collective";
-import { adaptExplore } from "@/lib/adapters/explore";
 import { ColumnId } from "@/lib/homeView";
 import type { GroupTranscript, Transcript, TranscriptListItem } from "@/lib/types";
 import { AuthProvider } from "@/providers/AuthProvider";
@@ -21,13 +20,12 @@ import {
   showHomeAsFlatList,
 } from "@/test/mountedHomeRoute";
 import { profileOwner } from "@/test/publicOwnerFixture";
-import { asTranscriptListRow, makeTranscriptFixture } from "@/test/transcriptRowFixture";
+import { makeTranscriptFixture } from "@/test/transcriptRowFixture";
 
 // Every surface that prints a transcript's turn count prints the count the
 // server chose for display, and prints nothing when the server chose none. Each
 // case is mounted on the real home route and on the list, row and card
-// components, and read back through the two adapters that feed the shared
-// explore and collective surfaces.
+// components, and read back through the adapter that feeds the collective page.
 
 const fixtures = loadDisplayedTurnCountFixtures();
 const TITLE = "turn count fixture session";
@@ -61,6 +59,7 @@ function groupTranscript(c: DisplayedTurnCountCase): GroupTranscript {
     source_format: null,
     subagents: null,
     owner: OWNER,
+    contributed_at: "2026-01-01T00:00:00Z",
   };
 }
 
@@ -106,8 +105,9 @@ describe("the turn count a transcript row prints", () => {
     });
     const row = title.closest("tr")!;
     const cell = row.cells[header.cellIndex];
+    // The unit is drawn only where the row is too narrow for columns.
     expect((cell.textContent ?? "").trim()).toBe(
-      c.shows === null ? "not counted" : c.shows.toLocaleString("en-US"),
+      c.shows === null ? "not counted" : `${c.shows.toLocaleString("en-US")} ${c.shows === 1 ? "turn" : "turns"}`,
     );
   });
 
@@ -136,21 +136,7 @@ describe("the turn count a transcript row prints", () => {
     expect(statedTurnCounts(card.container, TranscriptCardTestId.Turns)).toEqual(expected(c));
   });
 
-  it.each(fixtures)("explore and collective adapters: $name", (c) => {
-    const explore = adaptExplore(
-      {
-        transcripts: [asTranscriptListRow(listItem(c))],
-        total: 1,
-        agent_total: 0,
-        page: 1,
-        per_page: 20,
-        next_items: [],
-      },
-      { collectives: [] },
-      [],
-    );
-    expect(explore.transcripts.transcripts[0].turnCount).toBe(c.shows);
-
+  it.each(fixtures)("collective adapter: $name", (c) => {
     const row = groupTranscript(c);
     const made = collectiveTranscriptRow(row, pullRequestCells([row]), new Date("2026-08-21T00:00:00Z"));
     expect(made.turns).toBe(c.shows ?? undefined);

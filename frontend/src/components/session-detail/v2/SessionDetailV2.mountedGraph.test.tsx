@@ -1,5 +1,4 @@
-import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { waitFor } from "@testing-library/react";
 import type { SessionDetailPayload } from "@peasant-labs/schema";
 import {
@@ -9,7 +8,7 @@ import {
   type MountedRouteTranscriptMetadata,
 } from "@/test/mountedProductionRoute";
 import { loadMountedGraphFixtures, type MountedGraphCase } from "@/test/mountedGraphFixtures";
-import { TranscriptViewMode } from "./transcriptViewMode";
+import { openFlowGraph } from "@/test/transcriptViews";
 
 // Mounts the REAL production route (TranscriptDetailPage -> SessionDetailV2 ->
 // fairtrade's TranscriptViewer -> TrajectoryGraph) with REST mocked and NO
@@ -87,7 +86,6 @@ beforeEach(() => {
 describe("mounted production transcript route: real fairtrade trajectory graph", () => {
   for (const c of fixtures.cases) {
     it(c.name, async () => {
-      const user = userEvent.setup();
       const transcriptID = `transcript-${c.name}`;
       const detail = buildSessionDetail(c);
       const metadata: MountedRouteTranscriptMetadata = {
@@ -106,17 +104,9 @@ describe("mounted production transcript route: real fairtrade trajectory graph",
       await renderProductionRoute(transcriptID);
       await waitFor(() => expect(document.querySelector(".txn-app")).not.toBeNull());
 
-      // Switch to the graph view exactly as a viewer does: the segmented
-      // list/graph toggle rendered by fairtrade's TranscriptViewer.
-      const graphToggle = [...document.querySelectorAll("button.bs-seg-opt")].find(
-        (b) => b.textContent?.trim() === TranscriptViewMode.Graph,
-      );
-      if (!graphToggle) {
-        throw new Error(
-          `${c.name}: could not find the "graph" segmented toggle (button.bs-seg-opt) in the mounted TranscriptViewer; the view-switch markup may have changed`,
-        );
-      }
-      await user.click(graphToggle);
+      // Open the graph exactly as a viewer does: the "graphs" toggle of
+      // fairtrade's TranscriptViewer, then the tab that holds this graph.
+      await openFlowGraph();
 
       // The real fairtrade graph engine mounts .tb-graph containing a real
       // @xyflow/react instance (.react-flow), not a stub or a mock.

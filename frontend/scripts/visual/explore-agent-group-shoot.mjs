@@ -9,18 +9,19 @@
    from another worktree cannot pass this gate silently.
 
    env:
-     VILLAGE_URL     app URL (default http://localhost:3000/explore)
+     VILLAGE_URL     app URL (default http://localhost:3000/discover?view=transcripts)
      CHROME_PATH     Chrome/Chromium binary (required)
      PUPPETEER_CORE  explicit module path to puppeteer-core (optional)
    usage: VILLAGE_URL=... CHROME_PATH=... node explore-agent-group-shoot.mjs <theme> <outdir>
 */
 import { mkdirSync, statSync } from 'node:fs'
 import { SurfaceGate } from './surface-gate.mjs'
+import { EXPLORE_PATH, ROW_LINK } from './discover-list.mjs'
 import { applyDeterminism } from './determinism.mjs'
 const puppeteer = (await import(process.env.PUPPETEER_CORE || 'puppeteer-core')).default
 
 const CHROME = process.env.CHROME_PATH
-const URL = process.env.VILLAGE_URL || 'http://localhost:3000/explore'
+const URL = process.env.VILLAGE_URL || `http://localhost:3000${EXPLORE_PATH}`
 const theme = process.argv[2] || 'dark'
 const out = process.argv[3] || `/tmp/explore-agent-${theme}`
 mkdirSync(out, { recursive: true })
@@ -77,9 +78,9 @@ const waitFor = async (sel, timeoutMs = 12000) => {
   return null
 }
 
-if (!(await waitFor('.cex-tcard'))) {
+if (!(await waitFor(ROW_LINK))) {
   await browser.close()
-  die(2, 'the Explore browse cards never mounted.',
+  die(2, 'the Explore rows never mounted.',
     'the browse payload is missing, or NEXT_PUBLIC_API_URL points at a backend that does not serve the explore fixtures.',
     'the capture would be blank or a loading skeleton.',
     'start the explore mock REST server, point NEXT_PUBLIC_API_URL at it, and retry.')

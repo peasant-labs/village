@@ -1,0 +1,12 @@
+# An invitation sent before its person has an account.
+#
+# An invitation names an account, so one sent to a name nobody holds names
+# nobody. Signing up under that name does not claim it: the new account sees
+# nothing and can answer nothing until the owner invites the name again, which
+# points the same invitation at the account that holds the name now.
+#
+# signs_up: how the new account comes to hold the invited name.
+#   github_login    the name is the person's GitHub login, taken at sign-in.
+#   chosen_handle   the person signs in under another login and then chooses it.
+- {name: the_name_is_their_github_login, signs_up: github_login}
+- {name: the_name_is_the_one_they_choose, signs_up: chosen_handle}

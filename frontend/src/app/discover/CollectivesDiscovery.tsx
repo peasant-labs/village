@@ -2,27 +2,29 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Building2, CircleAlert, Compass, DoorOpen, Search, ShieldCheck, X } from "lucide-react";
+import { BookOpen, Building2, CircleAlert, CircleCheck, Compass, DoorOpen, Search, ShieldCheck, X } from "lucide-react";
 import type { VillageCollectiveSearchResult } from "@peasant-labs/schema";
 import { useJoinGroup, useSearchCollectives, useVisibleGroups } from "@/lib/queries/groups";
 import { useMyCollectiveContributions } from "@/lib/queries/collectives";
 import { useAuth } from "@/providers/AuthProvider";
 import { collectiveStanding, contributedCollectiveIds } from "@/lib/collectiveBadges";
-import { counted, whoCanJoin } from "@/lib/collectivePolicyCopy";
+import { counted, joinedLine, whoCanJoin, whoCanReadHere } from "@/lib/collectivePolicyCopy";
 import { loginHref } from "@/lib/signIn";
 import type { VisibleGroup } from "@/lib/types";
-import { OnEmpty, OnPage } from "@/components/online/Page";
+import { CollectiveSwatch, OnEmpty, OnPage } from "@/components/online/Page";
 import NewCollectiveDialog from "@/components/collectives/NewCollectiveDialog";
 import JoinConsentDialog from "@/components/group/JoinConsentDialog";
 import "../online-collectives.css";
+import RequestFailureState from "@/components/RequestFailureState";
+import { useRequestFailure } from "@/lib/requestFailure";
 
 /** How long typing settles before the search is asked. */
 const SEARCH_SETTLE_MS = 250;
 
 /**
  * One card: what the search or the visible list answered, and, when the
- * collective is in the visible list, how it is joined and the viewer's role.
- * A search result the visible list does not hold claims neither.
+ * collective is in the visible list, how it is joined, who reads it and the
+ * viewer's role. A search result the visible list does not hold claims none.
  */
 interface CardData {
   id: string;
@@ -32,6 +34,8 @@ interface CardData {
   memberCount: number;
   transcriptCount: number;
   mode: string | null;
+  /** The collective's read policy, `data_access`. */
+  access: string | null;
   role: string | null;
   contributed: boolean;
 }
@@ -46,6 +50,7 @@ function fromVisible(group: VisibleGroup, contributed: ReadonlySet<string>): Car
     memberCount: group.member_count,
     transcriptCount: group.transcript_count,
     mode: group.acceptance_mode,
+    access: group.data_access,
     role: standing.memberRole,
     contributed: standing.hasContributed,
   };
@@ -66,6 +71,7 @@ function fromSearch(
     memberCount: result.member_count,
     transcriptCount: result.transcript_count,
     mode: null,
+    access: null,
     role: null,
     contributed: contributed.has(result.id),
   };
@@ -105,6 +111,9 @@ export default function CollectivesDiscovery({ embedded = false }: { embedded?: 
   const [joiningId, setJoiningId] = useState<string | null>(null);
   const [joined, setJoined] = useState<ReadonlySet<string>>(() => new Set());
   const [joinErrors, setJoinErrors] = useState<Readonly<Record<string, string>>>({});
+  const searching = query.length > 0;
+  const source = searching ? search : visible;
+  const failure = useRequestFailure(source, query);
   const [consentFor, setConsentFor] = useState<CardData | null>(null);
 
   // The search follows the box once typing settles; Enter asks at once.
@@ -118,7 +127,6 @@ export default function CollectivesDiscovery({ embedded = false }: { embedded?: 
   const contributed = useMemo(() => contributedCollectiveIds(contributions), [contributions]);
   const visibleById = useMemo(() => new Map((visible.data ?? []).map((g) => [g.id, g])), [visible.data]);
 
-  const searching = query.length > 0;
   const cards: CardData[] = useMemo(() => {
     if (searching) return (search.data?.collectives ?? []).map((r) => fromSearch(r, visibleById, contributed));
     // A collective joined from this page stays where it was, now saying so.
@@ -126,6 +134,11 @@ export default function CollectivesDiscovery({ embedded = false }: { embedded?: 
       .filter((g) => !g.role?.trim() || joined.has(g.id))
       .map((g) => fromVisible(g, contributed));
   }, [searching, search.data, visible.data, visibleById, contributed, joined]);
+
+  // One amber action on the page: the collective just joined, if it is showing,
+  // or else the first one anybody can join.
+  const lastJoined = visibleById.get([...joined].at(-1) ?? "");
+  const leadId = [...joined].filter((id) => cards.some((card) => card.id === id)).at(-1) ?? cards.find((card) => card.mode === "open" && !card.role)?.id;
 
   const join = (card: CardData) => {
     setJoinErrors((errors) => {
@@ -169,11 +182,11 @@ export default function CollectivesDiscovery({ embedded = false }: { embedded?: 
         <OnEmpty
           testId="discover-signed-out"
           icon={<Compass />}
-          title="sign in to discover collectives"
+          title="log in to discover collectives"
           body="find the teams, labs and classes you can join."
           actions={
             <Link className="btn btn-primary" href={loginHref("/discover")}>
-              sign in
+              log in
             </Link>
           }
         />
@@ -181,9 +194,7 @@ export default function CollectivesDiscovery({ embedded = false }: { embedded?: 
     );
   }
 
-  const source = searching ? search : visible;
   const loading = authLoading || source.isLoading || (searching && visible.isLoading);
-  const failed = !loading && source.isError;
 
   const clearSearch = () => {
     setText("");
@@ -191,19 +202,15 @@ export default function CollectivesDiscovery({ embedded = false }: { embedded?: 
   };
 
   let body;
-  if (loading) {
-    body = <SkeletonCards />;
-  } else if (failed) {
+  if (failure) {
     body = (
-      <div className="on-notice" data-tone="danger" role="alert">
-        <p>
-          {searching ? "the search failed" : "could not read the collectives you can join"}: {source.error?.message}
-        </p>
-        <button type="button" className="btn btn-secondary" disabled={source.isFetching} onClick={() => void source.refetch()}>
-          try again
-        </button>
-      </div>
+      <RequestFailureState
+        title={searching ? "the search could not be run" : "the collectives could not be loaded"}
+        failure={failure}
+      />
     );
+  } else if (loading) {
+    body = <SkeletonCards />;
   } else if (cards.length === 0 && searching) {
     body = (
       <OnEmpty
@@ -245,11 +252,12 @@ export default function CollectivesDiscovery({ embedded = false }: { embedded?: 
           const justJoined = joined.has(card.id);
           const error = joinErrors[card.id];
           const busy = joiningId === card.id;
+          const button = card.id === leadId ? "btn btn-primary" : "btn btn-secondary";
           let action;
           if (card.role || justJoined) {
             action = (
               <Link
-                className={justJoined ? "btn btn-primary" : "btn btn-secondary"}
+                className={button}
                 href={`/collectives/${card.id}`}
                 aria-label={`open ${card.name}`}
               >
@@ -260,7 +268,7 @@ export default function CollectivesDiscovery({ embedded = false }: { embedded?: 
             action = (
               <button
                 type="button"
-                className={card.mode === "open" ? "btn btn-primary" : "btn btn-secondary"}
+                className={button}
                 aria-label={`join ${card.name}`}
                 disabled={joiningId !== null}
                 aria-busy={busy || undefined}
@@ -271,41 +279,56 @@ export default function CollectivesDiscovery({ embedded = false }: { embedded?: 
             );
           } else {
             action = (
-              <Link className="btn btn-secondary" href={`/collectives/${card.id}`} aria-label={`view ${card.name}`}>
+              <Link className={button} href={`/collectives/${card.id}`} aria-label={`view ${card.name}`}>
                 view
               </Link>
             );
           }
-          const who = card.mode ? whoCanJoin(card.mode, card.linkedOrg) : "";
+          const who = card.mode && !justJoined ? whoCanJoin(card.mode, card.linkedOrg) : "";
+          const read = card.access && !justJoined ? whoCanReadHere(card.access) : "";
           const role = justJoined ? null : card.role;
           return (
             <li key={card.id}>
               <article className="on-card on-discover-collective" aria-labelledby={titleId} data-collective-id={card.id}>
-                <div className="on-discover-identity">
+                <div className="on-discover-head">
+                  <CollectiveSwatch id={card.id} />
                   <h2 id={titleId}>
                     <Link href={`/collectives/${card.id}`}>{card.name}</Link>
                   </h2>
-                  {card.description ? <p className="on-card-desc">{card.description}</p> : null}
+                  {action}
                 </div>
+                {card.description ? <p className="on-card-desc">{card.description}</p> : null}
                 <div className="on-discover-facts">
                   <span className="on-chrome is-n on-card-members">{counted(card.memberCount, "member")}</span>
                   <span className="on-chrome is-n on-card-transcripts">{counted(card.transcriptCount, "transcript")}</span>
-                  {role || justJoined ? (
+                  {role ? (
                     <div className="on-card-tags" data-card="standing">
-                      {justJoined ? <span className="on-tag" data-tone="ok">joined</span> : null}
-                      {role ? <span className="on-tag">{role}</span> : null}
+                      <span className="on-tag">{role}</span>
                     </div>
                   ) : null}
                 </div>
-                <div className="on-card-foot">
-                  {who && card.mode ? (
-                    <div className="on-card-who">
-                      <JoinIcon mode={card.mode} />
-                      <span>{who}</span>
-                    </div>
-                  ) : null}
-                  {action}
-                </div>
+                {who || read || justJoined ? (
+                  <div className="on-card-foot">
+                    {who && card.mode ? (
+                      <div className="on-card-who" data-card="join">
+                        <JoinIcon mode={card.mode} />
+                        <span>{who}</span>
+                      </div>
+                    ) : null}
+                    {read ? (
+                      <div className="on-card-who" data-card="read">
+                        <BookOpen aria-hidden="true" />
+                        <span>{read}</span>
+                      </div>
+                    ) : null}
+                    {justJoined ? (
+                      <div className="on-card-who" data-card="joined">
+                        <CircleCheck aria-hidden="true" />
+                        <span>{joinedLine(card.access ?? "")}</span>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
                 {error ? (
                   <p className="on-card-msg" role="alert">
                     <CircleAlert aria-hidden="true" />
@@ -351,7 +374,12 @@ export default function CollectivesDiscovery({ embedded = false }: { embedded?: 
         </div>
       </div>
       <div aria-live="polite" className="sr-only">
-        {searching && !loading && !failed ? `${cards.length} ${cards.length === 1 ? "match" : "matches"}` : ""}
+        {searching && !loading && !failure ? `${cards.length} ${cards.length === 1 ? "match" : "matches"}` : ""}
+      </div>
+      {/* The join button is gone once the person joined, so what they can do is
+          said here as well as on the card. */}
+      <div role="status" className="sr-only">
+        {lastJoined ? <><span className="normal-case">{lastJoined.name}</span>: {joinedLine(lastJoined.data_access)}</> : ""}
       </div>
       {body}
       {consentFor ? (

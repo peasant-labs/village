@@ -258,3 +258,10 @@
   conforming: '{"display_name":"My Project"}'
   malformed:
     - {name: display_name missing, body: '{}', expect: "/: missing properties: 'display_name'"}
+- name: start transcript upload
+  method: POST
+  path: /api/v1/transcripts/uploads
+  conforming: '{"metadataBytes":2048,"transcriptBytes":9000000}'
+  malformed:
+    - {name: transcriptBytes missing, body: '{"metadataBytes":2048}', expect: "/: missing properties: 'transcriptBytes'"}
+    - {name: transcriptBytes is text, body: '{"metadataBytes":2048,"transcriptBytes":"9000000"}', expect: "/transcriptBytes: expected integer, but got string"}

@@ -39,7 +39,7 @@ vi.mock("@peasant-labs/fairtrade/ui", async () => {
     ...actual,
     TranscriptViewer: (props: Record<string, unknown>) => {
       h.viewerProps.current = props;
-      return <div data-testid="transcript-viewer">{props.beforeHeader as React.ReactNode}</div>;
+      return <div data-testid="transcript-viewer"><h2>{(props.viewModel as { session: { title: string } }).session.title}</h2>{props.headerActions as React.ReactNode}</div>;
     },
   };
 });
@@ -67,6 +67,7 @@ vi.mock("@/lib/queries/transcripts", async () => {
 });
 
 import TranscriptPreview from "@/components/contribute/TranscriptPreview";
+import { RequestFailureLabel } from "@/components/requestFailureLabel";
 
 function wrap(children: React.ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -113,7 +114,7 @@ describe("TranscriptPreview (preview_renders_on_click)", () => {
 
     render(wrap(<TranscriptPreview transcriptId={c.expect.clickedId as string} />));
     expect(screen.getByTestId("transcript-viewer")).toBeInTheDocument();
-    expect(screen.getByTestId("preview-header").textContent).toContain(row.title ?? "");
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(row.title!);
   });
 });
 
@@ -150,7 +151,10 @@ describe("SessionDetailV2 preview variant (preview_hides_graph_and_owner_actions
     render(wrap(<TranscriptPreview transcriptId={row.id} />));
 
     const props = h.viewerProps.current!;
-    expect(props.headerActions).toBeUndefined();
+    expect(props.utilityActions).toBeUndefined();
+    // The one thing beside the title is the way to the full page.
+    expect(screen.queryAllByRole("button")).toEqual([]);
+    expect(screen.getAllByRole("link")).toHaveLength(1);
     expect(props.graphSlot).toBeUndefined();
     expect(props.capabilities).toEqual({
       canLabel: false,
@@ -219,13 +223,13 @@ describe("TranscriptPreview metadata read failures", () => {
       render(wrap(<TranscriptPreview transcriptId={row.id} />));
       if (!fixture.expect.retry) {
         expect(await screen.findByText("transcript not found")).toBeInTheDocument();
-        expect(screen.queryByRole("button", { name: "retry transcript preview" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: RequestFailureLabel.Retry.wire })).not.toBeInTheDocument();
         expect(calls).toBe(1);
         return;
       }
-      expect(await screen.findByRole("alert")).toHaveTextContent(String(fixture.expect.message));
+      expect(await screen.findByRole("alert")).toHaveTextContent("the preview could not be loaded");
       expect(screen.queryByText("transcript not found")).not.toBeInTheDocument();
-      const retry = screen.getByRole("button", { name: "retry transcript preview" });
+      const retry = screen.getByRole("button", { name: RequestFailureLabel.Retry.wire });
       retry.focus();
       fireEvent.click(retry);
       await waitFor(() => expect(releaseRetry).toBeDefined());
@@ -235,7 +239,7 @@ describe("TranscriptPreview metadata read failures", () => {
       expect(calls).toBe(2);
       releaseRetry!();
       expect(await screen.findByTestId("transcript-viewer")).toBeInTheDocument();
-      expect(screen.getByTestId("preview-header")).toHaveTextContent(row.title!);
+      expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(row.title!);
       expect(fetchMock).toHaveBeenCalledTimes(2);
     });
   }

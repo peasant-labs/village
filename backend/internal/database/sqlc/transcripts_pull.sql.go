@@ -276,14 +276,23 @@ func (q *Queries) CompareAndSwapWrappedDataKey(ctx context.Context, arg CompareA
 }
 
 const countPullableTranscripts = `-- name: CountPullableTranscripts :one
-SELECT COUNT(DISTINCT t.id)
-FROM transcripts t
-LEFT JOIN transcript_shares ts
-    ON ts.transcript_id = t.id AND ts.status = 'approved'
-LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
-LEFT JOIN groups g ON g.id = gm.group_id
-WHERE (t.owner_id = $1 OR collective_allows_pull_transcript(g.data_access, gm.role, t.visibility, ts.transcript_id, ts.group_id))
-  AND t.content_state <> 'unavailable'
+SELECT COUNT(*)
+FROM (
+    SELECT t.id
+    FROM transcripts t
+    WHERE t.owner_id = $1 AND t.content_state <> 'unavailable'
+    UNION ALL
+    SELECT t.id
+    FROM transcripts t
+    WHERE t.owner_id <> $1 AND t.visibility = 'shared' AND t.content_state <> 'unavailable' AND t.id IN (
+          SELECT ts.transcript_id
+          FROM group_members gm
+          JOIN groups g ON g.id = gm.group_id
+          JOIN transcript_shares ts ON ts.group_id = gm.group_id AND ts.status = 'approved'
+          WHERE gm.user_id = $1
+            AND collective_allows_pull_transcript(g.data_access, gm.role, 'shared', ts.transcript_id, ts.group_id)
+      )
+) readable
 `
 
 // Returns PullListResponse.Total, mirroring
@@ -296,14 +305,17 @@ func (q *Queries) CountPullableTranscripts(ctx context.Context, userID pgtype.UU
 }
 
 const countPullableTranscriptsInCollective = `-- name: CountPullableTranscriptsInCollective :one
-SELECT COUNT(DISTINCT t.id)
+SELECT COUNT(*)
 FROM transcripts t
-JOIN transcript_shares ts
-    ON ts.transcript_id = t.id AND ts.status = 'approved'
-JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
-JOIN groups g ON g.id = gm.group_id
-WHERE ts.group_id = ANY($2::uuid[])
-  AND collective_allows_pull_transcript(g.data_access, gm.role, t.visibility, ts.transcript_id, ts.group_id)
+WHERE t.visibility = 'shared' AND t.id IN (
+          SELECT ts.transcript_id
+          FROM group_members gm
+          JOIN groups g ON g.id = gm.group_id
+          JOIN transcript_shares ts ON ts.group_id = gm.group_id AND ts.status = 'approved'
+          WHERE gm.user_id = $1
+            AND gm.group_id = ANY($2::uuid[])
+            AND collective_allows_pull_transcript(g.data_access, gm.role, 'shared', ts.transcript_id, ts.group_id)
+      )
   AND t.content_state <> 'unavailable'
 `
 
@@ -324,7 +336,8 @@ func (q *Queries) CountPullableTranscriptsInCollective(ctx context.Context, arg 
 const countTranscriptAnnotations = `-- name: CountTranscriptAnnotations :one
 SELECT COUNT(*) FROM annotations a
 JOIN transcripts t ON t.id = $1
-WHERE a.target_transcript_id = t.id
+WHERE a.type_id <> 'metadata.session_scope'
+  AND (a.target_transcript_id = t.id
    OR (a.owner_id = t.owner_id AND (
        a.session_id = t.local_id
        OR a.entry_session_id = t.local_id
@@ -335,12 +348,12 @@ WHERE a.target_transcript_id = t.id
        WHERE ta.owner_id = a.owner_id
          AND ta.association_id = a.target_association_id
          AND ta.transcript_id = t.id
-   )
+   ))
 `
 
 // Counts annotations for a single transcript's PullTranscriptInfo
-// (the single-id meta route). The list route batches this via the correlated
-// subquery in ListPullableTranscripts. Annotations target a transcript by its
+// (the single-id meta route). ListPullableTranscripts counts a whole page with
+// the same four ways to target a transcript. Annotations target a transcript by its
 // transcript UUID. Village-created manual targets use the exact UUID; pushed
 // session and entry targets use the transcript's owner-scoped local id;
 // association targets use the owner-scoped ledger, mirroring
@@ -439,37 +452,67 @@ func (q *Queries) ListApprovedShareReadFactsForViewer(ctx context.Context, arg L
 }
 
 const listPullableTranscripts = `-- name: ListPullableTranscripts :many
-SELECT DISTINCT t.id, t.local_id, t.owner_id,
+WITH readable AS (
+    SELECT t.id, t.owner_id, t.local_id, t.published_at
+    FROM transcripts t
+    WHERE t.owner_id = $1 AND t.content_state <> 'unavailable'
+    UNION ALL
+    SELECT t.id, t.owner_id, t.local_id, t.published_at
+    FROM transcripts t
+    WHERE t.owner_id <> $1 AND t.visibility = 'shared' AND t.content_state <> 'unavailable' AND t.id IN (
+          SELECT ts.transcript_id
+          FROM group_members gm
+          JOIN groups g ON g.id = gm.group_id
+          JOIN transcript_shares ts ON ts.group_id = gm.group_id AND ts.status = 'approved'
+          WHERE gm.user_id = $1
+            AND collective_allows_pull_transcript(g.data_access, gm.role, 'shared', ts.transcript_id, ts.group_id)
+      )
+), page AS MATERIALIZED (
+    SELECT r.id, r.owner_id, r.local_id
+    FROM readable r
+    ORDER BY r.published_at DESC, r.id
+    LIMIT $3 OFFSET $2
+), owned_entries AS MATERIALIZED (
+    SELECT a.id, a.owner_id, a.entry_session_id
+    FROM annotations a
+    WHERE a.entry_session_id IS NOT NULL
+      AND a.type_id <> 'metadata.session_scope'
+      AND a.owner_id = ANY(ARRAY(SELECT DISTINCT p.owner_id FROM page p))
+), targeted AS (
+    SELECT p.id AS transcript_id, a.id AS annotation_id
+    FROM page p
+    JOIN annotations a ON a.target_transcript_id = p.id AND a.type_id <> 'metadata.session_scope'
+    UNION
+    SELECT p.id, a.id
+    FROM page p
+    JOIN annotations a ON a.owner_id = p.owner_id AND a.session_id = p.local_id AND a.type_id <> 'metadata.session_scope'
+    UNION
+    SELECT p.id, a.id
+    FROM page p
+    JOIN owned_entries a ON a.owner_id = p.owner_id AND a.entry_session_id = p.local_id
+    UNION
+    SELECT p.id, a.id
+    FROM page p
+    JOIN transcript_associations ta ON ta.transcript_id = p.id
+    JOIN annotations a ON a.owner_id = ta.owner_id AND a.target_association_id = ta.association_id AND a.type_id <> 'metadata.session_scope'
+), counted AS (
+    SELECT transcript_id, COUNT(*) AS annotation_count FROM targeted GROUP BY transcript_id
+)
+SELECT t.id, t.local_id, t.owner_id,
        t.title, t.model_provider, t.project_name, t.visibility, t.schema_version,
        t.published_at, t.updated_at, t.content_hash, t.license_id,
        t.annotation_identity_revision,
-        (SELECT COUNT(*) FROM annotations a
-            WHERE a.target_transcript_id = t.id
-               OR (a.owner_id = t.owner_id AND (
-                   a.session_id = t.local_id
-                   OR a.entry_session_id = t.local_id
-                 ))
-              OR EXISTS (
-                  SELECT 1 FROM transcript_associations ta
-                  WHERE ta.owner_id = a.owner_id
-                    AND ta.association_id = a.target_association_id
-                    AND ta.transcript_id = t.id
-              )) AS annotation_count
-FROM transcripts t
-LEFT JOIN transcript_shares ts
-    ON ts.transcript_id = t.id AND ts.status = 'approved'
-LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
-LEFT JOIN groups g ON g.id = gm.group_id
-WHERE (t.owner_id = $1 OR collective_allows_pull_transcript(g.data_access, gm.role, t.visibility, ts.transcript_id, ts.group_id))
-  AND t.content_state <> 'unavailable'
+       COALESCE(c.annotation_count, 0)::bigint AS annotation_count
+FROM page p
+JOIN transcripts t ON t.id = p.id
+LEFT JOIN counted c ON c.transcript_id = p.id
 ORDER BY t.published_at DESC, t.id
-LIMIT $2 OFFSET $3
 `
 
 type ListPullableTranscriptsParams struct {
 	UserID pgtype.UUID `db:"user_id" json:"user_id"`
-	Limit  int32       `db:"limit" json:"limit"`
 	Offset int32       `db:"offset" json:"offset"`
+	Limit  int32       `db:"limit" json:"limit"`
 }
 
 type ListPullableTranscriptsRow struct {
@@ -489,32 +532,44 @@ type ListPullableTranscriptsRow struct {
 	AnnotationCount            int64              `db:"annotation_count" json:"annotation_count"`
 }
 
-// The five pull statements test the transcript's visibility only through
-// collective_allows_pull_transcript; they add no filter of their own. A
-// transcript whose stored content is unavailable is not listed: every pull read
-// of it answers 404, so listing it would offer a row that cannot be fetched.
-// The count and the collective queries below apply the same filter. Returns the
-// full rows the requester may pull, encoding the canPullTranscript policy's two
-// surviving clauses (owner OR group-shared with an APPROVED share to a
-// collective whose pull_transcript row allows the requester,
-// collective_allows_pull_transcript: a join request is refused; an accepted
+// The rows the requester may pull, newest first, one page at a time. The access
+// predicate is handler.canPullTranscript: the owner, or an APPROVED share to a
+// collective whose pull_transcript row allows the requester
+// (collective_allows_pull_transcript: a join request is refused; an accepted
 // member who holds no read grant pulls only where the read setting lets each
 // accepted member read, or, in a public collective, a share that opens to
 // every reader; under a read setting outside its set only an owner and a
-// holder of the read grant pull). Public visibility
-// and collective-owner preview are DELIBERATELY excluded (pull policy is
-// narrower than canViewTranscript). This projects every column
-// pullTranscriptInfo needs — including content_hash and a per-row annotation
-// count (correlated subquery keyed on transcript UUID, matching
-// CountTranscriptAnnotations) — in ONE query per page, so the list handler does
-// not issue separate per-row transcript, content-hash, or annotation-count
-// lookups. The owner is owner_id only; the handler resolves every owner on the
-// page in one ListPublicOwnersForViewer read. Together with the count query and
-// that read, listing takes three database round trips instead of scaling with
-// page size. Offset pagination (MVP). Newest-first by published_at for stable
-// listing.
+// holder of the read grant pull). Public visibility and collective-owner
+// preview are DELIBERATELY excluded: the pull policy is narrower than
+// canViewTranscript.
+//
+// The five pull statements test t.visibility = 'shared' themselves, outside the
+// sub-select, and pass the constant 'shared' to the row: every alternative of
+// the pull_transcript row needs the transcript to be shared, and the sub-select
+// stays uncorrelated, which the speed of the list needs.
+//
+// A transcript whose stored content is unavailable is not listed: every pull
+// read of it answers 404, so listing it would offer a row that cannot be
+// fetched. The count and the collective queries below apply the same filter.
+//
+// The caller's own transcripts and the ones shared with them are read apart. One
+// OR over both is fast only while the list of shares fits in work_mem: past that,
+// PostgreSQL searches the whole list again for every transcript.
+//
+// The page is cut before anything is counted, so the cost does not grow with
+// the page's depth or with how many collectives hold a transcript. The counts
+// for the whole page then come from one join per way an annotation can target a
+// transcript, the same four CountTranscriptAnnotations tests; UNION counts an
+// annotation that matches in two ways once. No index covers entry_session_id,
+// so owned_entries is MATERIALIZED: it reads the entry annotations of the page's
+// owners once. Without that the planner may read an owner's annotations again
+// for every row. No arm counts a metadata.session_scope row, because no read
+// serves one.
+//
+// The owner is owner_id only; the handler resolves every owner on the page in
+// one ListPublicOwnersForViewer read.
 func (q *Queries) ListPullableTranscripts(ctx context.Context, arg ListPullableTranscriptsParams) ([]ListPullableTranscriptsRow, error) {
-	rows, err := q.db.Query(ctx, listPullableTranscripts, arg.UserID, arg.Limit, arg.Offset)
+	rows, err := q.db.Query(ctx, listPullableTranscripts, arg.UserID, arg.Offset, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -549,18 +604,28 @@ func (q *Queries) ListPullableTranscripts(ctx context.Context, arg ListPullableT
 }
 
 const listPullableTranscriptsByIDs = `-- name: ListPullableTranscriptsByIDs :many
-SELECT DISTINCT t.id, t.content_hash, t.local_id
+WITH asked AS MATERIALIZED (
+    SELECT ts.transcript_id, ts.group_id
+    FROM transcript_shares ts
+    WHERE ts.transcript_id = ANY($1::uuid[]) AND ts.status = 'approved'
+)
+SELECT t.id, t.content_hash, t.local_id
 FROM transcripts t
-LEFT JOIN transcript_shares ts
-    ON ts.transcript_id = t.id AND ts.status = 'approved'
-LEFT JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
-LEFT JOIN groups g ON g.id = gm.group_id
-WHERE (t.owner_id = $1 OR collective_allows_pull_transcript(g.data_access, gm.role, t.visibility, ts.transcript_id, ts.group_id)) AND t.id = ANY($2::uuid[])
+WHERE t.id = ANY($1::uuid[])
+  AND (t.owner_id = $2 OR (t.visibility = 'shared' AND t.id IN (
+          SELECT ts.transcript_id
+          FROM asked ts
+          JOIN groups g ON g.id = ts.group_id
+          JOIN group_members gm ON gm.group_id = ts.group_id
+          WHERE gm.user_id = $2
+            AND collective_allows_pull_transcript(g.data_access, gm.role, 'shared', ts.transcript_id, ts.group_id)
+      )))
+ORDER BY t.id
 `
 
 type ListPullableTranscriptsByIDsParams struct {
-	UserID        pgtype.UUID   `db:"user_id" json:"user_id"`
 	TranscriptIds []pgtype.UUID `db:"transcript_ids" json:"transcript_ids"`
+	UserID        pgtype.UUID   `db:"user_id" json:"user_id"`
 }
 
 type ListPullableTranscriptsByIDsRow struct {
@@ -576,9 +641,13 @@ type ListPullableTranscriptsByIDsRow struct {
 // NOT pull is simply ABSENT from the result, so the handler withholds its
 // currency by omission rather than emitting a per-id denial oracle. Projects the
 // id, the served-blob content_hash (nullable), and the local_id used to link
-// annotations. Keyed on the transcript id (PK), never on content_hash.
+// annotations. Keyed on the transcript id (PK), never on content_hash. Ordered by
+// id, so the same request always gets the same response.
+//
+// asked is MATERIALIZED: it reads the shares of the requested ids and no others.
+// Without that the planner may read every share the caller's collectives hold.
 func (q *Queries) ListPullableTranscriptsByIDs(ctx context.Context, arg ListPullableTranscriptsByIDsParams) ([]ListPullableTranscriptsByIDsRow, error) {
-	rows, err := q.db.Query(ctx, listPullableTranscriptsByIDs, arg.UserID, arg.TranscriptIds)
+	rows, err := q.db.Query(ctx, listPullableTranscriptsByIDs, arg.TranscriptIds, arg.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -598,32 +667,56 @@ func (q *Queries) ListPullableTranscriptsByIDs(ctx context.Context, arg ListPull
 }
 
 const listPullableTranscriptsInCollective = `-- name: ListPullableTranscriptsInCollective :many
-SELECT DISTINCT t.id, t.local_id, t.owner_id,
+WITH page AS MATERIALIZED (
+    SELECT t.id, t.owner_id, t.local_id
+    FROM transcripts t
+    WHERE t.visibility = 'shared' AND t.id IN (
+          SELECT ts.transcript_id
+          FROM group_members gm
+          JOIN groups g ON g.id = gm.group_id
+          JOIN transcript_shares ts ON ts.group_id = gm.group_id AND ts.status = 'approved'
+          WHERE gm.user_id = $1
+            AND gm.group_id = ANY($2::uuid[])
+            AND collective_allows_pull_transcript(g.data_access, gm.role, 'shared', ts.transcript_id, ts.group_id)
+      )
+      AND t.content_state <> 'unavailable'
+    ORDER BY t.published_at DESC, t.id
+    LIMIT $4 OFFSET $3
+), owned_entries AS MATERIALIZED (
+    SELECT a.id, a.owner_id, a.entry_session_id
+    FROM annotations a
+    WHERE a.entry_session_id IS NOT NULL
+      AND a.type_id <> 'metadata.session_scope'
+      AND a.owner_id = ANY(ARRAY(SELECT DISTINCT p.owner_id FROM page p))
+), targeted AS (
+    SELECT p.id AS transcript_id, a.id AS annotation_id
+    FROM page p
+    JOIN annotations a ON a.target_transcript_id = p.id AND a.type_id <> 'metadata.session_scope'
+    UNION
+    SELECT p.id, a.id
+    FROM page p
+    JOIN annotations a ON a.owner_id = p.owner_id AND a.session_id = p.local_id AND a.type_id <> 'metadata.session_scope'
+    UNION
+    SELECT p.id, a.id
+    FROM page p
+    JOIN owned_entries a ON a.owner_id = p.owner_id AND a.entry_session_id = p.local_id
+    UNION
+    SELECT p.id, a.id
+    FROM page p
+    JOIN transcript_associations ta ON ta.transcript_id = p.id
+    JOIN annotations a ON a.owner_id = ta.owner_id AND a.target_association_id = ta.association_id AND a.type_id <> 'metadata.session_scope'
+), counted AS (
+    SELECT transcript_id, COUNT(*) AS annotation_count FROM targeted GROUP BY transcript_id
+)
+SELECT t.id, t.local_id, t.owner_id,
        t.title, t.model_provider, t.project_name, t.visibility, t.schema_version,
        t.published_at, t.updated_at, t.content_hash, t.license_id,
        t.annotation_identity_revision,
-        (SELECT COUNT(*) FROM annotations a
-            WHERE a.target_transcript_id = t.id
-               OR (a.owner_id = t.owner_id AND (
-                   a.session_id = t.local_id
-                   OR a.entry_session_id = t.local_id
-                 ))
-               OR EXISTS (
-                   SELECT 1 FROM transcript_associations ta
-                   WHERE ta.owner_id = a.owner_id
-                     AND ta.association_id = a.target_association_id
-                     AND ta.transcript_id = t.id
-               )) AS annotation_count
-FROM transcripts t
-JOIN transcript_shares ts
-    ON ts.transcript_id = t.id AND ts.status = 'approved'
-JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = $1
-JOIN groups g ON g.id = gm.group_id
-WHERE ts.group_id = ANY($2::uuid[])
-  AND collective_allows_pull_transcript(g.data_access, gm.role, t.visibility, ts.transcript_id, ts.group_id)
-  AND t.content_state <> 'unavailable'
+       COALESCE(c.annotation_count, 0)::bigint AS annotation_count
+FROM page p
+JOIN transcripts t ON t.id = p.id
+LEFT JOIN counted c ON c.transcript_id = p.id
 ORDER BY t.published_at DESC, t.id
-LIMIT $4 OFFSET $3
 `
 
 type ListPullableTranscriptsInCollectiveParams struct {
@@ -651,17 +744,15 @@ type ListPullableTranscriptsInCollectiveRow struct {
 }
 
 // Returns the rows the requester may pull FROM ONE OR MORE COLLECTIVES: a
-// transcript with an approved share into any listed collective that gives the
-// requester to pull (collective_allows_pull_transcript). Narrower than
-// ListPullableTranscripts: the owner clause
+// transcript with an approved share into any listed collective that lets the
+// requester's role read. Narrower than ListPullableTranscripts: the owner clause
 // is deliberately absent, so a transcript the requester owns but never shared
 // with a listed collective is NOT returned. Public visibility and
 // collective-owner preview stay excluded, matching the pull policy. The
-// group_members inner join and the pull_transcript row enforce membership, so a
-// collective the requester does not read contributes no rows and no error (no
-// membership or existence oracle).
-// Projects the same columns as ListPullableTranscripts, including the per-row
-// annotation count, newest-first, offset pagination.
+// group_members join enforces that, so a collective the requester does not
+// read in contributes no rows and no error (no membership or existence oracle).
+// Projects the same columns as ListPullableTranscripts and counts annotations
+// for the page the same way.
 func (q *Queries) ListPullableTranscriptsInCollective(ctx context.Context, arg ListPullableTranscriptsInCollectiveParams) ([]ListPullableTranscriptsInCollectiveRow, error) {
 	rows, err := q.db.Query(ctx, listPullableTranscriptsInCollective,
 		arg.UserID,

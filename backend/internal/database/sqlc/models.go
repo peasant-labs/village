@@ -457,6 +457,27 @@ type TranscriptTag struct {
 	TagID        pgtype.UUID `db:"tag_id" json:"tag_id"`
 }
 
+type TranscriptUpload struct {
+	ID              pgtype.UUID        `db:"id" json:"id"`
+	OwnerID         pgtype.UUID        `db:"owner_id" json:"owner_id"`
+	MetadataBytes   int64              `db:"metadata_bytes" json:"metadata_bytes"`
+	TranscriptBytes int64              `db:"transcript_bytes" json:"transcript_bytes"`
+	PartBytes       int64              `db:"part_bytes" json:"part_bytes"`
+	CreatedAt       pgtype.Timestamptz `db:"created_at" json:"created_at"`
+}
+
+type TranscriptUploadPart struct {
+	ObjectKey           string             `db:"object_key" json:"object_key"`
+	UploadID            pgtype.UUID        `db:"upload_id" json:"upload_id"`
+	Number              int32              `db:"number" json:"number"`
+	WrappedDataKey      []byte             `db:"wrapped_data_key" json:"wrapped_data_key"`
+	EncryptionAlgorithm string             `db:"encryption_algorithm" json:"encryption_algorithm"`
+	KeyVersion          int32              `db:"key_version" json:"key_version"`
+	ContentHash         string             `db:"content_hash" json:"content_hash"`
+	Stored              bool               `db:"stored" json:"stored"`
+	CreatedAt           pgtype.Timestamptz `db:"created_at" json:"created_at"`
+}
+
 type User struct {
 	ID                      pgtype.UUID        `db:"id" json:"id"`
 	GithubID                int64              `db:"github_id" json:"github_id"`

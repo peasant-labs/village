@@ -8,8 +8,8 @@
    the demo renders (sess_demo_0001)
    and mounts the composer with no backend/auth, so a plain `next dev` is enough.
 
-   Scroll model: Fairtrade's height-bounded `.txn-stream` owns transcript scrolling and reveals
-   `.txn-sticky` after the stream moves. Full-surface shots capture each mounted target's bounds with
+   Scroll model: Fairtrade's height-bounded `.txn-stream` owns transcript scrolling and puts the
+   timeline in the turns bar after the stream moves. Full-surface shots capture each mounted target's bounds with
    captureBeyondViewport:true at the base viewport; the pinned timeline is captured after scrolling that
    internal stream. Theme is toggled via the harness route's own
    .theme-btn (which sets [data-theme] on the document element, the way the real app's theme control
@@ -29,6 +29,7 @@
 import { mkdirSync, statSync } from 'node:fs'
 import { SurfaceGate } from './surface-gate.mjs'
 import { applyDeterminism } from './determinism.mjs'
+import { FLOW_GRAPH } from '../../src/test/transcriptViewerNames.ts'
 const puppeteer = (await import(process.env.PUPPETEER_CORE || 'puppeteer-core')).default
 
 const CHROME = process.env.CHROME_PATH
@@ -131,20 +132,18 @@ const resetView = async () => {
   await pause(150)
 }
 const txnTab = async (label) => {
-  const ok = await page.evaluate((label) => {
-    const b = [...document.querySelectorAll('.txn-tab')].find((x) => x.textContent.toLowerCase().includes(label))
+  const click = (selector) => page.evaluate((selector, label) => {
+    const b = [...document.querySelectorAll(selector)].find((x) => x.textContent.toLowerCase().includes(label))
     if (!b) return false; b.click(); return true
-  }, label)
+  }, selector, label)
+  let ok = await click('.txn-tab')
+  if (!ok) {
+    // A view without a tab of its own is in the menu beside the tabs.
+    await page.locator('.txn-foot-more .menu-trigger').click()
+    ok = await click('.txn-foot-more [role="menuitem"]')
+  }
   if (!ok) throw new Error(`tab "${label}" not found`)
   await pause(450)
-}
-const viewMode = async (mode) => {
-  const ok = await page.evaluate((mode) => {
-    const b = [...document.querySelectorAll('.txn-viewtoggle .bs-seg-opt')].find((x) => x.textContent.toLowerCase().includes(mode))
-    if (!b) return false; b.click(); return true
-  }, mode)
-  if (!ok) throw new Error(`view-mode "${mode}" not found`)
-  await pause(550)
 }
 // Best-effort: expanding tool calls enriches the trace shot but is not essential; a miss warns, never aborts.
 const expandAllTools = async () => {
@@ -214,11 +213,11 @@ await surface('txn-scorecard', async () => { await shotFull('txn-scorecard', '.t
 // shotFull grows the viewport to the whole document so the entire trace column rasters in one frame,
 // pairing with the demo's full-stream shot.
 await surface('txn-trace-canvas', async () => {
-  await txnTab('full trace'); await viewMode('list'); await expandAllTools()
+  await txnTab('full trace'); await expandAllTools()
   await shotFull('txn-trace-canvas', '.txn-stream')
 })
 
-// timeline — the minimap lives in the pinned header, revealed after the internal stream scrolls.
+// timeline — the minimap takes the place of the facts in the turns bar once the internal stream scrolls.
 await surface('txn-timeline', async () => {
   await resetView()
   await txnTab('full trace'); await pause(300)
@@ -226,11 +225,11 @@ await surface('txn-timeline', async () => {
     const stream = document.querySelector('.txn-stream')
     if (stream) stream.scrollTop = Math.min(900, stream.scrollHeight)
   }); await pause(600)
-  const minimap = await page.$('.txn-sticky .txn-minimap')
+  const minimap = await page.$('.txn-trace-head .txn-minimap')
   if (!minimap) {
-    throw new Error('.txn-sticky .txn-minimap did not reveal after scrolling .txn-stream — verify the canonical stream overflows and .txn-sticky mounted')
+    throw new Error('.txn-trace-head .txn-minimap did not show after scrolling .txn-stream — verify the canonical stream overflows')
   }
-  await shotFold('txn-timeline', '.txn-sticky .txn-minimap')
+  await shotFold('txn-timeline', '.txn-trace-head .txn-minimap')
   await page.evaluate(() => { const stream = document.querySelector('.txn-stream'); if (stream) stream.scrollTop = 0 }); await pause(200)
 })
 
@@ -266,10 +265,12 @@ await surface('txn-label-popover', async () => {
 
 // trajectory graph view-mode (the package's @xyflow engine in the composite's graph slot)
 await surface('txn-graph', async () => {
-  await txnTab('full trace'); await resetView()
-  await viewMode('graph'); await pause(600)
+  await resetView(); await txnTab('graphs')
+  await page.locator('.txn-gr-door .menu-trigger').click()
+  await page.locator(`.txn-gr-door ::-p-aria([name="${FLOW_GRAPH.wire}"][role="menuitem"])`).click()
+  await pause(600)
   await shotFull('txn-graph', '.txn-graphslot')
-  await viewMode('list')
+  await txnTab('full trace')
 })
 
 // remaining tabs

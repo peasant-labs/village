@@ -32,6 +32,7 @@ function groupTranscript(c: DisplayedTurnCountCase): GroupTranscript {
     source_format: null,
     subagents: null,
     owner: profileOwner({ id: "user-ada", github_username: "ada" }),
+    contributed_at: "2026-01-01T00:00:00Z",
   };
 }
 

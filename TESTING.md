@@ -30,6 +30,7 @@ pull requests still run the queue and must report every required context.
 | Unit - handlers, auth, scanner, storage, fixtures | none | no | `go test -race ./...` | [Unit tests](#unit-tests-mockquerier--httptest) below |
 | Integration - migrations, sqlc, real-Postgres handler flows | `//go:build integration` | yes (`TEST_DATABASE_URL`) | `go test -tags=integration -race ./...` (after a migrate step) | [Integration tests](#integration-tests-real-postgres) below |
 | Pull skip-gate (batch currency probe) | `//go:build integration` | yes | `-tags=integration -race` | [New families](#pull-skip-gate-publish-idempotency-and-startup-backfill-families) below |
+| Publish in parts (refusals, limits, half-sent invisibility, part removal) | unit; lifecycle `//go:build integration` | the lifecycle tests do (PostgreSQL + S3-compatible storage) | both | `backend/internal/handler/transcript_uploads_integration_test.go` (fixture `testdata/transcript-uploads.yaml`), `backend/internal/router/transcript_upload_journey_integration_test.go` |
 | Source-keyed publish idempotency | `//go:build integration` | yes | `-tags=integration -race` | [New families](#pull-skip-gate-publish-idempotency-and-startup-backfill-families) below |
 | Explicit content-identity backfill | `//go:build integration` | yes | `-tags=integration -race` | Run with `server -backfill-content-identity`; startup does not backfill |
 | Migration + sqlc conventions | mixed | the `_integration_test.go` variants do | both of the above | [Migration & sqlc](#migration--sqlc-test-conventions) below |
@@ -437,7 +438,8 @@ column) layout and that connector are proven by
 app and the routes beside it: `/` is the signed-in person's home page and, for
 everybody else, a hand-off to the marketing site's log-in popup; `/login` is
 the address the app's sign-in links use and hands the visitor on to that popup;
-and the public discovery list keeps its own address at `/explore` for both. The
+and the discovery list is at `/discover?view=transcripts` for both (`/explore`, its old
+address, redirects there). The
 file carries five groups.
 `routeCases` pin WHICH surface each (path, visitor) pair lands on, and are
 consumed by `frontend/src/homePage.test.tsx`, which mounts the REAL routes
@@ -805,6 +807,30 @@ declares. `internal/handler/testdata/pull-envelope-people.yaml` requires that
 neither envelope leaks a hidden owner's id, username, display name, avatar,
 project name, project hash or content repository, and that the schema module's
 `Validate` accepts each body.
+
+`internal/handler/testdata/pull_list_failure_log.yaml` fails each read of the
+pullable listing in turn, with and without the collectives filter. It pins the
+log line an operator reads (the stage, the page, the SQLSTATE and whether the
+caller had gone), the unchanged 500 body, and that the line names no person.
+
+`pull_list_parity.yaml` holds one library and the lists each kind of reader
+pulls from it: the author, a collective owner, a member, a contributor to
+curated collectives, someone who asked to join, an outsider, and another author.
+`TestPullListsMatchTheReferenceStatements` runs every pull list, count and the
+by-ids read beside the plain statements in `pull_list_reference.sql`, on every
+page of several sizes, and requires the same rows, order, annotation counts and
+totals from both and from the fixture. The reference statements are slow by
+design and nothing serves them. A change to what the lists return changes the
+reference and the fixture together.
+
+`pull_list_work.yaml` protects their speed without a timer.
+`TestPullListsHandleABoundedNumberOfRows` seeds a library whose list of shares
+does not fit in a small `work_mem`, asks PostgreSQL how it carried out each
+generated statement, and bounds the rows all steps of the plan handled. Mutation
+checks: counting annotations before the page is cut fails every page; one `OR`
+over owned and shared transcripts fails `last_page` and `total`; reading every
+share for a few ids fails `few_ids`. All of it runs in one transaction that is
+rolled back.
 
 ### Collective invitations and the notification address
 
@@ -1451,15 +1477,16 @@ Conventions the fixtures share:
 
 A transcript is checked when it is public or has any `transcript_shares` row
 (`ListIntegrityCandidates`; `IsInIntegrityCheckedSet` holds the same predicate
-text, and `TestCheckedSetPredicateIsShared` keeps the two equal). The reason is
-that this is exactly when someone other than the owner can read it, which is the
-non-owner part of `transcriptViewAccess`:
+text, and `TestCheckedSetPredicateIsShared` keeps the two equal). That covers
+every transcript someone other than the owner can read, which is the non-owner
+part of `transcriptViewAccess`, and also the rejected and the made-private ones
+nobody else reads any more:
 
 - a public transcript is readable by anyone;
 - a shared transcript is readable by a member of a collective holding an approved
   share row;
-- the owners of any collective with a share row (pending, approved or rejected)
-  can read it, to review it (`ListGroupOwnersForTranscript`);
+- the owners of a collective where a submission waits for a decision can read
+  it, to review it, unless it is private (`ListGroupOwnersForTranscript`);
 - a withdrawn or revoked share has no row (the derivation deletes it), and then a
   private transcript is the owner's alone.
 
@@ -1481,7 +1508,7 @@ sqlc after changing a query).
 | open-flag view compares `scry_version` as text instead of numeric arrays (needs a fresh migrated database) | `version_order_is_numeric`, `earlier_version_checked_empty_does_not_void` |
 | `RecordIntegrityTombstone` conflict clause takes `EXCLUDED.flagged_at` instead of the earlier date | `record_over_an_earlier_record_keeps_its_date` |
 | `servedIntegrity` returns nothing unless the transcript is public | `TestServedIntegrityStatus`: `private_shared_flagged_present_for_owner`, `shared_flagged_present_for_member`, `pending_reviewer_sees_flag` and others |
-| `canReadPublishMetadata` reads `ListGroupOwnersForTranscript` (any share status) instead of the pending-or-approved list | `TestPullPublishMetadata`: `collective_owner_rejected_404`, `not_found_bodies_identical` |
+| `canReadPublishMetadata` reads `ListGroupOwnersForTranscript` (waiting submissions only) instead of the pending-or-approved list | `TestPullPublishMetadata`: `collective_owner_approved_reads_it` |
 | no checked-set test before the read | `TestIntegrityTriggers`: `left_set_between_list_and_read_sends_nothing` |
 | no legacy-lineage skip | `legacy_rewrite_is_skipped_without_a_call` |
 | no six-attempt cap | `six_failures_is_failed`, `store_failure_backs_off_and_caps` |
@@ -1790,7 +1817,8 @@ each case through the authoritative handler into real PostgreSQL and encrypted
 RustFS, then compares initial raw pull, canonical rewrite, repeated content reads,
 and subsequent pull. Complete JSON-text payloads retain whitespace, arbitrary
 number literals, pointers and ordering, including a payload larger than 64 KiB.
-The existing outer 8 MiB and depth limits still apply; no payload is shortened.
+The existing outer 8 MiB and depth limits still apply to content that carries
+retained evidence; no payload is shortened.
 The test also checks the persisted partial mirror, private access and deletion.
 
 `retained_unknown_receiver.yaml` extends that real-service proof with HTML-heavy
@@ -1817,6 +1845,18 @@ byte on publish/read/pull. The above-limit replacement leaves prior storage
 unchanged. Every successful no-write fallback read, including repeats, compares
 the complete row, governance audit, object write/delete counters and authenticated
 original bytes, not just a write count.
+
+`retained_unknown_size_limit.yaml` pins which envelope limit applies. The 8 MiB
+limit follows the retained parts themselves: a non-empty `retainedUnknown` member
+at any depth, with or without `diagnostics.partial`. An upload that only declares
+`diagnostics.partial` and carries no part keeps the general 128 MiB limit. Each
+case runs through the publish and stored-read boundaries on the same bytes, and
+the cases marked `publish` also run through the publish handler, where a refused
+one states the whole answer a person gets. `publish_size_text.yaml` pins how that
+answer writes a size: one that is over the limit never reads as the limit.
+A transcript over the general limit is refused before its unread parts are found,
+so the handler looks for them in the whole file and says to update Peasant when
+it finds one (`publish_multipart_limits.yaml`).
 
 `retained_unknown_boundaries.yaml` covers malformed/null evidence, source-order
 and pointer errors, metadata partial disagreement, document limits and escaped
@@ -2132,6 +2172,21 @@ owner-page privacy, empty remote reposts, a late artifact write, historical
 preview reads and failed remote edits. Production row locks serialize derived
 copies with deletion; fixtures execute that boundary rather than copying it.
 Tests purge their captured deletion-surviving governance audit rows explicitly.
+
+Two of its cases delete the session that started the attached one, and expect
+the same.
+
+`delete-subagents.yaml` states which transcripts one deletion takes: the subagents
+of the same owner at every depth, also when they are shared or public on their
+own, and nothing else. Each case checks the row, the stored content and the
+recorded deletion of every session, those that must stay included, and repeats
+the request. These are tests of their own in
+`delete_subagents_integration_test.go`: a failure half way, an object store that
+refuses, two deletions at once, a subagent that appears while the deletion waits
+for its locks, a publish that is still running, a stranger refused by each of the
+three owner checks on its own, a client that hangs up before the content is
+removed, and the content cache. `attachment-deletion.yaml` also checks in every
+case that the attachment of someone else is left alone.
 
 `attachment-legacy-operations.yaml` protects release-under-publish-lock, a stale
 already-released binding and the older marked binding cleared by a reattach,

@@ -2,89 +2,143 @@
 
 import { VillageCollectiveViewerRole } from "@peasant-labs/schema";
 
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import RetryButton from "@/components/RetryButton";
+import { HomeTestId } from "@/app/homeTestId";
 import { useAuth } from "@/providers/AuthProvider";
 import { useGroups } from "@/lib/queries/groups";
 import { formatInteger } from "@/lib/ft-ui";
-import type { ContributedCollective } from "@/lib/types";
+import { isHiddenLeft, loadHiddenLeft, saveHiddenLeft, transcriptsLeft, type TranscriptsLeft } from "@/lib/transcriptsLeft";
+import type { ContributedCollective, User } from "@/lib/types";
+import { HomeWaitingLabel } from "./homeWaitingNames";
 
-interface Read<T> {
-  data: T | undefined;
-  isError: boolean;
-  isFetching: boolean;
-  refetch: () => unknown;
-}
+/** With more collectives than this, one line counts them. */
+const LINES_FOR_LEFT = 2;
 
 function plural(n: number, one: string, many: string): string {
   return `${formatInteger(n)} ${n === 1 ? one : many}`;
 }
 
+/** Where a person sees what they published to collectives, on their own profile. */
+function contributionsHref(username: string, collectiveID?: string): string {
+  const query = collectiveID ? `?collective=${encodeURIComponent(collectiveID)}` : "";
+  return `/users/${encodeURIComponent(username)}${query}#contributions`;
+}
+
 /**
- * The collectives still reviewing something the viewer published to them.
+ * What home says about the viewer's own transcripts in collectives, one line each:
  *
- * A curated collective's members read a transcript only once its owner
- * approves it, so the list row's readers cell does not name that collective
- * yet; this line says it is on its way. Its read is independent of the list, so
- * a failure here is said here, with its own retry, and never takes the list.
- * Nothing waiting draws nothing.
+ * - The collectives still reviewing something the viewer published to them. A
+ *   curated collective's members read a transcript only once its owner approves
+ *   it, so the list row's readers cell does not name that collective yet; the
+ *   line says it is on its way.
+ * - The collectives that hold transcripts of theirs while they are not a member.
+ *   What waits there is counted in that line, and has no waiting line as well.
+ *
+ * Nothing to say draws nothing; the page says so itself when the read of the
+ * contributions fails.
  */
-export default function HomeWaiting({ contributions }: { contributions: Read<ContributedCollective[]> }) {
-  const { user, isLoggedIn } = useAuth();
+export default function HomeWaiting({ contributions }: { contributions: readonly ContributedCollective[] }) {
+  const { user } = useAuth();
+  if (!user) return null;
+  // What was hidden belongs to one account.
+  return <HomeWaitingLines key={user.id} user={user} contributions={contributions} />;
+}
+
+function HomeWaitingLines({ user, contributions }: { user: User; contributions: readonly ContributedCollective[] }) {
   // This is the membership read the sidebar and home totals already share.
   // A pending contribution alone never grants permission to decide it.
-  const memberships = useGroups({ enabled: isLoggedIn });
-  const owned = new Set(!memberships.isError
-    ? (memberships.data ?? []).filter((c) => c.role === VillageCollectiveViewerRole.Owner).map((c) => c.id)
-    : []);
-  const waiting = (contributions.data ?? []).filter((c) => c.pending_count > 0);
+  const memberships = useGroups();
+  const [hidden, setHidden] = useState(() => loadHiddenLeft(user.id));
+  const [saysHidden, setSaysHidden] = useState(false);
+  const said = useRef<HTMLParagraphElement>(null);
 
-  if (contributions.isError && contributions.data == null) {
-    return (
-      <div className="on-notice" data-testid="home-waiting-failed">
-        <p role="alert">peasant could not check whether anything you published is waiting for approval.</p>
-        <RetryButton
-          label={contributions.isFetching ? "retrying" : "retry"}
-          busy={contributions.isFetching}
-          onRetry={() => contributions.refetch()}
-          testId="home-waiting-retry"
-        />
-      </div>
-    );
-  }
-  if (waiting.length === 0) return null;
+  // The pressed button leaves with its line, so the keyboard goes where the line was.
+  useEffect(() => {
+    if (saysHidden) said.current?.focus();
+  }, [saysHidden, hidden]);
+
+  // Which line a collective gets depends on the memberships, so none is drawn before they answer.
+  if (memberships.isPending) return null;
+
+  // Without the memberships nothing here may say that somebody is or isn't a member.
+  // After a failed refresh the last answer still stands.
+  const groups = memberships.data;
+  const owned = new Set((groups ?? []).filter((c) => c.role === VillageCollectiveViewerRole.Owner).map((c) => c.id));
+  const allLeft = groups ? transcriptsLeft(contributions, groups) : [];
+  const leftIn = new Set(allLeft.map((left) => left.collectiveID));
+  const waiting = contributions.filter((c) => c.pending_count > 0 && !leftIn.has(c.id));
+  const left = allLeft.filter((l) => !isHiddenLeft(l, hidden));
+
+  const hide = (lines: readonly TranscriptsLeft[]) => {
+    saveHiddenLeft(user.id, lines);
+    setHidden((before) => ({ ...before, ...Object.fromEntries(lines.map((l) => [l.collectiveID, l.count])) }));
+    setSaysHidden(true);
+  };
 
   return (
-    <section className="on-notice on-waiting" aria-labelledby="home-waiting-title" data-testid="home-waiting">
-      <h2 className="on-label" id="home-waiting-title">
-        waiting for approval
-      </h2>
-      <ul>
-        {waiting.map((c) => {
-          const canReview = owned.has(c.id);
-          const profile = user?.github_username;
-          const actionHref = canReview
-            ? `/collectives/${encodeURIComponent(c.id)}/review`
-            : profile
-              ? `/users/${encodeURIComponent(profile)}?collective=${encodeURIComponent(c.id)}#contributions`
-              : `/collectives/${encodeURIComponent(c.id)}`;
-          const actionLabel = canReview ? "review submissions" : profile ? "view submissions" : "view collective";
-          return (
-            <li key={c.id} data-testid="home-waiting-collective" className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <Link href={`/collectives/${encodeURIComponent(c.id)}`} className="on-link">
-                  {c.name}
+    <>
+      {saysHidden && (
+        <p ref={said} tabIndex={-1} className="sr-only">
+          {HomeWaitingLabel.Hidden.wire}
+        </p>
+      )}
+      {(waiting.length > 0 || left.length > 0) && (
+        <ul className="on-waiting" aria-label={HomeWaitingLabel.List.wire} data-testid={HomeTestId.CollectiveLines.wire}>
+          {waiting.map((c) => {
+            const canReview = owned.has(c.id);
+            return (
+              <li key={c.id} data-testid={HomeTestId.WaitingLine.wire}>
+                <span>
+                  <span className="tabular-nums">{plural(c.pending_count, "transcript", "transcripts")}</span> waiting for{" "}
+                  {canReview ? "your" : "the owner's"} approval in <span className="on-keep-case">{c.name}</span>
+                </span>{" "}
+                <Link
+                  href={canReview ? `/collectives/${encodeURIComponent(c.id)}/review` : contributionsHref(user.github_username, c.id)}
+                  className="on-link"
+                  aria-label={`${canReview ? "review" : "view"} submissions for ${c.name}`}
+                >
+                  {canReview ? "review" : "view"}
                 </Link>
-                : <span className="tabular-nums">{plural(c.pending_count, "transcript", "transcripts")}</span> waiting for
-                {canReview ? " your approval." : " the collective owner's approval."}
-              </div>
-              <Link href={actionHref} className="btn btn-secondary" aria-label={`${actionLabel} for ${c.name}`}>
-                {actionLabel}
-              </Link>
+              </li>
+            );
+          })}
+          {left.length > LINES_FOR_LEFT ? (
+            <li data-testid={HomeTestId.LeftLine.wire}>
+              <span>
+                you are not a member of{" "}
+                <Link href={contributionsHref(user.github_username)} className="on-link">
+                  <span className="tabular-nums">{plural(left.length, "collective", "collectives")}</span>
+                </Link>{" "}
+                that still have transcripts of yours.
+              </span>{" "}
+              <HideButton about={plural(left.length, "collective", "collectives")} onHide={() => hide(left)} />
             </li>
-          );
-        })}
-      </ul>
-    </section>
+          ) : (
+            left.map((l) => (
+              <li key={l.collectiveID} data-testid={HomeTestId.LeftLine.wire}>
+                <span>
+                  you are not a member of <span className="on-keep-case">{l.name}</span>.{" "}
+                  <Link href={`/collectives/${encodeURIComponent(l.collectiveID)}`} className="on-link">
+                    <span className="tabular-nums">{formatInteger(l.count)}</span> of your transcripts
+                  </Link>{" "}
+                  {l.count === 1 ? "is" : "are"} still there.
+                </span>{" "}
+                <HideButton about={l.name} onHide={() => hide([l])} />
+              </li>
+            ))
+          )}
+        </ul>
+      )}
+    </>
+  );
+}
+
+/** Puts one line away on this device. Its name says which one, for whoever hears the buttons alone. */
+function HideButton({ about, onHide }: { about: string; onHide: () => void }) {
+  return (
+    <button type="button" className="on-link" aria-label={`${HomeWaitingLabel.Hide.wire} the line about ${about}`} onClick={onHide}>
+      {HomeWaitingLabel.Hide.wire}
+    </button>
   );
 }

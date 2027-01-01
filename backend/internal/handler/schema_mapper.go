@@ -234,21 +234,54 @@ func isAllDigits(s string) bool {
 	return len(s) > 0
 }
 
-// deriveTitle generates a title from publish request metadata.
-// Priority: 1) quality.title_generated, 2) project+model combo, 3) NULL.
+// sessionTitleInput is the part of a session its automatic title is made from.
+// A publish request and a stored transcript row both carry it, so the title a
+// row would have had without an online edit is made by the same rule.
+type sessionTitleInput struct {
+	generated   string
+	projectName string
+	gitRemote   string
+	harness     string
+	model       string
+}
+
+// deriveTitle makes the session's own title from publish request metadata.
 func deriveTitle(req schema.PublishRequest) pgtype.Text {
-	// 1. Use generated title if available
-	if req.Quality != nil && req.Quality.TitleGenerated != nil && *req.Quality.TitleGenerated != "" {
-		return pgtype.Text{String: *req.Quality.TitleGenerated, Valid: true}
+	input := sessionTitleInput{
+		projectName: req.Project.Name,
+		harness:     string(req.Model.Harness),
+		model:       string(req.Model.Model),
+	}
+	if req.Quality != nil && req.Quality.TitleGenerated != nil {
+		input.generated = *req.Quality.TitleGenerated
+	}
+	if req.Git.Remote != nil {
+		input.gitRemote = *req.Git.Remote
+	}
+	return input.title()
+}
+
+// storedSessionTitle makes the same title from the values a stored row keeps
+// from its last publish.
+func storedSessionTitle(row sqlc.Transcript) pgtype.Text {
+	return sessionTitleInput{
+		generated:   row.TitleGenerated.String,
+		projectName: row.ProjectName.String,
+		gitRemote:   row.GitRemote.String,
+		harness:     row.ModelProvider,
+		model:       row.ModelName.String,
+	}.title()
+}
+
+// title applies the priority: 1) the generated title, 2) project and model,
+// 3) NULL.
+func (in sessionTitleInput) title() pgtype.Text {
+	if in.generated != "" {
+		return pgtype.Text{String: in.generated, Valid: true}
 	}
 
-	// 2. Derive from project + model
-	gitRemote := ""
-	if req.Git.Remote != nil {
-		gitRemote = *req.Git.Remote
-	}
-	repoName := reponame.Normalize(req.Project.Name, gitRemote)
-	modelShort := formatModelShort(string(req.Model.Harness), string(req.Model.Model))
+	repoName := reponame.Normalize(in.projectName, in.gitRemote)
+	modelShort := formatModelShort(in.harness, in.model)
 
 	if repoName != "" && modelShort != "" {
 		return pgtype.Text{String: repoName + " - " + modelShort + " session", Valid: true}
@@ -260,7 +293,6 @@ func deriveTitle(req schema.PublishRequest) pgtype.Text {
 		return pgtype.Text{String: modelShort + " session", Valid: true}
 	}
 
-	// 3. Fall back to NULL
 	return pgtype.Text{Valid: false}
 }
 

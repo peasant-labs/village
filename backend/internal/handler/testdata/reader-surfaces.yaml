@@ -608,8 +608,8 @@ cells:
       main: {can_read: false, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
   - world: rejected-submission
     viewer: collective-owner
-    web: [subject]
-    global: [subject]
+    web: []
+    global: []
     pull: served
     pull_ids: []
     collectives:
@@ -722,7 +722,7 @@ cells:
       main: {can_read: true, page: [], pull_ids: [], repositories: admitted, counts: {stats: 0, models: 0, contributors: 0}}
   - world: private-row-in-a-public-collective
     viewer: collective-owner
-    web: [subject]
+    web: []
     global: []
     pull: served
     pull_ids: []
@@ -1586,7 +1586,6 @@ cases:
   - name: global-lists-keep-the-collective-owners-view
     expect:
       - {cell: pending-submission/collective-owner, route: global, rows: [subject]}
-      - {cell: rejected-submission/collective-owner, route: global, rows: [subject]}
       - {cell: two-collectives-members-only-and-public/collective-owner, route: global, rows: [only-a, both, pending-in-a]}
   - name: collective-owner-still-previews
     expect:
@@ -1616,9 +1615,11 @@ cases:
       - {cell: private-row-in-a-public-collective/invited-member, route: web, rows: []}
       - {cell: private-row-in-a-public-collective/self-joiner, route: web, rows: []}
       - {cell: two-collectives-stray-and-contributors/invited-member, route: web, rows: [both, only-a, only-b]}
-  - name: collective-owner-previews-a-private-row-on-the-web-only
+  - name: an-owner-does-not-read-after-the-decision
     expect:
-      - {cell: private-row-in-a-public-collective/collective-owner, route: web, rows: [subject]}
+      - {cell: rejected-submission/collective-owner, route: web, rows: []}
+      - {cell: rejected-submission/collective-owner, route: global, rows: []}
+      - {cell: private-row-in-a-public-collective/collective-owner, route: web, rows: []}
       - {cell: private-row-in-a-public-collective/collective-owner, route: global, rows: []}
       - {cell: private-row-in-a-public-collective/collective-owner, route: pull, rows: []}
   - name: visible-ids-are-exact

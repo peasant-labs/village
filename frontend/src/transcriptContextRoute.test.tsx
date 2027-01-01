@@ -11,6 +11,7 @@ import {
 } from "@/test/mountedProductionRoute";
 import { replacedRoutes, resetNextNavigation } from "@/test/nextNavigationMock";
 import { loadTranscriptContextFixtures, type RouteCase } from "@/test/transcriptContextFixtures";
+import { RequestFailureLabel } from "@/components/requestFailureLabel";
 
 // Mounts the REAL transcript route (TranscriptDetailPage -> SessionDetailV2 ->
 // fairtrade's TranscriptViewer) with REST mocked, and reads the trail it draws
@@ -100,8 +101,8 @@ describe("mounted transcript route: the trail names where it was opened from", (
   for (const c of fx.routeCases) {
     it(c.name, async () => {
       await mount(c);
-      await waitFor(() => expect(crumbs()).toEqual([...c.expectCrumbs, TITLE]));
-      expect(document.querySelector('nav[aria-label="breadcrumb"]')?.textContent).toContain(TITLE);
+      await waitFor(() => expect(crumbs()).toEqual(c.expectCrumbs));
+      expect(document.querySelector(".txn-title")?.textContent).toBe(TITLE);
 
       const expected = c.expectReplace?.replace("{transcriptId}", TRANSCRIPT_ID);
       if (expected) {
@@ -139,13 +140,13 @@ describe("mounted transcript route: metadata read failures", () => {
       await renderProductionRoute(TRANSCRIPT_ID, "?in=home");
       if (!fixture.retry) {
         expect(await screen.findByRole("heading", { level: 1, name: "transcript not found" })).toBeInTheDocument();
-        expect(screen.queryByRole("button", { name: "retry transcript" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: RequestFailureLabel.Retry.wire })).not.toBeInTheDocument();
         expect(reads).toBe(1);
         return;
       }
-      expect(await screen.findByRole("heading", { level: 1, name: "this transcript could not load" })).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { level: 1, name: "this transcript could not be loaded" })).toBeInTheDocument();
       expect(screen.queryByText("transcript not found")).not.toBeInTheDocument();
-      const retry = screen.getByRole("button", { name: "retry transcript" });
+      const retry = screen.getByRole("button", { name: RequestFailureLabel.Retry.wire });
       retry.focus();
       fireEvent.click(retry);
       await waitFor(() => expect(releaseRetry).toBeDefined());

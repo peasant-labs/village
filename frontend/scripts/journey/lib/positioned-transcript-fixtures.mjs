@@ -75,8 +75,8 @@ function served(fixture, withheld) {
 
 // Built once at import: a refused body throws here, before the mock listens.
 const transcripts = {
-  [PositionedWorld.Served]: [served(POSITIONED.main, false), served(POSITIONED.snapped, false), served(POSITIONED.preview, false)],
-  [PositionedWorld.Withheld]: [served(POSITIONED.main, true), served(POSITIONED.snapped, true), served(POSITIONED.preview, true)],
+  [PositionedWorld.Served]: [served(POSITIONED.main, false), served(POSITIONED.snapped, false), served(POSITIONED.short, false), served(POSITIONED.preview, false)],
+  [PositionedWorld.Withheld]: [served(POSITIONED.main, true), served(POSITIONED.snapped, true), served(POSITIONED.short, true), served(POSITIONED.preview, true)],
 }
 
 const answer = (res, status, body, headers = {}) => {

@@ -51,6 +51,8 @@ func goBuiltPolicyTexts(t *testing.T, declaration string) map[string]string {
 		return map[string]string{declaration: pagedReadCensusQuery}
 	case "pagedReadSampleQuery":
 		return map[string]string{declaration: pagedReadSampleQuery}
+	case "pagedReadOneReaderQuery":
+		return map[string]string{declaration: pagedReadOneReaderQuery}
 	case "buildTranscriptListQuery":
 		texts := map[string]string{}
 		viewer := &AuthUser{ID: uuid.MustParse("00000000-0000-0000-0000-000000000001"), Username: "plan-viewer"}

@@ -115,10 +115,12 @@ type shareOperationRefusal struct {
 
 func (e *shareOperationRefusal) Error() string { return e.message }
 
-// contributingRole reports whether a collective role may offer transcripts to
-// the collective. A pending member has asked to join and has not been accepted,
-// so it may not.
-func contributingRole(role string) bool {
+// acceptedRole reports whether a role is an accepted membership of a
+// collective, which is what offering it transcripts and reading its member-only
+// routes ask for. A pending member has asked to join and has not been accepted.
+// What an accepted member reads is the read_transcript row's to decide
+// (collectiveaccess.ReadTranscript), with the collective's read setting.
+func acceptedRole(role string) bool {
 	switch schema.VillageGroupRole(role) {
 	case schema.VillageGroupRoleOwner, schema.VillageGroupRoleMember, schema.VillageGroupRoleContributor:
 		return true
@@ -140,7 +142,7 @@ type shareAuthorityRefusal struct {
 // acceptance rule as the preflight (shareStatusForGroup).
 func readShareAuthority(ctx context.Context, q Querier, user *AuthUser, groupID pgtype.UUID) (ShareStatus, *shareAuthorityRefusal, error) {
 	member, err := q.GetGroupMemberForShare(ctx, sqlc.GetGroupMemberForShareParams{GroupID: groupID, UserID: user.PgID()})
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !contributingRole(member.Role)) {
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !acceptedRole(member.Role)) {
 		return "", &shareAuthorityRefusal{schema.VillageContributionErrorMembership, "Current accepted membership is required for every requested collective. Nothing was submitted; join the collective or correct the selection and explicitly retry."}, nil
 	}
 	if err != nil {
@@ -170,10 +172,17 @@ func finalShareStatus(ctx context.Context, q Querier, user *AuthUser, groupID pg
 	return status, nil
 }
 
+// grantsAlwaysMove is a mutation of a share or a membership.
+func grantsAlwaysMove() bool { return true }
+
 // mutateCollective runs the existing handler's reads and writes under the same
 // authority transaction. The scoped handler has no GitHub client: external
 // attachment work must not hold database authority or publish locks.
-func (h *Handler) mutateCollective(w http.ResponseWriter, r *http.Request, mutation func(*Handler, http.ResponseWriter, *http.Request), refreshGrants bool) {
+//
+// grantsMoved is asked once the mutation committed: true refreshes the posted
+// checks of the collective's attached pull requests. Nil is a mutation that
+// never changes who reads a transcript.
+func (h *Handler) mutateCollective(w http.ResponseWriter, r *http.Request, mutation func(*Handler, http.ResponseWriter, *http.Request), grantsMoved func() bool) {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid group ID")
@@ -202,7 +211,7 @@ func (h *Handler) mutateCollective(w http.ResponseWriter, r *http.Request, mutat
 	var affected []sqlc.PullRequestAttachment
 	err = h.inCollectiveAuthorityTx(r.Context(), nil, GetUser(r.Context()).PgID(), []pgtype.UUID{groupID}, func(ctx context.Context, q Querier) error {
 		r = r.WithContext(ctx)
-		if refreshGrants && h.gh != nil {
+		if grantsMoved != nil && h.gh != nil {
 			// Capture before retracting share rows, or the affected attachments
 			// would disappear from the grant join before their checks refresh.
 			var err error
@@ -224,7 +233,7 @@ func (h *Handler) mutateCollective(w http.ResponseWriter, r *http.Request, mutat
 		writeError(w, http.StatusInternalServerError, "The collective mutation could not be confirmed by the database. Reload current membership and policy before explicitly retrying; no automatic retry was queued.")
 		return
 	}
-	if err == nil && len(affected) > 0 {
+	if err == nil && len(affected) > 0 && grantsMoved() {
 		ctx, cancel := attachmentWorkContext(r.Context())
 		defer cancel()
 		if err := h.refreshKnownAttachments(ctx, affected); err != nil {

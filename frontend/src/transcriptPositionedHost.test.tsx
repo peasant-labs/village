@@ -14,12 +14,16 @@ import {
 } from "@/test/mountedProductionRoute";
 import { readTranscriptForDownload } from "@/lib/transcriptExport";
 import TranscriptPreview from "@/components/contribute/TranscriptPreview";
+import { TranscriptPreviewTestId } from "@/components/contribute/contributeTestId";
 import { TranscriptHeaderActionsLabel, TranscriptHeaderActionsTestId } from "@/components/transcript/TranscriptHeaderActions";
 import { RESTORE_OFFSET_MAX_FRAMES, SessionDetailV2TestId } from "@/components/session-detail/v2/SessionDetailV2";
-import { TranscriptViewMode } from "@/components/session-detail/v2/transcriptViewMode";
+import { TranscriptView } from "@/test/transcriptViewerNames";
+import { openFlowGraph, openGraph, pickTranscriptView } from "@/test/transcriptViews";
 import { TranscriptReadMode } from "@/lib/queries/segmentedReadCapability";
 import { emptyTranscriptReadState, readTranscriptReadState, writeTranscriptReadState } from "@/lib/transcriptReadState";
-import { TranscriptSegmentPartitionKind } from "@peasant-labs/schema";
+import { NOTE_TYPE_ID } from "@peasant-labs/fairtrade/ui";
+import { EvidenceKind, RelationshipTargetState, TranscriptSegmentPartitionKind, type SessionRelationshipNavigation } from "@peasant-labs/schema";
+import { pushedRoutes, resetNextNavigation } from "@/test/nextNavigationMock";
 
 // The transcript page over the positioned reader. The real route mounts
 // (TranscriptDetailPage -> SessionDetailV2 -> fairtrade's reader and viewer);
@@ -43,9 +47,14 @@ type DownloadRow = { name: string; label: string; file: string; type: string };
 /** What a graph case ends on: the drawn graph, the list alone, or the graph's failure state. */
 const GraphOutcome = Object.freeze({ Graph: "graph", List: "list", Failure: "failure" } as const);
 type GraphCase = {
-  name: string; views: TranscriptViewMode[]; contentStatus: number; expectContentReads: number;
+  name: string; views: string[]; contentStatus: number; retry?: boolean; everyPart?: boolean; searches?: boolean; graphTab?: string; expectContentReads: number;
   expect: (typeof GraphOutcome)[keyof typeof GraphOutcome];
 };
+type SearchCase = { name: string; loadRest: boolean; expectContentReads: number; expectStatus?: string };
+type SourceCase = {
+  name: string; navigation?: SessionRelationshipNavigation[]; rows: { label: string; link?: string; status?: string }[]; opens?: string;
+};
+type NoteCase = { name: string; text: string; entryIndex: number; button: string };
 /** One body the shared builder must refuse: which, the edit that breaks it, and the read that builds it on demand. */
 type BuilderRefusal = {
   name: string; body: string; field: string; value: unknown; call?: { window?: number; locate?: string };
@@ -78,10 +87,14 @@ type Fixture = {
   retryActions: string[];
   noFallback: NoFallbackCase[];
   landing: LandingCase[];
+  sources: { localId: string; cases: SourceCase[] };
   downloads: { search: string; loadedSegments: string[]; staleReloadAction: string; stoppedLine: string; rows: DownloadRow[] };
-  viewButtons: Record<TranscriptViewMode, string>;
   graphFailureTitle: string;
+  graphRetry: string;
   graph: GraphCase[];
+  graphRevisionChange: { name: string; revision: string; lastTurn: string };
+  search: { box: string; loadRest: string; query: string; cases: SearchCase[] };
+  notes: { readers: string; writeControls: string[]; cases: NoteCase[] };
   builderRefusals: BuilderRefusal[];
   requestRefusals: RequestRefusal[];
   restore: RestoreCase[];
@@ -99,8 +112,13 @@ const requiredFixtureNames = [
   "v2-failure-409-stale", "v2-failure-503-busy", "v2-failure-410-unavailable", "v2-failure-404-denied",
   "v2-failure-network", "v2-failure-malformed",
   "turn-param-lands-requested-position", "turn-param-snapped-status-copy", "turn-param-snapped-unnumbered-row",
+  "source-linked", "source-not-stored", "source-not-readable-is-never-named-or-linked", "source-none-shows-no-row",
   "download-json-bytes-partial-load", "download-jsonl-bytes-partial-load", "download-markdown-bytes-partial-load",
-  "graph-open-reads-content-once", "list-mode-never-reads-content", "graph-content-failure-keeps-list",
+  "graph-open-reads-content-once", "list-mode-never-reads-content", "graph-content-failure-keeps-list", "graph-retry-reads-content-again",
+  "graph-with-every-part-held-reads-content-once", "graph-with-every-part-held-retries", "graph-with-every-part-held-failure-is-not-retried-alone",
+  "other-graph-with-every-part-held-never-reads-content", "search-with-every-part-held-never-reads-content",
+  "graph-reads-again-for-a-new-revision", "list-with-every-part-held-never-reads-content",
+  "search-states-the-loaded-part", "search-reads-the-rest-once", "note-shown-beside-its-recorded-turn",
   "mock-refuses-header-body", "mock-refuses-directory-body", "mock-refuses-default-window-body",
   "mock-refuses-anchored-window-body", "mock-refuses-segment-body", "mock-refuses-locate-body", "mock-refuses-content-body",
   "mock-refuses-read-without-selector", "mock-refuses-read-with-other-selector", "mock-refuses-segment-without-echo",
@@ -120,7 +138,8 @@ const requiredFixtureNames = [
 
 it("retains every named positioned-host case", () => {
   const names = [
-    ...fixture.noFallback, ...fixture.landing, ...fixture.downloads.rows, ...fixture.graph,
+    ...fixture.noFallback, ...fixture.landing, ...fixture.sources.cases, ...fixture.downloads.rows, ...fixture.graph, fixture.graphRevisionChange,
+    ...fixture.search.cases, ...fixture.notes.cases,
     ...fixture.builderRefusals, ...fixture.requestRefusals, ...fixture.restore, fixture.scrollSave,
     ...fixture.restoreGuards, fixture.restoreBudget,
   ].map(({ name }) => name);
@@ -198,7 +217,7 @@ function positionedRoutes(
   };
 }
 
-function metadata(contentHash = "hash-current") {
+function metadata(contentHash = "hash-current", relationshipNavigation?: SessionRelationshipNavigation[]) {
   return {
     transcript: {
       id, local_id: "local-positioned", model_provider: "claude-code" as const, visibility: "public",
@@ -206,15 +225,16 @@ function metadata(contentHash = "hash-current") {
     },
     owner: { id: "owner-1" },
     enriched_shares: [],
+    ...(relationshipNavigation ? { relationshipNavigation } : {}),
   };
 }
 
 async function mountPositioned(
   bodies: Bodies,
   search = "",
-  options: Parameters<typeof positionedRoutes>[1] & { contentHash?: string } = {},
+  options: Parameters<typeof positionedRoutes>[1] & { contentHash?: string; relationshipNavigation?: SessionRelationshipNavigation[] } = {},
 ) {
-  const fetchMock = installRESTFixture(id, metadata(options.contentHash), bodies.content, "positioned host", undefined, positionedRoutes(bodies, options));
+  const fetchMock = installRESTFixture(id, metadata(options.contentHash, options.relationshipNavigation), bodies.content, "positioned host", undefined, positionedRoutes(bodies, options));
   await renderProductionRoute(id, search);
   await waitFor(() => expect(screen.getByTestId(SessionDetailV2TestId.ModePositioned.wire)).toBeInTheDocument());
   return fetchMock;
@@ -347,6 +367,35 @@ describe("landing", () => {
         }
       } else {
         expect(screen.queryByTestId(SessionDetailV2TestId.SnappedTurn.wire)).toBeNull();
+      }
+      expect(contentReads(fetchMock)).toEqual([]);
+    });
+  }
+});
+
+describe("sources", () => {
+  afterEach(resetNextNavigation);
+
+  for (const row of fixture.sources.cases) {
+    it(row.name, async () => {
+      const bodies = buildPositionedBodies(spec);
+      const relationships = (row.navigation ?? []).map(({ kind }) => ({
+        kind, targetState: RelationshipTargetState.Known, targetLocalId: fixture.sources.localId, evidence: EvidenceKind.NativeTyped,
+      }));
+      const fetchMock = await mountPositioned({ ...bodies, content: { ...bodies.content, relationships } }, "", { relationshipNavigation: row.navigation });
+      await screen.findAllByText(opening);
+      const shown = [...document.querySelectorAll(".txn-context-source")].map((source) => ({
+        label: source.querySelector(".txn-context-row span")?.textContent,
+        ...(source.querySelector(".txn-context-link") ? { link: source.querySelector(".txn-context-link")?.textContent } : { status: source.querySelector(".txn-context-status")?.textContent }),
+      }));
+      expect(shown).toEqual(row.rows);
+      const links = [...document.querySelectorAll(".txn-context-link")];
+      expect(links).toHaveLength(row.opens ? 1 : 0);
+      if (row.opens) {
+        fireEvent.click(links[0]);
+        await waitFor(() => expect(pushedRoutes).toEqual([row.opens]));
+      } else {
+        expect(document.documentElement.outerHTML).not.toContain(fixture.sources.localId);
       }
       expect(contentReads(fetchMock)).toEqual([]);
     });
@@ -552,11 +601,11 @@ it("scroll-save-persists-after-stream-remounts", async () => {
 
   // Switch to the graph view so the transcript stream unmounts, then switch
   // back so it remounts after the host's initial mount effect has already run.
-  fireEvent.click(screen.getByRole("button", { name: fixture.viewButtons[TranscriptViewMode.Graph] }));
+  await openFlowGraph();
   await waitFor(() => expect(document.querySelector(".react-flow")).not.toBeNull());
   expect(document.querySelector(".txn-stream")).toBeNull();
 
-  fireEvent.click(screen.getByRole("button", { name: fixture.viewButtons[TranscriptViewMode.List] }));
+  pickTranscriptView(TranscriptView.Trace);
   const remountedStream = await waitFor(() => {
     const el = document.querySelector<HTMLElement>(".txn-stream");
     expect(el?.querySelector(".txn-turn.txn-active")).not.toBeNull();
@@ -866,6 +915,34 @@ it("preview-read-only-no-downloads", async () => {
   expect(readTranscriptReadState(id)).toEqual(emptyTranscriptReadState());
 });
 
+it("preview-read-that-ends-says-no-longer-available", async () => {
+  // The author makes the transcript private while the preview holds its
+  // metadata: a positioned read answers 404, and the preview asks again.
+  const bodies = buildPositionedBodies(spec);
+  const base = installRESTFixture(id, metadata(), bodies.content, "ended preview", undefined, positionedRoutes(bodies));
+  let details = 0;
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const { pathname } = new URL(String(input));
+    if (pathname.endsWith("/window")) return json({ error: "Transcript not found" }, { status: 404 });
+    if (pathname.endsWith(`/transcripts/${id}`) && ++details > 1) return json({ error: "Transcript not found" }, { status: 404 });
+    return (base as unknown as typeof fetch)(input, init);
+  }));
+  const onUnavailable = vi.fn();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await act(async () => {
+    render(
+      <QueryClientProvider client={client}>
+        <Suspense fallback={null}>
+          <TranscriptPreview transcriptId={id} onUnavailable={onUnavailable} />
+        </Suspense>
+      </QueryClientProvider>,
+    );
+  });
+  expect(await screen.findByTestId(TranscriptPreviewTestId.Ended.wire)).toBeInTheDocument();
+  expect(onUnavailable).toHaveBeenCalledWith(id);
+  expect(details).toBe(2);
+});
+
 describe("mock-invalid-body-refuses", () => {
   // The shared builder refuses a body Schema's parser refuses, so no mock
   // built on it can start, or answer with it.
@@ -899,19 +976,38 @@ describe("graph", () => {
 
   for (const row of fixture.graph) {
     it(row.name, async () => {
-      const fetchMock = await mountPositioned(buildPositionedBodies(spec), "", { contentStatus: row.contentStatus });
+      const answers = { contentStatus: row.contentStatus };
+      const served = row.everyPart ? { ...spec, rowsPerSegment: spec.turns.length } : spec;
+      const fetchMock = await mountPositioned(buildPositionedBodies(served), "", answers);
       vi.stubGlobal("ResizeObserver", resizeObserver);
       await waitFor(() => expect(screen.getAllByText(opening).length).toBeGreaterThan(0));
       for (const view of row.views) {
-        fireEvent.click(screen.getByRole("button", { name: fixture.viewButtons[view] }));
-        if (view === TranscriptViewMode.Graph && row.expect === GraphOutcome.Graph) {
+        if (view === TranscriptView.Trace.wire) {
+          pickTranscriptView(TranscriptView.Trace);
+          continue;
+        }
+        await openFlowGraph();
+        if (row.retry) {
+          const retry = await screen.findByRole("button", { name: fixture.graphRetry });
+          answers.contentStatus = 200;
+          fireEvent.click(retry);
+        }
+        if (row.expect === GraphOutcome.Graph) {
           await waitFor(() => expect(document.querySelector(".react-flow")).not.toBeNull());
         }
+      }
+      if (row.searches) {
+        fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${fixture.search.box}`) }));
+        fireEvent.change(await screen.findByRole("textbox", { name: fixture.search.box }), { target: { value: fixture.search.query } });
+        await waitFor(() => expect(document.querySelectorAll(".txn-result").length).toBeGreaterThan(0));
+      } else if (row.graphTab) {
+        const tab = await openGraph(row.graphTab);
+        await waitFor(() => expect(tab).toHaveAttribute("aria-selected", "true"));
       }
       if (row.expect === GraphOutcome.Failure) {
         await waitFor(() => expect(screen.getByText(fixture.graphFailureTitle)).toBeInTheDocument());
         // The list beside it stays positioned and keeps its rows.
-        fireEvent.click(screen.getByRole("button", { name: fixture.viewButtons.list }));
+        pickTranscriptView(TranscriptView.Trace);
         await waitFor(() => expect(screen.getAllByText(opening).length).toBeGreaterThan(0));
         expect(screen.getByTestId(SessionDetailV2TestId.ModePositioned.wire)).toBeInTheDocument();
       }
@@ -923,6 +1019,89 @@ describe("graph", () => {
       // Nothing more is read once every read the page started has answered.
       await readsSettled(fetchMock);
       expect(contentReads(fetchMock)).toHaveLength(row.expectContentReads);
+    });
+  }
+});
+
+it(fixture.graphRevisionChange.name, async () => {
+  const change = fixture.graphRevisionChange;
+  const before = buildPositionedBodies(spec);
+  const after = buildPositionedBodies({
+    ...spec,
+    revision: change.revision,
+    // One part holds the new revision, so only the graph can start its read.
+    rowsPerSegment: spec.turns.length,
+    turns: spec.turns.map((turn, position) => (position === spec.turns.length - 1 ? { ...turn, content: change.lastTurn } : turn)),
+  });
+  let reloaded = false;
+  let answerHeader: (() => void) | undefined;
+  const routes: MountedRouteHandler = (raw, init) => {
+    const path = new URL(raw).pathname;
+    if (!reloaded) return positionedRoutes(before, { segmentFailure: { status: 409 } })(raw, init);
+    if (path.endsWith("/content")) return json(after.content);
+    if (path.endsWith("/header") && !answerHeader) {
+      return new Promise<Response>((resolveHeader) => {
+        answerHeader = () => resolveHeader(json(after.header));
+      });
+    }
+    return positionedRoutes(after)(raw, init);
+  };
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  const fetchMock = installRESTFixture(id, metadata(), before.content, "positioned host", undefined, routes);
+  await renderProductionRoute(id);
+  const reload = await screen.findByRole("button", { name: fixture.downloads.staleReloadAction });
+  reloaded = true;
+  fireEvent.click(reload);
+  await waitFor(() => expect(answerHeader).toBeDefined());
+  await openFlowGraph();
+  await waitFor(() => expect(document.querySelector(".react-flow")).not.toBeNull());
+  const early = contentReads(fetchMock).length;
+  await act(async () => answerHeader?.());
+  // The page moved to the new revision with the graph open: one more read, and the graph is drawn.
+  await waitFor(() => expect(contentReads(fetchMock)).toHaveLength(early + 1));
+  await readsSettled(fetchMock);
+  expect(contentReads(fetchMock)).toHaveLength(early + 1);
+  await waitFor(() => expect(document.querySelector(".react-flow")).not.toBeNull());
+  expect(screen.queryByTestId(SessionDetailV2TestId.GraphLoading.wire)).toBeNull();
+  expect(document.querySelector(".tb-graph")).toHaveTextContent(change.lastTurn);
+});
+
+describe("search", () => {
+  for (const row of fixture.search.cases) {
+    it(row.name, async () => {
+      const fetchMock = await mountPositioned(buildPositionedBodies(spec));
+      await waitFor(() => expect(screen.getAllByText(opening).length).toBeGreaterThan(0));
+      fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${fixture.search.box}`) }));
+      fireEvent.change(await screen.findByRole("textbox", { name: fixture.search.box }), { target: { value: fixture.search.query } });
+      const rest = await screen.findByRole("button", { name: fixture.search.loadRest });
+      if (row.expectStatus) expect(rest.parentElement).toHaveTextContent(row.expectStatus);
+      const results = () => document.querySelectorAll(".txn-result");
+      expect(results()).toHaveLength(0);
+      if (row.loadRest) {
+        fireEvent.click(rest);
+        await waitFor(() => expect(results()).toHaveLength(1));
+        expect(screen.queryByRole("button", { name: fixture.search.loadRest })).toBeNull();
+      }
+      await readsSettled(fetchMock);
+      expect(contentReads(fetchMock)).toHaveLength(row.expectContentReads);
+    });
+  }
+});
+
+describe("notes", () => {
+  for (const row of fixture.notes.cases) {
+    it(row.name, async () => {
+      const note = {
+        id: "n-1", typeId: NOTE_TYPE_ID, typeName: NOTE_TYPE_ID, value: row.text, targetKind: "entry",
+        targetEntryIndex: row.entryIndex, targetEntryEndIndex: row.entryIndex + 1, createdAt: 1_782_000_000_000,
+      };
+      await mountPositioned(buildPositionedBodies(spec), "", { annotations: [note] });
+      const shown = await screen.findByText(row.text);
+      expect(screen.getAllByText(row.text)).toHaveLength(1);
+      expect(screen.getAllByRole("button", { name: row.button })).toHaveLength(1);
+      fireEvent.click(shown);
+      expect(screen.getByText(fixture.notes.readers)).toBeInTheDocument();
+      for (const name of fixture.notes.writeControls) expect(screen.queryAllByRole("button", { name: new RegExp(name) }), name).toEqual([]);
     });
   }
 });

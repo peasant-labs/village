@@ -3,7 +3,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 import { AuthProvider } from "@/providers/AuthProvider";
 import RootPage from "@/app/page";
-import ExploreRoute from "@/app/explore/page";
+import DiscoverRoute from "@/app/discover/page";
 import LoginPage from "@/app/login/LoginPage";
 import SignInStart from "@/app/auth/start/SignInStart";
 import { PrivacyNotice } from "@/app/privacy/PrivacyNotice";
@@ -12,7 +12,6 @@ import type {
   HomeCollectiveCase,
   HomeContributionCase,
   HomeRequestFailure,
-  HomeStatsCase,
   HomeTranscriptCase,
 } from "@/test/homePageFixtures";
 import { makeTranscriptFixture } from "@/test/transcriptRowFixture";
@@ -24,7 +23,7 @@ import { asTranscriptListRow } from "@/test/transcriptRowFixture";
 
 /**
  * Support for tests that mount the REAL root route (`/`), the REAL sign-in
- * route (`/login`) and the REAL explore route (`/explore`), each inside the
+ * route (`/login`) and the REAL discover route (`/discover`), each inside the
  * real `AuthProvider`, optionally inside the REAL app chrome (`AppFrame`: the
  * signed-in sidebar, the public bar, or none).
  *
@@ -50,12 +49,21 @@ export interface MountedHomeFixture {
   ownerRequestFailure?: HomeRequestFailure;
   /** Whether the account claims a chosen handle. Defaults to true. */
   usernameChosen?: boolean;
-  /** What `GET /users/me/stats` answers. Defaults to all zero. */
-  stats?: HomeStatsCase;
   /** What `GET /collectives` answers: the caller's memberships. Defaults to none. */
   collectives?: HomeCollectiveCase[];
   /** What `GET /users/me/collectives/contributions` answers. Defaults to none. */
   contributions?: HomeContributionCase[];
+  /** What an unscoped `GET /transcripts?q=…` finds beside the viewer's own rows,
+   *  each by its own owner. Absent, discovery is answered with no rows. */
+  findable?: (HomeTranscriptCase & { owner: string })[];
+  /** What `GET /collectives/search` matches by name. Defaults to none. */
+  findableCollectives?: { id: string; name: string; members: number }[];
+  /** Paths, by prefix, that answer 503. */
+  refused?: string[];
+  /** Paths, by prefix, that answer only once their promise resolves. */
+  delayed?: Record<string, Promise<void>>;
+  /** What `GET /users/me/prompt-requests` answers. Defaults to none. */
+  waiting?: { repo: string; number: number }[];
 }
 
 function userFixture(username: string, usernameChosen = true): User {
@@ -146,10 +154,10 @@ function contributionRow(c: HomeContributionCase) {
     name: c.name,
     description: null,
     linked_github_org: null,
-    approved_count: 1,
+    approved_count: c.approved ?? 1,
     pending_count: c.pending,
     rejected_attempt_count: 0,
-    withdrawn_attempt_count: 0,
+    withdrawn_attempt_count: c.withdrawn ?? 0,
   };
 }
 
@@ -211,6 +219,10 @@ export function installHomeRouteREST(fixture: MountedHomeFixture): MountedHomeBa
     const url = String(input);
     const path = url.slice(url.indexOf("/api/v1") + "/api/v1".length);
     requested.push(path);
+    for (const [prefix, ready] of Object.entries(fixture.delayed ?? {})) {
+      if (path.startsWith(prefix)) await ready;
+    }
+    if (fixture.refused?.some((prefix) => path.startsWith(prefix))) return json({ error: "unavailable" }, 503);
 
     if (path === "/auth/logout") {
       if ((init?.method ?? "GET").toUpperCase() !== "POST") {
@@ -223,16 +235,6 @@ export function installHomeRouteREST(fixture: MountedHomeFixture): MountedHomeBa
       return viewer == null
         ? json({ error: "not signed in" }, 401)
         : json(userFixture(viewer, chosen));
-    }
-    if (path === "/users/me/stats") {
-      const stats = fixture.stats;
-      return json({
-        total_transcripts: stats?.transcripts ?? 0,
-        total_turns: stats?.turns ?? 0,
-        total_duration_ms: stats?.durationMs ?? 0,
-        total_tokens: stats?.tokens ?? 0,
-        pull_request_count: stats?.pullRequests ?? 0,
-      });
     }
     if (path === "/collectives") return json((fixture.collectives ?? []).map(groupRow));
     // One of the viewer's collectives, as its own page reads it: the sidebar
@@ -254,7 +256,30 @@ export function installHomeRouteREST(fixture: MountedHomeFixture): MountedHomeBa
       return json({ collectives: (fixture.contributions ?? []).map(contributionRow) });
     }
     if (path.startsWith("/tags/popular")) return json([]);
-    if (path.startsWith("/collectives/search")) return json({ collectives: [] });
+    if (path.startsWith("/collectives/search")) {
+      const asked = (new URLSearchParams(path.slice(path.indexOf("?") + 1)).get("q") ?? "").toLowerCase();
+      return json({
+        collectives: (fixture.findableCollectives ?? [])
+          .filter((c) => c.name.toLowerCase().includes(asked))
+          .map((c) => ({
+            id: c.id,
+            name: c.name,
+            description: null,
+            linked_github_org: null,
+            member_count: c.members,
+            transcript_count: 0,
+          })),
+      });
+    }
+    if (path === "/users/me/prompt-requests") {
+      return json({
+        requests: (fixture.waiting ?? []).map(({ repo, number }) => {
+          const [repoOwner, name] = repo.split("/");
+          const remote = `https://github.com/${repo}`;
+          return { owner: repoOwner, name, number, remote, head_remote: remote, requested_at: "2026-08-01T00:00:00Z", state: "waiting" };
+        }),
+      });
+    }
     if (path.startsWith("/transcripts")) {
       // The grouped helper read is a separate, opt-in view of the same route. It
       // is answered here (rather than through the flat owner-request failure
@@ -291,16 +316,19 @@ export function installHomeRouteREST(fixture: MountedHomeFixture): MountedHomeBa
       const q = (query.get("q") ?? "").toLowerCase();
       const page = Number(query.get("page") ?? 1);
       const perPage = Number(query.get("per_page") ?? 25);
-      const matching = isOwnerScoped
-        ? fixture.transcripts.filter((t) => t.title.toLowerCase().includes(q))
-        : [];
+      const matches = (t: HomeTranscriptCase) => t.title.toLowerCase().includes(q);
+      const matching: (HomeTranscriptCase & { owner?: string })[] = isOwnerScoped
+        ? fixture.transcripts.filter(matches)
+        : fixture.findable
+          ? [...fixture.transcripts, ...fixture.findable].filter(matches)
+          : [];
       // The server echoes the requested page and answers an out-of-range one
       // with no rows. It reads one page and the page after it, so `next_items`
       // is the following page's rows. A full second page is fine: only an empty
       // next_items means the traversal is done.
       const start = (page - 1) * perPage;
-      const build = (slice: HomeTranscriptCase[]) => {
-        const listed = slice.map((t) => listItem(t, owner));
+      const build = (slice: (HomeTranscriptCase & { owner?: string })[]) => {
+        const listed = slice.map((t) => listItem(t, t.owner ? userFixture(t.owner) : owner));
         // The server resolves each row's parent within this one owner.
         const resolved = withResolvedParents(listed.map((item) => item.transcript));
         return listed.map((item, index) =>
@@ -374,7 +402,7 @@ function routeElement(path: string): React.ReactElement {
   const [route, query = ""] = path.split("?");
   const params = new URLSearchParams(query);
   if (route === "/") return <RootPage />;
-  if (route === "/explore") return <ExploreRoute />;
+  if (route === "/discover") return <DiscoverRoute />;
   if (route === "/login") return <LoginPage next={params.get("next")} />;
   if (route === "/auth/start") return <SignInStart provider={params.get("provider")} next={params.get("next")} />;
   if (route === "/privacy") return <PrivacyNotice />;

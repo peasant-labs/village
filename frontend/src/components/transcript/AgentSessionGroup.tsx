@@ -6,6 +6,8 @@ import { SessionGroupDisclosure } from "@/lib/ft-ui";
 import { useTranscripts } from "@/lib/queries/transcripts";
 import { AGENT_ORIGIN, agentSessionGroupLabel } from "@/lib/sessionOrigin";
 import { TRANSCRIPT_PAGE_SIZE } from "@/lib/transcriptPageRequest";
+import RequestFailureState from "@/components/RequestFailureState";
+import { useRequestFailure } from "@/lib/requestFailure";
 
 interface AgentSessionGroupProps {
   /** How many agent-driven sessions the surrounding list's filters match. */
@@ -102,29 +104,17 @@ function AgentSessionRows({
     return next;
   }, [baseParams, page]);
 
-  const { data, isLoading, isError, error, refetch } = useTranscripts(params);
+  const sessions = useTranscripts(params);
+  const { data, isLoading } = sessions;
+  const failure = useRequestFailure(sessions, JSON.stringify(params));
   const items = data?.transcripts ?? [];
   const totalPages = Math.max(1, Math.ceil(agentTotal / TRANSCRIPT_PAGE_SIZE));
 
   return (
     <div id={AGENT_SESSION_GROUP_ROWS_ID} data-testid="agent-session-group-rows">
-      {isError ? (
-        <div
-          role="alert"
-          className="border-t border-rule px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
-        >
-          <p className="text-[length:var(--fs-body)] text-ink-3">
-            {`Failed to load the ${label} for this list. `}
-            {error instanceof Error ? error.message : "Unknown error."}
-            {" The sessions are still reachable from their own links. Retry to load the group."}
-          </p>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm shrink-0"
-            onClick={() => refetch()}
-          >
-            retry
-          </button>
+      {failure ? (
+        <div className="border-t border-rule px-5 py-4">
+          <RequestFailureState title={`the ${label} could not be loaded`} failure={failure} />
         </div>
       ) : isLoading ? (
         <div className="border-t border-rule px-5 py-4">

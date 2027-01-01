@@ -14,7 +14,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/peasant-labs/schema"
-	"github.com/peasant-labs/village/backend/internal/collectiveaccess"
 	"github.com/peasant-labs/village/backend/internal/contentstate"
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 	"github.com/peasant-labs/village/backend/internal/storage"
@@ -133,8 +132,8 @@ type rowShapeFacts struct {
 	Present      bool // content_state is present
 	Public       bool
 	Shared       bool
-	MemberRoles  []string // roles of non-owner members of approved-share collectives
-	PreviewOwner bool     // a non-owner owns a collective the transcript is submitted to
+	MemberReads  bool // someone else reads the row through a collective that approved it (the read_transcript row)
+	PreviewOwner bool // a non-owner owns a collective where a submission of the shared row waits for a decision
 	// PublicCollective: the read_transcript row allows every reader to read the
 	// transcript through an approved share. It
 	// is the read_transcript row (collective_allows_read_transcript,
@@ -146,7 +145,7 @@ type rowShapeFacts struct {
 }
 
 // audienceKinds is every audience kind through which some viewer reaches the
-// row, decided by the same role rule transcriptViewAccess applies.
+// row, by the grants transcriptViewAccess applies.
 func (f rowShapeFacts) audienceKinds() []transcriptAudienceKind {
 	if f.Public {
 		return []transcriptAudienceKind{audiencePublic, audienceOwner}
@@ -155,27 +154,13 @@ func (f rowShapeFacts) audienceKinds() []transcriptAudienceKind {
 	if f.Shared && f.PublicCollective {
 		kinds = append(kinds, audienceCollectivePublic)
 	}
-	if f.Shared {
-		for _, role := range f.MemberRoles {
-			if acceptedMemberRole(role) {
-				kinds = append(kinds, audienceCollectiveMember)
-				break
-			}
-		}
+	if f.Shared && f.MemberReads {
+		kinds = append(kinds, audienceCollectiveMember)
 	}
 	if f.PreviewOwner {
 		kinds = append(kinds, audienceCollectiveOwnerPreview)
 	}
 	return kinds
-}
-
-// acceptedMemberRole reports whether a stored role is an accepted member,
-// owners included. It is not a read decision: the row facts hold no read
-// setting, so a member of a collective whose setting is outside the set is
-// still counted here, and the sampler confirms each pick with the real read.
-func acceptedMemberRole(role string) bool {
-	standing, _, _ := collectiveaccess.FromRole(schema.VillageCollectiveRole(role))
-	return standing == collectiveaccess.StandingMember
 }
 
 // collectiveOwnerRole is the group_members role that owns a collective.
@@ -184,7 +169,7 @@ const collectiveOwnerRole = schema.VillageCollectiveRoleOwner
 // shapeFactColumns selects the facts of rowShapeFacts for transcripts t, in
 // order. $1 is the hash syntax, $2 the present content state, $3 and $4 the
 // public and shared visibilities, $5 the approved share status, $6 the
-// collective owner role. It selects no hash, key, size value or content.
+// collective owner role, $7 the waiting share status. It selects no hash, key, size value or content.
 const shapeFactColumns = `
 	t.content_hash IS NULL,
 	COALESCE(t.content_hash ~ $1, false),
@@ -196,11 +181,11 @@ const shapeFactColumns = `
 	t.content_state = $2,
 	t.visibility = $3,
 	t.visibility = $4,
-	COALESCE((SELECT array_agg(DISTINCT gm.role ORDER BY gm.role)
-		FROM transcript_shares ts JOIN group_members gm ON gm.group_id = ts.group_id
-		WHERE ts.transcript_id = t.id AND ts.status = $5 AND gm.user_id <> t.owner_id), '{}'::text[]),
-	EXISTS (SELECT 1 FROM transcript_shares ts JOIN group_members gm ON gm.group_id = ts.group_id
-		WHERE ts.transcript_id = t.id AND gm.role = $6 AND gm.user_id <> t.owner_id),
+	EXISTS (SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id JOIN group_members gm ON gm.group_id = ts.group_id
+		WHERE ts.transcript_id = t.id AND ts.status = $5 AND gm.user_id <> t.owner_id
+		AND collective_allows_read_transcript(g.data_access, gm.role, $4, ts.transcript_id, ts.group_id)),
+	t.visibility = $4 AND EXISTS (SELECT 1 FROM transcript_shares ts JOIN group_members gm ON gm.group_id = ts.group_id
+		WHERE ts.transcript_id = t.id AND ts.status = $7 AND gm.role = $6 AND gm.user_id <> t.owner_id),
 	EXISTS (SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
 		WHERE ts.transcript_id = t.id AND ts.status = $5
 		AND collective_allows_read_transcript(g.data_access, NULL, $4, ts.transcript_id, ts.group_id))`
@@ -215,15 +200,23 @@ const pagedReadCensusQuery = `SELECT ` + shapeFactColumns + `, count(*) FROM tra
 // and plaintext size for the sample bounds.
 const pagedReadSampleQuery = `SELECT t.id, t.owner_id, t.blob_size_bytes, ` + shapeFactColumns + ` FROM transcripts t ORDER BY t.id`
 
+// pagedReadOneReaderQuery finds one person other than the author whom the
+// read_transcript row lets read the row through an approved share. $1 is the
+// transcript, $2 the approved share status, $3 the author, $4 the shared
+// visibility.
+const pagedReadOneReaderQuery = `SELECT gm.user_id FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id JOIN group_members gm ON gm.group_id = ts.group_id
+	WHERE ts.transcript_id = $1 AND ts.status = $2 AND gm.user_id <> $3
+	AND collective_allows_read_transcript(g.data_access, gm.role, $4, ts.transcript_id, ts.group_id) ORDER BY gm.user_id LIMIT 1`
+
 func shapeFactArgs() []any {
-	return []any{storage.CanonicalContentHashPattern, string(contentstate.Present), dbVisibilityPublic, dbVisibilityShared, string(ShareStatusApproved), string(collectiveOwnerRole)}
+	return []any{storage.CanonicalContentHashPattern, string(contentstate.Present), dbVisibilityPublic, dbVisibilityShared, string(ShareStatusApproved), string(collectiveOwnerRole), string(ShareStatusPending)}
 }
 
 func scanShapeFacts(dest []any, f *rowShapeFacts) []any {
 	var size int32
 	var revision int64
 	f.Identity = rowIdentityFacts{}
-	return append(dest, &f.Identity.HashNull, &f.Identity.HashCanonical, &size, &f.Identity.SegmentedHash, &f.Identity.SegmentedSize, &revision, &f.Identity.Metadata, &f.Present, &f.Public, &f.Shared, &f.MemberRoles, &f.PreviewOwner, &f.PublicCollective)
+	return append(dest, &f.Identity.HashNull, &f.Identity.HashCanonical, &size, &f.Identity.SegmentedHash, &f.Identity.SegmentedSize, &revision, &f.Identity.Metadata, &f.Present, &f.Public, &f.Shared, &f.MemberReads, &f.PreviewOwner, &f.PublicCollective)
 }
 
 // finishShapeFacts copies the scanned size class and revision into f. The scan
@@ -376,24 +369,14 @@ func (h *Handler) audienceViewer(ctx context.Context, subject pagedReadSubject) 
 	case audienceOwner:
 		viewer = &AuthUser{ID: subject.Owner}
 	case audienceCollectiveMember:
-		members, err := h.pool.Query(ctx, `SELECT gm.user_id, gm.role FROM transcript_shares ts JOIN group_members gm ON gm.group_id = ts.group_id
-			WHERE ts.transcript_id = $1 AND ts.status = $2 AND gm.user_id <> $3 ORDER BY gm.user_id LIMIT 100`, row.ID, string(ShareStatusApproved), row.OwnerID)
-		if err != nil {
+		var reader pgtype.UUID
+		err := h.pool.QueryRow(ctx, pagedReadOneReaderQuery, row.ID, string(ShareStatusApproved), row.OwnerID, dbVisibilityShared).Scan(&reader)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return nil, err
 		}
-		for members.Next() {
-			var user pgtype.UUID
-			var role string
-			if err := members.Scan(&user, &role); err != nil {
-				members.Close()
-				return nil, err
-			}
-			if acceptedMemberRole(role) {
-				viewer = &AuthUser{ID: uuid.UUID(user.Bytes)}
-				break
-			}
+		if err == nil {
+			viewer = &AuthUser{ID: uuid.UUID(reader.Bytes)}
 		}
-		members.Close()
 	case audienceCollectiveOwnerPreview:
 		owners, err := h.queries.ListGroupOwnersForTranscript(ctx, row.ID)
 		if err != nil {

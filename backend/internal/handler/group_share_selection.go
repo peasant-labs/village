@@ -275,7 +275,7 @@ func (h *Handler) BatchShareSelection(w http.ResponseWriter, r *http.Request) {
 				"was written. Retry in a moment.")
 		return
 	}
-	if err != nil || !contributingRole(member.Role) {
+	if err != nil || !acceptedRole(member.Role) {
 		writeSelectionRefusal(w, selectionMembershipRefusal(groupID))
 		return
 	}

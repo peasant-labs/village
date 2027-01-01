@@ -72,7 +72,7 @@ export default function JoinConsentDialog({
           scope: "no handle, name, or avatar shown",
         },
       ]}
-      summaryCaption="what crosses the boundary"
+      summaryCaption="who sees your profile"
       consentLabel="i understand and consent to revealing my profile to owners"
       confirmLabel="reveal profile & join"
       confirmIcon={UserCheck}

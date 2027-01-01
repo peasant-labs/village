@@ -1,8 +1,9 @@
 "use client";
 
-import { VillageCollectiveViewerRole, VillageShareStatus } from "@peasant-labs/schema";
+import { VillageCollectiveViewerRole, VillageShareStatus, VillageTranscriptVisibility } from "@peasant-labs/schema";
+import { heldCollectives } from "@/lib/transcriptAudience";
 
-import { use, useEffect, useMemo, useState } from "react";
+import { use, useEffect, useMemo } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranscript, useTranscriptContent } from "@/lib/queries/transcripts";
 import { TranscriptReadMode, useSegmentedReadCapability } from "@/lib/queries/segmentedReadCapability";
@@ -22,6 +23,7 @@ import { useDeclareSignedOutReadable } from "@/components/shell/signedOutDeclara
 import { loginHref } from "@/lib/signIn";
 import RequestFailureState from "@/components/RequestFailureState";
 import { OnEmpty, OnHead, OnPage } from "@/components/online/Page";
+import { useRequestFailure } from "@/lib/requestFailure";
 
 export default function TranscriptDetailPage({
   params,
@@ -34,8 +36,8 @@ export default function TranscriptDetailPage({
   const { id } = use(params);
   useDeclareSignedOutReadable(openSignedOut);
   const metadata = useTranscript(id);
-  const { data, isLoading, error: metadataError } = metadata;
-  const [retryingMetadata, setRetryingMetadata] = useState(false);
+  const { data, isLoading } = metadata;
+  const metadataFailure = useRequestFailure(metadata, id);
   // The reader is chosen once, before either mounts: the positioned reader
   // when the server advertises it, otherwise the whole document. A failure of
   // the positioned reader after it mounts is shown there, never answered by
@@ -90,24 +92,21 @@ export default function TranscriptDetailPage({
     const ownedGroupIds = new Set(
       myGroups.filter((g) => g.role === VillageCollectiveViewerRole.Owner).map((g) => g.id)
     );
+    // A private transcript cannot be decided, not even by an author who owns
+    // the collective.
+    if (data.transcript.visibility === VillageTranscriptVisibility.Private) return [];
     return (data.enriched_shares ?? [])
       .filter((s) => s.status === VillageShareStatus.Pending && ownedGroupIds.has(s.group_id))
       .map((s) => ({ groupId: s.group_id, groupName: s.group_name }));
   }, [data, myGroups]);
 
-  if (!data && ((metadataError && !isApiErrorStatus(metadataError, 404)) || retryingMetadata)) {
+  if (!data && metadataFailure && !isApiErrorStatus(metadataFailure.error, 404)) {
     return (
       <OnPage>
         <RequestFailureState
           headingLevel={1}
-          title="this transcript could not load"
-          message="the transcript could not be read. retry to load it before continuing."
-          retryLabel="retry transcript"
-          retryDisabled={metadata.isFetching || retryingMetadata}
-          onRetry={() => {
-            setRetryingMetadata(true);
-            void metadata.refetch().finally(() => setRetryingMetadata(false));
-          }}
+          title="this transcript could not be loaded"
+          failure={metadataFailure}
         />
       </OnPage>
     );
@@ -138,12 +137,12 @@ export default function TranscriptDetailPage({
           icon={<SearchX aria-hidden="true" />}
           title="transcript not found"
           headingLevel={1}
-          body={signedOut ? "if it was shared with you, sign in to read it." : undefined}
+          body={signedOut ? "if it was shared with you, log in to read it." : undefined}
           testId="transcript-not-found"
           actions={
             signedOut ? (
               <Link href={loginHref(`/transcripts/${id}`)} className="btn btn-primary">
-                sign in
+                log in
               </Link>
             ) : undefined
           }
@@ -189,6 +188,8 @@ export default function TranscriptDetailPage({
         sessionId={t.local_id || id}
         transcriptId={t.id}
         transcriptVisibility={t.visibility}
+        heldBy={heldCollectives(data.enriched_shares ?? [])}
+        accessFailure={metadataFailure}
         transcriptTitle={t.title}
         transcriptDescription={t.description}
         owner={data.owner}

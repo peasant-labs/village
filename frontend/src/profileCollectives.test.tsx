@@ -1,4 +1,4 @@
-import { act, waitFor } from "@testing-library/react";
+import { act, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import {
@@ -77,7 +77,7 @@ describe("mounted profile route: the collectives section exists only for the own
         // Not merely invisible: the page must not have ASKED either. A
         // request fired for a viewer who may not read the answer is the same
         // disclosure moved onto the network.
-        expect(document.body.textContent).not.toMatch(/collectives you contribute to/i);
+        expect(document.body.textContent).not.toMatch(/collectives you publish to/i);
       }
       expect(requested.includes(CONTRIBUTIONS_PATH)).toBe(c.expectContributionsRequest);
     });
@@ -106,14 +106,12 @@ describe("mounted profile route: every contributed collective is listed", () => 
         const read = (testId: string) =>
           row.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
 
-        expect(read("counter-approved")?.textContent).toContain(String(expected.approved));
-        expect(read("counter-pending")?.textContent).toContain(String(expected.pending));
-        expect(read("counter-rejected-attempts")?.textContent).toContain(
-          String(expected.rejectedAttempts),
-        );
-        expect(read("counter-withdrawn")?.textContent).toContain(
-          String(expected.withdrawnAttempts),
-        );
+        // A zero is left out: with only approved ones the line is "30 approved".
+        const says = (value: number) => (value === 0 ? undefined : expect.stringContaining(String(value)));
+        expect(read("counter-approved")?.textContent).toEqual(says(expected.approved));
+        expect(read("counter-pending")?.textContent).toEqual(says(expected.pending));
+        expect(read("counter-rejected-attempts")?.textContent).toEqual(says(expected.rejectedAttempts));
+        expect(read("counter-withdrawn")?.textContent).toEqual(says(expected.withdrawnAttempts));
       });
     });
   }
@@ -124,9 +122,9 @@ describe("mounted profile route: each of the four counters names its own unit", 
     await mount({
       profileUsername: OWNER,
       viewerUsername: OWNER,
-      contributions: [toWire(fixtures.contributionCases[0].collectives[0])],
+      contributions: [{ ...toWire(fixtures.contributionCases[0].collectives[0]), approved_count: 1, pending_count: 1, rejected_attempt_count: 1, withdrawn_attempt_count: 1 }],
     });
-    await waitFor(() => expect(section()).not.toBeNull());
+    await waitFor(() => expect(collectiveRows()).toHaveLength(1));
     const label = (id: string) => section()!.querySelector(`[data-testid="${id}"]`)!.textContent!;
     expect(label("counter-approved")).toMatch(/approved transcripts/);
     expect(label("counter-pending")).toMatch(/transcripts awaiting review/);
@@ -224,6 +222,7 @@ describe("mounted profile route: the submissions panel reads the pairs endpoint"
         expect(row.dataset.transcriptId).toBe(c.pairs![i].transcriptId);
         const chip = row.querySelector<HTMLElement>('[data-testid="collective-submission-status"]');
         expect(chip?.textContent?.trim()).toBe(c.expectedChips[i]);
+        expect(within(row).getByRole("link", { name: c.expectedNames[i] })).toBeVisible();
       });
 
       // Every pair — including a fully-withdrawn one — keeps its history

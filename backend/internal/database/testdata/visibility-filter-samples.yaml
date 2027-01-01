@@ -348,3 +348,52 @@ samples:
                 WHERE ts.transcript_id = t.id AND t.visibility <> 'private'
                   AND collective_allows_read_transcript(g.data_access, NULL, $4, ts.transcript_id, ts.group_id))
       FROM transcripts t;
+  # A statement with UNION that names the test that holds its filter: the
+  # check cannot read it, and the named test holds it.
+  - name: held-by-a-test-where-the-check-cannot-read
+    action: pull_transcript
+    declared: true
+    held_by: TestPullListsMatchTheReferenceStatements
+    fails: false
+    sql: |
+      SELECT t.id FROM transcripts t WHERE t.owner_id = $1
+      UNION ALL
+      SELECT t.id FROM transcripts t
+      WHERE t.visibility = 'shared' AND t.id IN (
+          SELECT ts.transcript_id FROM group_members gm
+          JOIN groups g ON g.id = gm.group_id
+          JOIN transcript_shares ts ON ts.group_id = gm.group_id
+          WHERE gm.user_id = $1
+            AND collective_allows_pull_transcript(g.data_access, gm.role, 'shared', ts.transcript_id, ts.group_id));
+  # The same key on a statement that the check reads: the key is refused, so
+  # it cannot take a readable statement out of the check.
+  - name: held-by-a-test-where-the-check-reads
+    reason: "the text check reads every visibility comparison of this statement"
+    action: pull_transcript
+    declared: true
+    held_by: TestPullListsMatchTheReferenceStatements
+    fails: true
+    sql: |
+      SELECT t.id FROM transcripts t
+      WHERE t.visibility = 'shared' AND t.id IN (
+          SELECT ts.transcript_id FROM group_members gm
+          JOIN groups g ON g.id = gm.group_id
+          JOIN transcript_shares ts ON ts.group_id = gm.group_id
+          WHERE gm.user_id = $1
+            AND collective_allows_pull_transcript(g.data_access, gm.role, 'shared', ts.transcript_id, ts.group_id));
+  # The key holds the text of the filter only. A declared filter that the row
+  # does not need in every alternative is still reported.
+  - name: held-by-a-test-and-the-row-does-not-need-the-filter
+    reason: "an alternative of that row does not need"
+    action: read_transcript
+    declared: true
+    held_by: TestTranscriptListsFollowTheReadRule
+    fails: true
+    sql: |
+      WITH listed AS (
+          SELECT t.id FROM transcripts t
+          JOIN transcript_shares ts ON ts.transcript_id = t.id
+          JOIN groups g ON g.id = ts.group_id
+          WHERE t.visibility = 'shared'
+            AND collective_allows_read_transcript(g.data_access, NULL, t.visibility, t.id, g.id))
+      SELECT id FROM listed;

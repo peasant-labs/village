@@ -22,10 +22,23 @@
 # (TestPolicyStatementsInlineTheirRows) prepares each such statement and checks
 # that the row is inlined into its plan. The key `filter` names a fact that a
 # statement also tests with its own filter before it asks its row (the global
-# lists keep `t.visibility = 'shared'` on that arm). TestStatementFiltersFollowTheirRows
+# lists keep `t.visibility = 'shared'` on that arm; the pull statements test it
+# outside their sub-select, which passes the constant 'shared' to the row).
+# TestStatementFiltersFollowTheirRows
 # holds it: every call of the row function has the filter in its scope, every
 # alternative of the row needs the fact, and a pull or global-list line with
 # no `filter` compares the visibility nowhere in the scope of its row.
+#
+# The key `filter_held_by` is for a statement whose text that check cannot
+# read: a statement with UNION or WITH (the list and the totals of a
+# collective's page, three pull lists), or a comparison in a form outside the
+# three that the check reads (`t.visibility <> 'private'` in the waiting-list
+# arm of the grouped list, which asks no row). It names the test that holds
+# the statement's comparisons of the visibility by its rows on PostgreSQL,
+# with a private transcript that a collective approved. The check refuses the
+# key on a statement that it can read, so the key ends when the statement
+# changes. The waiting-list arm is held by TestCollectiveOwnerReadWindow.
+# TEMPORARY: replaced by village#516. Delete with it.
 
 - {name: ListUserGroups, file: groups.sql, kind: read}
 - {name: ListVisibleGroups, file: groups.sql, kind: read}
@@ -37,11 +50,11 @@
 - {name: ListTranscriptCollectivesForViewer, file: groups.sql, kind: read}
 
 - {name: ListTranscriptShares, file: shares.sql, kind: read}
-- {name: ListGroupTranscripts, file: shares.sql, kind: read, action: read_transcript}
-- {name: ListCollectiveGroupedCandidates, file: collective_grouped.sql, kind: read, action: read_transcript}
+- {name: ListGroupTranscripts, file: shares.sql, kind: read, action: read_transcript, filter_held_by: TestTranscriptListsFollowTheReadRule}
+- {name: ListCollectiveGroupedCandidates, file: collective_grouped.sql, kind: read, action: read_transcript, filter_held_by: TestTranscriptListsFollowTheReadRule}
 - {name: ListSharesByTranscriptIDs, file: shares.sql, kind: read}
 - {name: ListPendingGroupShares, file: shares.sql, kind: read}
-- {name: GetGroupTranscriptStats, file: shares.sql, kind: read, action: read_transcript}
+- {name: GetGroupTranscriptStats, file: shares.sql, kind: read, action: read_transcript, filter_held_by: TestCollectiveRootPaging}
 - {name: ListGroupModelBreakdown, file: shares.sql, kind: read, action: read_transcript}
 - {name: ListGroupContributors, file: shares.sql, kind: read, action: read_transcript}
 - {name: ListUserSharesInGroup, file: shares.sql, kind: read}
@@ -53,11 +66,11 @@
 - {name: ListAttachedPullRequestCandidatesByGroup, file: pull_request_attachments.sql, kind: read, action: read_transcript}
 - {name: ListCollectiveSharedRemotes, file: collective_repositories.sql, kind: read}
 
-- {name: ListPullableTranscripts, file: transcripts_pull.sql, kind: read, action: pull_transcript}
-- {name: CountPullableTranscripts, file: transcripts_pull.sql, kind: read, action: pull_transcript}
-- {name: ListPullableTranscriptsInCollective, file: transcripts_pull.sql, kind: read, action: pull_transcript}
-- {name: CountPullableTranscriptsInCollective, file: transcripts_pull.sql, kind: read, action: pull_transcript}
-- {name: ListPullableTranscriptsByIDs, file: transcripts_pull.sql, kind: read, action: pull_transcript}
+- {name: ListPullableTranscripts, file: transcripts_pull.sql, kind: read, action: pull_transcript, filter: transcript_is_shared, filter_held_by: TestPullListsMatchTheReferenceStatements}
+- {name: CountPullableTranscripts, file: transcripts_pull.sql, kind: read, action: pull_transcript, filter: transcript_is_shared, filter_held_by: TestPullListsMatchTheReferenceStatements}
+- {name: ListPullableTranscriptsInCollective, file: transcripts_pull.sql, kind: read, action: pull_transcript, filter: transcript_is_shared, filter_held_by: TestPullListsMatchTheReferenceStatements}
+- {name: CountPullableTranscriptsInCollective, file: transcripts_pull.sql, kind: read, action: pull_transcript, filter: transcript_is_shared}
+- {name: ListPullableTranscriptsByIDs, file: transcripts_pull.sql, kind: read, action: pull_transcript, filter: transcript_is_shared}
 # ListApprovedShareReadFactsForViewer calls the consent lookup and no row
 # function. It reads the viewer's role, the stored read setting and the
 # consent, and the Go policy asks the pull_transcript row for the

@@ -137,9 +137,10 @@ describe("mounted production transcript route: routable breadcrumb", () => {
       }
 
       // These fixtures open the transcript with no context, in no
-      // collective: the trail is home, project, then the current title.
+      // collective: the trail is home, then the project. The title is in the
+      // hero, and joins the trail only once the hero has scrolled away.
       const crumbs = [...nav!.querySelectorAll(".link, .cur")].map((crumb) => crumb.textContent);
-      expect(crumbs).toEqual(["home", c.expectedProjectCrumbLabel, c.expectedHeroTitle]);
+      expect(crumbs).toEqual(["home", c.expectedProjectCrumbLabel]);
       // The project remains a real exit to its page.
       const crumbAnchors = [...nav!.querySelectorAll("a")];
       expect(crumbAnchors.map((a) => a.getAttribute("href"))).toEqual(["/", expectedProjectHref]);

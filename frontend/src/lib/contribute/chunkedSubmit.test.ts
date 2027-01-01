@@ -15,7 +15,7 @@ import {
   privateRecords,
   runContribution,
   selectionAfterRun,
-  unchangedVisibility,
+  visibleRecords,
   type ContributionReceipt,
   PrivateApproval,
 } from "./chunkedSubmit";
@@ -66,7 +66,7 @@ interface Fixtures {
   plan: { name: string; size: number; selection: SelectedToken[]; expect: [string, string[]][] }[];
   plan_sizes: { name: string; selection: SelectedToken[]; expect_sizes: number[] }[];
   private_records: { name: string; selection: SelectedToken[]; expect: string[] }[];
-  unchanged_visibility: { name: string; selection: SelectedToken[]; expect: { shared: number; public: number } }[];
+  visible_records: { name: string; selection: SelectedToken[]; expect: string[] }[];
   runs: RunFixture[];
 }
 
@@ -156,14 +156,14 @@ describe("privateRecords", () => {
   }
 });
 
-describe("unchangedVisibility", () => {
-  const required = ["shared-and-public-are-counted-apart", "an-all-private-selection-counts-none"];
+describe("visibleRecords", () => {
+  const required = ["shared-and-public-are-listed-in-submission-order", "an-all-private-selection-lists-none"];
   it("keeps every required case", () => {
-    expect(fixtures.unchanged_visibility.map((fixture) => fixture.name)).toEqual(expect.arrayContaining(required));
+    expect(fixtures.visible_records.map((fixture) => fixture.name)).toEqual(expect.arrayContaining(required));
   });
-  for (const fixture of fixtures.unchanged_visibility) {
+  for (const fixture of fixtures.visible_records) {
     it(fixture.name, () => {
-      expect(unchangedVisibility(selectionOf(fixture.selection))).toEqual(fixture.expect);
+      expect(visibleRecords(selectionOf(fixture.selection)).map((record) => tokenOf(record.id))).toEqual(fixture.expect);
     });
   }
 });

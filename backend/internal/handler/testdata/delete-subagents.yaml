@@ -1,0 +1,100 @@
+# Which transcripts one deletion takes, through the served delete handler on
+# real PostgreSQL.
+#
+# `sessions` lists what is published before the deletion. `parent` names the
+# session that started this one, as the publisher recorded it; it can name a
+# session that is not published (`missing`). `owner` is `me` unless it says
+# `someone_else`, and `same_id_as` gives a session of someone else the very
+# session id of one of mine. `held_by` is how a session is in a collective of
+# another person: `approved` or `pending`. `flagged` opens an integrity flag.
+# `delete` is what I delete. `gone` is everything that is deleted with it; every
+# other session must stay as it was, content and all.
+cases:
+  - name: a_transcript_without_subagents_goes_alone
+    sessions: [{ id: root }, { id: other }]
+    delete: root
+    gone: [root]
+  - name: subagents_go_at_every_depth
+    sessions:
+      - { id: root }
+      - { id: child, parent: root }
+      - { id: second_child, parent: root }
+      - { id: grandchild, parent: child }
+      - { id: great_grandchild, parent: grandchild }
+    delete: root
+    gone: [root, child, second_child, grandchild, great_grandchild]
+  - name: a_subagent_shared_or_public_on_its_own_goes_too
+    sessions:
+      - { id: root, visibility: private }
+      - { id: in_a_collective, parent: root, visibility: shared, held_by: approved }
+      - { id: waiting_in_a_collective, parent: root, visibility: shared, held_by: pending }
+      - { id: public_child, parent: in_a_collective, visibility: public }
+    delete: root
+    gone: [root, in_a_collective, waiting_in_a_collective, public_child]
+  - name: a_subagent_of_someone_else_stays
+    sessions:
+      - { id: root }
+      - { id: mine, parent: root }
+      - { id: theirs, parent: root, owner: someone_else, visibility: public }
+      - { id: their_root, same_id_as: root, owner: someone_else, visibility: public }
+      - { id: under_mine_but_theirs, parent: mine, owner: someone_else, visibility: shared, held_by: approved }
+    delete: root
+    gone: [root, mine]
+  - name: a_subagent_of_another_transcript_stays
+    sessions:
+      - { id: root }
+      - { id: child, parent: root }
+      - { id: other_root }
+      - { id: other_child, parent: other_root }
+    delete: root
+    gone: [root, child]
+  - name: deleting_a_subagent_keeps_what_started_it
+    sessions:
+      - { id: root }
+      - { id: child, parent: root }
+      - { id: sibling, parent: root }
+      - { id: grandchild, parent: child }
+    delete: child
+    gone: [child, grandchild]
+  - name: a_session_whose_parent_is_not_published_stays
+    sessions:
+      - { id: root }
+      - { id: child, parent: root }
+      - { id: orphan, parent: missing }
+    delete: root
+    gone: [root, child]
+  - name: sessions_that_name_each_other_are_not_each_others_subagents
+    sessions:
+      - { id: root, parent: circle }
+      - { id: circle, parent: root }
+      - { id: child, parent: root }
+      - { id: under_circle, parent: circle }
+    delete: root
+    gone: [root, child]
+  - name: a_session_that_names_itself_goes_once
+    sessions:
+      - { id: root, parent: root }
+      - { id: child, parent: root }
+    delete: root
+    gone: [root, child]
+  - name: an_open_flag_outlives_a_subagent
+    sessions:
+      - { id: root }
+      - { id: child, parent: root, visibility: public, flagged: true }
+    delete: root
+    gone: [root, child]
+  - name: someone_elses_session_above_does_not_hide_a_subagent
+    sessions:
+      - { id: root, parent: missing }
+      - { id: child, parent: root }
+      - { id: their_parent, same_id_as: missing, parent: child, owner: someone_else }
+    delete: root
+    gone: [root, child]
+  - name: someone_elses_session_further_above_does_not_hide_a_subagent
+    sessions:
+      - { id: top, parent: missing }
+      - { id: root, parent: top }
+      - { id: child, parent: root }
+      - { id: their_top, same_id_as: missing, parent: child, owner: someone_else }
+    delete: root
+    gone: [root, child]

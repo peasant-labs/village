@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { CollectivePageTestId } from "@/components/collective/page/collectiveHeadLabel";
 import { installGroupRouteREST, renderGroupDetailRoute } from "@/test/mountedGroupRoute";
 import {
   flatMyShare,
@@ -26,7 +27,7 @@ import {
  *  • a saved helper group the server grouped under one of the caller's own
  *    contributions renders beneath that contribution, expanding to individually
  *    linked members, while the contribution keeps its own state -- its link, its
- *    pending badge, its unshare control and the panel's count;
+ *    waiting words, its withdraw control;
  *  • a helper whose starter was not shared with this collective has no owner row
  *    and mounts on the grouped exit instead of disappearing;
  *  • a grouped read that carries nothing mounts no panel at all;
@@ -38,6 +39,8 @@ const fixtures = loadCollectiveMyShareFixtures();
 const GROUP_ID = fixtures.groupId;
 /** The signed-in contributor the panel requires. */
 const VIEWER = "ada";
+/** The control that takes one of the viewer's own transcripts back. */
+const WITHDRAW = { name: /^withdraw / };
 /** The member page size the group disclosure requests. */
 const MEMBER_PAGE_SIZE = 20;
 
@@ -105,25 +108,21 @@ for (const testCase of fixtures.cases) {
       await waitFor(() => {
         expect(requests.some((request) => request.url.endsWith(`/collectives/${GROUP_ID}/my-shares`))).toBe(true);
         expect(requests.some((request) => request.url.includes(`/collectives/${GROUP_ID}/my-shares?view=grouped`))).toBe(true);
-        const flat = queryClient.getQueryCache().findAll({ queryKey: ["group-my-shares", GROUP_ID] }).find((query) => query.queryKey[2] === "flat" && query.queryKey[3] !== "anonymous");
-        const grouped = queryClient.getQueryCache().findAll({ queryKey: ["group-my-shares", GROUP_ID] }).find((query) => query.queryKey[2] === "grouped-paged");
+        const reads = queryClient.getQueryCache().findAll({ queryKey: ["group-my-shares", GROUP_ID] }).filter((query) => query.state.data !== undefined);
+        const flat = reads.find((query) => query.queryKey[2] === "flat");
+        const grouped = reads.find((query) => query.queryKey[2] === "grouped-paged");
         expect(flat?.state.status).toBe("success");
         expect(flat?.state.data).toEqual([]);
         expect(grouped?.state.status).toBe("success");
         expect(grouped?.state.data).toMatchObject({ pages: [{ items: [] }] });
       });
-      expect(screen.queryByTestId("my-contributions-panel")).toBeNull();
+      expect(screen.queryByTestId(CollectivePageTestId.Yours.wire)).toBeNull();
       expect(document.querySelector('[data-testid="grouped-helper-fallback"]')).toBeNull();
       return;
     }
 
     const row = myShareRow(fixtures, testCase.row);
-    const panel = await screen.findByTestId("my-contributions-panel");
-    // The panel keeps its own header and the count of the flat contributions it
-    // always counted, whether or not the grouped read supplements them.
-    const header = panel.firstElementChild as HTMLElement;
-    expect(header.textContent).toContain("your contributions");
-    expect(header.textContent).toContain(String(flatRows(testCase).length));
+    const panel = await screen.findByTestId(CollectivePageTestId.Yours.wire);
 
     if (testCase.flat === "empty") {
       // The flat contributions carry NOTHING, so the grouped read alone has to
@@ -137,7 +136,7 @@ for (const testCase of fixtures.cases) {
         return found!;
       });
       expect(
-        panel.querySelectorAll('button[title="withdraw contribution"]'),
+        within(panel).queryAllByRole("button", WITHDRAW),
         "no flat contribution row is drawn",
       ).toHaveLength(0);
       const groupKey = testCase.grouped === "context" ? "context" : "owner";
@@ -191,8 +190,8 @@ for (const testCase of fixtures.cases) {
     }
 
     // The grouped owner row the flat contribution already draws keeps its own
-    // state: the link to the transcript, its pending badge, its shared date and
-    // its unshare control, and the panel's count above it.
+    // state: the link to the transcript, its waiting words, its shared date and
+    // its withdraw control, and nothing else.
     expect(
       document.querySelector('[data-testid="grouped-helper-fallback"]'),
       "an already-drawn owner is not mounted a second time",
@@ -203,11 +202,11 @@ for (const testCase of fixtures.cases) {
       "the contribution still links to its own transcript",
     ).not.toBeNull();
     if (row.status === "pending") {
-      expect(within(contribution).getByText("pending")).toBeInTheDocument();
+      expect(within(contribution).getByText("waits for approval")).toBeInTheDocument();
     }
     expect(
-      within(contribution).getByTitle("withdraw contribution"),
-      "the contribution still carries its unshare control",
+      within(contribution).getByRole("button", WITHDRAW),
+      "the contribution still carries its withdraw control",
     ).toBeInTheDocument();
 
     // The saved helper group hangs under that very contribution row.

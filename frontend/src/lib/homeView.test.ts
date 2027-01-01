@@ -116,8 +116,8 @@ describe("the host's group helpers", () => {
     const none = ALL_GROUP_BYS.find((member) => member.wire === "none")!;
     const collective = ALL_GROUP_BYS.find((member) => member.wire === "collective")!;
     expect(groupKeysOf(item, none)).toEqual([]);
-    expect(groupKeysOf(item, collective)).toEqual(["not shared with collective members"]);
-    expect(groupKeysOf(row({ visibility: "public" }), collective)).toEqual(["anyone with the link"]);
+    expect(groupKeysOf(item, collective)).toEqual(["no collective members"]);
+    expect(groupKeysOf(row({ visibility: "public" }), collective)).toEqual(["anyone"]);
     expect(groupKeysOf(row({ sharedWith: ["Acme Platform", "Acme Company"] }), collective)).toEqual([
       "Acme Platform",
       "Acme Company",
@@ -134,17 +134,24 @@ describe("the stored view migration", () => {
     expect(columns).toEqual([
       ALL_VILLAGE_COLUMNS[0],
       ALL_VILLAGE_COLUMNS[1],
-      ALL_VILLAGE_COLUMNS[3],
-      ALL_VILLAGE_COLUMNS[6],
+      ALL_VILLAGE_COLUMNS[5],
     ]);
     expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  // The row's title carries the harness, so the column it had is gone without a word.
+  it("drops the harness column an earlier view named, without a warning", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(migrateStoredView({ columns: ["transcript", "agent", "when"] })).toEqual([ALL_VILLAGE_COLUMNS[0], ALL_VILLAGE_COLUMNS[5]]);
+    expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
   });
 
   it("validates a visibleColumns array and falls back for an unreadable value", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const columns = migrateStoredView({ visibleColumns: ["when", "project", "nope"] });
-    expect(columns).toEqual([ALL_VILLAGE_COLUMNS[0], ALL_VILLAGE_COLUMNS[1], ALL_VILLAGE_COLUMNS[6]]);
+    expect(columns).toEqual([ALL_VILLAGE_COLUMNS[0], ALL_VILLAGE_COLUMNS[1], ALL_VILLAGE_COLUMNS[5]]);
     expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
     expect(migrateStoredView("not a view")).toEqual(DEFAULT_HOME_VIEW.columns);
@@ -154,9 +161,9 @@ describe("the stored view migration", () => {
   it("gives both stored shapes the identity column even when it was not named", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const array = migrateStoredView({ visibleColumns: ["when"] });
-    expect(array).toEqual([ALL_VILLAGE_COLUMNS[0], ALL_VILLAGE_COLUMNS[6]]);
+    expect(array).toEqual([ALL_VILLAGE_COLUMNS[0], ALL_VILLAGE_COLUMNS[5]]);
     const record = migrateStoredView({ columns: { when: true } });
-    expect(record).toEqual([ALL_VILLAGE_COLUMNS[0], ALL_VILLAGE_COLUMNS[6]]);
+    expect(record).toEqual([ALL_VILLAGE_COLUMNS[0], ALL_VILLAGE_COLUMNS[5]]);
     warn.mockRestore();
   });
 
@@ -165,13 +172,11 @@ describe("the stored view migration", () => {
     const loaded = loadHomeView();
     expect(loaded.columns).toEqual(DEFAULT_HOME_VIEW.columns);
     expect(loaded.collapsed).toEqual([]);
-    // The default is the shipped one: the title plus the four columns the old
-    // home drew, so a reader with no stored view is not reset to fewer.
+    // The title, which carries the harness, and the three facts beside it.
     expect(DEFAULT_HOME_VIEW.columns.map((column) => column.wire)).toEqual([
       "transcript",
       "project",
       "readers",
-      "agent",
       "when",
     ]);
     expect(globalThis.localStorage?.getItem(HOME_VIEW_STORAGE_KEY)).toBeNull();

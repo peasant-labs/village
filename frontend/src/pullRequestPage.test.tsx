@@ -17,6 +17,7 @@ import {
   type PullRequestFixture,
 } from "@/test/mountedAttachmentSurfaces";
 import { profileOwner } from "@/test/publicOwnerFixture";
+import { RequestFailureLabel } from "@/components/requestFailureLabel";
 
 installAttachmentSurfacesTeardown();
 
@@ -269,7 +270,7 @@ describe("the pull request page", () => {
     await renderSignedOutPullRequestRoute(OWNER, NAME, NUMBER);
 
     const signIn = await screen.findByTestId("pull-request-sign-in");
-    expect(spoken(signIn)).toBe("sign in");
+    expect(spoken(signIn)).toBe("log in");
     expect(signIn.getAttribute("href")).toBe(
       `/login?next=${encodeURIComponent(`/pulls/${OWNER}/${NAME}/${NUMBER}`)}`,
     );
@@ -282,12 +283,12 @@ describe("the pull request page", () => {
       attachmentFailsOnce: true,
     });
     await renderPullRequestRoute(OWNER, NAME, NUMBER);
-    await screen.findByText("this pull request page could not be loaded");
+    await screen.findByText("this pull request could not be loaded");
     expect(screen.getAllByRole("heading", { level: 1 }).map(spoken)).toEqual([
-      "this pull request page could not be loaded",
+      "this pull request could not be loaded",
     ]);
 
-    fireEvent.click(screen.getByTestId("pull-request-retry"));
+    fireEvent.click(screen.getByRole("button", { name: RequestFailureLabel.Retry.wire }));
 
     await screen.findByTestId("pull-request-title");
     const reads = requests.filter(
@@ -302,7 +303,7 @@ describe("the pull request page", () => {
     await mountSettled(pullRequestPageCase("author previewing two transcripts with one audience"));
     const [first] = screen.getAllByTestId("pull-request-transcript");
     expect(spoken(first.querySelector(".on-pr-rowmeta"))).toMatch(
-      /^@alice-dev, claude-code, 2 turns, 1 commit, \S/,
+      /^@alice-dev, Claude Code, 2 turns, 1 commit, \S/,
     );
     // The title opens the whole transcript from this pull request.
     expect(first.querySelector(".is-title")?.getAttribute("href")).toBe(

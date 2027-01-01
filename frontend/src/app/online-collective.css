@@ -106,28 +106,23 @@ section.on-choices {
 .on-pr-repo {
   color: var(--ink-4);
 }
-/* A collective's transcript tables (its transcripts, and those waiting) on a
-   phone: the table fits the screen. The contributor, agent and turns or
-   status columns give way, and each row states them under its title; the
-   title and when stay. Wider, the facts line is not drawn and the columns
-   carry them. */
+/* A collective's transcripts in a narrow column (`.is-narrow`, which the page
+   sets from its own width): a row is its title and one line, who
+   published it and when. The column heads stay for a screen reader. Wider, the
+   line is not drawn and the columns carry it. */
 .on-ctable .on-ctable-facts {
   display: none;
   gap: var(--sp-1) var(--sp-3);
 }
-@media (max-width: 767px) {
-  .on-tbl table.on-ctable {
-    min-width: 0;
-  }
-  .on-ctable .on-ctable-title {
-    min-width: 0;
-  }
-  .on-ctable .is-wide {
-    display: none;
-  }
-  .on-ctable .on-ctable-facts {
-    display: flex;
-  }
+.is-narrow .on-tbl table.on-ctable,
+.is-narrow .on-ctable .on-ctable-title {
+  min-width: 0;
+}
+.is-narrow .on-ctable .is-wide {
+  display: none;
+}
+.is-narrow .on-ctable .on-ctable-facts {
+  display: flex;
 }
 .on-handle-cell {
   font-family: var(--font-mono);
@@ -144,11 +139,9 @@ section.on-choices {
   font-variant-numeric: tabular-nums;
   color: var(--ink-2);
 }
-.on-waiting-head,
 .on-members-head {
   justify-content: space-between;
 }
-.on-waiting-head p,
 .on-members-head p {
   margin: 0;
   max-width: 60ch;
@@ -165,20 +158,17 @@ section.on-choices {
 .on-mem .on-handle {
   display: flex;
   align-items: baseline;
+  flex-wrap: wrap;
   gap: 0 var(--sp-3);
   min-width: 0;
-  overflow: hidden;
 }
+/* a handle is never cut: two long ones can differ only in their last letters */
 .on-mem-login,
 .on-mem-name {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .on-mem-login {
-  flex: none;
-  max-width: 100%;
   font-family: var(--font-mono);
   font-size: var(--fs-body);
   letter-spacing: 0;
@@ -195,8 +185,8 @@ section.on-choices {
 .on-mem .select-wrap {
   min-width: 9rem;
 }
-/* on a phone the row stays one line: avatar, handle, role, then the remove
-   action as an icon the height of the row; the display name gives way */
+/* on a phone the display name gives way, and an owner's controls take a line of
+   their own under the handle, so the handle and the word on the button both fit */
 @media (max-width: 559px) {
   .on-mem {
     gap: var(--sp-2);
@@ -204,31 +194,27 @@ section.on-choices {
   .on-mem-name {
     display: none;
   }
-  .on-mem .select-wrap {
+  .on-mem:has(.on-mem-remove) .on-handle {
+    grid-column: 2 / -1;
+  }
+  .on-mem:has(.on-mem-remove) .select-wrap {
+    grid-column: 2 / 4;
     min-width: 0;
   }
   .on-mem .select { min-height: var(--target-comfortable); }
   .on-mem-remove {
-    width: var(--target-comfortable);
     min-height: var(--target-comfortable);
-    justify-content: center;
-    padding: 0;
   }
-  .on-mem-remove-word {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+}
+/* the narrowest phones: the role starts under the avatar, so its name fits */
+@media (max-width: 359px) {
+  .on-mem:has(.on-mem-remove) .select-wrap {
+    grid-column: 1 / 4;
   }
 }
 
 /* ---------- stats and the github org ---------- */
 
-.on-cstats {
-  gap: var(--sp-7);
-}
 /* the org line is one row: the mark, the org and its count (wrapping beside
    the mark when long), and the manage action at the right */
 .on-orgline {
@@ -285,33 +271,6 @@ section.on-choices {
 .on-cskel {
   display: grid;
   gap: var(--sp-5);
-}
-
-/* ---------- the transcript groups' toolbar ---------- */
-
-/* one bar: how the groups are listed and whose, then (for the owner) picking
-   rows out to remove. The two halves wrap apart on a narrow screen. */
-.on-lib-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3) var(--sp-5);
-  padding: var(--sp-3) var(--sp-5);
-  border-bottom: 1px solid var(--rule);
-}
-.on-lib-tools-view,
-.on-lib-tools-select {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-3);
-  min-width: 0;
-}
-.on-lib-tools .is-field {
-  margin: 0;
-  min-width: 12rem;
-  max-width: 100%;
 }
 
 /* ---------- settings ---------- */
@@ -391,6 +350,48 @@ section.on-choices {
   min-height: var(--control-h);
 }
 
+/* ---------- finding a github user to invite ----------
+   The dialog grows as results arrive. Held by its top edge, the field stays
+   where the person is typing; on a phone it sits close to the top of the
+   screen, so the results stay above an open keyboard. */
+.on-invite-dialog {
+  align-self: flex-start;
+  margin-top: max(0px, calc(50dvh - 18rem));
+}
+@media (max-width: 559px) {
+  .on-invite-dialog {
+    margin-top: calc(-1 * var(--sp-3));
+  }
+}
+.on-user-search .input {
+  padding-right: var(--target-comfortable);
+}
+.on-user-search-clear {
+  position: absolute;
+  inset-block: 0;
+  right: 0;
+  width: var(--target-comfortable);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.on-user-search .menu-pop {
+  min-width: 0;
+}
+.on-user-search .menu-item {
+  min-height: var(--target-comfortable);
+}
+.on-user-search .menu-text {
+  overflow-wrap: anywhere;
+}
+.on-user-search-status {
+  margin: 0;
+}
+.on-user-search-status:not(:empty) {
+  margin-top: var(--sp-2);
+}
+
 /* ---------- a collective's settings ----------
    Each section is one fairtrade setting group card (`srow-group`), open and
    without a summary of its own: the page title names the section. A part of
@@ -411,9 +412,6 @@ section.on-choices {
 .on-settings-panel .on-invited {
   padding: var(--sp-4) var(--card-pad);
   border-top: var(--bd);
-}
-.on-settings-panel .on-invited table {
-  min-width: 28rem;
 }
 /* visible, unlike the table captions above that only name a table to a
    screen reader: the two-class selector outranks .on-tbl caption */
@@ -458,15 +456,81 @@ section.on-choices {
 .on-repository-list > li { padding-block: var(--sp-3); border-bottom: var(--bd); overflow-wrap: anywhere; }
 
 
-.on-waiting-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-.on-waiting-error { margin: var(--sp-2) 0 0; font-size: var(--fs-body); color: var(--danger); }
-@media (max-width: 767px) {
-  .on-waiting-table thead { display: none; }
-  .on-waiting-table tbody { display: block; }
-  .on-waiting-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-bottom: var(--bd); padding-block: var(--sp-2); }
-  .on-waiting-table tbody td { padding: var(--sp-2) 0; border: 0; }
-  .on-waiting-table .on-ctable-title { grid-column: 1 / -1; }
-  .on-waiting-table td.on-waiting-decision { display: block; grid-column: 1; grid-row: 2; }
-  .on-waiting-table .on-waiting-status { display: none; }
-  .on-waiting-table .on-when { grid-column: 2; grid-row: 2; }
+/* A session another session started, as a row of a collective's transcripts
+   table right under the row that started it: its title steps in one space
+   unit so it reads as belonging to that row. */
+.on-ctable .on-ctable-child .on-ctable-title {
+  padding-left: calc(var(--sp-3) + var(--sp-4));
 }
+
+/* ---------- the head in a narrow column, the lines under it ---------- */
+
+/* The head follows the page's own column, not the window. The name needs the
+   room of its longest word; the actions stand beside it when that leaves them
+   enough and go under it when it does not, so no word is ever cut in two. */
+.on-collective:not(.is-narrow) > .on-head { display: flex; flex-wrap: wrap; }
+.on-collective:not(.is-narrow) > .on-head > .on-title { flex: 1 1 auto; width: min-content; max-width: 100%; }
+/* a whole row, so nothing joins its line: the measure is kept by its padding, not by a maximum width */
+.on-collective:not(.is-narrow) > .on-head > .on-lede { box-sizing: border-box; flex: 1 0 100%; max-width: none; padding-inline-end: max(0px, calc(100% - 60ch)); }
+.on-collective > .on-head > .on-title { overflow-wrap: break-word; }
+/* narrow: a menu alone always fits beside the name; words on a button go under it */
+.on-collective.is-narrow > .on-head { grid-template-columns: minmax(0, 1fr); }
+.on-collective.is-narrow > .on-head > .on-actions { grid-column: 1; justify-self: start; }
+.on-collective.is-narrow > .on-head:has(.is-beside-title) { grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-2) var(--sp-3); }
+.on-collective.is-narrow > .on-head:has(.is-beside-title) > .on-actions { grid-column: 2; grid-row: 1; margin: 0; }
+.on-about { display: grid; gap: var(--sp-3); min-width: 0; }
+.on-access { margin: 0; padding: 0; list-style: none; }
+/* how it works, and what waits: two sentences in one size and spacing */
+.on-access, .on-waits { font-family: var(--font-body); font-size: var(--fs-body); line-height: var(--lh-body); letter-spacing: var(--tracking-prose); word-spacing: var(--word-spacing-prose); color: var(--ink-2); }
+.on-access > li { display: inline; }
+.on-waits { margin: 0; max-width: none; }
+.on-waits-show { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+@media (pointer: coarse) {
+  /* a taller target, in a line of the same height */
+  .on-waits > :is(a, button) { padding-block: var(--sp-1); margin-block: calc(-1 * var(--sp-1)); }
+}
+
+/* ---------- the one list ---------- */
+
+.on-one-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); min-width: 0; }
+.on-one-list-tools { justify-content: space-between; }
+.on-one-list-tools .on-ctl > .btn { max-width: min(20rem, 100%); }
+.on-one-list-tools .on-ctl > .btn > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.on-one-list-tools .on-ctl > .btn b { text-transform: none; }
+/* Where there is room the menu stands in the tab row, so the list starts higher. */
+@media (min-width: 1024px) {
+  .on-collective:not(.is-narrow) .on-one-list-tools {
+    width: fit-content;
+    margin-inline-start: auto;
+    margin-block: calc(-1 * (var(--sp-5) + var(--control-h) + var(--sp-5))) calc(var(--sp-5) + var(--sp-4) - var(--sp-3));
+  }
+}
+.on-ctable-pick { display: flex; align-items: baseline; gap: var(--sp-3); }
+.on-ctable-pick .check-box { flex: none; align-self: center; }
+/* these lists name the harness in a column or not at all, so a title keeps no place for its mark */
+.on-bare-title .trow-mark { display: none; }
+.on-removing { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); padding-inline-start: var(--sp-3); }
+.on-removing-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+/* one way to answer the question at a time */
+.on-removing:has(.rr-confirm--open) .on-removing-actions > .btn { display: none; }
+.on-one-list-helpers { border-bottom: var(--bd); }
+/* saved helper threads line up with "1 child session" in the row above them */
+.on-ctable [data-testid="owner-helper-groups"] { padding-inline-start: 0; }
+.on-ctable [data-testid="owner-helper-groups"] .helper-tree-children { padding-inline-start: 0; }
+.is-narrow .on-one-list .on-ctable thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.is-narrow .on-one-list .on-ctable :is(.on-prs, .on-when) { display: none; }
+
+/* ---------- the viewer's own transcripts here ---------- */
+
+.on-yours { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.on-yours-item { border-bottom: var(--bd); padding-block: var(--sp-3); min-width: 0; }
+.on-yours-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); min-width: 0; }
+.on-yours-act { flex: none; }
+/* in a narrow column the question takes its own line, so the title keeps its width */
+.is-narrow .on-yours-row:has(> .on-yours-act .rr-confirm--open) { flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); }
+.is-narrow .on-yours-row:has(> .on-yours-act .rr-confirm--open) > * { flex-basis: 100%; }
+.on-yours-item > [data-parent-transcript-id] { margin-block-start: var(--sp-2); }
+.on-yours-text { display: grid; gap: var(--sp-1); min-width: 0; }
+.on-yours-line { display: flex; flex-wrap: wrap; gap: 0 var(--sp-4); font-family: var(--font-mono); font-size: var(--fs-sm); color: var(--ink-3); }
+.on-yours-started { padding-inline-start: var(--sp-5); }
+.on-yours-alert { margin: 0; font-size: var(--fs-body); color: var(--danger); }

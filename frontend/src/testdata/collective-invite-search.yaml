@@ -4,8 +4,26 @@ cases:
     query: Octo
     handle: OctoPerson
     fail: false
+    search: found
+    says: null
   - name: invite-search-announces-a-failed-invitation
     why: A failed member write remains announced in the open dialog and can be retried with the selected handle.
     query: Octo
     handle: OctoPerson
     fail: true
+    search: found
+    says: null
+  - name: invite-search-says-when-nobody-matches
+    why: Nobody can be chosen without a result, so an empty search says so instead of showing nothing.
+    query: Octo-nobody
+    handle: OctoPerson
+    fail: false
+    search: nobody
+    says: no github user matches Octo-nobody.
+  - name: invite-search-says-when-github-does-not-answer
+    why: GitHub limits searches from one address; the owner is told, and sent to the field that takes a typed username.
+    query: Octo
+    handle: OctoPerson
+    fail: false
+    search: refused
+    says: github didn't answer the search. close this and type the full username instead.

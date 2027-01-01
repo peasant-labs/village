@@ -35,7 +35,6 @@ export type ChildSessionSurface =
   | "home"
   | "project"
   | "profile"
-  | "collective-browse"
   | "collective-repos"
   | "collective-table"
   | "my-contributions";
@@ -45,7 +44,6 @@ const CHILD_SESSION_SURFACES: readonly ChildSessionSurface[] = [
   "home",
   "project",
   "profile",
-  "collective-browse",
   "collective-repos",
   "collective-table",
   "my-contributions",
@@ -97,7 +95,7 @@ export type ChildSessionGroupingCase = {
   agentSessions: string[];
   /** The total the server reports for the active filters. */
   serverTotal: number;
-  /** The number the list header must show above the grid. */
+  /** The number the list must state. */
   expectedVisibleCount: number;
   expectedRootRows: string[];
   /** The ordered rows the HOME table lists, on a `home` case; `[]` elsewhere.

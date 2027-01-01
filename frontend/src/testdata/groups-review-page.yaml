@@ -25,6 +25,32 @@ cases:
       projectLabels: [alpha, beta]
       sessionIds: [a1, b1]
 
+  - name: submissions_without_a_title_have_a_name_and_a_short_id
+    why: >
+      A submission without a title is named as in every other list. One
+      person's submissions can share the project, the branch and the day, so a
+      short id beside the name tells them apart, on the row and on its actions.
+      The id still finds the row.
+    viewer: mod
+    role: owner
+    pending:
+      - {transcript_id: 5ec0d001-0000-4000-8000-000000000001, local_id: u1, title: null, project_hash: pa, project_name: alpha, owner_username: pat}
+      - {transcript_id: 7a11b002-0000-4000-8000-000000000002, local_id: u2, title: "  ", project_hash: pa, project_name: alpha, owner_username: pat}
+      - {transcript_id: 9c22e003-0000-4000-8000-000000000003, local_id: u3, title: Fix the parser, project_hash: pa, project_name: alpha, owner_username: pat}
+    select: []
+    decided: []
+    alreadyDecided: []
+    expect:
+      names:
+        5ec0d001-0000-4000-8000-000000000001: untitled transcript 5ec0d001
+        7a11b002-0000-4000-8000-000000000002: untitled transcript 7a11b002
+        9c22e003-0000-4000-8000-000000000003: Fix the parser
+      found:
+        5ec0d001: [5ec0d001-0000-4000-8000-000000000001]
+        7a11b002-0000-4000-8000-000000000002: [7a11b002-0000-4000-8000-000000000002]
+        untitled: [5ec0d001-0000-4000-8000-000000000001, 7a11b002-0000-4000-8000-000000000002]
+        parser: [9c22e003-0000-4000-8000-000000000003]
+
   - name: child_session_folds_under_its_parent
     why: >
       A submission that another session started is read UNDER the submission
@@ -189,9 +215,9 @@ cases:
 
   - name: already_decided_row_is_marked_stale
     why: >
-      A row another reviewer decided between the page loading and this click
-      comes back in already_decided. It stays on screen marked "already
-      decided" and leaves the selection, so the reviewer sees WHY their
+      A row another reviewer decided, or whose author made it private, between
+      the page loading and this click comes back in already_decided. It stays on
+      screen marked "no longer waiting" and leaves the selection, so the reviewer sees WHY their
       selection shrank instead of watching a row vanish.
     viewer: mod
     role: owner
@@ -202,8 +228,79 @@ cases:
     decided: [fresh]
     alreadyDecided: [stale]
     expect:
-      staleNotice: 1 already decided by someone else
+      staleNotice: "1 skipped: already decided, or made private by the author"
       selectedAfter: 0
+
+  - name: preview_that_turned_private_says_so_and_moves_on
+    why: >
+      The author made the first submission private after the queue was read, so
+      its preview answers 404. The page says it is no longer available, drops it
+      from the selection and opens the next one.
+    viewer: mod
+    role: owner
+    pending:
+      - {transcript_id: private, local_id: private, project_hash: pa, project_name: alpha, owner_username: pat}
+      - {transcript_id: next, local_id: next, project_hash: pa, project_name: alpha, owner_username: pat}
+    pendingAfterRefetch: [next]
+    readableReads: {private: 0}
+    select: []
+    decided: []
+    alreadyDecided: []
+    expect:
+      rowGone: private
+      previewed: next
+
+  - name: open_preview_that_turns_private_moves_on
+    why: >
+      The reviewer already has the transcript open. The next read answers 404
+      while the first answer is still cached, and the cached copy must not stay.
+    viewer: mod
+    role: owner
+    pending:
+      - {transcript_id: private, local_id: private, project_hash: pa, project_name: alpha, owner_username: pat}
+      - {transcript_id: next, local_id: next, project_hash: pa, project_name: alpha, owner_username: pat}
+    pendingAfterRefetch: [next]
+    readableReads: {private: 1}
+    select: []
+    decided: []
+    alreadyDecided: []
+    expect:
+      rowGone: private
+      previewed: next
+
+  - name: queue_drops_the_open_preview
+    why: >
+      The queue is read again before the preview is, and no longer holds the
+      transcript being read. The page still says what happened to it.
+    viewer: mod
+    role: owner
+    pending:
+      - {transcript_id: private, local_id: private, project_hash: pa, project_name: alpha, owner_username: pat}
+      - {transcript_id: next, local_id: next, project_hash: pa, project_name: alpha, owner_username: pat}
+    pendingAfterRefetch: [next]
+    select: []
+    decided: []
+    alreadyDecided: []
+    expect:
+      rowGone: private
+      previewed: next
+
+  - name: last_preview_turned_private_leaves_an_explained_empty_queue
+    why: >
+      The only submission turned private. The page must say why and then that
+      nothing is waiting, never an empty screen or a bare error.
+    viewer: mod
+    role: owner
+    pending:
+      - {transcript_id: private, local_id: private, project_hash: pa, project_name: alpha, owner_username: pat}
+    pendingAfterRefetch: []
+    readableReads: {private: 0}
+    select: []
+    decided: []
+    alreadyDecided: []
+    expect:
+      rowGone: private
+      previewed: null
 
   - name: non_owner_sees_the_owner_only_notice
     why: >

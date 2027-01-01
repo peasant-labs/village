@@ -165,6 +165,40 @@ func (f *statementFilter) UnmarshalYAML(node *yaml.Node) error {
 
 func (f statementFilter) set() bool { return f.Fact != collectiveaccess.Fact(0) }
 
+// filterHolder is a behaviour test that holds a statement's own comparisons
+// of the transcript's visibility, for a statement whose text the filter check
+// cannot read (a statement with UNION or WITH, or a comparison in a form the
+// check does not read). The zero value is no holder.
+//
+// TEMPORARY: replaced by village#516. Delete with it.
+type filterHolder struct{ test string }
+
+// filterHolders are the tests that a manifest line may name. Each runs the
+// served statement on PostgreSQL with a private transcript that a collective
+// approved, and compares the rows with an answer written without the
+// statement: the reference statements of the pull lists, the fixture of the
+// transcript lists, and the fixture of the root paging. The group `access` of
+// scripts/gate-required-tests.yaml requires each of them, so the gate fails
+// when one is renamed, deleted or skipped. Add a name to both lists together.
+var filterHolders = []string{
+	"TestPullListsMatchTheReferenceStatements",
+	"TestTranscriptListsFollowTheReadRule",
+	"TestCollectiveRootPaging",
+}
+
+// UnmarshalYAML refuses a name outside filterHolders at decode time.
+func (h *filterHolder) UnmarshalYAML(node *yaml.Node) error {
+	if !slices.Contains(filterHolders, node.Value) {
+		return fmt.Errorf("line %d: filter_held_by %q is not a test that holds a visibility filter; the tests are %v", node.Line, node.Value, filterHolders)
+	}
+	h.test = node.Value
+	return nil
+}
+
+func (h filterHolder) set() bool { return h.test != "" }
+
+func (h filterHolder) String() string { return h.test }
+
 //go:embed testdata/visibility-filter-samples.yaml
 var visibilityFilterSamplesYAML []byte
 
@@ -199,12 +233,16 @@ var requiredVisibilityFilterSamples = []string{
 	"arm-without-parentheses-inside-an-outer-parenthesis",
 	"select-list-exists-without-a-comparison",
 	"select-list-exists-with-an-unreadable-comparison",
+	"held-by-a-test-where-the-check-cannot-read",
+	"held-by-a-test-where-the-check-reads",
+	"held-by-a-test-and-the-row-does-not-need-the-filter",
 }
 
 type visibilityFilterSample struct {
 	Name     string          `yaml:"name"`
 	Action   statementAction `yaml:"action"`
 	Declared bool            `yaml:"declared"`
+	HeldBy   filterHolder    `yaml:"held_by"`
 	SQL      string          `yaml:"sql"`
 	Fails    bool            `yaml:"fails"`
 	Reason   string          `yaml:"reason"`
@@ -212,9 +250,21 @@ type visibilityFilterSample struct {
 
 // statementFilterProblems is the one check of a statement's own visibility
 // filter against its manifest line: see TestStatementFiltersFollowTheirRows.
-func statementFilterProblems(sql string, action statementAction, filter statementFilter) []string {
-	problems := queryplan.FilterProblems(sql, action.rowFunction(), filter.set(),
-		action.Action == collectiveaccess.ActionReadTranscript)
+// A line with heldBy is excused from the text check only while that check
+// cannot read the statement; that the row needs a declared filter in every
+// alternative is checked for each line.
+func statementFilterProblems(sql string, action statementAction, filter statementFilter, heldBy filterHolder) []string {
+	cannotRead := slices.ContainsFunc(queryplan.RowCallFilters(sql, action.rowFunction()),
+		func(cf queryplan.CallFilter) bool { return len(cf.Unreadable) > 0 })
+	var problems []string
+	if heldBy.set() && !cannotRead {
+		problems = append(problems, fmt.Sprintf("names %s in filter_held_by, but the text check reads every visibility comparison of this statement; remove filter_held_by from its manifest line, so that the text check holds the statement",
+			heldBy))
+	}
+	if !heldBy.set() || !cannotRead {
+		problems = append(problems, queryplan.FilterProblems(sql, action.rowFunction(), filter.set(),
+			action.Action == collectiveaccess.ActionReadTranscript)...)
+	}
 	if filter.set() && !collectiveaccess.EveryAlternativeNeeds(action.Action, filter.Fact) {
 		problems = append(problems, fmt.Sprintf("filters by %s before it asks %s, but an alternative of that row does not need %s, so the filter hides an answer the row allows; remove the filter and the declaration",
 			filter, action, filter))
@@ -233,7 +283,11 @@ func statementFilterProblems(sql string, action statementAction, filter statemen
 // fact; a line of a pull_transcript or list_transcript_globally statement that
 // declares none must have no visibility comparison in the scope of any call.
 // A read_transcript statement may compare the visibility without declaring
-// it: its own public arm is outside the policy. The samples of
+// it: its own public arm is outside the policy. The check reads text: it
+// cannot read a statement with UNION or WITH, or a comparison in a form
+// outside the three that it reads. Such a statement names in `filter_held_by`
+// the test that holds its comparisons by its rows; its text is then not read.
+// The key is refused on a statement that the check can read. The samples of
 // testdata/visibility-filter-samples.yaml prove that the check fails where it
 // must (TestVisibilityFilterCheckFailsOnSamples).
 func TestStatementFiltersFollowTheirRows(t *testing.T) {
@@ -242,6 +296,9 @@ func TestStatementFiltersFollowTheirRows(t *testing.T) {
 		declared[row.Name] = row
 		if row.Filter.set() && !row.Action.set() {
 			t.Errorf("statement manifest line %q has filter but no action; a filter belongs to the arm that asks a row", row.Name)
+		}
+		if row.FilterHeldBy.set() && !row.Action.set() {
+			t.Errorf("statement manifest line %q has filter_held_by but no action; only a statement that asks a row has a filter to hold. Remove the key, or add the action", row.Name)
 		}
 	}
 	checked := 0
@@ -253,7 +310,7 @@ func TestStatementFiltersFollowTheirRows(t *testing.T) {
 		if row.Filter.set() {
 			checked++
 		}
-		for _, problem := range statementFilterProblems(statement.Body, row.Action, row.Filter) {
+		for _, problem := range statementFilterProblems(statement.Body, row.Action, row.Filter, row.FilterHeldBy) {
 			t.Errorf("query %q in %s (action %s, filter %s): %s", statement.Name, statement.File, row.Action, row.Filter, problem)
 		}
 	}
@@ -280,7 +337,7 @@ func TestVisibilityFilterCheckFailsOnSamples(t *testing.T) {
 		if sample.Declared {
 			filter.Fact = collectiveaccess.FactTranscriptIsShared
 		}
-		problems := statementFilterProblems(sample.SQL, sample.Action, filter)
+		problems := statementFilterProblems(sample.SQL, sample.Action, filter, sample.HeldBy)
 		t.Logf("sample %s: %d problems %v", sample.Name, len(problems), problems)
 		if got := len(problems) > 0; got != sample.Fails {
 			t.Errorf("sample %s: the check reported %v, the fixture says fails=%v", sample.Name, problems, sample.Fails)

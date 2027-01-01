@@ -1,3 +1,4 @@
+import { DiscoverLabel } from "@/app/explore/discoverLabel";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import {
@@ -8,7 +9,7 @@ import {
   worldFrom,
   type WorldCollective,
 } from "@/test/mountedCollectivesSurfaces";
-import { openExploreSearch } from "@/lib/exploreSearch";
+import { searchAllTranscripts } from "@/lib/exploreSearch";
 import { replacedRoutes } from "@/test/nextNavigationMock";
 
 const fixture = readFixture("discover.yaml");
@@ -16,6 +17,7 @@ const navigation = fixture.navigation as {
   path: string;
   transcriptQuery: string;
   collectiveQuery: string;
+  handedQuery: string;
   transcriptPath: string;
   collectivePath: string;
 };
@@ -23,7 +25,7 @@ const navigation = fixture.navigation as {
 installSurfacesTeardown();
 afterEach(() => window.history.replaceState(null, "", "/"));
 
-it("keeps both discovery searches reachable, retains filters, and focuses the visible search", async () => {
+it("keeps both discovery searches reachable, retains filters, and takes a search handed to it", async () => {
   window.history.replaceState(null, "", navigation.path);
   installSurfacesREST(worldFrom({ visible: fixture.visible as WorldCollective[], searchable: fixture.searchable as WorldCollective[] }));
   const collectivesFetch = globalThis.fetch;
@@ -50,19 +52,22 @@ it("keeps both discovery searches reachable, retains filters, and focuses the vi
   fireEvent.change(collectiveSearch, { target: { value: navigation.collectiveQuery } });
 
   fireEvent.click(transcriptTab);
-  const transcriptSearch = await screen.findByRole("textbox", { name: /^search transcripts/ });
+  const transcriptSearch = await screen.findByRole("searchbox", { name: DiscoverLabel.Search.wire });
   fireEvent.change(transcriptSearch, { target: { value: navigation.transcriptQuery } });
   expect(replacedRoutes).toContain(navigation.transcriptPath);
-  act(() => openExploreSearch(vi.fn(), navigation.path));
+  act(() => searchAllTranscripts(vi.fn(), navigation.handedQuery));
   expect(transcriptSearch).toHaveFocus();
+  expect(transcriptSearch).toHaveValue(navigation.handedQuery);
 
   fireEvent.click(collectiveTab);
   expect(collectiveSearch).toHaveValue(navigation.collectiveQuery);
   expect(replacedRoutes).toContain(navigation.collectivePath);
-  act(() => openExploreSearch(vi.fn(), navigation.path));
-  expect(collectiveSearch).toHaveFocus();
+  // A transcript search never lands in the collectives' box: it waits for the
+  // transcripts to show.
+  act(() => searchAllTranscripts(vi.fn(), navigation.transcriptQuery));
+  expect(collectiveSearch).toHaveValue(navigation.collectiveQuery);
 
   fireEvent.click(transcriptTab);
-  await waitFor(() => expect(screen.getByRole("textbox", { name: /^search transcripts/ })).toHaveValue(navigation.transcriptQuery));
+  await waitFor(() => expect(screen.getByRole("searchbox", { name: DiscoverLabel.Search.wire })).toHaveValue(navigation.transcriptQuery));
   expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
 });

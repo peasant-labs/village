@@ -50,6 +50,8 @@ const VIEWER_GROUPED = profileOwner({ id: fixtureUUID(VIEWER_ID), github_usernam
 /** A person's public profile from the fixture's legacy account id: `user-<login>`, or the viewer. */
 const LOGINS = { [VIEWER_ID]: VIEWER_LOGIN, 'user-bob': 'bob-ai', 'user-carol': 'carol-ml', 'user-dan': 'dan-ops' }
 const personRef = (id) => profileOwner({ id, github_username: LOGINS[id] ?? id.replace(/^user-/, '') })
+/** A person as the grouped reads name them, under a real UUID. */
+const withUUID = (profile) => ({ ...profile, id: fixtureUUID(profile.id) })
 const ago = (minutes) => new Date(FROZEN_EPOCH_MS - minutes * 60_000).toISOString()
 
 export const JOURNEY_COLLECTIVES = {
@@ -100,9 +102,12 @@ const transcript = (id, title, provider, turns, author, prs, minutes) => ({
   project_display_name: prs.recent[0]?.name ?? "worker",
   project_name_source: "remote",
   git_remote: prs.recent[0] ? `https://github.com/${prs.recent[0].owner}/${prs.recent[0].name}` : null,
+  project_remote_label: prs.recent[0] ? `github.com:${prs.recent[0].owner}/${prs.recent[0].name}` : '',
   git_branch: "main",
   model_name: null,
   published_at: ago(minutes),
+  // Contributed to the collective as it was published.
+  contributed_at: ago(minutes),
   session_start: ago(minutes + 40),
   token_count: turns * 12000,
   tokens_in: null,
@@ -271,6 +276,48 @@ function visibleRow(entry) {
   }
 }
 
+// The served stats count root transcripts as well as all of them: a child
+// session this collective holds alongside the session that started it is a
+// transcript but not a root. Only the rows the world carries can be told apart,
+// so every other transcript in the stated total counts as a root.
+const statsWithRoots = (entry) => {
+  const held = new Set(entry.transcripts.map((row) => row.id))
+  const children = entry.transcripts.filter((row) => row.parent_transcript_id && held.has(row.parent_transcript_id)).length
+  return { ...entry.stats, total_root_transcripts: Math.max(entry.stats.total_transcripts - children, 0), weekly_transcripts: weeklyOf(entry.stats.total_transcripts) }
+}
+
+// A total split by `shares`, in whole transcripts that add up to it.
+const split = (total, shares) => {
+  const whole = shares.reduce((sum, share) => sum + share, 0)
+  const parts = shares.map((share) => Math.floor((total * share) / whole))
+  parts[0] += total - parts.reduce((sum, part) => sum + part, 0)
+  return parts
+}
+
+// The total by the Monday, UTC, of the week it was contributed in: the running
+// week and the ones before it, one of them empty and so left out.
+const WEEK_SHARES = [30, 4, 6, 9, 7, 0, 12, 10, 8, 11, 15, 12, 5]
+const weeklyOf = (total) => {
+  const now = new Date(FROZEN_EPOCH_MS)
+  const monday = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - ((now.getUTCDay() + 6) % 7))
+  return split(total, WEEK_SHARES)
+    .map((transcripts, index) => ({ week_start: new Date(monday - (WEEK_SHARES.length - 1 - index) * 7 * 86_400_000).toISOString().slice(0, 10), transcripts }))
+    .filter((week) => week.transcripts > 0)
+}
+
+// Which harness recorded them, and who gave them: the listed people get all but
+// a tenth, which belongs to people the server does not name.
+const modelsOf = (total) => {
+  const harnesses = ['claude-code', 'codex', 'cursor']
+  return split(total, [70, 20, 10]).map((transcript_count, index) => ({ model_provider: harnesses[index], transcript_count })).filter((row) => row.transcript_count > 0)
+}
+const contributorsOf = (entry) => {
+  const shares = entry.members.map((_, index) => entry.members.length - index)
+  return split(Math.floor(entry.stats.total_transcripts * 0.9), shares)
+    .map((transcript_count, index) => ({ contributor: entry.members[index].member, transcript_count }))
+    .filter((row) => row.transcript_count > 0)
+}
+
 function detail(entry, url) {
   const readable = canRead(entry)
   const limit = Number(url.searchParams.get('limit') || 20)
@@ -279,9 +326,9 @@ function detail(entry, url) {
     group: entry.group,
     members: entry.members,
     transcripts: readable ? entry.transcripts.slice(offset, offset + limit) : [],
-    stats: entry.stats,
-    models: [],
-    contributors: [],
+    stats: statsWithRoots(entry),
+    models: modelsOf(entry.stats.total_transcripts),
+    contributors: contributorsOf(entry),
     can_read: readable,
     your_role: entry.role,
     ...(entry.role === 'owner' ? { pending_members: [] } : {}),
@@ -365,7 +412,7 @@ export function handleCollectiveRequest(req, res) {
   const rest = match[2] || ''
 
   if (rest === '' && req.method === 'GET') {
-    send(res, 200, url.searchParams.get("view") === "grouped" ? validated(zVillageGroupedGroupDetailResponse, { ...detail(entry, url), group: { ...entry.group, creator: { ...entry.group.creator, id: fixtureUUID(entry.group.creator.id) } }, members: entry.members.map((member) => ({ ...member, member: { ...member.member, id: fixtureUUID(member.member.id) } })), transcriptList: emptyGrouped(url) }) : detail(entry, url))
+    send(res, 200, url.searchParams.get("view") === "grouped" ? validated(zVillageGroupedGroupDetailResponse, { ...detail(entry, url), group: { ...entry.group, creator: { ...entry.group.creator, id: fixtureUUID(entry.group.creator.id) } }, members: entry.members.map((member) => ({ ...member, member: withUUID(member.member) })), contributors: contributorsOf(entry).map((row) => ({ ...row, contributor: withUUID(row.contributor) })), transcriptList: emptyGrouped(url) }) : detail(entry, url))
     return true
   }
   if (rest === '' && req.method === 'PATCH') {
@@ -456,7 +503,7 @@ export function handleCollectiveRequest(req, res) {
 
 // ── a collective's own page: its waiting queue and its public reading ───────
 //
-// Kept apart from the list world above. Two scenarios reshape the world after
+// Kept apart from the list world above. These scenarios reshape the world after
 // `resetCollectiveWorld` (scripts/journey/mock.mjs calls `applyCollectivePageScenario`):
 //   curated-owner                - the viewer's own collective is curated, and two
 //                                  sessions wait for their approval
@@ -465,12 +512,33 @@ export function handleCollectiveRequest(req, res) {
 //                                  sent to sign in by the app
 //   public-collective-nonmember  - the same public collective, read by the
 //                                  signed-in viewer, who is not a member
+//   transcripts-left             - a members-only collective the viewer is not a
+//                                  member of still holds transcripts of theirs
 
 /** What waits for the owner of the curated collective, as `GET /collectives/{id}/pending` answers it. */
 export const JOURNEY_PENDING = [
   { transcript_id: '7b000000-0000-4000-8000-000000000001', title: 'Add retries to the webhook', owner: 'user-dan', login: 'dan-ops', provider: 'codex', project: 'ingest-api', branch: 'retries', minutes: 40 },
   { transcript_id: '7b000000-0000-4000-8000-000000000002', title: 'Trim the onboarding copy', owner: 'user-carol', login: 'carol-ml', provider: 'claude-code', project: 'web', branch: 'main', minutes: 60 * 5 },
 ]
+
+/** The collective of the `transcripts-left` scenario, and what it holds of the viewer's. */
+export const JOURNEY_LEFT = {
+  id: 'c011ec71-0000-4000-8000-000000000021',
+  name: 'Field Notes',
+  transcripts: [
+    { id: '1ef70000-0000-4000-8000-000000000001', title: 'Sort the reading list by date', minutes: 60 * 24 * 9 },
+    { id: '1ef70000-0000-4000-8000-000000000002', title: 'Name the export after its month', minutes: 60 * 24 * 12 },
+    { id: '1ef70000-0000-4000-8000-000000000003', title: 'Draw the tide chart', minutes: 60 * 24 * 20 },
+  ],
+}
+
+/** What `GET /users/me/collectives/contributions` counts there now: a withdrawal lowers it,
+ *  and the row goes with the last one. Empty in every other scenario. */
+export function leftContributions() {
+  const held = (world.collectives[JOURNEY_LEFT.id]?.myShares ?? []).length
+  if (held === 0) return []
+  return [{ id: JOURNEY_LEFT.id, name: JOURNEY_LEFT.name, description: null, linked_github_org: null, approved_count: held, pending_count: 0, rejected_attempt_count: 0, withdrawn_attempt_count: JOURNEY_LEFT.transcripts.length - held }]
+}
 
 /** Reshape the world for a collective-page scenario; any other scenario leaves it as it started. */
 export function applyCollectivePageScenario(name) {
@@ -496,6 +564,18 @@ export function applyCollectivePageScenario(name) {
     const entry = world.collectives[visitor.id]
     entry.group.data_access = 'public'
     entry.transcripts = PLATFORM_TRANSCRIPTS.slice(2, 5)
+  }
+  if (name === 'transcripts-left') {
+    world.collectives[JOURNEY_LEFT.id] = {
+      group: group(JOURNEY_LEFT.id, JOURNEY_LEFT.name, 'Notes from small tools.', { creatorID: 'user-carol' }),
+      role: '',
+      members: [person('user-carol', 'carol-ml', 'Carol Mendes', 'owner'), person('user-dan', 'dan-ops', 'Dan Okafor', 'member')],
+      transcripts: [],
+      myShares: JOURNEY_LEFT.transcripts.map((row) => ({ id: row.id, title: row.title, model_provider: 'claude-code', owner: personRef(VIEWER_ID), local_id: `local-${row.id.slice(-4)}`, parent_session_id: null, parent_transcript_id: null, visibility: 'private', status: 'approved', shared_at: ago(row.minutes) })),
+      stats: { total_transcripts: 26, contributor_count: 4, total_turns: 900, total_duration_ms: 3_600_000 * 9, total_tokens: 8_000_000, pull_request_count: 0 },
+      linked: [],
+      memberSince: null,
+    }
   }
 }
 

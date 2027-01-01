@@ -158,7 +158,7 @@ func TestRetainedUnknownEncryptedPublicationReadPull(t *testing.T) {
 				boundaries := loadRetainedUnknownBoundaries(t)
 				for _, edge := range receiverCases {
 					if edge.Status == http.StatusConflict {
-						boundaries = append(boundaries, retainedUnknownBoundary{Name: edge.Name, FinalBytes: edge.FinalBytes, Status: edge.Status, Error: "raw JSON validation failed"})
+						boundaries = append(boundaries, retainedUnknownBoundary{Name: edge.Name, FinalBytes: edge.FinalBytes, Status: edge.Status, Error: "too large for your version of Peasant to publish"})
 					}
 				}
 				for _, bad := range boundaries {
@@ -242,5 +242,49 @@ func TestRetainedUnknownEncryptedPublicationReadPull(t *testing.T) {
 				t.Fatal("deleted retained payload remained pullable")
 			}
 		})
+	}
+}
+
+// TestRetainedUnknownSizeLimitEncryptedPublicationReadPull publishes the
+// accepted case the fixture marks publish into real PostgreSQL and encrypted
+// object storage, then reads it back on both content routes.
+func TestRetainedUnknownSizeLimitEncryptedPublicationReadPull(t *testing.T) {
+	ctx := context.Background()
+	pool := publishLockPool(t, 8)
+	owner := pullInsertUser(t, ctx, pool, 991165, "retained-size-limit-fixture")
+	defer cleanupOwners(t, ctx, pool, owner)
+	user := &AuthUser{ID: uuid.UUID(owner.Bytes), Username: "retained-size-limit-fixture"}
+	ran := false
+	for _, c := range loadRetainedSizeLimitCases(t) {
+		if !c.Publish || c.Limit != 0 {
+			continue
+		}
+		ran = true
+		t.Run(c.Name, func(t *testing.T) {
+			h := newTestHandler(sqlc.New(pool), authoritativeTestBlobStore(t))
+			h.pool = pool
+			content := c.build(t)
+			w := publishPiParts(t, h, user, c.metadata(t, content), content)
+			if w.Code != http.StatusCreated {
+				t.Fatalf("publish=%d %s", w.Code, w.Body.String())
+			}
+			var receipt schema.AuthoritativePublishResponse
+			if err := json.Unmarshal(w.Body.Bytes(), &receipt); err != nil {
+				t.Fatal(err)
+			}
+			id := receipt.TranscriptID.String()
+			defer purgeAuditRows(t, ctx, pool, []pgtype.UUID{toPgUUID(uuid.MustParse(id))})
+			for route, serve := range map[string]http.HandlerFunc{"pull": h.GetPullTranscriptContent, "content": h.GetTranscriptContent} {
+				r := withChiURLParam(httptest.NewRequest(http.MethodGet, "/", nil), "id", id)
+				read := httptest.NewRecorder()
+				serve(read, r.WithContext(context.WithValue(r.Context(), UserContextKey, user)))
+				if read.Code != http.StatusOK || !bytes.Equal(read.Body.Bytes(), content) {
+					t.Fatalf("%s read = %d with %d bytes, want 200 with the %d published bytes", route, read.Code, read.Body.Len(), len(content))
+				}
+			}
+		})
+	}
+	if !ran {
+		t.Fatal("the fixture has no accepted case to publish")
 	}
 }

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -303,11 +304,7 @@ func (h *Handler) GetGroup(w http.ResponseWriter, r *http.Request) {
 	}
 	models, _ := h.queries.ListGroupModelBreakdown(r.Context(), sqlc.ListGroupModelBreakdownParams{GroupID: pgID, OnlyThroughCollectiveIsPublic: onlyThroughCollectiveIsPublic, ViewerID: viewerID(user)})
 
-	groupStats := schema.VillageCollectiveTranscriptStats{
-		TotalTranscripts: stats.TotalTranscripts, ContributorCount: stats.ContributorCount,
-		TotalTurns: stats.TotalTurns, TotalDurationMs: stats.TotalDurationMs, TotalTokens: stats.TotalTokens,
-		PullRequestCount: pullRequestCount,
-	}
+	groupStats := collectiveTranscriptStats(stats, pullRequestCount)
 
 	groupRecord, err := collectiveWithItsCreator(r.Context(), h, user, group, groupCreatedBy)
 	if err != nil {
@@ -338,12 +335,18 @@ func (h *Handler) GetGroup(w http.ResponseWriter, r *http.Request) {
 		if o, err := strconv.Atoi(r.URL.Query().Get("offset")); err == nil && o >= 0 {
 			offset = int32(o)
 		}
-		transcriptRows, _ := h.queries.ListGroupTranscripts(r.Context(), sqlc.ListGroupTranscriptsParams{
+		// limit and offset count root sessions; each root comes with its
+		// child sessions.
+		transcriptRows, err := h.queries.ListGroupTranscripts(r.Context(), sqlc.ListGroupTranscriptsParams{
 			GroupID:  pgID,
 			ViewerID: viewerID(user),
 			Limit:    limit,
 			Offset:   offset,
 		})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "Could not read the collective's transcripts; retry the request")
+			return
+		}
 		ids := make([]pgtype.UUID, 0, len(transcriptRows))
 		for _, row := range transcriptRows {
 			ids = append(ids, row.ID)
@@ -373,7 +376,12 @@ func (h *Handler) GetGroup(w http.ResponseWriter, r *http.Request) {
 		}
 		transcripts := make([]groupTranscriptResponse, 0, len(transcriptRows))
 		for _, row := range transcriptRows {
-			transcript := groupTranscriptFromRow(row, owners.of(row.OwnerID))
+			transcript, err := groupTranscriptFromRow(row, owners.of(row.OwnerID))
+			if err != nil {
+				slog.ErrorContext(r.Context(), "collective transcript row refused", "error", err)
+				writeError(w, http.StatusInternalServerError, "A transcript of this collective has no contribution time, so the list could not be ordered. No transcripts were returned; retry the request, and report it if it persists.")
+				return
+			}
 			transcript.transcriptResponse = transcript.transcriptResponse.withParent(parents.of(row.ID)).withholdRepository(transcript.Owner)
 			transcript.PullRequests = summaries[row.ID]
 			transcripts = append(transcripts, transcript)
@@ -387,10 +395,15 @@ func (h *Handler) GetGroup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) UpdateGroup(w http.ResponseWriter, r *http.Request) {
-	h.mutateCollective(w, r, (*Handler).updateGroupLocked, false)
+	accessChanged := false
+	h.mutateCollective(w, r, func(scoped *Handler, w http.ResponseWriter, r *http.Request) {
+		accessChanged = scoped.updateGroupLocked(w, r)
+	}, func() bool { return accessChanged })
 }
 
-func (h *Handler) updateGroupLocked(w http.ResponseWriter, r *http.Request) {
+// updateGroupLocked reports whether it changed who may read the collective's
+// transcripts. No other setting reaches a posted check's answer.
+func (h *Handler) updateGroupLocked(w http.ResponseWriter, r *http.Request) (accessChanged bool) {
 	user := GetUser(r.Context())
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
@@ -531,10 +544,11 @@ func (h *Handler) updateGroupLocked(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, response)
+	return dataAccess != currentGroup.DataAccess
 }
 
 func (h *Handler) DeleteGroup(w http.ResponseWriter, r *http.Request) {
-	h.mutateCollective(w, r, (*Handler).deleteGroupLocked, false)
+	h.mutateCollective(w, r, (*Handler).deleteGroupLocked, nil)
 }
 
 func (h *Handler) deleteGroupLocked(w http.ResponseWriter, r *http.Request) {
@@ -670,10 +684,14 @@ type myShareResponse struct {
 	SharedAt           pgtype.Timestamptz   `json:"shared_at"`
 }
 
+// privateSubmissionRefusal is what a collective's owner is told when the author
+// made a transcript private while its submission waited.
+const privateSubmissionRefusal = "This transcript is no longer available to review, because its author made it private. Nothing was decided. It returns to the waiting list if the author shares it again."
+
 // ReviewShare approves or rejects a pending transcript share.
 // PATCH /groups/{id}/shares/{transcriptID} (AuthRequired, owner only)
 func (h *Handler) ReviewShare(w http.ResponseWriter, r *http.Request) {
-	h.mutateCollective(w, r, (*Handler).reviewShareLocked, true)
+	h.mutateCollective(w, r, (*Handler).reviewShareLocked, grantsAlwaysMove)
 }
 
 func (h *Handler) reviewShareLocked(w http.ResponseWriter, r *http.Request) {
@@ -713,7 +731,7 @@ func (h *Handler) reviewShareLocked(w http.ResponseWriter, r *http.Request) {
 	// decided_by records the moderator on the attempt itself. Sharing is not a
 	// licence or visibility change, so it does not cross the governance-audit
 	// axis and needs no actor GUC; the decision is attributed on the row.
-	err = h.queries.UpdateShareStatus(r.Context(), sqlc.UpdateShareStatusParams{
+	decided, err := h.queries.UpdateShareStatus(r.Context(), sqlc.UpdateShareStatusParams{
 		TranscriptID: toPgUUID(transcriptID),
 		GroupID:      pgID,
 		Status:       req.Status,
@@ -722,6 +740,22 @@ func (h *Handler) reviewShareLocked(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Failed to update share status")
 		return
+	}
+	if decided == 0 {
+		// A submission still waiting was left undecided only because its
+		// transcript is private. Anything else was decided before, or never
+		// submitted here, and answers as it always has.
+		latest, err := h.queries.GetLatestShareAttempt(r.Context(), sqlc.GetLatestShareAttemptParams{
+			TranscriptID: toPgUUID(transcriptID), GroupID: pgID,
+		})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusInternalServerError, "Failed to read the submission after deciding it")
+			return
+		}
+		if err == nil && latest.Status == string(ShareStatusPending) {
+			writeError(w, http.StatusForbidden, privateSubmissionRefusal)
+			return
+		}
 	}
 
 	writeJSON(w, http.StatusOK, map[string]string{"status": req.Status})
@@ -740,12 +774,12 @@ type batchReviewRequest struct {
 // batchReviewResponse tells the reviewer what their action actually did.
 // Decided names the submissions this request moved out of the queue.
 // AlreadyDecided names every requested id that did not move: another reviewer
-// decided it between the page loading and this click, it was never submitted
-// to this collective, or it belongs to a different collective entirely. The
-// three read the same way to the caller - the row is stale, refetch - and
-// keeping them one list is deliberate: telling them apart would answer
-// questions about other collectives' contents to someone who only proved they
-// own THIS one.
+// decided it between the page loading and this click, its author made it
+// private, it was never submitted to this collective, or it belongs to a
+// different collective entirely. They all read the same way to the caller -
+// the row is stale, refetch - and keeping them one list is deliberate: telling
+// them apart would answer questions about other collectives' contents to
+// someone who only proved they own THIS one.
 type batchReviewResponse struct {
 	Decided        []string `json:"decided"`
 	AlreadyDecided []string `json:"already_decided"`
@@ -760,7 +794,7 @@ type batchReviewResponse struct {
 // governance-audit axis, needs no actor GUC, and never mutates transcript
 // visibility. The decision is attributed on each attempt row by decided_by.
 func (h *Handler) BatchReviewShares(w http.ResponseWriter, r *http.Request) {
-	h.mutateCollective(w, r, (*Handler).batchReviewSharesLocked, true)
+	h.mutateCollective(w, r, (*Handler).batchReviewSharesLocked, grantsAlwaysMove)
 }
 
 func (h *Handler) batchReviewSharesLocked(w http.ResponseWriter, r *http.Request) {
@@ -839,7 +873,7 @@ func (h *Handler) batchReviewSharesLocked(w http.ResponseWriter, r *http.Request
 // JoinGroup allows a logged-in user to self-join an open-acceptance collective
 // as a contributor. POST /groups/{id}/join (AuthRequired)
 func (h *Handler) JoinGroup(w http.ResponseWriter, r *http.Request) {
-	h.mutateCollective(w, r, (*Handler).joinGroupLocked, true)
+	h.mutateCollective(w, r, (*Handler).joinGroupLocked, grantsAlwaysMove)
 }
 
 func (h *Handler) joinGroupLocked(w http.ResponseWriter, r *http.Request) {
@@ -915,7 +949,7 @@ func (h *Handler) joinGroupLocked(w http.ResponseWriter, r *http.Request) {
 // PromoteMember changes a member's role. Only owners can promote/demote.
 // PATCH /groups/{id}/members/{userID}/role (AuthRequired)
 func (h *Handler) PromoteMember(w http.ResponseWriter, r *http.Request) {
-	h.mutateCollective(w, r, (*Handler).promoteMemberLocked, true)
+	h.mutateCollective(w, r, (*Handler).promoteMemberLocked, grantsAlwaysMove)
 }
 
 func (h *Handler) promoteMemberLocked(w http.ResponseWriter, r *http.Request) {
@@ -989,7 +1023,7 @@ func (h *Handler) promoteMemberLocked(w http.ResponseWriter, r *http.Request) {
 // transcript_shares row is deleted. Owner-only.
 // DELETE /groups/{id}/transcripts/{transcriptID} (AuthRequired)
 func (h *Handler) RemoveGroupTranscript(w http.ResponseWriter, r *http.Request) {
-	h.mutateCollective(w, r, (*Handler).removeGroupTranscriptLocked, true)
+	h.mutateCollective(w, r, (*Handler).removeGroupTranscriptLocked, grantsAlwaysMove)
 }
 
 func (h *Handler) removeGroupTranscriptLocked(w http.ResponseWriter, r *http.Request) {
@@ -1027,7 +1061,7 @@ func (h *Handler) removeGroupTranscriptLocked(w http.ResponseWriter, r *http.Req
 }
 
 func (h *Handler) RemoveGroupMember(w http.ResponseWriter, r *http.Request) {
-	h.mutateCollective(w, r, (*Handler).removeGroupMemberLocked, true)
+	h.mutateCollective(w, r, (*Handler).removeGroupMemberLocked, grantsAlwaysMove)
 }
 
 func (h *Handler) removeGroupMemberLocked(w http.ResponseWriter, r *http.Request) {
@@ -1074,15 +1108,18 @@ func (h *Handler) removeGroupMemberLocked(w http.ResponseWriter, r *http.Request
 	// Resolve whether the departing user's transcripts should be retracted.
 	// Mandatory policy always wins; otherwise the client passes ?retract=true
 	// to opt in (from the leave-collective modal).
-	retract := false
-	if r.URL.Query().Get("retract") == "true" {
-		retract = true
+	// A collective that can't be read stops the removal: going on would leave
+	// the transcripts in a collective that promises to take them out.
+	group, err := h.queries.GetGroupByID(r.Context(), pgID)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		writeError(w, http.StatusNotFound, "Collective not found; nobody was removed.")
+		return
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, "Could not read what this collective does with a leaving member's transcripts; nobody was removed. Retry the request.")
+		return
 	}
-	if group, err := h.queries.GetGroupByID(r.Context(), pgID); err == nil {
-		if group.TranscriptDeletionPolicy == "mandatory" {
-			retract = true
-		}
-	}
+	retract := r.URL.Query().Get("retract") == "true" || group.TranscriptDeletionPolicy == "mandatory"
 
 	err = h.queries.RemoveGroupMember(r.Context(), sqlc.RemoveGroupMemberParams{
 		GroupID: pgID,

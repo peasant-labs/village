@@ -12,8 +12,9 @@ import { setScenario } from './lib/scenario.mjs'
 import { POSITIONED } from './lib/positioned-transcript-fixtures.mjs'
 import { JOURNEY_COLLECTIVES } from './lib/collective-fixtures.mjs'
 import { OWNED_TRANSCRIPT } from './lib/transcript-fixtures.mjs'
-import { TranscriptSegmentPartitionKind } from '@peasant-labs/schema'
+import { RelationshipNavigationStatus, SessionRelationshipKind, TranscriptSegmentPartitionKind } from '@peasant-labs/schema'
 import { SessionDetailV2TestId } from '../../src/components/session-detail/v2/readModeTestIds.ts'
+import { FLOW_GRAPH, TranscriptView, ViewerLabel, viewName } from '../../src/test/transcriptViewerNames.ts'
 import { TranscriptHeaderActionsLabel, TranscriptHeaderActionsTestId } from '../../src/components/transcript/transcriptHeaderActionsNames.ts'
 
 // The header's actions sit in the header row at a desktop width.
@@ -21,6 +22,7 @@ const DESKTOP = { width: 1440, height: 900 }
 const MAIN = POSITIONED.main
 const PREVIEW = POSITIONED.preview
 const SNAPPED = POSITIONED.snapped
+const SHORT = POSITIONED.short
 const page_ = (search = '') => `/transcripts/${MAIN.transcriptId}${search}`
 const MOCK_PORT = String(process.env.JOURNEY_MOCK_PORT || 8799)
 const POSITIONED_TESTID = SessionDetailV2TestId.ModePositioned.wire
@@ -68,6 +70,28 @@ async function failRead(page, matches, answer, { once = true } = {}) {
   })
 }
 
+const openView = (page, view) => page.getByRole('tablist', { name: ViewerLabel.Views.wire }).getByRole('tab', { name: viewName(view) }).click()
+
+/** Opens one graph the way a reader does: by its tab, or from the menu that holds the rest. */
+async function openGraph(page, name) {
+  await openView(page, TranscriptView.Graphs)
+  const tab = page.getByRole('tablist', { name: ViewerLabel.GraphTabs.wire }).getByRole('tab', { name, exact: true })
+  const more = page.getByRole('button', { name: ViewerLabel.MoreGraphs.wire, exact: true })
+  await expect(more).toBeVisible()
+  if (await tab.count()) await tab.click()
+  else {
+    await more.click()
+    await page.getByRole('menuitem', { name, exact: true }).click()
+  }
+  await expect(tab).toHaveAttribute('aria-selected', 'true')
+}
+
+/** Opens the flow graph, and waits for it to be drawn. */
+async function openFlow(page) {
+  await openGraph(page, FLOW_GRAPH.wire)
+  await expect(page.locator('.react-flow')).toBeVisible()
+}
+
 test.describe('positioned transcript reader', () => {
   test.beforeEach(async ({ page, request }) => {
     await page.setViewportSize(DESKTOP)
@@ -93,14 +117,64 @@ test.describe('positioned transcript reader', () => {
       'segments/0 partition=main',
     ]))
     expect(contentReads(log)).toEqual([])
-    // Opening the graph is a reader action that reads the whole stored copy, exactly once.
-    await page.getByRole('button', { name: POSITIONED.viewButtons.graph, exact: true }).click()
-    await expect(page.locator('.react-flow')).toBeVisible()
+    // Opening the graphs is a reader action that reads the whole stored copy, exactly once.
+    await openFlow(page)
     await expect.poll(() => contentReads(log).length).toBe(1)
-    await page.getByRole('button', { name: POSITIONED.viewButtons.list, exact: true }).click()
-    await page.getByRole('button', { name: POSITIONED.viewButtons.graph, exact: true }).click()
-    await expect(page.locator('.react-flow')).toBeVisible()
+    await openView(page, TranscriptView.Trace)
+    await openFlow(page)
     expect(contentReads(log)).toHaveLength(1)
+  })
+
+  test('journey-short-transcript-flow', async ({ page }) => {
+    // The page already holds every part, so the graph itself starts the one read it is drawn from.
+    const log = recordRequests(page)
+    await page.goto(`/transcripts/${SHORT.transcriptId}`)
+    await expect(page.getByTestId(POSITIONED_TESTID)).toBeVisible()
+    await expect(stream(page).getByText(`${SHORT.replies[0]} [step 2]`)).toBeVisible()
+    expect(contentReads(log)).toEqual([])
+    await openFlow(page)
+    await expect(page.locator('.react-flow__node-turn')).toHaveCount(SHORT.rowsPerSegment)
+    await expect(page.getByTestId(SessionDetailV2TestId.GraphLoading.wire)).toHaveCount(0)
+    expect(contentReads(log)).toHaveLength(1)
+  })
+
+  test('journey-counts-the-turns-that-are-loading', async ({ page }) => {
+    // The far run is held, so the page has one run and is waiting for the other.
+    let release
+    const held = new Promise((resolve) => { release = resolve })
+    await page.route((url) => url.pathname.endsWith(`/segments/${segmentOf(MAIN.farTurn)}`), async (route) => {
+      await held
+      await route.continue()
+    })
+    await page.goto(page_(`?turn=${MAIN.farTurn}`))
+    const total = MAIN.rowsPerSegment * MAIN.segments
+    const bar = page.getByRole('progressbar', { name: POSITIONED.loadingBar, exact: true })
+    await expect(bar).toHaveAttribute('aria-valuetext', `${MAIN.rowsPerSegment} of ${total} turns`)
+    await expect(page.getByRole('status').filter({ hasText: `loading turns ${MAIN.rowsPerSegment} of ${total}` })).toBeVisible()
+    release()
+    await expect(stream(page).getByText(rowText(MAIN.farTurn))).toBeVisible()
+    await expect(bar).toHaveCount(0)
+    // The count is the first line of the conversation.
+    await stream(page).evaluate((node) => { node.scrollTop = 0 })
+    await expect(page.getByText(`${MAIN.rowsPerSegment * 2} of ${total} turns are loaded.`)).toBeVisible()
+  })
+
+  test('journey-graph-lists-the-picked-turns', async ({ page }) => {
+    await page.goto(page_())
+    await expect(stream(page).getByText(rowText(0))).toBeVisible()
+    await openGraph(page, POSITIONED.pickTab)
+    const drawing = page.getByRole('tabpanel', { name: POSITIONED.pickTab, exact: true })
+    await drawing.locator('[data-mark]').first().click()
+    const list = page.getByRole('region', { name: POSITIONED.pickedList, exact: true })
+    await expect(list.getByRole('listitem').first()).toBeVisible()
+    // The list and the reading switch each have their own place, so neither covers the drawing.
+    const apart = (a, b) => a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y
+    const [drawn, listed, zen] = await Promise.all([drawing, list, page.getByRole('button', { name: POSITIONED.zenSwitch, exact: true })].map((part) => part.boundingBox()))
+    expect(apart(drawn, listed), JSON.stringify({ drawn, listed })).toBe(true)
+    expect(apart(drawn, zen), JSON.stringify({ drawn, zen })).toBe(true)
+    // A turn in the list opens the transcript at that turn.
+    await list.getByRole('listitem').first().getByRole('button').click()
+    await expect(stream(page).locator('.txn-turn.txn-active')).toBeVisible()
   })
 
   test('journey-v2-failure-no-content-request', async ({ page }) => {
@@ -154,6 +228,25 @@ test.describe('positioned transcript reader', () => {
     const opened = stream(page).locator('.txn-turn', { hasText: `${SNAPPED.prompts[0]} [step 1]` })
     await expect(opened).toHaveClass(/txn-active/)
     await expect(opened.locator('.txn-turnnum')).toHaveText(SNAPPED.openedLabel)
+  })
+
+  test('journey-opens-at-the-top-with-its-source', async ({ page }) => {
+    // Another session started this one, and this viewer cannot open it: the server says so without
+    // naming it. The row sits above the first turn, so the page has to open at its top.
+    await page.route((url) => url.port === MOCK_PORT && url.pathname.endsWith(page_()), async (route) => {
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...(await response.json()), relationshipNavigation: [{ kind: SessionRelationshipKind.StartedBy, status: RelationshipNavigationStatus.Inaccessible }] } })
+    })
+    await page.goto(page_())
+    const source = stream(page).locator('.txn-context-source')
+    await expect(source).toHaveCount(1)
+    await expect(stream(page).getByText(rowText(0))).toBeVisible()
+    await expect(source).toBeInViewport({ ratio: 1 })
+    expect(await stream(page).evaluate((element) => element.scrollTop)).toBe(0)
+    // A link to a turn still opens on that turn.
+    await page.goto(page_(`?turn=${MAIN.farTurn}`))
+    await expect(stream(page).locator('.txn-turn', { hasText: rowText(MAIN.farTurn) })).toHaveClass(/txn-active/)
+    await expect(source).not.toBeInViewport()
   })
 
   test('journey-restore-reading-position', async ({ page }) => {
@@ -265,4 +358,22 @@ test('journey-capability-absent-content-page', async ({ page }) => {
   await expect(page.locator('.txn-stream')).toBeVisible()
   expect(log.filter(({ url }) => POSITIONED_PATH.test(url.pathname))).toEqual([])
   expect(contentReads(log).length).toBeGreaterThan(0)
+})
+
+test('journey-content-page-shows-its-loading-blocks', async ({ page }) => {
+  // A server without part-by-part reading sends the whole transcript at once,
+  // so the blocks are all a reader sees until it arrives.
+  let release
+  const held = new Promise((resolve) => { release = resolve })
+  await page.route((url) => url.pathname.endsWith(`/transcripts/${OWNED_TRANSCRIPT.id}/content`), async (route) => {
+    await held
+    await route.continue()
+  })
+  await page.goto(`/transcripts/${OWNED_TRANSCRIPT.id}`)
+  const blocks = page.locator('main .animate-shimmer')
+  await expect(blocks).toHaveCount(4)
+  const widths = await blocks.evaluateAll((all) => all.map((block) => block.getBoundingClientRect().width / block.closest('main').clientWidth))
+  expect(Math.min(...widths)).toBeGreaterThan(0.2)
+  release()
+  await expect(page.locator('.txn-stream')).toBeVisible()
 })

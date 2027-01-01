@@ -39,7 +39,7 @@ WHERE (
         AND t.visibility IN ('public', 'shared')
         AND (t.owner_id = $2
              OR collective_allows_read_transcript(g.data_access, gm.role, t.visibility, t.id, g.id)))
-    OR ($3::text = 'pending' AND ts.status = 'pending' AND gm.role = 'owner')
+    OR ($3::text = 'pending' AND ts.status = 'pending' AND t.visibility <> 'private' AND gm.role = 'owner')
     OR ($3::text = 'my-shares' AND ts.transcript_id IS NOT NULL AND t.owner_id = $2)
     OR ($3::text = 'contributable' AND gm.user_id IS NOT NULL AND t.owner_id = $2
         AND NOT EXISTS (

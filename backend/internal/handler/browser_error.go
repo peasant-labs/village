@@ -73,10 +73,16 @@ const (
 // handshake. A provider that reports the person cancelled gets that said
 // plainly instead.
 func providerDidNotFinish(r *http.Request, provider string) string {
-	if r.URL.Query().Get("error") == "access_denied" {
+	if providerRefused(r) {
 		return fmt.Sprintf("the sign-in was cancelled on %s.", provider)
 	}
 	return fmt.Sprintf("%s did not complete the sign-in.", provider)
+}
+
+// providerRefused reports whether the provider says the person refused the
+// sign-in.
+func providerRefused(r *http.Request) bool {
+	return r.URL.Query().Get("error") == oauthErrorAccessDenied
 }
 
 // providerUnavailable is the detail for a provider this server has no
@@ -89,7 +95,6 @@ func providerUnavailable(provider string) string {
 const (
 	detailCLILinkIncomplete = "this login link is incomplete, so it cannot reach your terminal."
 	detailCLIStartFail      = "peasant online could not start the login. try again in a moment."
-	detailCLIHandBackFail   = "peasant online could not hand the login back to your terminal. try again in a moment."
 )
 
 // Details for the GitHub App installation.

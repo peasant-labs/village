@@ -5,7 +5,7 @@
  * transcript names that user as its owner: the header offers `manage access`
  * and `edit title`, and the owner's popup reads and changes who can read it.
  * It is bound to five pull requests, more than the page shows before
- * `show all`. Its turns are the transcript-detail mock's own content, served
+ * `+N`. Its turns are the transcript-detail mock's own content, served
  * through `contentPath`, so the viewer below the header is the real one.
  *
  * `handleOwnedTranscriptRequest` composes into `scripts/journey/mock.mjs` the

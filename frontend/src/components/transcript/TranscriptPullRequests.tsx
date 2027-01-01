@@ -1,94 +1,89 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useId } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { GitPullRequest } from "lucide-react";
+import RetryButton from "@/components/RetryButton";
+import { RequestFailureLabel } from "@/components/requestFailureLabel";
+import { Menu } from "@/lib/ft-ui";
+import type { RequestFailure } from "@/lib/requestFailure";
 import { pullPath } from "@/lib/queries/pulls";
-import type { VillageTranscriptPullRequest } from "@peasant-labs/schema";
-
-/** How many pull requests show before `show all N`. */
-export const PULL_REQUESTS_SHOWN = 3;
+import { VillagePullRequestAttachmentState, type VillageTranscriptPullRequest } from "@peasant-labs/schema";
 
 interface TranscriptPullRequestsProps {
   pullRequests: VillageTranscriptPullRequest[];
-  /** The read failed: say so and offer a retry instead of showing nothing. */
-  failed?: boolean;
-  onRetry?: () => void;
-  /** Each row opens village's page for its pull request. False for a reader
-   *  without a session, who cannot open that page: the row is then plain text. */
+  /** The read failed: say so and offer a retry instead of showing nothing. A few
+   *  words rather than a page's failure notice, because the transcript is the
+   *  content here and these are a detail about it. */
+  failure?: RequestFailure | null;
+  /** Each name opens village's page for its pull request. False for a reader
+   *  without a session, who cannot open that page: the names are then plain text. */
   linked?: boolean;
 }
 
+const nameOf = (pr: VillageTranscriptPullRequest) => `${pr.owner}/${pr.name}#${pr.number}`;
+const isDetached = (pr: VillageTranscriptPullRequest) => pr.state === VillagePullRequestAttachmentState.Detached;
+
 /**
- * The pull requests this transcript is bound to, under the header's meta row,
- * as the fairtrade in-use demo lays them out: a titled list with the first few
- * rows and a `show all N` control for the rest. A transcript can be bound to
- * many pull requests, so the list stays short until the reader asks for all of
- * it. Each row opens village's page for that pull request, for a reader who
- * can open it.
+ * The pull requests this transcript is bound to, on the viewer's one line of
+ * facts: one is named and leads to its page, several are a count whose menu names
+ * them. One that is no longer attached says so.
  */
 export default function TranscriptPullRequests({
   pullRequests,
-  failed = false,
-  onRetry,
+  failure = null,
   linked = true,
 }: TranscriptPullRequestsProps) {
-  const [all, setAll] = useState(false);
-  const titleId = useId();
-  const listRef = useRef<HTMLUListElement>(null);
-  const total = pullRequests.length;
-  // `show all` removes itself, so focus moves to the first row it revealed
-  // rather than falling back to the page.
-  useEffect(() => {
-    if (!all) return;
-    listRef.current?.children[PULL_REQUESTS_SHOWN]?.querySelector<HTMLElement>("[data-pull-request-name]")?.focus();
-  }, [all]);
-  const shown = all ? pullRequests : pullRequests.slice(0, PULL_REQUESTS_SHOWN);
+  const router = useRouter();
+  const failedId = useId();
 
+  if (failure) {
+    return (
+      <span className="on-fact" data-testid="transcript-pull-requests">
+        {/* The words are the alert; the control is not, so its changing label
+            does not announce the failure again. */}
+        <span role="alert" id={failedId}>pull requests not loaded</span>
+        <RetryButton
+          label={(failure.retrying ? RequestFailureLabel.Retrying : RequestFailureLabel.Retry).wire}
+          busy={failure.retrying}
+          onRetry={failure.retry}
+          describedBy={failedId}
+        />
+      </span>
+    );
+  }
+  if (pullRequests.length === 0) return null;
+
+  const [first] = pullRequests;
+  const name = nameOf(first);
+  const words = (
+    <>
+      <span className="on-fact-name">{first.owner}/{first.name}</span>#{first.number}
+    </>
+  );
   return (
-    <section className="cmg-transcript-prs" aria-labelledby={titleId} data-testid="transcript-pull-requests">
-      <p className="cmg-section-title" id={titleId}>
-        pull requests {!failed && <span className="tnum cmg-count">{total}</span>}
-      </p>
-      {failed ? (
-        <p className="cmg-none" role="alert">
-          the pull requests could not load.{" "}
-          {onRetry && (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={onRetry}>
-              retry
-            </button>
-          )}
-        </p>
+    <span className="on-fact" data-testid="transcript-pull-requests">
+      <GitPullRequest aria-hidden="true" />
+      {pullRequests.length > 1 ? (
+        <Menu
+          label={`${pullRequests.length} pull requests`}
+          triggerClassName="on-fact-link tabular-nums"
+          items={pullRequests.map((pr) => ({
+            label: isDetached(pr) ? `${nameOf(pr)}, detached` : nameOf(pr),
+            icon: GitPullRequest,
+            disabled: !linked,
+            onSelect: () => router.push(pullPath(pr.owner, pr.name, pr.number)),
+          }))}
+        />
+      ) : linked ? (
+        <Link className="on-fact-link tabular-nums" href={pullPath(first.owner, first.name, first.number)} aria-label={`pull request ${name}`} title={first.title ?? name}>
+          {words}
+        </Link>
       ) : (
-        <>
-          <ul className="cmg-pr-list" ref={listRef}>
-            {shown.map((pr) => (
-              <li key={`${pr.owner}/${pr.name}#${pr.number}`} data-testid="transcript-pull-request">
-                {linked ? (
-                  <Link className="cmg-pr-link mono" href={pullPath(pr.owner, pr.name, pr.number)} data-pull-request-name>
-                    {pr.owner}/{pr.name} <span className="tnum">#{pr.number}</span>
-                  </Link>
-                ) : (
-                  // Plain text, without the link's underline. Focusable from
-                  // script only, so `show all` can still move focus to the
-                  // first row it revealed.
-                  <span className="mono" tabIndex={-1} data-pull-request-name>
-                    {pr.owner}/{pr.name} <span className="tnum">#{pr.number}</span>
-                  </span>
-                )}
-                <span className="cmg-none">
-                  {pr.state}
-                  {pr.title ? `, ${pr.title}` : ""}
-                </span>
-              </li>
-            ))}
-          </ul>
-          {!all && total > PULL_REQUESTS_SHOWN && (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAll(true)}>
-              show all <span className="tnum">{total}</span>
-            </button>
-          )}
-        </>
+        <span className="on-fact-text tabular-nums" title={first.title ?? name}>{words}</span>
       )}
-    </section>
+      {pullRequests.length === 1 && isDetached(first) && <span>detached</span>}
+    </span>
   );
 }

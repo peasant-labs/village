@@ -244,7 +244,8 @@ The Explore gate is a separate browse-focused harness for the shared `Explore` s
 - **Reference (left):** Fairtrade in-use demo capture `app-2-village.png` from
   the matching source checkout's `scripts/shootdemo.mjs`.
 - **Subject (right):** the village explore route capture `cex-explore.png` from
-  `frontend/scripts/visual/explore-shoot.mjs` (point `VILLAGE_URL` at `/explore`;
+  `frontend/scripts/visual/explore-shoot.mjs` (point `VILLAGE_URL` at
+  `/discover?view=transcripts`;
   the root route serves home to a signed-in visitor and the sign-in page to
   everybody else, so discovery is only at its own address).
 - **Boot arm:** `frontend/scripts/visual/boot-explore.mjs` against
@@ -431,7 +432,7 @@ rebuilt. Each composite header repeats that limit next to the recorded digest.
 The app side records its own proof in `grouped-helper-shoot.mjs`: the loaded
 bundle carrying the markers **that arm's own route must carry** — the
 `data-helper-group-owner` mount marker on every collective route, plus
-`my-contributions-panel` on the two arms whose route loads the contributions
+`collective-yours` on the two arms whose route loads the contributions
 panel (the review route does not load that chunk, so requiring it
 there would refuse an attributable build) — together with that bundle's sha256,
 and a refusal when the served build changes between arms of one theme.
@@ -522,7 +523,7 @@ while read -r chunk; do
   body=$(curl -s "http://localhost:$APP_PORT$chunk")
   case "$body" in
     *data-helper-group-owner*) case "$body" in
-      *my-contributions-panel*) echo "app provenance: $chunk carries both markers"; proven=1 ;;
+      *collective-yours*) echo "app provenance: $chunk carries both markers"; proven=1 ;;
     esac ;;
   esac
 done < /tmp/village-chunks.txt

@@ -1,4 +1,6 @@
+import { listedTranscriptTitle } from "@/lib/untitledTranscript";
 import { groupSessionRows, namedParent, namesAParent, type SessionIdentity } from "@/lib/childSessions";
+import { VillageTranscriptVisibility } from "@peasant-labs/schema";
 import type { ContributableTranscript } from "./types";
 
 /**
@@ -32,6 +34,9 @@ export interface SessionPresentation {
   meta: readonly string[];
   /** A short mark beside the title, or null for no mark. */
   mark: string | null;
+  /** The collective holds the row, and only its author can read it: the author
+   *  made the transcript private after submitting it. */
+  privateHere: boolean;
   /** The row is drawn but can never enter a selection: already offered to
    *  this collective on the contribute tree, already decided by another
    *  moderator on the review tree. */
@@ -187,7 +192,7 @@ export function buildSessionTree<Row extends TreeRowFacts>(
     return {
       kind: "session",
       id: row.id,
-      label: row.title ?? row.id,
+      label: listedTranscriptTitle(row.title),
       row,
       ...present(row),
       children: children.map((child) => sessionNode(child, [])),
@@ -265,6 +270,23 @@ export function buildSessionTree<Row extends TreeRowFacts>(
 }
 
 /**
+ * Whether the collective already holds a transcript that only its author can
+ * read now. The submission stays, and the collective gets the transcript back
+ * when the author shares it again.
+ */
+export function isPrivateContribution(row: Pick<ContributableTranscript, "already_shared" | "visibility">): boolean {
+  return row.already_shared && row.visibility === VillageTranscriptVisibility.Private;
+}
+
+/**
+ * The visibility a row's facts line names. A private contribution names it
+ * beside its title instead, so the row says it once.
+ */
+export function listedVisibility(row: Pick<ContributableTranscript, "already_shared" | "visibility">): string[] {
+  return isPrivateContribution(row) ? [] : [row.visibility];
+}
+
+/**
  * The contribute page's tree: the caller's OWN transcripts, so every row has
  * one owner and a row already offered here is locked out of the selection.
  */
@@ -273,7 +295,8 @@ export function buildContributeTree(rows: ContributableTranscript[]): ProjectNod
     rows,
     (row) => ({
       meta: contributableMeta(row),
-      mark: row.already_shared ? "already contributed" : null,
+      mark: row.already_shared ? "already here" : null,
+      privateHere: isPrivateContribution(row),
       locked: row.already_shared,
     }),
   );
@@ -292,7 +315,7 @@ function formatDate(iso: string): string {
  * column reads as one list instead of a ragged stack of pills.
  */
 export function contributableMeta(row: ContributableTranscript): readonly string[] {
-  return [row.model_provider || "unknown harness", formatDate(row.published_at), row.visibility];
+  return [row.model_provider || "unknown harness", formatDate(row.published_at), ...listedVisibility(row)];
 }
 
 export { formatDate as formatSessionDate };

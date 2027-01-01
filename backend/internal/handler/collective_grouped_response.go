@@ -14,14 +14,15 @@ import (
 //
 // owner is the transcript's owner as the viewer may see them
 // (resolvePublicOwners); the row and its arm carry the same value.
-func collectiveSessionRow(s schema.VillageTranscript, owner schema.VillagePublicOwner) schema.VillageSessionRow {
+// contributedAt is the share's shared_at; a zero value fails Validate.
+func collectiveSessionRow(s schema.VillageTranscript, owner schema.VillagePublicOwner, contributedAt time.Time) schema.VillageSessionRow {
 	return schema.VillageSessionRow{Session: s, Owner: owner, Collective: &schema.VillageCollectiveTranscript{
 		ID: s.ID, LocalID: s.LocalID,
 		Title: s.Title, Description: s.Description, Visibility: s.Visibility,
 		ModelProvider: s.ModelProvider, ModelName: s.ModelName, HarnessVersion: s.HarnessVersion,
 		SessionStart: s.SessionStart, SessionEnd: s.SessionEnd, TurnCount: s.TurnCount,
 		TokenCount: s.TokenCount, BlobSizeBytes: s.BlobSizeBytes, SchemaVersion: s.SchemaVersion,
-		PublishedAt: s.PublishedAt, UpdatedAt: s.UpdatedAt, ParentSessionID: s.ParentSessionID,
+		PublishedAt: s.PublishedAt, ContributedAt: contributedAt, UpdatedAt: s.UpdatedAt, ParentSessionID: s.ParentSessionID,
 		ParentTranscriptID: s.ParentTranscriptID, IngestedAt: s.IngestedAt, SourceFormat: s.SourceFormat, GitBranch: s.GitBranch,
 		GitRemote: s.GitRemote, ProjectHash: s.ProjectHash, ProjectName: s.ProjectName,
 		ProjectDisplayName: s.ProjectDisplayName, ProjectNameSource: s.ProjectNameSource,

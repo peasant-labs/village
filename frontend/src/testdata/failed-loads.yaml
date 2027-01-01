@@ -1,0 +1,36 @@
+# Case corpus for `scripts/journey/failed-loads.journey.mjs`: every page while
+# the server answers nothing. Deletion protection is the required-NAME manifest
+# in the journey.
+#
+#   path     the page opened. {viewer}, {collective}, {project}, {transcript}
+#            and {person} are filled in from the mock's own data.
+#   says     what the one notice names as missing.
+#   after    text on the page once the server answers and `retry` is pressed;
+#            null where the mock serves nothing at that address.
+pages:
+  - { name: home, path: "/", says: your transcripts could not be loaded, after: Fix flaky ingest test }
+  - { name: discover-transcripts, path: "/discover?view=transcripts", says: the transcripts could not be loaded, after: Building a REST API from scratch }
+  - { name: discover-collectives, path: "/discover?view=collectives", says: the collectives could not be loaded, after: null }
+  - { name: collectives, path: "/collectives", says: your collectives could not be loaded, after: null }
+  - { name: collective, path: "/collectives/{collective}", says: this collective could not be loaded, after: null }
+  - { name: collective-settings, path: "/collectives/{collective}/settings", says: this collective could not be loaded, after: null }
+  - { name: publish, path: "/collectives/{collective}/contribute", says: this collective could not be loaded, after: null }
+  - { name: review, path: "/collectives/{collective}/review", says: this collective could not be loaded, after: null }
+  - { name: pull-requests, path: "/pulls", says: your pull requests could not be loaded, after: null }
+  - { name: pull-request, path: "/pulls/peasant-labs/village/7", says: this pull request could not be loaded, after: null }
+  - { name: own-profile, path: "/users/{viewer}", says: the published transcripts could not be loaded, after: null }
+  - { name: profile, path: "/users/{person}", says: this profile could not be loaded, after: null }
+  - { name: project, path: "/users/{person}/projects/{project}", says: this project could not be loaded, after: null }
+  - { name: settings, path: "/settings", says: "your organizations, settings and peasant sign-ins could not be loaded", after: null }
+  - { name: transcript, path: "/transcripts/{transcript}", says: this transcript could not be loaded, after: null }
+
+# Words a person should never read when a load fails: an HTTP status, an API
+# path, the server's own reason, and how the page is built.
+never: [/api/, "503", the mock is down, empty list, attachment, request to peasant]
+
+# Every way a page has named the control that asks again; one is allowed.
+retries: [retry, try again]
+
+viewports:
+  - { name: desktop, width: 1440, height: 900 }
+  - { name: phone-320, width: 320, height: 720 }

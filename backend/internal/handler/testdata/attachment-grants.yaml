@@ -1,7 +1,8 @@
 - {name: shared_without_an_accepted_grant_is_neutral, visibility: shared, share: '', member: member, action: none, before: neutral, after: neutral}
 - {name: a_pending_member_cannot_satisfy_the_check, visibility: shared, share: approved, member: pending, action: none, before: neutral, after: neutral}
 - {name: an_accepted_member_satisfies_the_check, visibility: shared, share: approved, member: member, action: none, before: success, after: success}
-- {name: a_review_owner_can_read_a_private_submission, visibility: private, share: pending, member: owner, action: none, before: success, after: success}
+- {name: a_review_owner_can_read_a_shared_submission, visibility: shared, share: pending, member: owner, action: none, before: success, after: success}
+- {name: a_review_owner_cannot_read_a_private_submission, visibility: private, share: pending, member: owner, action: none, before: neutral, after: neutral}
 - {name: approval_refreshes_the_check_without_a_visibility_change, visibility: shared, share: pending, member: member, action: approve, before: neutral, after: success}
 - {name: batch_approval_refreshes_the_check_without_a_visibility_change, visibility: shared, share: pending, member: member, action: batch-approve, before: neutral, after: success}
 - {name: rejection_refreshes_the_unaccepted_check, visibility: shared, share: pending, member: member, action: reject, before: neutral, after: neutral}
@@ -22,24 +23,39 @@
   action: accept-invitation
   before: neutral
   after: success
-# A join request accepted by an owner and an open join both give the role
-# contributor, which reads no approved share of a members_only collective, so
-# the check stays neutral.
-- name: accepting_a_join_request_to_a_members_only_collective_stays_neutral
+- name: accepting_a_pending_member_refreshes_the_check
+  visibility: shared
+  share: approved
+  member: pending
+  collective_access: contributors
+  action: promote-member
+  before: neutral
+  after: success
+- name: accepting_a_contributor_who_may_not_read_stays_neutral
   visibility: shared
   share: approved
   member: pending
   action: promote-member
   before: neutral
   after: neutral
-- name: an_open_join_to_a_members_only_collective_stays_neutral
+- name: an_open_join_refreshes_the_check
+  visibility: shared
+  share: approved
+  member: absent
+  collective_access: contributors
+  action: join
+  before: neutral
+  after: success
+- name: an_open_join_where_contributors_do_not_read_stays_neutral
   visibility: shared
   share: approved
   member: absent
   action: join
   before: neutral
   after: neutral
-# collective_access is the collective's data_access (default members_only). An
+# collective_access is the collective's data_access (default members_only). A
+# person who joins or is accepted as a contributor reads only where it lets
+# contributors read. An
 # approved share of a shared transcript to a public collective lets anyone read
 # it, so the check succeeds with no other member.
 - name: a_public_collective_satisfies_the_check_without_a_member
@@ -58,6 +74,65 @@
   action: none
   before: neutral
   after: neutral
+# change-access saves new_access as the collective's data_access, and rename
+# saves another setting. posts_nothing: the save must not reach GitHub, so the
+# posted comment and check stay exactly as they were.
+- name: letting_contributors_read_refreshes_the_check
+  visibility: shared
+  share: approved
+  member: contributor
+  collective_access: members_only
+  action: change-access
+  new_access: contributors
+  before: neutral
+  after: success
+- name: ending_contributor_reads_refreshes_the_check
+  visibility: shared
+  share: approved
+  member: contributor
+  collective_access: contributors
+  action: change-access
+  new_access: members_only
+  before: success
+  after: neutral
+# Everyone reads only what was submitted while the collective was public.
+- name: opening_the_collective_keeps_an_earlier_share_neutral
+  visibility: shared
+  share: approved
+  member: absent
+  collective_access: members_only
+  action: change-access
+  new_access: public
+  before: neutral
+  after: neutral
+- name: closing_a_public_collective_refreshes_the_check
+  visibility: shared
+  share: approved
+  member: absent
+  collective_access: public
+  action: change-access
+  new_access: members_only
+  before: success
+  after: neutral
+- name: saving_the_same_access_again_posts_nothing
+  visibility: shared
+  share: approved
+  member: absent
+  collective_access: public
+  action: change-access
+  new_access: public
+  before: success
+  after: success
+  posts_nothing: true
+- name: renaming_the_collective_posts_nothing
+  visibility: shared
+  share: approved
+  member: absent
+  collective_access: public
+  action: rename
+  before: success
+  after: success
+  posts_nothing: true
 # A stored read setting outside the set (the column has no CHECK) admits an
 # owner of the collective and a holder of the read grant. The member here holds
 # the read grant, so the check succeeds.

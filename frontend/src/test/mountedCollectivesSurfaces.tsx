@@ -32,6 +32,8 @@ export interface WorldCollective {
   role: VisibleGroup["role"];
   mode: VisibleGroup["acceptance_mode"];
   org: string | null;
+  /** The read policy; members_only when absent. */
+  access?: VisibleGroup["data_access"];
   description?: string | null;
   members?: number;
   transcripts?: number;
@@ -132,7 +134,7 @@ function visibleRow(row: WorldCollective): VisibleGroup {
     name: row.name,
     description: row.description ?? null,
     acceptance_mode: row.mode,
-    data_access: "members_only",
+    data_access: row.access ?? "members_only",
     linked_github_org: row.org,
     display_members: true,
     transcript_deletion_policy: "user_choice",
@@ -355,6 +357,13 @@ export interface TableRow {
   transcripts: string;
 }
 
+/** A cell as it reads in columns, without the words shown only once its row is stacked. */
+function columnText(cell: Element | undefined): string {
+  const whole = cell?.cloneNode(true) as Element | undefined;
+  whole?.querySelectorAll(".on-stack-word").forEach((word) => word.remove());
+  return textOf(whole);
+}
+
 /** The collectives table's rows, in the order they are drawn. */
 export function tableRows(): TableRow[] {
   const table = screen.getByRole("table", { name: "collectives you belong to" });
@@ -370,9 +379,9 @@ export function tableRows(): TableRow[] {
         href: link?.getAttribute("href") ?? null,
         role: textOf(standing?.querySelector(".on-standing > span:first-child")),
         contributed: [...(standing?.querySelectorAll(".on-tag") ?? [])].some((tag) => textOf(tag) === "contributed"),
-        publish: textOf(cells[2]),
-        members: textOf(cells[3]),
-        transcripts: textOf(cells[4]),
+        publish: columnText(cells[2]),
+        members: columnText(cells[3]),
+        transcripts: columnText(cells[4]),
       };
     });
 }
@@ -382,7 +391,11 @@ export interface CardRead {
   name: string;
   href: string | null;
   members: string;
+  /** Who can join, and who can read: each empty where the card does not say. */
   who: string;
+  read: string;
+  /** What a person who just joined can do; empty before they join. */
+  joined: string;
   tags: string[];
   transcripts: string;
   /** The card's action: its visible label, and whether it is a link (with its address) or a button. */
@@ -404,13 +417,14 @@ export function cardNamed(name: string): HTMLElement {
 }
 
 function cardRead(card: HTMLElement): CardRead {
-  const foot = card.querySelector(".on-card-foot");
-  const action = foot?.querySelector("a, button") ?? null;
+  const action = card.querySelector(".on-discover-head > .btn");
   return {
     name: textOf(card.querySelector("h2")),
     href: card.querySelector("h2 a")?.getAttribute("href") ?? null,
     members: textOf(card.querySelector(".on-card-members")),
-    who: textOf(card.querySelector(".on-card-who")),
+    who: textOf(card.querySelector('[data-card="join"]')),
+    read: textOf(card.querySelector('[data-card="read"]')),
+    joined: textOf(card.querySelector('[data-card="joined"]')),
     tags: [...card.querySelectorAll(".on-card-tags .on-tag")].map(textOf),
     transcripts: textOf(card.querySelector(".on-card-transcripts")),
     action: action

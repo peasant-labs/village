@@ -227,10 +227,11 @@ func (q *Queries) JoinGroupSelf(ctx context.Context, arg JoinGroupSelfParams) er
 const listAllGroups = `-- name: ListAllGroups :many
 SELECT g.id, g.name, g.description, g.acceptance_mode, g.data_access, g.linked_github_org, g.created_at,
        COUNT(DISTINCT gm.user_id)::int AS member_count,
-       COUNT(DISTINCT CASE WHEN ts.status = 'approved' THEN ts.transcript_id END)::int AS transcript_count
+       COUNT(DISTINCT t.id)::int AS transcript_count
 FROM groups g
 LEFT JOIN group_members gm ON g.id = gm.group_id
-LEFT JOIN transcript_shares ts ON g.id = ts.group_id
+LEFT JOIN transcript_shares ts ON g.id = ts.group_id AND ts.status = 'approved'
+LEFT JOIN transcripts t ON t.id = ts.transcript_id AND t.visibility <> 'private'
 GROUP BY g.id
 ORDER BY member_count DESC, g.name
 `
@@ -280,10 +281,11 @@ func (q *Queries) ListAllGroups(ctx context.Context) ([]ListAllGroupsRow, error)
 const listCollectivesByGitHubOrg = `-- name: ListCollectivesByGitHubOrg :many
 SELECT g.id, g.name, g.description, g.linked_github_org,
        COUNT(DISTINCT gm.user_id)::int AS member_count,
-       COUNT(DISTINCT CASE WHEN ts.status = 'approved' THEN ts.transcript_id END)::int AS transcript_count
+       COUNT(DISTINCT t.id)::int AS transcript_count
 FROM groups g
 LEFT JOIN group_members gm ON g.id = gm.group_id
-LEFT JOIN transcript_shares ts ON g.id = ts.group_id
+LEFT JOIN transcript_shares ts ON g.id = ts.group_id AND ts.status = 'approved'
+LEFT JOIN transcripts t ON t.id = ts.transcript_id AND t.visibility <> 'private'
 WHERE lower(g.linked_github_org) = lower($1)
   AND (
         g.data_access = 'public'
@@ -454,7 +456,7 @@ func (q *Queries) ListGroupPendingMembers(ctx context.Context, groupID pgtype.UU
 const listOwnerCollectiveContributions = `-- name: ListOwnerCollectiveContributions :many
 SELECT g.id, g.name, g.description, g.linked_github_org,
        COUNT(DISTINCT CASE WHEN ts.status = 'approved' THEN ts.transcript_id END)::int AS approved_count,
-       COUNT(DISTINCT CASE WHEN ts.status = 'pending'  THEN ts.transcript_id END)::int AS pending_count,
+       COUNT(DISTINCT CASE WHEN ts.status = 'pending' AND t.visibility <> 'private' THEN ts.transcript_id END)::int AS pending_count,
        COUNT(CASE WHEN a.status = 'rejected' THEN 1 END)::int AS rejected_attempt_count,
        COUNT(CASE WHEN a.status IN ('retracted', 'revoked') THEN 1 END)::int AS withdrawn_attempt_count
 FROM transcript_share_attempts a
@@ -483,7 +485,8 @@ type ListOwnerCollectiveContributionsRow struct {
 //
 // approved_count and pending_count count DISTINCT TRANSCRIPTS: a transcript is
 // either in a collective or it is not, so a contribution that was withdrawn and
-// accepted again is still one contribution. rejected_attempt_count and
+// accepted again is still one contribution. A private transcript is not counted
+// as pending, because no reviewer can see it. rejected_attempt_count and
 // withdrawn_attempt_count count EVENTS, because one transcript can be refused
 // or withdrawn by one collective repeatedly and each occurrence is its own
 // instance. The wire fields say attempt for that reason.
@@ -544,6 +547,7 @@ JOIN groups g ON g.id = ts.group_id
 JOIN users u ON u.id = t.owner_id
 WHERE t.owner_id = $1
   AND t.project_hash = $2
+  AND t.visibility <> 'private'
   AND (u.is_discoverable = TRUE OR $4::boolean)
   AND (
         g.data_access = 'public'
@@ -746,16 +750,24 @@ func (q *Queries) ListTranscriptsCollectivesForViewer(ctx context.Context, arg L
 }
 
 const listUserGroups = `-- name: ListUserGroups :many
+WITH held AS (
+    SELECT ts.group_id, COUNT(*) AS transcript_count
+    FROM group_members own
+    JOIN transcript_shares ts ON ts.group_id = own.group_id AND ts.status = 'approved'
+    JOIN transcripts t ON t.id = ts.transcript_id AND t.visibility <> 'private'
+    WHERE own.user_id = $1
+    GROUP BY ts.group_id
+)
 SELECT g.id, g.name, g.description, g.created_by, g.created_at, g.updated_at,
        g.acceptance_mode, g.data_access, g.linked_github_org, g.display_members,
        g.transcript_deletion_policy,
        gm.role, gm.joined_at AS member_since,
        (SELECT COUNT(*) FROM group_members gm2
           WHERE gm2.group_id = g.id AND gm2.role != 'pending')::int AS member_count,
-       (SELECT COUNT(*) FROM transcript_shares ts
-          WHERE ts.group_id = g.id AND ts.status = 'approved')::int AS transcript_count
+       COALESCE(held.transcript_count, 0)::int AS transcript_count
 FROM groups g
 JOIN group_members gm ON g.id = gm.group_id
+LEFT JOIN held ON held.group_id = g.id
 WHERE gm.user_id = $1
 ORDER BY g.name
 `
@@ -784,6 +796,8 @@ type ListUserGroupsRow struct {
 // ListCollectivesByGitHubOrg) INCLUDE pending members in their member_count.
 // This per-surface split is intentional: the user-groups endpoint mirrors its
 // member roster, while discovery surfaces report all memberships.
+// transcript_count is read for all of the caller's collectives at once: a count
+// per collective scans transcripts once for each.
 func (q *Queries) ListUserGroups(ctx context.Context, userID pgtype.UUID) ([]ListUserGroupsRow, error) {
 	rows, err := q.db.Query(ctx, listUserGroups, userID)
 	if err != nil {
@@ -821,16 +835,23 @@ func (q *Queries) ListUserGroups(ctx context.Context, userID pgtype.UUID) ([]Lis
 }
 
 const listVisibleGroups = `-- name: ListVisibleGroups :many
+WITH held AS (
+    SELECT ts.group_id, COUNT(*) AS transcript_count
+    FROM transcript_shares ts
+    JOIN transcripts t ON t.id = ts.transcript_id AND t.visibility <> 'private'
+    WHERE ts.status = 'approved'
+    GROUP BY ts.group_id
+)
 SELECT g.id, g.name, g.description, g.created_by, g.created_at, g.updated_at,
        g.acceptance_mode, g.data_access, g.linked_github_org, g.display_members,
        g.transcript_deletion_policy,
        gm.role, gm.joined_at AS member_since,
        (SELECT COUNT(*) FROM group_members gm2
           WHERE gm2.group_id = g.id AND gm2.role != 'pending')::int AS member_count,
-       (SELECT COUNT(*) FROM transcript_shares ts
-          WHERE ts.group_id = g.id AND ts.status = 'approved')::int AS transcript_count
+       COALESCE(held.transcript_count, 0)::int AS transcript_count
 FROM groups g
 LEFT JOIN group_members gm ON gm.group_id = g.id AND gm.user_id = $1
+LEFT JOIN held ON held.group_id = g.id
 WHERE g.data_access = 'public'
    OR g.acceptance_mode = 'open'
    OR gm.user_id IS NOT NULL
@@ -866,7 +887,8 @@ type ListVisibleGroupsRow struct {
 // `member_since` are NULL for a collective the caller sees through the public
 // or open rule alone. member_count excludes role='pending' to match
 // ListUserGroups and the members roster; transcript_count counts approved
-// shares, as it does there.
+// shares and leaves private transcripts out, as it does there and as the
+// collective's own page does.
 // $1 = caller user_id.
 func (q *Queries) ListVisibleGroups(ctx context.Context, userID pgtype.UUID) ([]ListVisibleGroupsRow, error) {
 	rows, err := q.db.Query(ctx, listVisibleGroups, userID)
@@ -921,10 +943,11 @@ func (q *Queries) RemoveGroupMember(ctx context.Context, arg RemoveGroupMemberPa
 const searchCollectives = `-- name: SearchCollectives :many
 SELECT g.id, g.name, g.description, g.linked_github_org,
        COUNT(DISTINCT gm.user_id)::int AS member_count,
-       COUNT(DISTINCT CASE WHEN ts.status = 'approved' THEN ts.transcript_id END)::int AS transcript_count
+       COUNT(DISTINCT t.id)::int AS transcript_count
 FROM groups g
 LEFT JOIN group_members gm ON g.id = gm.group_id
-LEFT JOIN transcript_shares ts ON g.id = ts.group_id
+LEFT JOIN transcript_shares ts ON g.id = ts.group_id AND ts.status = 'approved'
+LEFT JOIN transcripts t ON t.id = ts.transcript_id AND t.visibility <> 'private'
 WHERE (
         g.name ILIKE '%' || $1 || '%'
         OR g.description ILIKE '%' || $1 || '%'

@@ -157,11 +157,16 @@ for (const s of SURFACES) {
       markers: markerNodes.map((node) => node.textContent?.trim() ?? ''),
       turnCount: document.querySelectorAll('.txn-turnwrap').length,
       bodyFont: body ? getComputedStyle(body).fontFamily : null,
-      metadata: document.querySelector('.txn-meta')?.textContent ?? '',
       markerDisplay: marker ? getComputedStyle(marker).display : null,
       persistentHeaderMounted: nav != null,
     }
   })
+  // The session's own model is one of its records, beside the graphs.
+  const openView = (name) => page.locator(`.txn-tabs ::-p-aria([name="${name}"][role="tab"])`).click()
+  const traceTab = await page.$eval('.txn-tab', (tab) => tab.textContent.trim())
+  await openView('graphs')
+  contractProbe.metadata = (await waitFor('.txn-ov-records', 12000)) ? await page.$eval('.txn-ov-records', (records) => records.textContent) : ''
+  await openView(traceTab)
   const probeFailures = []
   if (contractProbe.documentTheme !== THEME || contractProbe.viewerTheme !== THEME) {
     probeFailures.push(`theme mismatch: html=${contractProbe.documentTheme}, viewer=${contractProbe.viewerTheme}, requested=${THEME}`)

@@ -1,8 +1,8 @@
 "use client";
 
-import { use, useState } from "react";
+import { use } from "react";
 import Image from "next/image";
-import { useTranscripts } from "@/lib/queries/transcripts";
+import { TRANSCRIPT_PAGES_SIZE, useTranscriptPages } from "@/lib/queries/transcripts";
 import { useGroupedTranscriptsPaged } from "@/lib/queries/helperGroups";
 import {
   ScopedContextContainerList,
@@ -12,6 +12,8 @@ import {
 import ScopedGroupedContinuation from "@/components/transcript/ScopedGroupedContinuation";
 import { usePublicProfile } from "@/lib/queries/auth";
 import { usePublicOrgs } from "@/lib/queries/orgs";
+import { useMyStats } from "@/lib/queries/account";
+import { useGroups } from "@/lib/queries/groups";
 import { useAuth } from "@/providers/AuthProvider";
 import TranscriptList from "@/components/transcript/TranscriptList";
 import AgentSessionGroup from "@/components/transcript/AgentSessionGroup";
@@ -21,7 +23,9 @@ import {
 } from "@/lib/ft-ui";
 import DocsLink from "@/components/online/DocsLink";
 import { DOCS_PUBLISH_URL } from "@/lib/appLinks";
-import ProfileCollectives from "@/components/collective/ProfileCollectives";
+import ProfileCollectives, { OWN_TOTALS } from "@/components/collective/ProfileCollectives";
+import ProfileLibraryEnd from "@/components/profile/ProfileLibraryEnd";
+import ProfileNumbers from "@/components/profile/ProfileNumbers";
 import MalformedProjectNotice from "@/components/MalformedProjectNotice";
 import { groupByProject } from "@/lib/format";
 import { childSessionsByParentID, groupChildSessions } from "@/lib/childSessions";
@@ -35,6 +39,8 @@ import { OnCrumb, OnEmpty, OnPage } from "@/components/online/Page";
 import RequestFailureState from "@/components/RequestFailureState";
 import { isApiErrorStatus } from "@/lib/api";
 import { HOME_SECTION } from "@/lib/nav/sections";
+import { joinFailures, useRequestFailure } from "@/lib/requestFailure";
+import { useMyCollectiveContributions } from "@/lib/queries/collectives";
 
 /**
  * The trail above a profile. A signed-in reader starts it at their own home;
@@ -57,14 +63,17 @@ export default function UserProfilePage({
   const { user, isLoggedIn } = useAuth();
   const profileRead = usePublicProfile(username);
   const { data: profile, isError: isProfileError } = profileRead;
-  const [retryingProfile, setRetryingProfile] = useState(false);
-  const [retryingLibrary, setRetryingLibrary] = useState(false);
+  const profileFailure = useRequestFailure(profileRead, username);
   // The organizations this person has linked. The server sends only the
   // visible ones, and answers the same way for an owner and a visitor.
   const { data: linkedOrgs } = usePublicOrgs(username);
   const publicOrgs = linkedOrgs ?? [];
-  const libraryRead = useTranscripts({ owner: username });
-  const { data, isLoading } = libraryRead;
+  const libraryRead = useTranscriptPages({ owner: username });
+  const libraryFailure = useRequestFailure(libraryRead, username);
+  const { data, isLoading, items: libraryItems, total: libraryTotal, agentTotal } = libraryRead;
+  // While transcripts are still to come, a project's rows are the ones shown so
+  // far, so nothing counts them as the whole.
+  const libraryIsWhole = !libraryRead.hasNextPage;
   // The server's own helper-group fold for this person's library. Independent
   // of the flat list above: the rows, the ordinary child chip and the project
   // bucketing are unchanged, and a grouped read that fails contributes nothing.
@@ -79,10 +88,13 @@ export default function UserProfilePage({
     !!user && user.github_username.toLowerCase() === username.toLowerCase();
   // The attachment preference is served by /users/me/settings, not /auth/me, so
   // it is read only for the caller's own profile and never for a visitor.
-  const { groups, malformed: malformedProjectItems } = data?.transcripts
-    ? groupByProject(data.transcripts)
-    : { groups: [], malformed: [] };
-  const agentTotal = data?.agent_total ?? 0;
+  // The person's own totals count private transcripts too, so nobody else's view
+  // of the profile asks for them or shows them.
+  const stats = useMyStats(username, isOwnProfile);
+  const memberships = useGroups({ enabled: isOwnProfile });
+  const totalsFailure = joinFailures(useRequestFailure(stats), useRequestFailure(memberships));
+  const contributionsFailure = useRequestFailure(useMyCollectiveContributions(isOwnProfile));
+  const { groups, malformed: malformedProjectItems } = groupByProject(libraryItems);
 
   // Fall back to the session user for one's own profile so the owner is never
   // locked out of their settings even if the public profile fetch fails.
@@ -90,20 +102,14 @@ export default function UserProfilePage({
   const displayName = effectiveProfile?.display_name ?? username;
   const avatarUrl = effectiveProfile?.avatar_url ?? undefined;
 
-  if (!isOwnProfile && ((isProfileError && !isApiErrorStatus(profileRead.error, 404)) || retryingProfile)) {
+  if (!isOwnProfile && profileFailure && !isApiErrorStatus(profileFailure.error, 404)) {
     return (
       <OnPage tight={isLoggedIn}>
         <ProfileCrumb username={username} signedIn={isLoggedIn} />
         <RequestFailureState
           headingLevel={1}
-          title="this profile could not load"
-          message="the profile could not be read. retry to load it before continuing."
-          retryLabel="retry profile"
-          retryDisabled={profileRead.isFetching || retryingProfile}
-          onRetry={() => {
-            setRetryingProfile(true);
-            void profileRead.refetch().finally(() => setRetryingProfile(false));
-          }}
+          title="this profile could not be loaded"
+          failure={joinFailures(profileFailure, libraryFailure) ?? profileFailure}
         />
       </OnPage>
     );
@@ -161,16 +167,10 @@ export default function UserProfilePage({
   // ── Library panel (main canvas) ──────────────────────────────────────────────
   // Header always visible. Loading: existing shimmer (keeps the card structure
   // consistent). Loaded: DataState discriminates empty vs content.
-  const libraryPanel = (!data && (libraryRead.isError || retryingLibrary)) ? (
+  const libraryPanel = !data && libraryFailure ? (
     <RequestFailureState
-      title="this library could not load"
-      message="the published library could not be read. retry to load its transcripts."
-      retryLabel="retry published library"
-      retryDisabled={libraryRead.isFetching || retryingLibrary}
-      onRetry={() => {
-        setRetryingLibrary(true);
-        void libraryRead.refetch().finally(() => setRetryingLibrary(false));
-      }}
+      title="the published transcripts could not be loaded"
+      failure={joinFailures(libraryFailure, contributionsFailure, totalsFailure) ?? libraryFailure}
     />
   ) : (
     <div className="border border-rule bg-surface">
@@ -220,7 +220,8 @@ export default function UserProfilePage({
               //
               // The project's own count still counts every transcript in it,
               // including the ones inside a chip. It answers how much the
-              // project holds, which is not changed by where a row is drawn.
+              // project holds, which is not changed by where a row is drawn;
+              // until the whole library is read it says "shown" instead.
               const grouping = groupChildSessions(group.items);
               const childSessions = childSessionsByParentID(grouping);
               return (
@@ -245,8 +246,8 @@ export default function UserProfilePage({
                     </h2>
                   </Link>
                   <span className="font-mono text-[length:var(--fs-label)] text-ink-3 tabular-nums shrink-0">
-                    {group.items.length} session
-                    {group.items.length !== 1 ? "s" : ""}
+                    {group.items.length}{" "}
+                    {!libraryIsWhole ? "shown" : group.items.length === 1 ? "transcript" : "transcripts"}
                   </span>
                   <div className="flex-1" />
                 </div>
@@ -267,6 +268,16 @@ export default function UserProfilePage({
               </div>
               );
             })}
+            <ProfileLibraryEnd
+              shown={libraryItems.length}
+              total={libraryTotal}
+              pageSize={TRANSCRIPT_PAGES_SIZE}
+              pagesRead={data?.pages.length ?? 0}
+              hasMore={libraryRead.hasNextPage}
+              busy={libraryRead.isFetchingNextPage}
+              failed={libraryRead.isFetchNextPageError}
+              onMore={() => void libraryRead.fetchNextPage()}
+            />
             {/* Helper-only containers carry no owner row, so they sit after
                 every project group rather than inside one. */}
             <ScopedContextContainerList
@@ -374,16 +385,21 @@ export default function UserProfilePage({
       )}
 
       {data && !isLoading && (
-        <dl className="on-stats on-profile-stats" aria-label="published library in numbers">
-          <div className="on-stat"><dt>transcripts</dt><dd>{(data.total + agentTotal).toLocaleString()}</dd></div>
-          <div className="on-stat"><dt>projects in the main library</dt><dd>{groups.length.toLocaleString()}</dd></div>
-        </dl>
+        <ProfileNumbers
+          transcripts={libraryTotal + agentTotal}
+          projects={libraryIsWhole ? groups.length : null}
+          hasAgentSessions={agentTotal > 0}
+          own={isOwnProfile ? { stats: stats.data, collectives: memberships.data?.length } : null}
+        />
+      )}
+      {data && totalsFailure && !contributionsFailure && (
+        <RequestFailureState title={`${OWN_TOTALS} could not be loaded`} failure={totalsFailure} />
       )}
 
       {/* Contributed collectives — own profile only. The section itself owns
        * that gate (and disables its own request with it), so there is one
        * place it can be got wrong rather than two. */}
-      <ProfileCollectives isOwnProfile={isOwnProfile} />
+      <ProfileCollectives isOwnProfile={isOwnProfile} hideFailure={!data && libraryFailure != null} totalsFailure={totalsFailure} />
 
       {libraryPanel}
     </OnPage>

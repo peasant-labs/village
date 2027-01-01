@@ -199,6 +199,20 @@ UPDATE transcripts
 SET accepted_request_operation_fingerprint = $2
 WHERE id = $1;
 
+-- name: LockPublishOwner :exec
+-- Holds the publisher's account for the rest of the transaction. An account
+-- deletion locks the account first and its transcripts and uploads after, so a
+-- publish takes this lock before any of those. An account that is gone locks
+-- nothing, and the statements that follow find its rows gone.
+SELECT id FROM users WHERE id = @owner_id FOR KEY SHARE;
+
+-- name: LockOwnerPublishes :exec
+-- Waits for the owner's publish transactions that are running, and keeps new
+-- ones out until this transaction ends: each of them takes LockPublishOwner
+-- first. A deletion takes it before it looks for subagents, so none can be
+-- published, or gain its parent, between that read and the commit.
+SELECT id FROM users WHERE id = @owner_id FOR UPDATE;
+
 -- name: GetTranscriptGovernanceForUpdate :one
 -- Locks the row (FOR UPDATE) so a mutation can resolve a partial patch / pin
 -- republish state against the pre-image under one lock, serialising concurrent
@@ -238,6 +252,38 @@ RETURNING id, owner_id, local_id, title, description, visibility, model_provider
 
 -- name: DeleteTranscript :exec
 DELETE FROM transcripts WHERE id = $1;
+
+-- name: ListOwnedSubagentTranscripts :many
+-- The transcripts of every session that this transcript's session started, at
+-- every depth, within one owner. A parent is named by session id, which is
+-- unique only per owner, so each step stays inside the owner. A session whose
+-- parent is not published is under nothing here. When the sessions name each
+-- other in a circle, neither is the other's subagent: a step never returns to a
+-- session above the first one.
+WITH RECURSIVE above(local_id, parent_session_id) AS (
+    SELECT p.local_id, p.parent_session_id
+    FROM transcripts t
+    JOIN transcripts p ON p.owner_id = @owner_id AND p.local_id = t.parent_session_id
+    WHERE t.id = @transcript_id AND t.owner_id = @owner_id
+    UNION
+    SELECT p.local_id, p.parent_session_id
+    FROM above a
+    JOIN transcripts p ON p.owner_id = @owner_id AND p.local_id = a.parent_session_id
+), below(id, local_id) AS (
+    SELECT t.id, t.local_id
+    FROM transcripts t
+    WHERE t.id = @transcript_id AND t.owner_id = @owner_id
+    UNION
+    SELECT c.id, c.local_id
+    FROM below b
+    JOIN transcripts c ON c.owner_id = @owner_id AND c.parent_session_id = b.local_id
+    WHERE NOT EXISTS (SELECT 1 FROM above a WHERE a.local_id = c.local_id)
+)
+SELECT t.id, t.local_id
+FROM transcripts t
+JOIN below b ON b.id = t.id
+WHERE t.id <> @transcript_id
+ORDER BY t.id;
 
 -- name: ListOwnerProjectIdentities :many
 -- One row per (owner_id, project_hash) pair carrying every piece of evidence the
@@ -305,8 +351,8 @@ WHERE owner_id = @owner_id AND project_hash = @project_hash;
 -- is that of the global lists, the same disjunction the flat list and its
 -- grouped view apply: public; or the viewer's own; or shared with an approved
 -- share to a collective whose list_transcript_globally row
--- (collective_allows_list_transcript_globally) allows the viewer; or shared in
--- any state to a collective the viewer owns. A join request lists nothing, and
+-- (collective_allows_list_transcript_globally) allows the viewer; or shared,
+-- with a submission that waits for a decision in a collective the viewer owns. A join request lists nothing, and
 -- the fact collective_is_public is not part of a global list. This
 -- route introduces no visibility rule of its own. An anonymous viewer passes a
 -- NULL id, which makes the owner and membership arms unsatisfiable and leaves
@@ -316,8 +362,8 @@ WHERE owner_id = @owner_id AND project_hash = @project_hash;
 -- several of the viewer's collectives is still returned exactly once, with no
 -- DISTINCT over the whole wide row. The owner preview is a separate arm on
 -- purpose: the row (collective_allows_list_transcript_globally) is asked for an
--- APPROVED share only, while an owner of the collective also sees a share that
--- is pending or rejected, so the owner can review it. A global list writes the
+-- APPROVED share only, while an owner of the collective also sees a submission
+-- that waits for their decision, so the owner can review it. A global list writes the
 -- preview for a shared transcript only. The same arms are written at every
 -- global list: ListTranscripts builds them as Go-built SQL in
 -- handler/transcripts.go, and ListGroupedTranscriptCandidates,
@@ -360,7 +406,7 @@ WHERE t.owner_id = @owner_id
         OR (t.visibility = 'shared' AND EXISTS (
             SELECT 1 FROM transcript_shares ts
             JOIN group_members gm ON gm.group_id = ts.group_id
-            WHERE ts.transcript_id = t.id
+            WHERE ts.transcript_id = t.id AND ts.status = 'pending'
               AND gm.user_id = @viewer_id
               AND gm.role = 'owner'
         ))
@@ -467,8 +513,9 @@ WHERE t.owner_id = ANY(@owner_ids::uuid[])
 -- repository filters (project name, repository, project hash), counting only
 -- transcripts the global lists may show this viewer: public; the viewer's own;
 -- shared with an approved share to a collective whose list_transcript_globally
--- row (collective_allows_list_transcript_globally) allows the viewer; or shared
--- in any state to a collective the viewer owns. The fact collective_is_public
+-- row (collective_allows_list_transcript_globally) allows the viewer; or shared,
+-- with a submission that waits for a decision in a collective the viewer owns.
+-- The fact collective_is_public
 -- is not part of the list_transcript_globally row.
 -- The arm that asks the list_transcript_globally row and the owner-preview arm
 -- are written at every global list; the
@@ -496,7 +543,7 @@ WHERE (@project_pattern::text = '' OR t.project_name ILIKE @project_pattern::tex
         OR (t.visibility = 'shared' AND EXISTS (
             SELECT 1 FROM transcript_shares ts
             JOIN group_members gm ON gm.group_id = ts.group_id
-            WHERE ts.transcript_id = t.id
+            WHERE ts.transcript_id = t.id AND ts.status = 'pending'
               AND gm.user_id = sqlc.narg(viewer_id)::uuid
               AND gm.role = 'owner'
         ))
@@ -509,8 +556,8 @@ WHERE (@project_pattern::text = '' OR t.project_name ILIKE @project_pattern::tex
 -- share whose read_transcript row (collective_allows_read_transcript, migration
 -- 062) allows this viewer, with the collective's stored read setting and the
 -- viewer's own row in it (absent for a NULL viewer or a viewer with no row); or
--- the viewer owns a collective holding any share of it (the review preview,
--- which also covers a private submission). The row is asked in one EXISTS with
+-- it is shared and the viewer owns a collective where a submission of it
+-- waits for a decision (the review preview). The row is asked in one EXISTS with
 -- a LEFT JOIN to the viewer's row, so a reader with no row is still asked: the
 -- alternatives with collective_is_public need no membership. A test holds the
 -- two equal per viewer and transcript.
@@ -528,13 +575,13 @@ WHERE t.id = ANY(@transcript_ids::uuid[])
             WHERE ts.transcript_id = t.id AND ts.status = 'approved'
               AND collective_allows_read_transcript(g.data_access, gm.role, t.visibility, ts.transcript_id, ts.group_id)
         ))
-        OR EXISTS (
+        OR (t.visibility = 'shared' AND EXISTS (
             SELECT 1 FROM transcript_shares ts
             JOIN group_members gm ON gm.group_id = ts.group_id
-            WHERE ts.transcript_id = t.id
+            WHERE ts.transcript_id = t.id AND ts.status = 'pending'
               AND gm.user_id = sqlc.narg(viewer_id)::uuid
               AND gm.role = 'owner'
-        )
+        ))
       );
 
 -- name: ListCollectiveReadSettings :many

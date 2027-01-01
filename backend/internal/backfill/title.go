@@ -160,6 +160,9 @@ func (b *TitleBackfill) decide(ctx context.Context, row sqlc.ListTranscriptTitle
 		return titleDecision{}, fmt.Errorf("generated title sanitation failed: %w", err)
 	}
 	decision := titleDecision{title: title, generated: generated, sanitized: titleChanged || generatedChanged}
+	if ownerEmptiedTitle(row) {
+		return decision, nil
+	}
 	if title.Valid && !titleNeedsRederivation(title.String, context.Harness) {
 		return decision, nil
 	}
@@ -175,6 +178,19 @@ func (b *TitleBackfill) decide(ctx context.Context, row sqlc.ListTranscriptTitle
 	decision.generated = textValue(derived)
 	decision.derived = true
 	return decision, nil
+}
+
+// ownerEmptiedTitle asks the rule a re-publish keeps an owner's title by, with
+// the values it reads from a stored row.
+func ownerEmptiedTitle(row sqlc.ListTranscriptTitleBackfillBatchRow) bool {
+	return handler.OwnerEmptiedTitle(sqlc.Transcript{
+		Title:          row.Title,
+		TitleGenerated: row.TitleGenerated,
+		ProjectName:    row.ProjectName,
+		GitRemote:      row.GitRemote,
+		ModelProvider:  row.ModelProvider,
+		ModelName:      row.ModelName,
+	})
 }
 
 func sanitizeStoredTitle(p titlePipeline, value pgtype.Text, context redact.TitleContext) (pgtype.Text, bool, error) {

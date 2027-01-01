@@ -8,6 +8,9 @@ export const DOCS_URL = `${MARKETING_URL.replace(/\/+$/, "")}/docs`;
  * thing rather than restating it.
  */
 
+/** Installing peasant, before anything else. */
+export const DOCS_INSTALL_URL = `${DOCS_URL}#install`;
+
 /** Installing peasant, setting it up, and publishing a session (and the license publishing grants). */
 export const DOCS_PUBLISH_URL = `${DOCS_URL}#publish`;
 

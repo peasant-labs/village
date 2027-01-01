@@ -78,7 +78,7 @@ test.describe('pull request page', () => {
     await expect(rows).toHaveCount(2)
     await expect(rows.nth(0).locator('.is-title')).toHaveText(FIX.title)
     await expect(rows.nth(1).locator('.is-title')).toHaveText(GUARD.title)
-    await expect(rows.nth(0).locator('.on-pr-rowmeta')).toContainText('@alice-dev, claude-code, 40 turns, 2 commits')
+    await expect(rows.nth(0).locator('.on-pr-rowmeta')).toContainText('@alice-dev, Claude Code, 40 turns, 2 commits')
     // Who can read them comes from each transcript's own reads, once both answer.
     await expect(page.getByTestId('pull-request-actions')).toContainText(
       'who can read them: members of Acme Platform and Acme Company. attaching does not change that.',
@@ -176,7 +176,7 @@ test.describe('pull requests waiting on you', () => {
 
     const cards = page.getByTestId('pulls-request')
     await expect(cards).toHaveCount(PROMPT_REQUESTS.length)
-    await expect(page.getByTestId('pulls-day').first().locator('h2')).toHaveText('today')
+    await expect(page.getByTestId('pulls-day').first().locator('h2')).toHaveText('asked today')
     // The newest request leads, and its heading opens its prompts page.
     const newest = PROMPT_REQUESTS[PROMPT_REQUESTS.length - 1]
     const first = cards.first().getByRole('link', { name: `${newest.owner}/${newest.name} #${newest.number}` })

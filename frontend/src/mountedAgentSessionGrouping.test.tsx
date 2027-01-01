@@ -74,13 +74,13 @@ function wireItem(id: string, sessionOrigin: SessionOrigin): TranscriptListItem 
   };
 }
 
-function listResponse(ids: string[], origin: SessionOrigin, agentTotal: number): TranscriptListResponse {
+function listResponse(url: string, ids: string[], origin: SessionOrigin, agentTotal: number): TranscriptListResponse {
   return {
     transcripts: ids.map((id) => asTranscriptListRow(wireItem(id, origin))),
     total: ids.length,
     agent_total: agentTotal,
     page: 1,
-    per_page: 25,
+    per_page: Number(new URL(url, "http://localhost").searchParams.get("per_page") ?? 25),
     next_items: [],
   };
 }
@@ -108,9 +108,9 @@ function installREST(testCase: AgentSessionGroupingCase): ReturnType<typeof vi.f
     }
     if (url.includes("/transcripts")) {
       if (url.includes("origin=agent")) {
-        return jsonResponse(listResponse(testCase.agentSessions, AGENT_ORIGIN, testCase.agentTotal));
+        return jsonResponse(listResponse(url, testCase.agentSessions, AGENT_ORIGIN, testCase.agentTotal));
       }
-      return jsonResponse(listResponse(testCase.listedSessions, "user", testCase.agentTotal));
+      return jsonResponse(listResponse(url, testCase.listedSessions, "user", testCase.agentTotal));
     }
     return jsonResponse({});
   });

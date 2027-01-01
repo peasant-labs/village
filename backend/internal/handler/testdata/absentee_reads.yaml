@@ -12,6 +12,10 @@ cases:
   - name: read-retracted-shared-nonmember-404
   - name: read-retracted-shared-role-denied-404
   - name: read-retracted-shared-departed-member-404
+  # The notice reaches a contributor only where the collective lets contributors
+  # read: 404 in a members_only collective, 410 in a contributors one.
+  - name: read-retracted-shared-contributor-404
+  - name: read-retracted-shared-contributor-410
   - name: read-retracted-private-stranger-404
   - name: read-retracted-content-routes-404
   - name: pull-retracted-stays-404

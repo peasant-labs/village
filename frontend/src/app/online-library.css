@@ -1,8 +1,13 @@
 /* Library composition: quiet separators and a shared page inset, without nested cards. */
-.on-profile-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* a person's numbers are one line that wraps, as in the collectives below them */
+.on-profile-stats { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); padding-block: var(--sp-4); }
+.on-profile-stats .on-stat { display: inline-flex; align-items: baseline; gap: var(--sp-2); padding: 0; }
+.on-profile-stats .on-stat dd { font-size: var(--fs-body); }
+.on-library-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-4) var(--sp-5); }
+.on-library-end p { margin: 0; font-family: var(--font-mono); font-size: var(--fs-sm); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .on-profile-collectives { width: 100%; min-width: 0; }
 .on-library-heading { display: flex; align-items: center; gap: var(--sp-2); padding-block: var(--sp-3); }
-.on-contribution-list { display: grid; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.on-contribution-list { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; min-width: 0; }
 .on-contribution-row { border-top: var(--bd); min-width: 0; }
 .on-contribution-summary { display: grid; gap: var(--sp-4); padding-block: var(--sp-5); }
 .on-contribution-name { display: grid; gap: var(--sp-1); min-width: 0; }
@@ -13,18 +18,17 @@
 .on-contribution-counters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3) var(--sp-5); min-width: 0; margin: 0; }
 .on-contribution-counter { display: inline-flex; align-items: baseline; gap: var(--sp-2); font-family: var(--font-mono); font-size: var(--fs-label); color: var(--ink-3); }
 .on-contribution-counter dd { order: -1; margin: 0; font-weight: 600; font-size: var(--fs-body); color: var(--ink-strong); font-variant-numeric: tabular-nums; }
-.on-contribution-toggle { flex: none; }
+/* the ghost button's own inset would push its chevron past the numbers' left edge when it wraps */
+.on-contribution-toggle { flex: none; margin-inline-start: calc(-1 * var(--sp-3)); }
 .on-contribution-submissions { padding-block-end: var(--sp-5); min-width: 0; }
-.on-submissions-list { display: grid; list-style: none; margin: 0; padding: 0; min-width: 0; }
+.on-submissions-list { display: grid; grid-template-columns: minmax(0, 1fr); list-style: none; margin: 0; padding: 0; min-width: 0; }
 .on-submission-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding-block: var(--sp-3); border-top: var(--bd); min-width: 0; }
-.on-submission-row > a { min-width: 0; flex-basis: 50%; }
+.on-submission-row > a { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 767px) { .on-submission-row .btn { min-height: var(--target-comfortable); } }
 .on-submission-history { padding-block: var(--sp-3); min-width: 0; }
 .on-history-caption { font-family: var(--font-mono); font-size: var(--fs-label); color: var(--ink-3); margin: 0 0 var(--sp-2); }
 .on-history-events { display: grid; list-style: none; margin: 0; padding: 0; }
 .on-history-event { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding-block: var(--sp-2); line-height: var(--lh-body); }
-.on-collective-library-panel { min-width: 0; border-block: var(--bd); }
-.on-collective-library-panel .on-lib-tools { padding-inline: 0; padding-block: var(--sp-4); }
-.on-lib-tools-view .is-field { flex: 1; }
 
 /* A preview is constrained by its column, including unbroken tool output and code. */
 .on-contribute-workspace { min-width: 0; container-type: inline-size; }
@@ -80,12 +84,22 @@
 .on-invite-row { align-items: stretch; }
 .on-invite-row :is(.on-input, .btn) { height: var(--control-h); min-height: var(--control-h); padding-block: 0; }
 
-/* The dashboard separates its overview from the working library. */
-.on-home-library { display: grid; gap: var(--sp-4); min-width: 0; border-top: var(--bd); padding-block-start: var(--sp-6); }
-.on-home-library > .on-h2 { margin: 0; }
-
-/* Home's plain toolbar actions share the search and menu controls' outer height. */
-.on-home-library .on-tools > .btn { min-height: var(--target-comfortable); }
+.on-home-library { display: grid; gap: var(--sp-4); min-width: 0; }
+.on-home-library > .on-tools { flex-wrap: nowrap; }
+/* the search field fills the line up to the view button */
+.on-home-library > .on-tools .on-search { max-width: none; }
+/* beside a long title, who can read a transcript keeps its line. em, not rem: the shared table
+   moves the width it stacks at with its own font size */
+@container (width >= 44em) {
+  .on-home-library .on-readers { min-width: 22ch; }
+  .on-home-library .tbl-td .on-none { white-space: nowrap; }
+}
+/* the search field is as tall as the view button beside it, which grows only for a phone or a finger */
+@media (min-width: 768px) and (pointer: fine) {
+  .on-home-library > .on-tools .on-search input { min-height: calc(var(--control-h) - 2px); }
+}
+/* the page's title already names the table, so its caption is for screen readers */
+.on-home-library .tbl-caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 
 /* Repeated authors share a stable avatar, handle and visibility track. */
@@ -110,6 +124,19 @@
 .on-transcript-owner-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); }
 .on-transcript-attribution.is-owner-hidden { inline-size: auto; grid-template-columns: var(--ic-lg); }
 .on-transcript-attribution.is-visibility-hidden { grid-template-columns: minmax(0, 1fr); }
+.on-transcript-readers { display: none; }
+/* The question about deleting is a sentence, so it takes a line under the row. */
+.on-transcript-list-row.is-asking { flex-wrap: wrap; }
+.on-transcript-list-row.is-asking > .on-transcript-row-actions { flex-basis: 100%; }
+/* The two buttons it replaces keep their room, so the icon before them stays
+   where it was and its tooltip on the page. */
+@media (min-width: 601px) {
+  .on-transcript-list-row.is-asking > .on-transcript-attribution { margin-inline-end: calc(2 * 28px + var(--sp-1) + var(--sp-3)); }
+}
+.on-transcript-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; }
+.on-transcript-ask-words { min-width: 0; overflow-wrap: anywhere; }
+.on-transcript-ask-words:empty { display: none; }
+.on-transcript-ask-buttons { display: inline-flex; align-items: center; gap: var(--sp-2); }
 
 
 /* Review leads with the submissions and puts decisions beside each one. */
@@ -139,6 +166,19 @@
   .on-transcript-list-row.is-selectable > .on-transcript-row-content { grid-column: 2 / -1; }
   .on-transcript-list-row.is-selectable > .on-transcript-attribution { grid-column: 2; }
   .on-transcript-list-row.is-selectable > .on-transcript-row-actions { grid-column: 3; }
+  /* one person's own list is two lines a row: the title with its actions, then
+     who can read it and when. The question about deleting takes the second. */
+  .on-transcript-list-row.says-readers { row-gap: 0; }
+  .says-readers > .on-transcript-attribution, .says-readers [data-fact]:not([data-fact="date"]), .says-readers [data-fact] > .text-rule { display: none; }
+  .says-readers .on-transcript-readers { display: inline; margin-inline-end: var(--sp-2); min-width: 0; overflow-wrap: anywhere; }
+  .says-readers > .on-transcript-row-content { display: contents; }
+  .says-readers > .on-transcript-row-content > :first-child { grid-area: 1 / 1; }
+  .says-readers > .on-transcript-row-content > :last-child { grid-area: 2 / 1 / auto / -1; }
+  .on-transcript-list-row.says-readers > .on-transcript-row-actions { grid-area: 1 / 2; }
+  .on-transcript-list-row.says-readers.is-asking { row-gap: var(--sp-1); }
+  .says-readers.is-asking > .on-transcript-row-content > :first-child { grid-area: 1 / 1 / auto / -1; }
+  .says-readers.is-asking > .on-transcript-row-content > :last-child { display: none; }
+  .on-transcript-list-row.says-readers.is-asking > .on-transcript-row-actions { grid-area: 2 / 1 / auto / -1; }
 }
 
 
@@ -164,3 +204,98 @@
 
 /* The agent-only library explains two distinct things without a ragged shared line. */
 .on-agent-library-note { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; justify-content: stretch; gap: var(--sp-2); }
+
+/* Home before the first publish: three numbered steps in one reading column. */
+.on-first { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-8); max-width: 47.5rem; }
+.on-first-head { display: grid; gap: var(--sp-4); }
+.on-first-steps { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-7); margin: 0; padding: 0; list-style: none; }
+.on-first-steps > li { display: grid; grid-template-columns: var(--sp-6) minmax(0, 1fr); column-gap: var(--sp-4); }
+.on-first-n { font-family: var(--font-mono); font-weight: 700; font-size: var(--fs-lg); line-height: 1.2; color: var(--amber); }
+.on-first-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+.on-first-body > p { margin: 0; max-width: 56ch; color: var(--ink-3); }
+.on-first-more { margin: 0; padding-block-start: var(--sp-5); border-block-start: var(--bd); color: var(--ink-3); }
+.on-quiet-link { color: var(--ink-2); text-decoration: underline dotted; text-underline-offset: 3px; }
+@media (hover: hover) { .on-quiet-link:hover { color: var(--ink-strong); text-decoration-style: solid; } }
+.on-quiet-link:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+
+/* A command, where it is run, and its copy button. The words sit above on a phone. */
+.on-commands { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); margin-block: var(--sp-2); }
+.on-command { display: grid; grid-template-columns: 11rem minmax(0, 1fr) 6rem; align-items: center; gap: var(--sp-2) var(--sp-4); }
+.on-command-where { font-family: var(--font-mono); font-size: var(--fs-sm); color: var(--ink-2); }
+.on-command > code { display: flex; align-items: center; min-height: var(--control-h); padding-inline: var(--sp-4); background: var(--surface-2); color: var(--ink-strong); font-family: var(--font-mono); font-size: var(--fs-body); overflow-wrap: anywhere; }
+.on-command > .btn { width: 100%; justify-content: center; }
+@media (max-width: 767px) {
+  .on-first { gap: var(--sp-7); }
+  .on-command { grid-template-columns: minmax(0, 1fr) 6rem; }
+  .on-command-where { grid-column: 1 / -1; }
+  .on-command > code { padding-inline: var(--sp-3); }
+}
+
+/* The search palette: fairtrade's command palette, wider for titles, with the
+   place and age of a result on the right. */
+.on-palette .cp-panel { width: min(45rem, 100%); }
+.on-palette .cp-search { height: auto; min-height: var(--sp-8); padding-inline: var(--sp-4); }
+/* the search row marks its own focus, so the field draws no second box */
+.on-palette .cp-search .cp-input { background: none; border: 0; outline: 0; box-shadow: none; }
+.on-palette .cp-search > .kbd { background: none; cursor: pointer; }
+.on-palette-close > svg { display: none; width: var(--ic-md); height: var(--ic-md); }
+/* a touch screen has no esc key: the same button is a cross there */
+@media (pointer: coarse) {
+  .on-palette .cp-search > .on-palette-close { display: grid; place-items: center; width: var(--target-comfortable); height: var(--target-comfortable); border: 0; }
+  .on-palette-close > span { display: none; }
+  .on-palette-close > svg { display: block; }
+  /* nor the keys the foot names */
+  .on-palette .cp-foot { display: none; }
+}
+.on-palette .cp-results { max-height: min(34rem, 62vh); }
+.on-palette .cp-group:not(:first-child) { border-top: 0; }
+.on-palette [role="group"] + [role="group"] { margin-block-start: var(--sp-3); }
+.on-palette .cp-row { grid-template-columns: var(--ic-md) minmax(0, 1fr) minmax(0, auto); min-height: var(--control-h); }
+.on-palette .cp-label { color: var(--ink); text-transform: none; }
+.on-palette .cp-label.is-content { font-family: var(--font-body); font-size: var(--fs-body); }
+.on-palette .cp-meta { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; color: var(--ink-3); text-transform: none; }
+.on-palette mark { background: none; color: var(--amber); }
+.on-palette-note { margin: 0; padding: var(--sp-2) var(--sp-4); color: var(--ink-3); }
+@media (max-width: 767px) {
+  .on-palette { padding: 0; }
+  .on-palette .cp-panel { display: flex; flex-direction: column; height: 100dvh; border: 0; }
+  .on-palette .cp-results { flex: 1; max-height: none; }
+  .on-palette .cp-foot { display: none; }
+  .on-palette .cp-meta { max-width: 8rem; }
+}
+
+/* Who can read the transcript, for its owner: one button beside the page's menu. A collective's
+   name may be cut, never what waits for a decision. */
+.on-audience, .on-audience-failed { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; font-family: var(--font-mono); font-size: var(--fs-label); color: var(--ink-2); }
+.on-audience .menu-trigger { max-width: 100%; text-transform: none; }
+.on-audience .menu-trigger > svg { flex: none; }
+.on-audience-who { min-width: 0; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.on-audience-waiting { flex: none; color: var(--ink-3); white-space: pre; }
+.on-audience-heading { display: block; margin-block-start: var(--sp-3); font-size: var(--fs-label); color: var(--ink-3); }
+.on-audience-words { display: inline-flex; min-width: 0; }
+/* a menu lowercases its rows, and a collective or a repository keeps the case of its name */
+:is(.on-audience, .on-fact) .menu-text { overflow-wrap: anywhere; text-transform: none; }
+.on-fact .menu-pop { width: max-content; max-width: min(26rem, 90vw); }
+@media (width < 768px) { .on-audience-who { max-width: 9rem; } }
+
+/* What village adds to the viewer's one line of facts: plain words, and a line under what can be
+   pressed. */
+.on-facts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-5); min-width: 0; }
+.on-fact { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.on-fact > svg { flex: none; width: var(--ic-sm); height: var(--ic-sm); }
+.on-fact-link, .on-fact-text { display: inline-flex; align-items: center; min-width: 0; min-height: var(--target-min); }
+.on-fact-link { padding: 0; border: 0; background: none; font: inherit; color: var(--ink-2); text-decoration: underline; text-underline-offset: var(--sp-1); cursor: pointer; }
+.on-fact-link:hover, .on-fact-link[aria-expanded="true"] { color: var(--ink-strong); }
+.on-fact-link:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+.on-fact-name { min-width: 0; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (pointer: coarse) { .on-fact-link { min-height: var(--target-comfortable); margin-block: calc(-1 * var(--sp-2)); } }
+
+/* The confirm before publishing to a collective: each row leads with its file
+   mark, and the ones only their owner can read now say so at the end. */
+.on-confirm-title { display: inline-flex; align-items: center; gap: var(--sp-3); min-width: 0; }
+.on-confirm-title > svg { flex: none; width: var(--ic-md); height: var(--ic-md); color: var(--ink-3); }
+/* the note under the list is a sentence, not chrome */
+.cns-body .pub-hint { font-family: var(--font-body); font-size: var(--fs-body); }
+.on-confirm-private { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.on-confirm-private > svg { width: var(--ic-sm); height: var(--ic-sm); }
+

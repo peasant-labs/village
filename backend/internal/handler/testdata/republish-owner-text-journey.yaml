@@ -1,0 +1,60 @@
+# Publishes and online edits in order, through the real publish and edit
+# routes. Each step is one of the two: publish names the session's generated
+# title, edit is the body the owner's edit sends. want is the stored row at the
+# end; an absent text is SQL NULL. The first publish sets the license and the
+# later ones carry none.
+
+- name: every_field_the_owner_changed_stays
+  steps:
+    - publish: Fix the login bug
+    - edit: '{"title":"Login bug write-up","description":"Read the second half","tags":["auth"],"visibility":"public"}'
+    - publish: Fix the login bug and its test
+    - publish: Fix the login bug, its test and the docs
+  want:
+    title: Login bug write-up
+    generated: Fix the login bug, its test and the docs
+    description: Read the second half
+    tags: [auth]
+    visibility: public
+
+- name: untouched_title_follows_and_the_rest_stays
+  steps:
+    - publish: Fix the login bug
+    - edit: '{"description":"Read the second half","tags":["auth"]}'
+    - publish: Fix the login bug and its test
+  want:
+    title: Fix the login bug and its test
+    generated: Fix the login bug and its test
+    description: Read the second half
+    tags: [auth]
+    visibility: private
+
+- name: emptied_title_stays_empty
+  steps:
+    - publish: Fix the login bug
+    - edit: '{"title":""}'
+    - publish: Fix the login bug and its test
+  want:
+    generated: Fix the login bug and its test
+    visibility: private
+
+- name: title_set_back_to_the_original_follows_again
+  steps:
+    - publish: Fix the login bug
+    - edit: '{"title":"Login bug write-up"}'
+    - publish: Fix the login bug and its test
+    - edit: '{"title":"Fix the login bug and its test"}'
+    - publish: Fix the login bug, its test and the docs
+  want:
+    title: Fix the login bug, its test and the docs
+    generated: Fix the login bug, its test and the docs
+    visibility: private
+
+- name: cleaned_generated_title_still_follows
+  steps:
+    - publish: Fix /Users/developer/work/sample-app/src/auth.go
+    - publish: Fix the login bug
+  want:
+    title: Fix the login bug
+    generated: Fix the login bug
+    visibility: private

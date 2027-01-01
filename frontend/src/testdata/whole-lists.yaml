@@ -1,0 +1,25 @@
+# Lists a person reads to their end on any screen: the transcripts on a profile,
+# what they offered to each collective, and the collectives they belong to.
+# Names and titles are long enough to push a list off a narrow screen.
+#
+# Deletion protection is the required-name list in `whole-lists.journey.mjs`.
+viewports:
+  - {name: desktop, width: 1440, height: 900, touch: false}
+  - {name: phone-390, width: 390, height: 844, touch: true}
+  - {name: phone-360, width: 360, height: 740, touch: true}
+  - {name: phone-320, width: 320, height: 568, touch: true}
+
+library:
+  total: 137
+  first: 100
+
+collective: {id: c0110000-0000-4000-8000-00000000a001, name: Distributed Systems Reading Group and Transcript Exchange}
+
+submissions:
+  - {id: 5b000000-0000-4000-8000-0000000000a1, title: "Reproduce the token accounting drift between the streaming parser and the batch importer, then add a regression fixture for each provider", status: approved}
+  - {id: 5b000000-0000-4000-8000-0000000000a2, title: backend/internal/database/migrations/0000_a_very_long_unbroken_path_that_has_nowhere_to_wrap.up.sql, status: pending}
+  - {id: 5b000000-0000-4000-8000-0000000000a3, title: Fix flaky ingest test, status: retracted}
+
+memberships:
+  - {id: c0110000-0000-4000-8000-00000000a001, name: Distributed Systems Reading Group and Transcript Exchange, mode: curated, org: null, role: member, members: 1, transcripts: 1904, stacked: ["who can publish: sessions the owner approves", 1 member, "1,904 transcripts"]}
+  - {id: c0110000-0000-4000-8000-00000000a002, name: Supercalifragilistic-expialidocious-engineering-guild, mode: verified_only, org: supercalifragilistic-engineering, role: owner, members: 87, transcripts: 1, stacked: ["who can publish: supercalifragilistic-engineering org members", 87 members, 1 transcript]}

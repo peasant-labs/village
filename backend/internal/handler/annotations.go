@@ -124,6 +124,10 @@ func (h *Handler) CreateTranscriptAnnotation(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusBadRequest, "typeId is required")
 		return
 	}
+	if req.TypeID == sessionScopeTypeID {
+		writeError(w, http.StatusBadRequest, "typeId "+sessionScopeTypeID+" is no longer accepted")
+		return
+	}
 	if req.Value == "" {
 		writeError(w, http.StatusBadRequest, "value is required")
 		return

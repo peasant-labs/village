@@ -1,7 +1,9 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { memberRoleLabel, PeopleActionLabel } from "@/lib/peopleActionLabel";
+import { ownerHandle } from "@/lib/format";
 import { pushedRoutes, replacedRoutes } from "@/test/nextNavigationMock";
-import { loadCollectiveSettingsFixtures, type SettingsCase } from "@/test/collectiveSettingsFixtures";
+import { loadCollectiveSettingsFixtures, ROLE_CASE_MEMBER, type SettingsCase } from "@/test/collectiveSettingsFixtures";
 import {
   installCollectivePagesTeardown,
   installCollectiveREST,
@@ -9,6 +11,7 @@ import {
   renderCollectiveSettings,
   textOf,
 } from "@/test/mountedCollectivePages";
+import { anonymousOwner, profileOwner } from "@/test/publicOwnerFixture";
 
 /**
  * A collective's settings, mounted through the real route one section at a
@@ -187,6 +190,27 @@ describe("the collective settings sections", () => {
     expect(nav.closest(".snav-layout")).not.toBeNull();
     const crumb = screen.getByRole("navigation", { name: "breadcrumb" });
     expect(within(crumb).getByRole("link", { name: world.group.name })).toHaveAttribute("href", `/collectives/${world.group.id}`);
+  });
+
+  it.each(fixtures.roleCases.map((c) => [c.name, c] as const))("%s", async (_name, roleCase) => {
+    const world = fixtures.worldForRole(roleCase);
+    window.history.replaceState(null, "", `/collectives/${world.group.id}/settings?section=members`);
+    installCollectiveREST(world);
+    await renderCollectiveSettings(world);
+
+    const [, row] = within(screen.getByRole("list", { name: PeopleActionLabel.Members.wire })).getAllByRole("listitem");
+    const at = ownerHandle(
+      roleCase.hidden ? anonymousOwner : profileOwner({ id: ROLE_CASE_MEMBER.id, github_username: ROLE_CASE_MEMBER.username }),
+    );
+    expect(within(row).getByText(at)).toBeInTheDocument();
+    if (roleCase.can_change) {
+      expect(within(row).getByRole("combobox", { name: memberRoleLabel(at) }), roleCase.why).toHaveValue(roleCase.role);
+      return;
+    }
+    // The role is the row's one plain word beside the handle, and nothing here changes it.
+    expect(within(row).getByText(roleCase.role, { exact: true }), roleCase.why).toBeInTheDocument();
+    expect(within(row).queryByRole("combobox")).toBeNull();
+    expect(within(row).queryByRole("button")).toBeNull();
   });
 
   it("tells somebody who is not the owner that only the owner can change these settings", async () => {

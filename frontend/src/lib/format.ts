@@ -1,3 +1,4 @@
+import { closed } from "@peasant-labs/fairtrade/closed-value";
 import { VillageProjectNameSource } from "@peasant-labs/schema";
 import {
   assertNameSourceExhaustive,
@@ -237,7 +238,6 @@ export interface RepoGroup<T> {
    *  they are counted as sessions: how many people they belong to is unknown,
    *  and merging them into one contributor would claim one person. */
   anonymousSessionCount: number;
-  totalTokens: number;
 }
 
 const UNATTRIBUTED_KEY = "__unattributed__";
@@ -272,6 +272,16 @@ export function transcriptTokens(t: {
   return transcriptTokenTotal(t) ?? 0;
 }
 
+/** What the contract's repository label ("host:owner/repo") starts with for a
+ *  repository on GitHub, the host whose name goes without saying. */
+const GITHUB_LABEL_PREFIX = "github.com:";
+
+/** The contract's repository label as people write it: "acme/ingest-api" on
+ *  GitHub, "gitlab.example.corp/acme/ingest-api" anywhere else. */
+function repositoryName(label: string): string {
+  return label.startsWith(GITHUB_LABEL_PREFIX) ? label.slice(GITHUB_LABEL_PREFIX.length) : label.replace(":", "/");
+}
+
 /**
  * Group a collective's transcripts by repository.
  *
@@ -292,9 +302,6 @@ export function groupByRepo<
     // no remote is known — see the field's doc comment in @/lib/types.
     project_remote_label: string | null;
     published_at: string;
-    token_count: number | null;
-    tokens_in: number | null;
-    tokens_out: number | null;
   }
 >(items: T[]): RepoGroup<T>[] {
   const buckets = new Map<string, T[]>();
@@ -327,10 +334,6 @@ export function groupByRepo<
         }),
       );
       const anonymousSessionCount = groupItems.filter((i) => publicProfile(i.owner) === null).length;
-      const totalTokens = groupItems.reduce(
-        (sum, i) => sum + transcriptTokens(i),
-        0
-      );
 
       // Repo grouping is a DIFFERENT axis from project identity, and its
       // label must stay on that axis too. This bucket keys on the raw
@@ -353,7 +356,7 @@ export function groupByRepo<
       // rare case a legacy/malformed remote parses to no label at all.
       const name = unattributed
         ? "Unattributed"
-        : groupItems[0].project_remote_label || remote || "Unattributed";
+        : repositoryName(groupItems[0].project_remote_label ?? "") || remote || "Unattributed";
 
       return {
         key,
@@ -364,7 +367,6 @@ export function groupByRepo<
         transcriptCount: groupItems.length,
         contributorCount: contributors.size,
         anonymousSessionCount,
-        totalTokens,
       };
     }
   );
@@ -486,19 +488,25 @@ export function formatRecordedDuration(ms: number): string {
   return `${Math.floor(ms / HOUR_MS).toLocaleString("en-US")}h`;
 }
 
+/** The words {@link formatTimeLeft} uses where a count of days doesn't fit. */
+export const TimeLeft = {
+  Expired: closed("expired", "the time has passed"),
+  Today: closed("today", "less than a day is left"),
+  Tomorrow: closed("tomorrow", "one whole day is left"),
+} as const;
+
 /**
- * How long an invitation has left, in the words a list column has room for:
- * `expires today` inside the last day, `expires tomorrow`, then `expires in 12
- * days`. A time already past reads `expired`, which only a list read just
- * before the server dropped the row shows. A value that does not parse states
- * nothing.
+ * How long something has left, for a column headed "expires": `today` inside
+ * the last day, `tomorrow`, then `in 12 days`. A time already past reads
+ * `expired`, which only a list read just before the server dropped the row
+ * shows. A value that does not parse states nothing.
  */
-export function formatExpiresIn(iso: string, now: number = Date.now()): string {
+export function formatTimeLeft(iso: string, now: number = Date.now()): string {
   const at = Date.parse(iso);
   if (Number.isNaN(at)) return "";
   const left = at - now;
-  if (left <= 0) return "expired";
-  if (left < DAY_MS) return "expires today";
+  if (left <= 0) return TimeLeft.Expired.wire;
+  if (left < DAY_MS) return TimeLeft.Today.wire;
   const days = Math.floor(left / DAY_MS);
-  return days === 1 ? "expires tomorrow" : `expires in ${days} days`;
+  return days === 1 ? TimeLeft.Tomorrow.wire : `in ${days} days`;
 }

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { installSettingsRouteREST, installSettingsRouteTeardown, renderSettingsRoute } from "@/test/mountedSettingsRoute";
 import { loadAccountSettingsFixtures } from "@/test/accountSettingsFixtures";
 import { loadAccountAutoLinkFixtures } from "@/test/accountAutoLinkFixtures";
+import { RequestFailureLabel } from "@/components/requestFailureLabel";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => "/settings" }));
 installSettingsRouteTeardown();
 const profile = loadAccountSettingsFixtures().cases[0];
@@ -13,15 +14,15 @@ describe("the mounted automatic pull request setting", () => {
       await renderSettingsRoute();
       const control = await screen.findByRole("switch", { name: "link my transcripts to my pull requests automatically" });
       if (row.read === "failed") {
-        const error = await screen.findByTestId("settings-auto-link-read-error");
-        expect(within(error).getByRole("alert")).toHaveTextContent("could not be read");
+        const error = await screen.findByTestId("settings-read-failure");
+        expect(within(error).getByRole("alert")).toHaveTextContent("your settings could not be loaded");
         expect(control).toBeDisabled();
         await act(async () => { fireEvent.click(control); });
         expect(backend.writes).toEqual([]);
         const reads = backend.promptReads;
-        await act(async () => { fireEvent.click(screen.getByTestId("settings-auto-link-retry")); });
+        await act(async () => { fireEvent.click(within(error).getByRole("button", { name: RequestFailureLabel.Retry.wire })); });
         await waitFor(() => expect(backend.promptReads).toBeGreaterThan(reads));
-        await waitFor(() => expect(screen.queryByTestId("settings-auto-link-read-error")).not.toBeInTheDocument());
+        await waitFor(() => expect(screen.queryByTestId("settings-read-failure")).not.toBeInTheDocument());
       }
       await waitFor(() => expect(control).not.toBeDisabled());
       expect(control).toHaveAttribute("aria-checked", String(row.initial));

@@ -110,6 +110,7 @@ type mockQuerier struct {
 	isInIntegrityCheckedSet                func(ctx context.Context, id pgtype.UUID) (bool, error)
 	claimIntegrityAttempt                  func(ctx context.Context, arg sqlc.ClaimIntegrityAttemptParams) (int32, error)
 	completeIntegrityAttempt               func(ctx context.Context, arg sqlc.CompleteIntegrityAttemptParams) error
+	listOwnedSubagentTranscripts           func(ctx context.Context, arg sqlc.ListOwnedSubagentTranscriptsParams) ([]sqlc.ListOwnedSubagentTranscriptsRow, error)
 	deleteTranscriptReturningDescriptor    func(ctx context.Context, id pgtype.UUID) (sqlc.DeleteTranscriptReturningDescriptorRow, error)
 	listTranscriptShareReadFacts           func(ctx context.Context, transcriptID pgtype.UUID) ([]sqlc.ListTranscriptShareReadFactsRow, error)
 
@@ -903,8 +904,8 @@ func (m *mockQuerier) ListSharesByTranscriptIDs(ctx context.Context, transcriptI
 func (m *mockQuerier) ListPendingGroupShares(ctx context.Context, groupID pgtype.UUID) ([]sqlc.ListPendingGroupSharesRow, error) {
 	return nil, nil
 }
-func (m *mockQuerier) UpdateShareStatus(ctx context.Context, arg sqlc.UpdateShareStatusParams) error {
-	return nil
+func (m *mockQuerier) UpdateShareStatus(ctx context.Context, arg sqlc.UpdateShareStatusParams) (int64, error) {
+	return 1, nil
 }
 func (m *mockQuerier) BatchUpdateShareStatus(ctx context.Context, arg sqlc.BatchUpdateShareStatusParams) ([]pgtype.UUID, error) {
 	return nil, nil
@@ -1293,6 +1294,10 @@ func (m *mockTranscriptBlobStore) Delete(_ context.Context, descriptor storage.B
 // so such a fake can never be mistaken for a row whose metadata object is
 // missing.
 var errFakeStoresNoMetadata = errors.New("test blob store stores no publish metadata")
+
+func (*mockTranscriptBlobStore) WriteRecorded(context.Context, uuid.UUID, []byte, func(storage.BlobDescriptor, storage.ContentIdentity) error) error {
+	panic("WriteRecorded: not used by this double")
+}
 
 func (s *mockTranscriptBlobStore) WriteGeneration(ctx context.Context, id uuid.UUID, body []byte, metadata []byte) (storage.BlobDescriptor, storage.ContentIdentity, *storage.MetadataObject, error) {
 	return s.metadata.writeGeneration(ctx, id, body, metadata, s.Write)
@@ -1997,7 +2002,14 @@ func (m *mockQuerier) ListAttachmentsForCollectiveGrants(ctx context.Context, gr
 	return nil, nil
 }
 
-func (m *mockQuerier) ListAttachmentsContainingTranscript(ctx context.Context, arg sqlc.ListAttachmentsContainingTranscriptParams) ([]sqlc.PullRequestAttachment, error) {
+func (m *mockQuerier) ListAttachmentsContainingTranscripts(ctx context.Context, arg sqlc.ListAttachmentsContainingTranscriptsParams) ([]sqlc.PullRequestAttachment, error) {
+	return nil, nil
+}
+
+func (m *mockQuerier) ListOwnedSubagentTranscripts(ctx context.Context, arg sqlc.ListOwnedSubagentTranscriptsParams) ([]sqlc.ListOwnedSubagentTranscriptsRow, error) {
+	if m.listOwnedSubagentTranscripts != nil {
+		return m.listOwnedSubagentTranscripts(ctx, arg)
+	}
 	return nil, nil
 }
 

@@ -47,32 +47,61 @@ func (s *EncryptedTranscriptStore) Write(ctx context.Context, id uuid.UUID, plai
 	return d, i, err
 }
 
-// WriteGeneration seals the body and, when metadata is non-nil, the metadata
-// under one fresh DEK. Each Seal draws its own random 96-bit nonce from
-// crypto/rand, and two messages per DEK are far inside the random-nonce budget.
-func (s *EncryptedTranscriptStore) WriteGeneration(ctx context.Context, id uuid.UUID, plaintext []byte, metadata []byte) (BlobDescriptor, ContentIdentity, *MetadataObject, error) {
+// WriteRecorded seals the body like Write and calls record with the finished
+// descriptor before it uploads the ciphertext. A caller that stores the
+// descriptor in record therefore always holds the key of an object that may
+// exist, and can delete it after a crash. Nothing is uploaded when record fails.
+func (s *EncryptedTranscriptStore) WriteRecorded(ctx context.Context, id uuid.UUID, plaintext []byte, record func(BlobDescriptor, ContentIdentity) error) error {
+	const where = "storage.EncryptedTranscriptStore.WriteRecorded"
+	ciphertext, _, d, err := s.seal(ctx, id, plaintext, where)
+	if err != nil {
+		return err
+	}
+	if err := record(d, identity(plaintext)); err != nil {
+		return err
+	}
+	if err := s.objects.Put(ctx, d.objectKey, ciphertext, ciphertextContentType); err != nil {
+		return fmt.Errorf("ciphertext upload failed because object storage rejected the immutable generation in %s after the descriptor was recorded; an object may exist under the recorded key; delete it and retry: %w", where, err)
+	}
+	return nil
+}
+
+// seal encrypts one body under a fresh data key and names the object it will be
+// stored as. It uploads nothing. The sealer it returns holds the same data key.
+func (s *EncryptedTranscriptStore) seal(ctx context.Context, id uuid.UUID, plaintext []byte, where string) ([]byte, cipher.AEAD, BlobDescriptor, error) {
 	if id == uuid.Nil {
-		return BlobDescriptor{}, ContentIdentity{}, nil, fmt.Errorf("transcript encryption failed because the transcript UUID is nil in storage.EncryptedTranscriptStore.WriteGeneration before encryption; no object was written; generate the final transcript UUID first")
+		return nil, nil, BlobDescriptor{}, fmt.Errorf("transcript encryption failed because the UUID it is bound to is nil in %s before encryption; no object was written; generate the final UUID first", where)
 	}
 	dek := make([]byte, 32)
 	if _, err := rand.Read(dek); err != nil {
-		return BlobDescriptor{}, ContentIdentity{}, nil, fmt.Errorf("transcript encryption failed because a fresh DEK could not be generated in storage.EncryptedTranscriptStore.WriteGeneration during key generation; no object was written; restore the system random source and retry: %w", err)
+		return nil, nil, BlobDescriptor{}, fmt.Errorf("transcript encryption failed because a fresh DEK could not be generated in %s during key generation; no object was written; restore the system random source and retry: %w", where, err)
 	}
 	block, _ := aes.NewCipher(dek)
 	aead, _ := cipher.NewGCMWithRandomNonce(block)
 	ciphertext := aead.Seal(nil, nil, plaintext, bodyAAD(id))
+	wrapped, version, err := s.keys.Wrap(ctx, dek, dekAAD(id))
+	if err != nil {
+		return nil, nil, BlobDescriptor{}, err
+	}
+	d, err := NewBlobDescriptor(ObjectKey("transcripts/"+uuid.NewString()+".bin"), wrapped, EncryptionAES256GCMRandomNonceV1, version)
+	if err != nil {
+		return nil, nil, BlobDescriptor{}, err
+	}
+	return ciphertext, aead, d, nil
+}
+
+// WriteGeneration seals the body and, when metadata is non-nil, the metadata
+// under one fresh DEK. Each Seal draws its own random 96-bit nonce from
+// crypto/rand, and two messages per DEK are far inside the random-nonce budget.
+func (s *EncryptedTranscriptStore) WriteGeneration(ctx context.Context, id uuid.UUID, plaintext []byte, metadata []byte) (BlobDescriptor, ContentIdentity, *MetadataObject, error) {
+	ciphertext, aead, d, err := s.seal(ctx, id, plaintext, "storage.EncryptedTranscriptStore.WriteGeneration")
+	if err != nil {
+		return BlobDescriptor{}, ContentIdentity{}, nil, err
+	}
+	key := d.objectKey
 	var metadataCiphertext []byte
 	if metadata != nil {
 		metadataCiphertext = aead.Seal(nil, nil, metadata, metadataAAD(id))
-	}
-	wrapped, version, err := s.keys.Wrap(ctx, dek, dekAAD(id))
-	if err != nil {
-		return BlobDescriptor{}, ContentIdentity{}, nil, err
-	}
-	key := ObjectKey("transcripts/" + uuid.NewString() + ".bin")
-	d, err := NewBlobDescriptor(key, wrapped, EncryptionAES256GCMRandomNonceV1, version)
-	if err != nil {
-		return BlobDescriptor{}, ContentIdentity{}, nil, err
 	}
 	var m *MetadataObject
 	if metadata != nil {

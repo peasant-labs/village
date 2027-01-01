@@ -14,8 +14,12 @@ advertisement: {segmentedReadVersion: '0.2.0', minSegmentedReadVersion: '0.1.0'}
 # The actions Fairtrade's positioned failure states offer, as a reader meets them.
 failureActions: {retry: try again, reload: reload transcript}
 
-# The trace canvas's view toggles, as a reader meets them.
-viewButtons: {list: list, graph: graph}
+# What a reader meets while turns are on their way, and in a graph: the bar that counts the turns
+# that are here, the reading switch, a graph that has marks to pick, and the list a pick opens.
+loadingBar: loaded turns
+zenSwitch: zen mode
+pickTab: words
+pickedList: turns of the pick
 
 main:
   transcriptId: 5e9d1c3a-7b2f-4d8e-9a61-0c4b7e2f1d93
@@ -65,6 +69,21 @@ snapped:
     - The link names a turn this view does not serve, so the first row opened.
   unservedTurn: 999
   openedLabel: '#1'
+
+# A short transcript: one part holds all of it, so the page never has anything
+# left to load.
+short:
+  transcriptId: 8f2d6b14-0c9e-4a37-b5d1-6e4f7a920c35
+  title: read a short session that opens with every part
+  owner: riley-owner
+  ownerId: 0f1e2d3c-4b5a-4968-8776-655443322110
+  rowsPerSegment: 4
+  segments: 1
+  session: {project: positioned-reader, gitBranch: feature/positioned-reads}
+  prompts:
+    - Check that a short transcript opens whole.
+  replies:
+    - One part holds every turn, so nothing is left to load.
 
 preview:
   transcriptId: 7b000000-0000-4000-8000-000000000001

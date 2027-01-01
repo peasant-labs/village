@@ -67,7 +67,7 @@ list_routes: ["", "?view=grouped"]
 # global_routes are the global lists, read as the case viewer and narrowed to
 # the subject's owner, repository or project. They ask list_transcript_globally
 # (the owner and member alternatives only), for an approved share, and the
-# collective owner's view of a share in any state. They never carry the
+# collective owner's view of a submission that waits for their decision. They never carry the
 # alternatives with collective_is_public.
 global_routes: [flat-by-owner, grouped-by-owner, flat-by-repository, grouped-by-repository, project-page]
 cases:
@@ -107,8 +107,9 @@ cases:
   # One shared and one private row in the same collective: only the shared row
   # is listed and every aggregate counts exactly that row.
   - {name: public-list-anonymous-lists-shared-row-beside-private-row, family: list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: anonymous, extra_rows: [{visibility: private}], expect_list: {rows: [subject], count: 1}}
-  # The owner's pending review still lists a private submission.
-  - {name: pending-review-collective-owner-keeps-private-row, family: pending-list, collectives: [{data_access: public, share: pending}], visibility: private, viewer: collective-owner, expect_list: {rows: [subject]}}
+  # The owner's pending review lists what waits, but not a private submission.
+  - {name: pending-review-collective-owner-lists-shared-row, family: pending-list, collectives: [{data_access: public, share: pending}], visibility: shared, viewer: collective-owner, expect_list: {rows: [subject]}}
+  - {name: pending-review-collective-owner-excludes-private-row, family: pending-list, collectives: [{data_access: public, share: pending}], visibility: private, viewer: collective-owner, expect_list: {rows: []}}
   # Narrowing the collective also closes its list: stats stay served, rows go.
   - {name: public-list-flipped-back-revokes-anonymous, family: list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: anonymous, steps: [patch-data-access-members-only], expect_list: {rows: [], count: 1}}
   - {name: public-list-flipped-back-revokes-nonmember, family: list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: nonmember, steps: [patch-data-access-members-only], expect_list: {rows: [], count: 1}}
@@ -125,7 +126,7 @@ cases:
   - {name: already-public-at-deploy-old-approval-anonymous-404, routes: all, collectives: [{data_access: public, share: approved, submitted: before-consent-record}], visibility: shared, viewer: anonymous, expect: not_found}
   - {name: already-public-at-deploy-old-approval-nonmember-404, collectives: [{data_access: public, share: approved, submitted: before-consent-record}], visibility: shared, viewer: nonmember, expect: not_found}
   - {name: approved-before-switch-to-public-pull-404, family: pull, collectives: [{data_access: public, share: approved, submitted: before-public}], visibility: shared, viewer: nonmember, expect: not_found}
-  # A public collective lists and counts, to a viewer without an accepted role,
+  # A public collective lists and counts, to a viewer who is not an owner or member,
   # only the rows that viewer can open; a member still lists every row.
   - {name: public-list-anonymous-excludes-approval-before-switch, family: list, collectives: [{data_access: public, share: approved, submitted: before-public}], visibility: shared, viewer: anonymous, steps: [attach-pull-request], expect_list: {rows: [], count: 0, pull_request_count: 0}}
   - {name: public-list-pending-member-excludes-approval-before-switch, family: list, collectives: [{data_access: public, share: approved, submitted: before-public}], visibility: shared, viewer: pending-member, expect_list: {rows: [], count: 0}}
@@ -163,7 +164,7 @@ cases:
   - {name: global-lists-hide-a-pending-submission, family: global-list, collectives: [{data_access: members_only, share: pending}], visibility: shared, viewer: member, expect_list: {rows: []}}
   - {name: global-lists-hide-a-rejected-submission, family: global-list, collectives: [{data_access: members_only, share: rejected}], visibility: shared, viewer: member, expect_list: {rows: []}}
   - {name: global-lists-keep-the-collective-owners-view, family: global-list, collectives: [{data_access: members_only, share: pending}], visibility: shared, viewer: collective-owner, expect_list: {rows: [subject]}}
-  - {name: global-lists-keep-the-collective-owners-view-of-a-rejected-submission, family: global-list, collectives: [{data_access: members_only, share: rejected}], visibility: shared, viewer: collective-owner, expect_list: {rows: [subject]}}
+  - {name: global-lists-drop-the-collective-owners-view-of-a-rejected-submission, family: global-list, collectives: [{data_access: members_only, share: rejected}], visibility: shared, viewer: collective-owner, expect_list: {rows: []}}
   - {name: global-lists-do-not-carry-collective-is-public-anonymous, family: global-list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: anonymous, expect_list: {rows: []}}
   - {name: global-lists-do-not-carry-collective-is-public-nonmember, family: global-list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: nonmember, expect_list: {rows: []}}
   - {name: global-lists-public-collective-member-lists-an-approved-row, family: global-list, collectives: [{data_access: public, share: approved}], visibility: shared, viewer: member, expect_list: {rows: [subject]}}

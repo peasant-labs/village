@@ -559,7 +559,7 @@ if (!ready) {
 // Build provenance: the transcripts table, and hash-keyed project links in its rows.
 const provenance = await page.evaluate(() => {
   const table = document.querySelector('[data-testid="home-transcripts"] table')
-  const links = [...document.querySelectorAll('[data-testid="home-transcript-row"] .iu-session-sub a')]
+  const links = [...document.querySelectorAll('[data-testid="home-transcripts"] a[href*="/projects/"]')]
   return {
     table: table != null,
     hrefs: links.map((a) => a.getAttribute('href')),

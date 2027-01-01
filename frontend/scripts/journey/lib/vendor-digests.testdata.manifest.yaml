@@ -25,6 +25,7 @@ requiredFileNames:
   - positioned-bodies.mjs
   - positioned-transcript-fixtures.mjs
   - pull-request-fixtures.mjs
+  - reach.mjs
   - transcript-fixtures.mjs
 requiredVendoredNames:
   - assertions.mjs

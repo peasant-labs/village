@@ -1,0 +1,50 @@
+# What the title backfill writes for a row whose title is empty.
+#
+# stored is the row before the run; an absent key is SQL NULL, and an absent
+# harness is an empty string. user_turn is the session's first message, the text
+# a new title is made from. want_title and want_generated are the row after the
+# run; an absent one is SQL NULL.
+
+- name: emptied_title_beside_a_generated_one_stays_empty
+  stored: {generated: Repair auth flow, harness: claude-code, project: sample-app, model: claude-opus-4-5-20251101}
+  user_turn: Investigate the flaky login test
+  want_generated: Repair auth flow
+
+- name: emptied_title_stays_empty_while_the_generated_one_is_cleaned
+  stored: {generated: Fix /Users/developer/work/sample-app/src/auth.go, harness: claude-code}
+  user_turn: Investigate the flaky login test
+  want_generated: Fix /<PATH>/sample-app/src/auth.go
+
+- name: emptied_title_beside_a_placeholder_stays_empty
+  stored: {generated: claude session, harness: claude-code}
+  user_turn: Investigate the flaky login test
+  want_generated: claude session
+
+- name: emptied_title_with_only_a_generated_one_stays_empty
+  stored: {generated: Repair auth flow}
+  user_turn: Investigate the flaky login test
+  want_generated: Repair auth flow
+
+# Without a generated title, the session's own title is made from its project
+# and model, so any one of these values says the row had a title.
+- name: emptied_title_with_only_a_harness_stays_empty
+  stored: {harness: claude-code}
+  user_turn: Investigate the flaky login test
+
+- name: emptied_title_with_only_a_project_stays_empty
+  stored: {project: sample-app}
+  user_turn: Investigate the flaky login test
+
+- name: emptied_title_with_only_a_remote_stays_empty
+  stored: {remote: github.com/example-org/sample-app.git}
+  user_turn: Investigate the flaky login test
+
+- name: emptied_title_with_only_a_model_stays_empty
+  stored: {model: claude-opus-4-5-20251101}
+  user_turn: Investigate the flaky login test
+
+- name: row_that_never_had_a_title_gets_one
+  stored: {}
+  user_turn: Investigate the flaky login test
+  want_title: Investigate the flaky login test
+  want_generated: Investigate the flaky login test

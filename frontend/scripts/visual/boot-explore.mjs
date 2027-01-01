@@ -13,12 +13,13 @@
      1 = the route mounted but the rendered surface failed the non-empty gate
 */
 import { SurfaceGate } from './surface-gate.mjs'
+import { COLLECTIVE_LINK, EXPLORE_PATH, PUBLISHER_LINK, ROW_LINK, SEARCH_BOX } from './discover-list.mjs'
 import { applyDeterminism } from './determinism.mjs'
 const puppeteer = (await import(process.env.PUPPETEER_CORE || 'puppeteer-core')).default
 
 const CHROME = process.env.CHROME_PATH
 const ORIGIN = (process.env.VILLAGE_REAL_ORIGIN || 'http://localhost:3000').replace(/\/$/, '')
-const URL = process.env.VILLAGE_REAL_URL || `${ORIGIN}/explore`
+const URL = process.env.VILLAGE_REAL_URL || `${ORIGIN}${EXPLORE_PATH}`
 const theme = process.argv[2] || 'dark'
 
 if (!CHROME) {
@@ -78,11 +79,11 @@ if (actualTheme !== theme) {
   process.exit(3)
 }
 
-const cards = await waitFor('.cex-tcard')
-if (!cards) {
+const rows = await waitFor(ROW_LINK)
+if (!rows) {
   console.error(
-    `ERROR [boot-explore.mjs] host-integration FAILED — Explore browse cards never mounted at ${URL}.
-  What failed: no .cex-tcard element appeared within 12s.
+    `ERROR [boot-explore.mjs] host-integration FAILED — Explore's rows never mounted at ${URL}.
+  What failed: no row of the list appeared within 12s.
   Why: the browse payload did not load, the adapter failed, or NEXT_PUBLIC_API_URL points at a backend that does not serve Explore fixtures.
   Where: boot-explore.mjs real-route readiness wait.
   Means: the production route would render a loading shell or blank surface instead of browse content.
@@ -101,20 +102,20 @@ const assertRoute = async (selector, expectedPath, note) => {
   await page.waitForFunction((expected) => window.location.pathname === expected, {}, expectedPath)
 }
 
-await assertRoute('.cex-tcard', '/transcripts/d41a8e', 'transcript exit')
+await assertRoute(ROW_LINK, '/transcripts/d41a8e', 'transcript exit')
 await page.goto(URL, { waitUntil: 'networkidle0' })
-await waitFor('.cex-tcard')
+await waitFor(ROW_LINK)
 
-await page.click('.cex-viewseg [aria-label="profile view"]')
+await page.click(PUBLISHER_LINK)
 await page.waitForFunction(() => window.location.pathname === '/users/alice-dev')
 await page.goto(URL, { waitUntil: 'networkidle0' })
-await waitFor('.cex-tcard')
+await waitFor(ROW_LINK)
 
-await page.type('.cex-searchbar input', 'ai')
+await page.type(SEARCH_BOX, 'ai')
 await pause(700)
-const collective = await waitFor('.cex-ccard')
+const collective = await waitFor(COLLECTIVE_LINK)
 if (!collective) {
-  console.error('ERROR [boot-explore.mjs] collective search did not surface a clickable collective card for route assertion.')
+  console.error('ERROR [boot-explore.mjs] collective search did not surface a link to the collective for route assertion.')
   await browser.close()
   process.exit(2)
 }

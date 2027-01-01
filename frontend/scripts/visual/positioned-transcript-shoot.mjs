@@ -37,6 +37,7 @@ import { SurfaceGate } from './surface-gate.mjs'
 import { applyDeterminism } from './determinism.mjs'
 import { HttpMethod, POSITIONED } from '../journey/lib/positioned-transcript-fixtures.mjs'
 import { SessionDetailV2TestId } from '../../src/components/session-detail/v2/readModeTestIds.ts'
+import { FLOW_GRAPH, TranscriptView } from '../../src/test/transcriptViewerNames.ts'
 import { TranscriptHeaderActionsLabel, TranscriptHeaderActionsTestId } from '../../src/components/transcript/transcriptHeaderActionsNames.ts'
 
 const puppeteer = (await import(process.env.PUPPETEER_CORE || 'puppeteer-core')).default
@@ -262,7 +263,7 @@ try {
     await shot(page, 'positioned-failure-downloads')
     await page.close()
   }
-  // The graph view: opening it reads the whole stored copy once, and the graph draws from it.
+  // The graphs: opening them reads the whole stored copy once, and the flow graph draws from it.
   {
     const page = await openPage()
     const contentReads = []
@@ -270,8 +271,9 @@ try {
     await page.goto(transcript(), { waitUntil: 'domcontentloaded' })
     await waitFor(page, '.txn-turn')
     if (contentReads.length !== 0) fail(`the list read /content ${contentReads.length} time(s) before the graph opened; it must read none.`)
-    const graph = await page.waitForFunction((name) => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === name), { timeout: 10000 }, POSITIONED.viewButtons.graph)
-    await graph.click()
+    await page.locator(`.txn-tabs ::-p-aria([name="${TranscriptView.Graphs.wire}"][role="tab"])`).click()
+    await page.locator('.txn-gr-door .menu-trigger').click()
+    await page.locator(`.txn-gr-door ::-p-aria([name="${FLOW_GRAPH.wire}"][role="menuitem"])`).click()
     await waitFor(page, '.react-flow .react-flow__node')
     if (contentReads.length !== 1) fail(`opening the graph read /content ${contentReads.length} time(s); it must read it once.`)
     await shot(page, 'positioned-graph')

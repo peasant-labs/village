@@ -59,7 +59,7 @@ export function toPendingShare(spec: PendingShareSpec, _index?: number, queue: r
   );
   return {
     transcript_id: spec.transcript_id,
-    title: spec.title ?? spec.transcript_id,
+    title: spec.title === undefined ? spec.transcript_id : spec.title,
     model_provider: spec.model_provider ?? "claude-code",
     // A queue can hold several publishers' rows, so the owner defaults to one
     // derived from the username rather than a single shared constant: two rows
@@ -92,6 +92,8 @@ export interface ReviewPageCase {
   /** Failed HTTP reads, in order, before a successful queue response. */
   readFailures?: number[];
   decisionFailures?: number[];
+  /** How many reads of a transcript succeed before it answers 404. */
+  readableReads?: Record<string, number>;
   /** The transcript ids the reviewer ticks before acting. */
   select: string[];
   /** What the batch endpoint answers. */
@@ -109,6 +111,7 @@ const CASE_KEYS = [
   "pendingAfterRefetch",
   "readFailures",
   "decisionFailures",
+  "readableReads",
   "select",
   "decided",
   "alreadyDecided",
@@ -127,6 +130,7 @@ const CASE_KEYS = [
  */
 const requiredCaseNames = [
   "owner_reads_sessions_with_inline_project_context",
+  "submissions_without_a_title_have_a_name_and_a_short_id",
   "child_session_folds_under_its_parent",
   "two_publishers_sharing_a_session_id_do_not_fold",
   "hidden_child_selection_is_never_invisible",
@@ -135,6 +139,10 @@ const requiredCaseNames = [
   "approve_selection_sends_one_request",
   "reject_selection_sends_the_reject_decision",
   "already_decided_row_is_marked_stale",
+  "preview_that_turned_private_says_so_and_moves_on",
+  "open_preview_that_turns_private_moves_on",
+  "queue_drops_the_open_preview",
+  "last_preview_turned_private_leaves_an_explained_empty_queue",
   "non_owner_sees_the_owner_only_notice",
   "empty_queue_says_nothing_is_waiting",
   "failed_queue_read_can_retry_to_real_rows",
@@ -165,7 +173,7 @@ export function loadGroupsReviewPageFixtures(): ReviewPageCase[] {
     // Optional response changes and read failures are present only in cases
     // exercising them. Keep the exact-key check for the chosen response shape.
     const wantedKeys = CASE_KEYS.filter(
-      (key) => !["pendingAfterRefetch", "readFailures", "decisionFailures"].includes(key) || key in testCase,
+      (key) => !["pendingAfterRefetch", "readFailures", "decisionFailures", "readableReads"].includes(key) || key in testCase,
     );
     assertExactKeys(testCase as unknown as object, wantedKeys, `case ${testCase.name}`);
     if (testCase.why.trim() === "") {

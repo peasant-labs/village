@@ -1,20 +1,16 @@
 - name: failed-profile-read-retries-before-showing-profile
   target: profile
   status: 503
-  title: this profile could not load
-  retryLabel: retry profile
+  title: this profile could not be loaded
 - name: refused-profile-read-is-not-not-found
   target: profile
   status: 403
-  title: this profile could not load
-  retryLabel: retry profile
+  title: this profile could not be loaded
 - name: failed-library-read-is-not-an-empty-library
   target: library
   status: 503
-  title: this library could not load
-  retryLabel: retry published library
+  title: the published transcripts could not be loaded
 - name: failed-project-read-retries-in-place
   target: project
   status: 503
-  title: this project could not load
-  retryLabel: retry project
+  title: this project could not be loaded

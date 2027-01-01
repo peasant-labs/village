@@ -16,7 +16,8 @@
 // is also readable in three other ways, and they are outside the table: a
 // public transcript is readable by each reader; an author reads, lists and
 // pulls their own transcript; an owner of a collective previews a submission to
-// it in any state. The test of the share state ("approved") is at each call
+// it while it waits for the decision and the transcript is not private. The
+// test of the share state ("approved") is at each call
 // site, and collective discovery is not part of the table.
 // docs/database-invariants.md names where each outside way is written and the
 // test that holds it.

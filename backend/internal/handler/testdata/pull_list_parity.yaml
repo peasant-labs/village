@@ -1,0 +1,84 @@
+# One library, seen by each kind of reader through every pull list.
+#
+# The test compares each served statement with its reference statement
+# (pull_list_reference.sql) on this library, and both with the lists written
+# here, so the two cannot be wrong together.
+#
+# collectives: `access` is the collective's data_access when the lists are read.
+#   Every collective is curated: a contributor submits and the owner decides.
+# people: the role each person holds, by collective.
+# transcripts: in id order, which decides ties. `minute` is the publish time;
+#   without it the time is null, which sorts first. `local_id` defaults to the
+#   name. A share is submitted while the collective has its listed access,
+#   except `before_access`, submitted while only members could read it.
+#   `annotations` lists what targets the transcript, and `count` is how many
+#   distinct annotations the lists must report:
+#     exact              names the transcript by id, written by another reader
+#     owner_session      the owner's, naming the local session id
+#     owner_entry        the owner's, on an entry of the local session id
+#     owner_association  the owner's, naming a recorded commit association
+#     exact_and_session  one annotation that matches in two ways
+#     other_local_id     another person's, naming the same local session id only
+# readers: what each person pulls, newest first, unfiltered (`all`) and from
+#   every collective at once (`collectives`).
+required_readers: [author, collective_owner, member, curated_contributor, join_request, outsider, other_author]
+required_transcripts:
+  - private_own
+  - public_own
+  - not_dated
+  - in_two_collectives
+  - tie_first
+  - tie_second
+  - pending_only
+  - rejected_only
+  - members_only_share
+  - contributors_share
+  - public_share_after_opening
+  - public_share_before_opening
+  - approved_then_made_private
+  - content_lost
+  - same_local_id_other_author
+collectives:
+  closed: {access: members_only}
+  team: {access: contributors}
+  open: {access: public}
+people:
+  author: {}
+  collective_owner: {closed: owner, team: owner, open: owner}
+  member: {closed: member, team: member, open: member}
+  curated_contributor: {closed: contributor, team: contributor, open: contributor}
+  join_request: {closed: pending, team: pending, open: pending}
+  outsider: {}
+  other_author: {team: member}
+transcripts:
+  - {name: private_own, owner: author, visibility: private, minute: 10, annotations: [owner_session, owner_entry, owner_entry], count: 3}
+  - {name: public_own, owner: author, visibility: public, minute: 11, shares: [{collective: team, status: approved}], annotations: [exact], count: 1}
+  - {name: not_dated, owner: author, visibility: shared, shares: [{collective: closed, status: approved}], count: 0}
+  - {name: in_two_collectives, owner: author, visibility: shared, minute: 20, shares: [{collective: closed, status: approved}, {collective: team, status: approved}, {collective: open, status: approved}], annotations: [exact, owner_session, owner_entry, owner_association, exact_and_session, other_local_id], count: 5}
+  - {name: tie_first, owner: author, visibility: shared, minute: 15, shares: [{collective: team, status: approved}], annotations: [owner_association], count: 1}
+  - {name: tie_second, owner: author, visibility: shared, minute: 15, shares: [{collective: team, status: approved}], annotations: [other_local_id], count: 0}
+  - {name: pending_only, owner: author, visibility: shared, minute: 16, shares: [{collective: team, status: pending}], annotations: [owner_session], count: 1}
+  - {name: rejected_only, owner: author, visibility: shared, minute: 17, shares: [{collective: team, status: rejected}], count: 0}
+  - {name: members_only_share, owner: author, visibility: shared, minute: 18, shares: [{collective: closed, status: approved}], annotations: [owner_entry], count: 1}
+  - {name: contributors_share, owner: author, visibility: shared, minute: 19, shares: [{collective: team, status: approved}, {collective: closed, status: rejected}], annotations: [exact, exact], count: 2}
+  - {name: public_share_after_opening, owner: author, visibility: shared, minute: 21, shares: [{collective: open, status: approved}], annotations: [exact_and_session], count: 1}
+  - {name: public_share_before_opening, owner: author, visibility: shared, minute: 22, shares: [{collective: open, status: approved, before_access: true}], annotations: [owner_session, exact], count: 2}
+  - {name: approved_then_made_private, owner: author, visibility: private, minute: 23, shares: [{collective: team, status: approved}], annotations: [owner_session], count: 1}
+  - {name: content_lost, owner: author, visibility: shared, minute: 24, unavailable: true, shares: [{collective: team, status: approved}], annotations: [owner_session], count: 1}
+  - {name: same_local_id_other_author, owner: other_author, visibility: shared, minute: 25, local_id: in_two_collectives, shares: [{collective: team, status: approved}], annotations: [owner_session], count: 1}
+readers:
+  author:
+    all: [not_dated, approved_then_made_private, public_share_before_opening, public_share_after_opening, in_two_collectives, contributors_share, members_only_share, rejected_only, pending_only, tie_first, tie_second, public_own, private_own]
+    collectives: []
+  collective_owner: &reads_all
+    all: [not_dated, same_local_id_other_author, public_share_before_opening, public_share_after_opening, in_two_collectives, contributors_share, members_only_share, tie_first, tie_second]
+    collectives: [not_dated, same_local_id_other_author, public_share_before_opening, public_share_after_opening, in_two_collectives, contributors_share, members_only_share, tie_first, tie_second]
+  member: *reads_all
+  curated_contributor:
+    all: [same_local_id_other_author, public_share_after_opening, in_two_collectives, contributors_share, tie_first, tie_second]
+    collectives: [same_local_id_other_author, public_share_after_opening, in_two_collectives, contributors_share, tie_first, tie_second]
+  join_request: {all: [], collectives: []}
+  outsider: {all: [], collectives: []}
+  other_author:
+    all: [same_local_id_other_author, in_two_collectives, contributors_share, tie_first, tie_second]
+    collectives: [same_local_id_other_author, in_two_collectives, contributors_share, tie_first, tie_second]

@@ -91,6 +91,7 @@ var requiredShareAttemptCases = []string{
 	"collective_removal_of_approved_contribution",
 	"reshare_after_revocation",
 	"leaving_the_collective_retracts_the_live_attempt",
+	"leaving_the_collective_retracts_a_pending_submission",
 	"terminal_attempt_update_refused",
 	"reshare_after_retraction_counts_one_transcript",
 	"competing_event_ordinal_answers_409_not_an_unexplained_failure",

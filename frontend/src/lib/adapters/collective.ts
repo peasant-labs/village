@@ -10,6 +10,7 @@
  */
 import type { ComponentProps } from "react";
 import { ReadChoiceLabel } from "@/lib/collectivePolicyLabel";
+import { MemberLeavesCopy } from "@/lib/leavingCopy";
 import {
   zVillageUpdateGroupRequest,
   type VillageAvailableRepository,
@@ -19,12 +20,10 @@ import {
 import type { CollectiveDetailView, CollectivesView } from "@peasant-labs/fairtrade/commons";
 import { ownerHandle } from "@/lib/format";
 import { publicProfile } from "@/lib/publicOwner";
-import { formatCount } from "@/lib/ft-ui";
 import type {
   Group,
   GroupMember,
   GroupTranscript,
-  GroupTranscriptStats,
   LinkedRepository,
   VisibleGroup,
 } from "@/lib/types";
@@ -198,7 +197,7 @@ export function yourRoleText({ role, canRead, acceptanceMode }: PolicyInput): st
   }
 }
 
-// ── stats and members ────────────────────────────────────────────────────────
+// ── members ────────────────────────────────────────────────────────
 
 /** The members that belong to the collective, owner first; a pending request is not a member. */
 export function collectiveMembers(members: readonly GroupMember[]): GroupMember[] {
@@ -223,19 +222,6 @@ export function memberBreakdown(members: readonly GroupMember[]): string {
   ]
     .filter(Boolean)
     .join(", ");
-}
-
-/** The stats line: transcripts, members, tokens, and the pull requests linked. */
-export function collectiveStats(
-  stats: GroupTranscriptStats | undefined,
-  memberCount: number,
-): { value: number | string; label: string }[] {
-  return [
-    { value: stats?.total_transcripts ?? 0, label: "transcripts" },
-    { value: memberCount, label: "members" },
-    { value: formatCount(Number(stats?.total_tokens ?? 0)), label: "tokens" },
-    { value: stats?.pull_request_count ?? 0, label: "pull requests linked" },
-  ];
 }
 
 // ── the transcripts table and its pull requests ─────────────────────────────
@@ -291,14 +277,23 @@ export function pullRequestCells(transcripts: readonly GroupTranscript[]): PullR
   return { byTranscript, hrefs };
 }
 
-/** One row of the transcripts table. */
+/**
+ * One row of the transcripts table, root or child. `ownerProfileID` is the
+ * contributor's profile id when the viewer may see who it is, and null for an
+ * anonymous contributor; it is what a child row compares against its root.
+ */
+export type CollectiveTableRow = CollectiveTranscriptRow & { ownerProfileID: string | null };
+
+/** One row of the transcripts table. "when" is the time the transcript was
+ *  contributed to this collective, not the time it was published. */
 export function collectiveTranscriptRow(
   t: GroupTranscript,
   cells: PullRequestCells,
   now: Date,
-): CollectiveTranscriptRow {
+): CollectiveTableRow {
   const prs = cells.byTranscript.get(t.id);
   return {
+    ownerProfileID: publicProfile(t.owner)?.id ?? null,
     id: t.id,
     title: t.title || "untitled",
     harness: t.model_provider,
@@ -306,8 +301,43 @@ export function collectiveTranscriptRow(
     author: ownerHandle(t.owner),
     pullRequests: prs?.labels ?? [],
     repo: prs?.repo ?? null,
-    when: relativeWhen(t.published_at, now),
+    when: relativeWhen(t.contributed_at, now),
   };
+}
+
+/**
+ * Whether a child row states its contributor. It is left blank only when the
+ * child and its root are the same person: both contributors are profiles the
+ * viewer may see and their ids are equal. An anonymous contributor carries no
+ * id (a stable id would link one person's transcripts), so two anonymous rows
+ * cannot be known to be the same person, and an anonymous child always shows
+ * its label.
+ */
+export function childStatesContributor(root: CollectiveTableRow, child: CollectiveTableRow): boolean {
+  return child.ownerProfileID === null || child.ownerProfileID !== root.ownerProfileID;
+}
+
+/**
+ * The transcripts count of a collective: root sessions, and the sessions they
+ * started. Read from the collective's stats only, never from the rows of a
+ * page, so the tab and the caption agree with the pager on every page. The
+ * child count is never below zero, even if the server's counts disagree.
+ */
+export function rootChildCounts(stats: { total_transcripts: number; total_root_transcripts: number }): {
+  roots: number;
+  children: number;
+} {
+  const roots = Math.max(0, stats.total_root_transcripts);
+  return { roots, children: Math.max(0, stats.total_transcripts - roots) };
+}
+
+/**
+ * A root and child count in words ("4 sessions, 8 child sessions"), for the
+ * name of the transcripts table. The tab shows the root count alone.
+ */
+export function rootChildCountWords(roots: number, children: number): string {
+  const n = (count: number) => count.toLocaleString("en-US");
+  return `${n(roots)} ${roots === 1 ? "session" : "sessions"}, ${n(children)} child ${children === 1 ? "session" : "sessions"}`;
 }
 
 // ── the github org and the repo picker ───────────────────────────────────────
@@ -517,11 +547,11 @@ export function whoCanReadChoices(): PolicyCard[] {
 /**
  * What happens to a leaving member's transcripts, on the wire's deletion-policy
  * values: the row asks "what happens to the transcripts they published here",
- * and each choice answers it in a few words, short enough for a phone.
+ * and each choice answers it (`leavingCopy.ts` holds the words).
  */
 export const MEMBER_LEAVES_CHOICES: PolicyChoice[] = [
-  { value: "user_choice", label: "the member decides" },
-  { value: "mandatory", label: "removed when they leave" },
+  { value: "user_choice", label: MemberLeavesCopy.stay },
+  { value: "mandatory", label: MemberLeavesCopy.comeOut },
 ];
 
 /** A member as the settings list shows it: `@handle`, their name, their role. */

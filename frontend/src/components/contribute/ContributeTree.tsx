@@ -5,15 +5,19 @@ import { ChevronRight, GitBranch } from "lucide-react";
 import type { ContributeNode, ProjectNode, SessionNode, TreeRowFacts } from "@/lib/contribute/tree";
 import { leafIds, nodeState, type Selection } from "@/lib/contribute/selection";
 import type { ContributeFilters } from "@/lib/contribute/filter";
-import { Button, Input, Select, Tag } from "@/lib/ft-ui";
+import { Button, Input, Select } from "@/lib/ft-ui";
 import { SessionGroupDisclosure } from "@/lib/ft-ui";
 import { childSessionGroupLabel, childSessionGroupSelectionLabel } from "@/lib/childSessions";
 import TriStateCheckbox from "./TriStateCheckbox";
 import MetaItems from "@/components/MetaItems";
 import { ContributeLabel, countOf } from "./contributeLabel";
 import { ContributeRowTestId } from "./contributeTestId";
+import TranscriptName from "@/components/transcript/TranscriptName";
+import { distinctTranscriptTitle } from "@/lib/untitledTranscript";
+import SessionMarks from "./SessionMarks";
 import { ChildSessionDisclosureTestId } from "@/components/transcript/childSessionDisclosureTestId";
 import { TreeRail, useTreeRail, type RailRow } from "./treeRail";
+import { harnessName } from "@/lib/harnessName";
 
 interface ContributeTreeProps {
   tree: ProjectNode<TreeRowFacts>[];
@@ -107,7 +111,7 @@ function SessionRow({
         state={state}
         contributed={session.locked}
         onChange={() => onToggleNode(session)}
-        label={`select transcript ${session.label}`}
+        label={`select transcript ${distinctTranscriptTitle(session.row.title, session.id)}`}
       />
       {/* A narrow pane puts marks below the title so they cannot consume its
           reading space. Metadata keeps its own line in either presentation. */}
@@ -119,9 +123,9 @@ function SessionRow({
             onClick={() => onPreview(session.id)}
             className="min-w-0 flex-1 text-sm text-ink truncate text-left cursor-pointer focus-mono"
           >
-            {session.label}
+            <TranscriptName title={session.row.title} id={session.id} />
           </button>
-          {session.mark != null && <Tag className="contribute-session-mark shrink-0">{session.mark}</Tag>}
+          <SessionMarks mark={session.mark} privateHere={session.privateHere} transcriptId={session.id} title={session.label} />
         </div>
         <div className="font-mono text-[length:var(--fs-label)] text-ink-3 tabular-nums [overflow-wrap:anywhere]">{sessionFacts?.(session) ?? <MetaItems items={session.meta} />}</div>
         {sessionActions?.(session)}
@@ -153,7 +157,6 @@ function SessionRow({
         rowsID={ContributeRowTestId.childSessions(session.id)}
         testID={ChildSessionDisclosureTestId.Root.wire}
         bare
-        indent
       >
         <div
           id={ContributeRowTestId.childSessions(session.id)}
@@ -443,7 +446,7 @@ export default function ContributeTree({
           <option value="">{ContributeLabel.EveryHarness.wire}</option>
           {[...harnessCounts.entries()].map(([harness, count]) => (
             <option key={harness} value={harness}>
-              {harness} ({count})
+              {harnessName(harness)} ({count})
             </option>
           ))}
         </Select>

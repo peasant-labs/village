@@ -29,8 +29,7 @@ const publishMetadataUnverified = "Stored publish metadata failed verification; 
 // publish metadata of t: its owner, or an owner of a collective it is
 // submitted to with a pending or approved share. Being able to read the
 // transcript itself (a member of a collective holding an approved share, a
-// reader of a public transcript, the owner of a collective that rejected it)
-// does not admit the metadata.
+// reader of a public transcript) does not admit the metadata.
 func (h *Handler) canReadPublishMetadata(ctx context.Context, user *AuthUser, t sqlc.Transcript) (bool, error) {
 	if user == nil {
 		return false, nil

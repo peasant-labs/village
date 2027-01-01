@@ -47,6 +47,7 @@ cases:
     expected:
       labels: ["context inherited from", "started by"]
       links: ["e0e0e0e0-0000-4000-8000-000000000011", "d0d0d0d0-0000-4000-8000-000000000012"]
+      actions: ["open the earlier session", "open the parent session"]
       link_anchors:
         - {entry: e_parent, entry_kind: through_redacted_entry, entry_revision: "sha3-256:match"}
         - null
@@ -62,6 +63,7 @@ cases:
     expected:
       labels: ["context inherited from and started by"]
       links: ["bcbcbcbc-0000-4000-8000-000000000013"]
+      actions: ["open the parent session"]
       link_anchors: [null]
   - name: unavailable-shows-status
     relationships:
@@ -72,6 +74,7 @@ cases:
       labels: ["started by"]
       statuses: ["source unavailable"]
       links: []
+      actions: []
       link_anchors: []
   - name: inaccessible-shows-status
     relationships:
@@ -82,6 +85,7 @@ cases:
       labels: ["context inherited from"]
       statuses: ["source inaccessible"]
       links: []
+      actions: []
       link_anchors: []
   - name: context-general-note
     relationships:
@@ -95,6 +99,7 @@ cases:
     expected:
       labels: ["context inherited from"]
       links: ["e0e0e0e0-0000-4000-8000-000000000011"]
+      actions: ["open the earlier session"]
       link_anchors: [null]
       note: "the earlier source state is not verified"
   - name: context-anchor-via-folded-call-ref
@@ -121,6 +126,7 @@ cases:
     expected:
       labels: ["context inherited from"]
       links: ["e0e0e0e0-0000-4000-8000-000000000011"]
+      actions: ["open the earlier session"]
       link_anchors:
         - {entry: e_call_ref, entry_kind: through_redacted_entry, entry_revision: "sha3-256:folded"}
       target_active_ref: e_folded1
@@ -146,6 +152,7 @@ cases:
     expected:
       labels: ["context inherited from"]
       links: ["e0e0e0e0-0000-4000-8000-000000000011"]
+      actions: ["open the earlier session"]
       link_anchors:
         - {entry: e_parent, entry_kind: through_redacted_entry, entry_revision: "sha3-256:read"}
       target_active_ref: null
@@ -157,5 +164,6 @@ cases:
     expected:
       labels: []
       links: []
+      actions: []
       link_anchors: []
       earlier_content: "migrated earlier work"

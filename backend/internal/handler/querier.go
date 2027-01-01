@@ -33,6 +33,25 @@ type Querier interface {
 	SetUsername(ctx context.Context, arg sqlc.SetUsernameParams) (sqlc.User, error)
 	ConfirmOwnHandle(ctx context.Context, arg sqlc.ConfirmOwnHandleParams) (sqlc.User, error)
 	DeleteUser(ctx context.Context, id pgtype.UUID) error
+
+	// Transcript upload methods (a publish sent in parts)
+	LockUploadOwner(ctx context.Context, ownerID pgtype.UUID) (pgtype.UUID, error)
+	LockPublishOwner(ctx context.Context, ownerID pgtype.UUID) error
+	LockOwnerPublishes(ctx context.Context, ownerID pgtype.UUID) error
+	SumOpenTranscriptUploads(ctx context.Context, arg sqlc.SumOpenTranscriptUploadsParams) (sqlc.SumOpenTranscriptUploadsRow, error)
+	CreateTranscriptUpload(ctx context.Context, arg sqlc.CreateTranscriptUploadParams) (pgtype.UUID, error)
+	GetOpenTranscriptUpload(ctx context.Context, arg sqlc.GetOpenTranscriptUploadParams) (sqlc.TranscriptUpload, error)
+	LockOpenTranscriptUpload(ctx context.Context, arg sqlc.LockOpenTranscriptUploadParams) (pgtype.UUID, error)
+	EndTranscriptUpload(ctx context.Context, arg sqlc.EndTranscriptUploadParams) (int64, error)
+	CreateTranscriptUploadPart(ctx context.Context, arg sqlc.CreateTranscriptUploadPartParams) (int64, error)
+	ReplaceStoredTranscriptUploadPart(ctx context.Context, arg sqlc.ReplaceStoredTranscriptUploadPartParams) ([]sqlc.TranscriptUploadPart, error)
+	MarkTranscriptUploadPartStored(ctx context.Context, objectKey string) (int64, error)
+	ListStoredTranscriptUploadParts(ctx context.Context, uploadID pgtype.UUID) ([]sqlc.TranscriptUploadPart, error)
+	DeleteTranscriptUploadPart(ctx context.Context, objectKey string) error
+	ListEndedTranscriptUploads(ctx context.Context, arg sqlc.ListEndedTranscriptUploadsParams) ([]pgtype.UUID, error)
+	ListUnstoredTranscriptUploadParts(ctx context.Context, arg sqlc.ListUnstoredTranscriptUploadPartsParams) ([]sqlc.TranscriptUploadPart, error)
+	ListRemovableTranscriptUploadParts(ctx context.Context, arg sqlc.ListRemovableTranscriptUploadPartsParams) ([]sqlc.TranscriptUploadPart, error)
+	DeleteEmptyTranscriptUpload(ctx context.Context, id pgtype.UUID) error
 	UpdateUserDiscoverable(ctx context.Context, arg sqlc.UpdateUserDiscoverableParams) (sqlc.User, error)
 
 	// API key methods
@@ -54,6 +73,7 @@ type Querier interface {
 	UpdateTranscriptByOwnerAndLocalID(ctx context.Context, arg sqlc.UpdateTranscriptByOwnerAndLocalIDParams) (sqlc.Transcript, error)
 	UpdateTranscriptMetadata(ctx context.Context, arg sqlc.UpdateTranscriptMetadataParams) (sqlc.Transcript, error)
 	DeleteTranscript(ctx context.Context, id pgtype.UUID) error
+	ListOwnedSubagentTranscripts(ctx context.Context, arg sqlc.ListOwnedSubagentTranscriptsParams) ([]sqlc.ListOwnedSubagentTranscriptsRow, error)
 	ListOwnerProjectIdentities(ctx context.Context, arg sqlc.ListOwnerProjectIdentitiesParams) ([]sqlc.ListOwnerProjectIdentitiesRow, error)
 	CountOwnerTranscriptsInProject(ctx context.Context, arg sqlc.CountOwnerTranscriptsInProjectParams) (int64, error)
 	ListProjectTranscriptsForViewer(ctx context.Context, arg sqlc.ListProjectTranscriptsForViewerParams) ([]sqlc.Transcript, error)
@@ -188,7 +208,7 @@ type Querier interface {
 	RemoveGroupTranscript(ctx context.Context, arg sqlc.RemoveGroupTranscriptParams) error
 	ListSharesByTranscriptIDs(ctx context.Context, transcriptIds []pgtype.UUID) ([]sqlc.ListSharesByTranscriptIDsRow, error)
 	ListPendingGroupShares(ctx context.Context, groupID pgtype.UUID) ([]sqlc.ListPendingGroupSharesRow, error)
-	UpdateShareStatus(ctx context.Context, arg sqlc.UpdateShareStatusParams) error
+	UpdateShareStatus(ctx context.Context, arg sqlc.UpdateShareStatusParams) (int64, error)
 	BatchUpdateShareStatus(ctx context.Context, arg sqlc.BatchUpdateShareStatusParams) ([]pgtype.UUID, error)
 	ListUserSharesInGroup(ctx context.Context, arg sqlc.ListUserSharesInGroupParams) ([]sqlc.ListUserSharesInGroupRow, error)
 	RetractUserSharesInGroup(ctx context.Context, arg sqlc.RetractUserSharesInGroupParams) error
@@ -258,7 +278,7 @@ type Querier interface {
 	ListPullRequestAttachmentTranscripts(ctx context.Context, attachmentID pgtype.UUID) ([]sqlc.PullRequestAttachmentTranscript, error)
 	ListAttachmentsBindingTranscript(ctx context.Context, transcriptID pgtype.UUID) ([]sqlc.PullRequestAttachment, error)
 	ListAttachmentsForCollectiveGrants(ctx context.Context, groupID pgtype.UUID) ([]sqlc.PullRequestAttachment, error)
-	ListAttachmentsContainingTranscript(ctx context.Context, arg sqlc.ListAttachmentsContainingTranscriptParams) ([]sqlc.PullRequestAttachment, error)
+	ListAttachmentsContainingTranscripts(ctx context.Context, arg sqlc.ListAttachmentsContainingTranscriptsParams) ([]sqlc.PullRequestAttachment, error)
 	GetPullRequestAttachmentTranscript(ctx context.Context, arg sqlc.GetPullRequestAttachmentTranscriptParams) (sqlc.PullRequestAttachmentTranscript, error)
 	DeletePullRequestAttachmentTranscript(ctx context.Context, arg sqlc.DeletePullRequestAttachmentTranscriptParams) error
 	ListPullRequestAttachmentTranscriptSummaries(ctx context.Context, attachmentID pgtype.UUID) ([]sqlc.ListPullRequestAttachmentTranscriptSummariesRow, error)

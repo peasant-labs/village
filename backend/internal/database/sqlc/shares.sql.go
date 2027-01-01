@@ -12,11 +12,12 @@ import (
 )
 
 const batchUpdateShareStatus = `-- name: BatchUpdateShareStatus :many
-UPDATE transcript_share_attempts
+UPDATE transcript_share_attempts a
 SET status = $1, decided_at = now(), decided_by = $2
-WHERE transcript_id = ANY($3::uuid[])
-  AND group_id = $4
-  AND status = 'pending'
+WHERE a.transcript_id = ANY($3::uuid[])
+  AND a.group_id = $4
+  AND a.status = 'pending'
+  AND EXISTS (SELECT 1 FROM transcripts t WHERE t.id = a.transcript_id AND t.visibility <> 'private')
 RETURNING transcript_id
 `
 
@@ -34,7 +35,8 @@ type BatchUpdateShareStatusParams struct {
 // caller reads the returned ids as the decisions that happened, and treats
 // every requested id missing from them as already decided. group_id scopes
 // the statement to ONE collective, so an id belonging to another collective
-// can never be decided from here.
+// can never be decided from here. A private transcript is not matched either,
+// as in UpdateShareStatus.
 func (q *Queries) BatchUpdateShareStatus(ctx context.Context, arg BatchUpdateShareStatusParams) ([]pgtype.UUID, error) {
 	rows, err := q.db.Query(ctx, batchUpdateShareStatus,
 		arg.Status,
@@ -61,12 +63,46 @@ func (q *Queries) BatchUpdateShareStatus(ctx context.Context, arg BatchUpdateSha
 }
 
 const getGroupTranscriptStats = `-- name: GetGroupTranscriptStats :one
+WITH RECURSIVE listed AS (
+    SELECT t.id, t.owner_id, t.local_id, t.parent_session_id, ts.shared_at
+    FROM transcripts t
+    JOIN transcript_shares ts ON t.id = ts.transcript_id
+    JOIN groups g ON g.id = ts.group_id
+    WHERE ts.group_id = $1 AND ts.status = 'approved'
+      AND t.visibility IN ('public', 'shared')
+      AND (NOT $2::boolean
+           OR t.owner_id = $3::uuid
+           OR collective_allows_read_transcript(g.data_access, NULL, t.visibility, t.id, g.id))
+), seeds AS (
+    SELECT l.id FROM listed l
+    WHERE NOT EXISTS (SELECT 1 FROM listed p
+                      WHERE p.owner_id = l.owner_id AND p.local_id = l.parent_session_id)
+), family(root_id, id) AS (
+    SELECT s.id, s.id FROM seeds s
+    UNION
+    SELECT f.root_id, c.id
+    FROM family f
+    JOIN listed p ON p.id = f.id
+    JOIN listed c ON c.owner_id = p.owner_id AND c.parent_session_id = p.local_id
+), roots AS (
+    SELECT id FROM seeds
+    UNION
+    SELECT l.id FROM listed l WHERE NOT EXISTS (SELECT 1 FROM family f WHERE f.id = l.id)
+), weeks AS (
+    SELECT date_trunc('week', l.shared_at AT TIME ZONE 'UTC')::date AS week_start,
+           COUNT(*)::int AS transcripts
+    FROM listed l
+    GROUP BY 1
+)
 SELECT
   COUNT(*)::int AS total_transcripts,
+  (SELECT COUNT(*) FROM roots)::int AS total_root_transcripts,
   COUNT(DISTINCT t.owner_id)::int AS contributor_count,
   COALESCE(SUM(t.displayed_turn_count), 0)::bigint AS total_turns,
   COALESCE(SUM(t.duration_ms), 0)::bigint AS total_duration_ms,
-  COALESCE(SUM(COALESCE(t.tokens_in, 0) + COALESCE(t.tokens_out, 0)), 0)::bigint AS total_tokens
+  COALESCE(SUM(COALESCE(t.tokens_in, 0) + COALESCE(t.tokens_out, 0)), 0)::bigint AS total_tokens,
+  ARRAY(SELECT w.week_start FROM weeks w ORDER BY w.week_start)::date[] AS week_starts,
+  ARRAY(SELECT w.transcripts FROM weeks w ORDER BY w.week_start)::int[] AS week_transcripts
 FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
 JOIN groups g ON g.id = ts.group_id
@@ -84,25 +120,38 @@ type GetGroupTranscriptStatsParams struct {
 }
 
 type GetGroupTranscriptStatsRow struct {
-	TotalTranscripts int32 `db:"total_transcripts" json:"total_transcripts"`
-	ContributorCount int32 `db:"contributor_count" json:"contributor_count"`
-	TotalTurns       int64 `db:"total_turns" json:"total_turns"`
-	TotalDurationMs  int64 `db:"total_duration_ms" json:"total_duration_ms"`
-	TotalTokens      int64 `db:"total_tokens" json:"total_tokens"`
+	TotalTranscripts     int32         `db:"total_transcripts" json:"total_transcripts"`
+	TotalRootTranscripts int32         `db:"total_root_transcripts" json:"total_root_transcripts"`
+	ContributorCount     int32         `db:"contributor_count" json:"contributor_count"`
+	TotalTurns           int64         `db:"total_turns" json:"total_turns"`
+	TotalDurationMs      int64         `db:"total_duration_ms" json:"total_duration_ms"`
+	TotalTokens          int64         `db:"total_tokens" json:"total_tokens"`
+	WeekStarts           []pgtype.Date `db:"week_starts" json:"week_starts"`
+	WeekTranscripts      []int32       `db:"week_transcripts" json:"week_transcripts"`
 }
 
 // Turns are the displayed count (the conversation count when measured, else
 // the stored turn_count), as GetOwnerTranscriptTotals sums them. The column is
 // never negative, so a negative stored turn_count counts as zero.
+// total_root_transcripts counts the roots ListGroupTranscripts pages by, with
+// the same root rule; keep the two in step. The listed set takes
+// only_through_collective_is_public, as the aggregates below do.
+// week_starts and week_transcripts are one list in two columns: how many
+// transcripts were contributed in each week, oldest first, weeks starting on
+// Monday in UTC and an empty week left out. They are counted in this statement,
+// over the same listed rows, so they always sum to total_transcripts.
 func (q *Queries) GetGroupTranscriptStats(ctx context.Context, arg GetGroupTranscriptStatsParams) (GetGroupTranscriptStatsRow, error) {
 	row := q.db.QueryRow(ctx, getGroupTranscriptStats, arg.GroupID, arg.OnlyThroughCollectiveIsPublic, arg.ViewerID)
 	var i GetGroupTranscriptStatsRow
 	err := row.Scan(
 		&i.TotalTranscripts,
+		&i.TotalRootTranscripts,
 		&i.ContributorCount,
 		&i.TotalTurns,
 		&i.TotalDurationMs,
 		&i.TotalTokens,
+		&i.WeekStarts,
+		&i.WeekTranscripts,
 	)
 	return i, err
 }
@@ -251,13 +300,16 @@ func (q *Queries) ListGroupModelBreakdown(ctx context.Context, arg ListGroupMode
 const listGroupOwnersForTranscript = `-- name: ListGroupOwnersForTranscript :many
 SELECT DISTINCT gm.user_id
 FROM transcript_shares ts
+JOIN transcripts t ON t.id = ts.transcript_id
 JOIN group_members gm ON gm.group_id = ts.group_id
-WHERE ts.transcript_id = $1 AND gm.role = 'owner'
+WHERE ts.transcript_id = $1 AND ts.status = 'pending' AND t.visibility <> 'private' AND gm.role = 'owner'
 `
 
-// Returns the owner user_ids of every collective that has a share row
-// (any status) for the given transcript. Used to grant collective owners
-// read access on pending submissions before they approve.
+// The review preview: the owner user_ids of every collective where a
+// submission of the transcript waits for a decision, while the transcript is not
+// private. The decision ends it, and so does the author making the transcript
+// private. An approved share is read through the read row of the policy
+// table, by the collective's owner as by every other member.
 func (q *Queries) ListGroupOwnersForTranscript(ctx context.Context, transcriptID pgtype.UUID) ([]pgtype.UUID, error) {
 	rows, err := q.db.Query(ctx, listGroupOwnersForTranscript, transcriptID)
 	if err != nil {
@@ -280,6 +332,44 @@ func (q *Queries) ListGroupOwnersForTranscript(ctx context.Context, transcriptID
 
 const listGroupTranscripts = `-- name: ListGroupTranscripts :many
 
+WITH RECURSIVE listed AS (
+    SELECT t.id, t.owner_id, t.local_id, t.parent_session_id, ts.shared_at
+    FROM transcripts t
+    JOIN transcript_shares ts ON t.id = ts.transcript_id
+    JOIN groups g ON g.id = ts.group_id
+    LEFT JOIN group_members gm ON gm.group_id = g.id AND gm.user_id = $2::uuid
+    WHERE ts.group_id = $1 AND ts.status = 'approved'
+      AND t.visibility IN ('public', 'shared')
+      AND (t.owner_id = $2::uuid
+           OR collective_allows_read_transcript(g.data_access, gm.role, t.visibility, t.id, g.id))
+), seeds AS (
+    SELECT l.id, l.shared_at FROM listed l
+    WHERE NOT EXISTS (SELECT 1 FROM listed p
+                      WHERE p.owner_id = l.owner_id AND p.local_id = l.parent_session_id)
+), family(root_id, id) AS (
+    SELECT s.id, s.id FROM seeds s
+    UNION
+    SELECT f.root_id, c.id
+    FROM family f
+    JOIN listed p ON p.id = f.id
+    JOIN listed c ON c.owner_id = p.owner_id AND c.parent_session_id = p.local_id
+), roots AS (
+    SELECT id, shared_at FROM seeds
+    UNION
+    SELECT l.id, l.shared_at FROM listed l WHERE NOT EXISTS (SELECT 1 FROM family f WHERE f.id = l.id)
+), page_roots AS (
+    SELECT ranked.id, ranked.ord
+    FROM (SELECT r.id, row_number() OVER (ORDER BY r.shared_at DESC NULLS LAST, r.id DESC) AS ord
+          FROM roots r) ranked
+    ORDER BY ranked.ord
+    LIMIT $4 OFFSET $3
+), members AS (
+    SELECT pr.ord, pr.id AS member_id, true AS is_root FROM page_roots pr
+    UNION ALL
+    SELECT pr.ord, f.id AS member_id, false AS is_root
+    FROM page_roots pr
+    JOIN family f ON f.root_id = pr.id AND f.id <> pr.id
+)
 SELECT t.id, t.owner_id, t.local_id, t.title, t.description, t.visibility,
        t.model_provider, t.model_name, t.harness_version, t.session_start, t.session_end,
        t.turn_count, t.token_count, t.blob_key, t.blob_size_bytes, t.schema_version,
@@ -300,22 +390,17 @@ SELECT t.id, t.owner_id, t.local_id, t.title, t.description, t.visibility,
        t.input_submission_count, t.root_session_id, t.session_purpose, t.session_relationships,
     t.publish_metadata_key, t.publish_metadata_hash, t.publish_metadata_size,
     t.conversation_turn_count, t.displayed_turn_count,
-    t.content_revision, t.segmented_identity_hash, t.segmented_identity_size, t.content_state, t.annotation_identity_revision
-FROM transcripts t
-JOIN transcript_shares ts ON t.id = ts.transcript_id
-JOIN groups g ON g.id = ts.group_id
-LEFT JOIN group_members gm ON gm.group_id = g.id AND gm.user_id = $1::uuid
-WHERE ts.group_id = $2 AND ts.status = 'approved'
-  AND t.visibility IN ('public', 'shared')
-  AND (t.owner_id = $1::uuid
-       OR collective_allows_read_transcript(g.data_access, gm.role, t.visibility, t.id, g.id))
-ORDER BY ts.shared_at DESC NULLS LAST, t.id DESC
-LIMIT $4 OFFSET $3
+    t.content_revision, t.segmented_identity_hash, t.segmented_identity_size, t.content_state, t.annotation_identity_revision,
+    ts.shared_at
+FROM members m
+JOIN transcripts t ON t.id = m.member_id
+JOIN transcript_shares ts ON ts.transcript_id = t.id AND ts.group_id = $1
+ORDER BY m.ord, m.is_root DESC, ts.shared_at DESC NULLS LAST, t.id DESC
 `
 
 type ListGroupTranscriptsParams struct {
-	ViewerID pgtype.UUID `db:"viewer_id" json:"viewer_id"`
 	GroupID  pgtype.UUID `db:"group_id" json:"group_id"`
+	ViewerID pgtype.UUID `db:"viewer_id" json:"viewer_id"`
 	Offset   int32       `db:"offset" json:"offset"`
 	Limit    int32       `db:"limit" json:"limit"`
 }
@@ -404,6 +489,7 @@ type ListGroupTranscriptsRow struct {
 	SegmentedIdentitySize      pgtype.Int8        `db:"segmented_identity_size" json:"-"`
 	ContentState               string             `db:"content_state" json:"-"`
 	AnnotationIdentityRevision int64              `db:"annotation_identity_revision" json:"-"`
+	SharedAt                   pgtype.Timestamptz `db:"shared_at" json:"shared_at"`
 }
 
 // The pull-share queries live in the sibling source file
@@ -424,10 +510,22 @@ type ListGroupTranscriptsRow struct {
 // page allows only through the fact collective_is_public, and then they count
 // the viewer's own transcripts and the transcripts that the row allows a
 // reader with no role to read.
+//
+// The page counts root sessions, not rows (limit and offset are roots). A
+// row's direct parent is the listed row of the same owner whose local_id is
+// its parent_session_id. A seed is a listed row with no listed direct parent;
+// its family is the seed and every listed row reached downward through direct
+// parents. A root is a seed, or a listed row no family reaches: a row in a
+// parent cycle or below one, which the client fold also keeps as a root. Each
+// page root is followed by its family, so a family is never split across
+// pages. The listed set and the root rule are repeated in
+// GetGroupTranscriptStats; keep the two in step.
+// family uses UNION as a spare guard only: a row has one parent, so the walk
+// down from a seed can never enter a cycle.
 func (q *Queries) ListGroupTranscripts(ctx context.Context, arg ListGroupTranscriptsParams) ([]ListGroupTranscriptsRow, error) {
 	rows, err := q.db.Query(ctx, listGroupTranscripts,
-		arg.ViewerID,
 		arg.GroupID,
+		arg.ViewerID,
 		arg.Offset,
 		arg.Limit,
 	)
@@ -522,6 +620,7 @@ func (q *Queries) ListGroupTranscripts(ctx context.Context, arg ListGroupTranscr
 			&i.SegmentedIdentitySize,
 			&i.ContentState,
 			&i.AnnotationIdentityRevision,
+			&i.SharedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -666,7 +765,7 @@ SELECT ts.transcript_id, t.title, t.model_provider,
        ts.shared_at
 FROM transcript_shares ts
 JOIN transcripts t ON ts.transcript_id = t.id
-WHERE ts.group_id = $1 AND ts.status = 'pending'
+WHERE ts.group_id = $1 AND ts.status = 'pending' AND t.visibility <> 'private'
 ORDER BY ts.shared_at
 `
 
@@ -690,6 +789,8 @@ type ListPendingGroupSharesRow struct {
 // the project and may be absent, so a reader falls back to project_hash.
 // The submitter is owner_id only: the handler shows them as the reviewer may
 // see them (ListPublicOwnersForViewer), never from columns read here.
+// A private transcript is left out, because the reviewer may not read it. Its
+// submission stays pending and returns when the author shares it again.
 func (q *Queries) ListPendingGroupShares(ctx context.Context, groupID pgtype.UUID) ([]ListPendingGroupSharesRow, error) {
 	rows, err := q.db.Query(ctx, listPendingGroupShares, groupID)
 	if err != nil {
@@ -813,16 +914,19 @@ func (q *Queries) ListSharesByTranscriptIDs(ctx context.Context, dollar_1 []pgty
 const listSubmittedCollectiveOwnersForTranscript = `-- name: ListSubmittedCollectiveOwnersForTranscript :many
 SELECT DISTINCT gm.user_id
 FROM transcript_shares ts
+JOIN transcripts t ON t.id = ts.transcript_id
 JOIN group_members gm ON gm.group_id = ts.group_id
 WHERE ts.transcript_id = $1
+  AND t.visibility <> 'private'
   AND ts.status IN ('pending', 'approved')
   AND gm.role = 'owner'
 `
 
 // Returns the owner user_ids of every collective the transcript is submitted
 // to and not decided against: a share row whose status is pending or approved.
-// Unlike ListGroupOwnersForTranscript, a rejected share does not count. It
-// decides who may read the transcript's stored publish metadata.
+// Unlike ListGroupOwnersForTranscript, an approved share counts too. It
+// decides who may read the transcript's stored publish metadata, and names
+// nobody while the transcript is private.
 func (q *Queries) ListSubmittedCollectiveOwnersForTranscript(ctx context.Context, transcriptID pgtype.UUID) ([]pgtype.UUID, error) {
 	rows, err := q.db.Query(ctx, listSubmittedCollectiveOwnersForTranscript, transcriptID)
 	if err != nil {
@@ -1135,12 +1239,13 @@ func (q *Queries) UnshareTranscript(ctx context.Context, arg UnshareTranscriptPa
 	return err
 }
 
-const updateShareStatus = `-- name: UpdateShareStatus :exec
+const updateShareStatus = `-- name: UpdateShareStatus :execrows
 UPDATE transcript_share_attempts
 SET status = $3, decided_at = now(), decided_by = $4
 WHERE transcript_id = $1
   AND group_id = $2
   AND status = 'pending'
+  AND EXISTS (SELECT 1 FROM transcripts t WHERE t.id = $1 AND t.visibility <> 'private')
 `
 
 type UpdateShareStatusParams struct {
@@ -1152,13 +1257,17 @@ type UpdateShareStatusParams struct {
 
 // A moderator decides the open attempt. Only a still-open attempt can be
 // decided; a decided attempt is history, and changing a decision means a new
-// submission and a new attempt.
-func (q *Queries) UpdateShareStatus(ctx context.Context, arg UpdateShareStatusParams) error {
-	_, err := q.db.Exec(ctx, updateShareStatus,
+// submission and a new attempt. A private transcript is not decided either:
+// the moderator may not read it. The row count says whether it was decided.
+func (q *Queries) UpdateShareStatus(ctx context.Context, arg UpdateShareStatusParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateShareStatus,
 		arg.TranscriptID,
 		arg.GroupID,
 		arg.Status,
 		arg.DecidedBy,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

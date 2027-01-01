@@ -1,4 +1,4 @@
-import type { TurnLabel } from "@peasant-labs/fairtrade/ui";
+import { NOTE_TYPE_ID, type TurnLabel } from "@peasant-labs/fairtrade/ui";
 import type { AnnotationSummary } from "@peasant-labs/schema";
 
 export type { AnnotationSummary };
@@ -75,10 +75,10 @@ export function annotationValueLabel(typeId: string, value: string): string {
 /**
  * Map a wire `AnnotationSummary` to the package's framework-agnostic `TurnLabel`.
  * Only entry-level annotations carry a turn index; session/project-level rows are
- * dropped (returns `null`).
+ * dropped (returns `null`), and so are notes, which the viewer shows beside the turn.
  */
 export function summaryToTurnLabel(a: AnnotationSummary): TurnLabel | null {
-  if (a.targetEntryIndex == null) return null;
+  if (a.targetEntryIndex == null || a.typeId === NOTE_TYPE_ID) return null;
   return {
     entryIndex: a.targetEntryIndex,
     typeId: a.typeId,

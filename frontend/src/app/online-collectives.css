@@ -53,6 +53,13 @@
 .on-tbl td.is-policy {
   color: var(--ink-2);
 }
+/* on a narrow screen the two counts share the row's last line */
+@container on-stack (max-width: 34rem) {
+  .on-memberships td.is-n {
+    display: inline;
+    padding-inline-end: var(--sp-4);
+  }
+}
 
 /* ---------- discover cards ---------- */
 
@@ -200,14 +207,9 @@
 .on-invitations {
   margin-bottom: var(--sp-6);
 }
-.on-invitations .on-tbl table {
-  min-width: 34rem;
-}
 .on-invitation-actions {
   display: inline-flex;
-  flex-wrap: wrap;
   gap: var(--sp-2);
-  justify-content: flex-end;
 }
 
 /* The discovery views share one page inset; panels only add internal rhythm. */
@@ -228,6 +230,20 @@
   color: inherit;
 }
 
+/* The collectives a transcript search also found, on one line above the list. */
+.on-found {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--ink-3);
+}
+.on-found a {
+  color: var(--accent-ink);
+  overflow-wrap: anywhere;
+}
+
 /* Each collective is one complete comparison unit. Card width follows the
    available page body, and height follows real text rather than a fixed box. */
 .on-discover-views {
@@ -241,14 +257,25 @@
 .on-discover-collective {
   height: 100%;
   gap: var(--sp-3);
-  padding: var(--sp-4);
+  padding: var(--sp-5);
   border: var(--bd);
 }
-.on-discover-identity {
-  display: grid;
-  grid-template-rows: auto minmax(calc(var(--fs-body) * var(--lh-body) * 2), auto);
-  gap: var(--sp-2);
+.on-discover-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
   min-width: 0;
+}
+/* the swatch sits on the name's first line, and so does the button */
+.on-discover-head .on-swatch {
+  margin-block-start: calc((var(--fs-lg) * var(--lh-body) - var(--sp-3)) / 2);
+}
+.on-discover-head h2 {
+  flex: 1;
+  min-width: 0;
+}
+.on-discover-head > .btn {
+  flex: none;
 }
 .on-discover-collective h2 {
   font-size: var(--fs-lg);
@@ -264,14 +291,11 @@
   gap: var(--sp-2) var(--sp-4);
 }
 .on-discover-collective .on-card-foot {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--sp-3);
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-2);
   padding: var(--sp-3) 0 0;
-}
-.on-discover-collective .on-card-foot > .btn {
-  grid-column: 2;
+  border-top: var(--bd);
 }
 .on-discover-collective .on-card-who {
   align-items: flex-start;
@@ -282,6 +306,12 @@
   width: var(--ic-md);
   height: var(--ic-md);
   margin-top: var(--sp-1);
+}
+.on-discover-collective .on-card-who[data-card="joined"] {
+  color: var(--ink);
+}
+.on-discover-collective .on-card-who[data-card="joined"] svg {
+  color: var(--olive);
 }
 .on-discover-search {
   flex: 1;
@@ -306,6 +336,5 @@
 .on-discover-collective .on-card-foot { margin-block-start: auto; }
 .on-discover-facts { min-block-size: var(--target-min); }
 @media (width < 768px) {
-  .on-discover-identity { grid-template-rows: auto; }
   .on-discover-collective .on-card-desc { -webkit-line-clamp: unset; }
 }

@@ -33,9 +33,9 @@ cases:
       - { project: pA, matching: 3, selectable: 2 }
       - { project: pB, matching: 1, selectable: 1 }
     expect:
-      tally: 0 selected, 3 selectable transcripts, 1 already contributed
+      tally: 0 selected, 3 selectable transcripts, 1 already here
       counts:
-        pA: 3 transcripts, 1 already contributed
+        pA: 3 transcripts, 1 already here
         pB: 1 transcript
       select_all:
         pA: select all 2
@@ -58,6 +58,25 @@ cases:
       loaded: loaded 3 of 3 transcripts
       locked: t3
 
+  # The author made t2 and the helper t4 private after submitting them. t3 is
+  # private and was never submitted.
+  - name: a-submitted-private-session-says-so-and-links-to-it
+    projects:
+      - { project: pA, matching: 4, selectable: 1 }
+    families:
+      pA:
+        - root: { id: t1, project: pA, visibility: shared, already_shared: true }
+          helpers:
+            - { id: t4, project: pA, visibility: private, title: a helper, already_shared: true }
+        - { root: { id: t2, project: pA, visibility: private, title: withheld submission, already_shared: true } }
+        - { root: { id: t3, project: pA, visibility: private } }
+    expect:
+      open: pA
+      already_here: [t1, t2, t4]
+      private_links:
+        t2: private, open withheld submission to share it again
+        t4: private, open a helper to share it again
+
   - name: select-all-takes-the-snapshot-and-submits-it
     projects:
       - { project: pA, matching: 3, selectable: 2 }
@@ -69,9 +88,9 @@ cases:
     snapshot:
       pA: [t1, t2]
     expect:
-      tally_after_select_all: 2 selected, 2 selectable transcripts, 1 already contributed
-      counts_after_select_all: 3 transcripts, 1 already contributed, 2 selected
-      tally_after_deselect_all: 0 selected, 2 selectable transcripts, 1 already contributed
+      tally_after_select_all: 2 selected, 2 selectable transcripts, 1 already here
+      counts_after_select_all: 3 transcripts, 1 already here, 2 selected
+      tally_after_deselect_all: 0 selected, 2 selectable transcripts, 1 already here
       requests_by_project:
         pA: [t1, t2]
 
@@ -81,7 +100,7 @@ cases:
     snapshot:
       pA: { status: 413, code: snapshot_too_large }
     expect:
-      notice: "could not select every transcript in this project: this project has too many matching transcripts to read at once. narrow the search and try again."
+      notice: "not every transcript in this project could be selected. this project has too many matching transcripts to read at once. narrow the search, then retry."
       tally: 0 selected, 9000 selectable transcripts
 
   - name: a-busy-snapshot-asks-to-retry
@@ -90,7 +109,7 @@ cases:
     snapshot:
       pA: { status: 503, code: snapshot_busy }
     expect:
-      notice: "could not select every transcript in this project: the server is busy. try again in a moment."
+      notice: "not every transcript in this project could be selected. the server is busy. retry in a moment."
       tally: 0 selected, 2 selectable transcripts
 
   - name: a-private-selection-opens-the-consent-dialog
@@ -102,13 +121,13 @@ cases:
         - { root: { id: t2, project: pA } }
     expect:
       tick: t1
-      dialog: contribute 1 private transcript
+      dialog: publish 1 transcript to
       request:
         project: pA
         ids: [t1]
         private_approvals: [t1]
 
-  - name: a-mixed-selection-names-what-keeps-its-visibility
+  - name: a-mixed-selection-marks-what-is-private-now
     projects:
       - { project: pA, matching: 3, selectable: 3 }
     families:
@@ -118,8 +137,10 @@ cases:
         - { root: { id: t3, project: pA, visibility: shared } }
     expect:
       ticks: [t1, t2, t3]
-      dialog: contribute 1 private transcript
-      unchanged: you are also contributing 1 public transcript and 1 shared transcript. their visibility does not change.
+      dialog: publish 3 transcripts to
+      readers: its members can read all 3.
+      # The private one comes first and is the only one marked.
+      listed: ["session 1, private now", session 2, session 3]
 
   - name: a-helper-in-another-project-is-submitted-under-its-own-project
     projects:
@@ -182,7 +203,7 @@ cases:
       nothing: []
     expect:
       search: nothing
-      empty: no transcripts you can contribute match this search.
+      empty: no transcripts you can publish match this search.
 
   - name: the-project-list-failing-offers-a-retry
     projects:
@@ -194,7 +215,7 @@ cases:
   - name: nothing-to-contribute-says-so
     projects: []
     expect:
-      title: no transcripts to contribute
+      title: no transcripts to publish
 
   - name: the-receipt-counts-every-bucket-and-a-retry-sends-the-failures
     projects:
@@ -209,8 +230,8 @@ cases:
     submit_answers:
       - { shared: { t1: pending }, already: [t2] }
     expect:
-      outcome: contribution finished
-      receipt: 1 contributed, 1 already contributed, 1 not contributed
+      outcome: publishing finished
+      receipt: 1 published, 1 already here, 1 not published
       contributed_named: session 1, awaiting approval
       failed_named: "session 3: the server did not confirm it; retry"
       retry: retry 1 failed
@@ -218,7 +239,7 @@ cases:
       retry_request:
         project: pA
         ids: [t3]
-      receipt_after_retry: 1 contributed
+      receipt_after_retry: 1 published
 
   - name: stopping-a-run-leaves-the-rest-unattempted
     projects:
@@ -235,10 +256,10 @@ cases:
     submit_answers:
       - hold
     expect:
-      outcome: contribution stopped
+      outcome: publishing stopped
       # pA's request was in flight when the run stopped, so it may have been
-      # written: it is unconfirmed (not contributed, retry), not unattempted.
-      receipt: 1 not contributed, 1 not attempted
+      # written: it is unconfirmed (not published, retry), not unattempted.
+      receipt: 1 not published, 1 not attempted
       stopped: you stopped the run. 2 transcripts stay selected.
       tally_after_stop: 2 selected, 2 selectable transcripts
 
@@ -254,19 +275,19 @@ cases:
     submit_answers:
       - { status: 409, details: [{ code: private_unapproved, id: t1 }] }
     expect:
-      dialog: contribute 1 private transcript
+      dialog: publish 1 transcript to
       approve:
         resent:
           project: pA
           ids: [t1, t2]
           private_approvals: [t1]
-        receipt: 2 contributed
+        receipt: 2 published
       decline:
         resent:
           project: pA
           ids: [t2]
           private_approvals: []
-        receipt: 1 contributed, 1 not contributed
+        receipt: 1 published, 1 not published
         failed_named: "session 1: private, and you kept it private"
         tally_after_run: 0 selected, 2 selectable transcripts
 
@@ -307,4 +328,3 @@ cases:
     expect:
       tick: t1
       notice: anyone can read what you share here, signed in or not.
-      axis: readable by anyone, signed in or not

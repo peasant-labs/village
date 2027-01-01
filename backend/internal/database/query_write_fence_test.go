@@ -44,6 +44,10 @@ type declaredStatement struct {
 	// Filter names a fact that the statement also tests with its own filter
 	// before it asks its row. See TestPolicyStatementsAreDeclared.
 	Filter statementFilter `yaml:"filter"`
+	// FilterHeldBy names the behaviour test that holds the statement's own
+	// comparisons of the transcript's visibility, for a statement whose text
+	// the filter check cannot read. See TestStatementFiltersFollowTheirRows.
+	FilterHeldBy filterHolder `yaml:"filter_held_by"`
 	// ParamTypes gives PostgreSQL the type of each parameter, in order, when it
 	// cannot infer one while the plan test prepares the statement.
 	ParamTypes []string `yaml:"param_types"`

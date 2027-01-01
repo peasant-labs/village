@@ -350,6 +350,8 @@ export function installGroupSettingsREST(fixture: GroupSettingsFixture): Recorde
           total_duration_ms: 0,
           total_tokens: 0,
           total_transcripts: 0,
+          total_root_transcripts: 0,
+          weekly_transcripts: [],
           total_turns: 0,
         },
         models: [],

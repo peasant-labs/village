@@ -1,0 +1,55 @@
+# What the server log says when a read behind the pullable listing fails.
+#
+# `fails` is the read that returns the error: rows, count or owners. `sqlstate`
+# builds a PostgreSQL error with that code; without it the error is a plain one,
+# as a lost connection is. `caller_gone` ends the request before the read.
+# `response` is the body the caller gets, which the log line does not change.
+required_names:
+  - later_page_hits_a_time_limit
+  - count_hits_a_resource_limit
+  - owners_read_loses_the_connection
+  - filtered_page_hits_a_time_limit
+  - filtered_count_loses_the_connection
+  - filtered_owners_read_hits_a_time_limit
+  - caller_gone_before_the_page_read
+cases:
+  - name: later_page_hits_a_time_limit
+    query: page=3&limit=50
+    fails: rows
+    sqlstate: "57014"
+    response: Failed to list pullable transcripts
+    want: {page: 3, limit: 50, collective_filter_count: 0}
+  - name: count_hits_a_resource_limit
+    query: page=1&limit=50
+    fails: count
+    sqlstate: "53100"
+    response: Failed to count pullable transcripts
+    want: {page: 1, limit: 50, collective_filter_count: 0}
+  - name: owners_read_loses_the_connection
+    query: page=2&limit=10
+    fails: owners
+    response: Failed to resolve the owners of pullable transcripts
+    want: {page: 2, limit: 10, collective_filter_count: 0}
+  - name: filtered_page_hits_a_time_limit
+    query: page=4&limit=25&collectives=99d59925-36bc-424c-a789-8be54d9702ba
+    fails: rows
+    sqlstate: "57014"
+    response: Failed to list pullable transcripts
+    want: {page: 4, limit: 25, collective_filter_count: 1}
+  - name: filtered_count_loses_the_connection
+    query: collectives=99d59925-36bc-424c-a789-8be54d9702ba
+    fails: count
+    response: Failed to count pullable transcripts
+    want: {page: 1, limit: 50, collective_filter_count: 1}
+  - name: filtered_owners_read_hits_a_time_limit
+    query: collectives=99d59925-36bc-424c-a789-8be54d9702ba
+    fails: owners
+    sqlstate: "57014"
+    response: Failed to resolve the owners of pullable transcripts
+    want: {page: 1, limit: 50, collective_filter_count: 1}
+  - name: caller_gone_before_the_page_read
+    query: page=2&limit=50
+    fails: rows
+    caller_gone: true
+    response: Failed to list pullable transcripts
+    want: {page: 2, limit: 50, collective_filter_count: 0}

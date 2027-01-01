@@ -15,17 +15,19 @@ import {
   PositionedReadStatus,
   TranscriptScrollCause,
   usePositionedTranscript,
+  notesFromAnnotations,
+  NoteReader,
   type PositionedTranscript,
+  type TranscriptNotes,
   type TranscriptScrollHandle,
   type TurnLabel,
 } from '@peasant-labs/fairtrade/ui';
 import '@xyflow/react/dist/style.css';
 import { SessionDetailV2TestId } from './readModeTestIds';
 import { WholeDocumentGraph } from './WholeDocumentGraph';
-import { useWholeDocumentGraph, type WholeDocumentReadEpoch } from './useWholeDocumentGraph';
-import { TranscriptViewMode } from './transcriptViewMode';
+import { useWholeTranscript, type WholeDocumentReadEpoch } from './useWholeTranscript';
 import type { SessionDetailPayload } from '@/types/messages';
-import type { SessionRelationshipNavigation, UnverifiedPullRequestSource, VillageTranscriptIntegrity } from '@peasant-labs/schema';
+import { type SessionRelationshipNavigation, type UnverifiedPullRequestSource, type VillageTranscriptIntegrity } from '@peasant-labs/schema';
 import {
   readTranscriptReadState,
   writeTranscriptReadState,
@@ -45,12 +47,14 @@ import { buildSavedLabelsByEntry } from '@/lib/annotations';
 import type { TranscriptContext } from '@/lib/transcriptContext';
 import TranscriptEditDialog from '@/components/transcript/TranscriptEditDialog';
 import TurnLabelPopover from '@/components/transcript/TurnLabelPopover';
-import ContributePicker from '@/components/transcript/ContributePicker';
 import TranscriptHeaderActions from '@/components/transcript/TranscriptHeaderActions';
 import TranscriptPullRequests from '@/components/transcript/TranscriptPullRequests';
+import TranscriptAudience from '@/components/transcript/TranscriptAudience';
+import { AudienceLabel } from '@/components/transcript/audienceState';
+import type { HeldCollective } from '@/lib/transcriptAudience';
 import ManageAccessDialog from '@/components/transcript/ManageAccessDialog';
-import { useTranscriptCollectives } from '@/lib/queries/collectives';
 import { useTranscriptPullRequests } from '@/lib/queries/pulls';
+import { useRequestFailure, type RequestFailure } from '@/lib/requestFailure';
 import {
   cookWholeTranscript,
   readTranscriptForDownload,
@@ -77,6 +81,15 @@ interface SessionDetailV2Props {
   transcriptId: string;
   /** The transcript's real, stored visibility. */
   transcriptVisibility?: TranscriptVisibility;
+  /** The collectives that hold the transcript, for its owner. */
+  heldBy?: HeldCollective[];
+  /** The metadata read that says who can read the transcript failed since: the
+   *  owner is told so instead of an answer that may be out of date. */
+  accessFailure?: RequestFailure | null;
+  /** Called when a positioned read answers 404, for a host that must notice a
+   *  transcript its viewer may no longer read. It must keep one identity: the
+   *  reader restarts when it changes. */
+  onReadNotFound?: () => void;
   /** The transcript's stored title — drives the edit form's initial value. */
   transcriptTitle?: string | null;
   /** The transcript's stored description — drives the edit form's initial value. */
@@ -147,7 +160,7 @@ export { SessionDetailV2TestId };
 
 /** Where a positioned read's target turn came from: the address's `?turn=N`, or the reading
  *  position a previous visit saved. It names the target in the snapped-turn line. Closed. */
-export const PositionedOpening = Object.freeze({ DeepLink: 'deep-link', SavedPosition: 'saved-position' } as const);
+export const PositionedOpening = Object.freeze({ Start: 'start', DeepLink: 'deep-link', SavedPosition: 'saved-position' } as const);
 export type PositionedOpening = (typeof PositionedOpening)[keyof typeof PositionedOpening];
 
 type ContentProps = SessionDetailV2Props & { positioned?: PositionedTranscript; opening?: PositionedOpening };
@@ -183,20 +196,24 @@ export function SessionDetailV2(props: SessionDetailV2Props) {
  * when the transcript no longer serves it.
  */
 function PositionedSessionDetailV2(props: SessionDetailV2Props) {
-  const { transcriptId, transcriptTitle, transcriptContentHash, variant } = props;
-  const transport = useMemo(() => villagePositionedTransport(transcriptId), [transcriptId]);
+  const { transcriptId, transcriptTitle, transcriptContentHash, relationshipNavigation, variant, onReadNotFound } = props;
+  const transport = useMemo(
+    () => villagePositionedTransport(transcriptId, Date.now, onReadNotFound),
+    [transcriptId, onReadNotFound],
+  );
   // A preview column sits on another page, whose query is not a deep link,
   // and it opens at the start rather than where the full page was read.
   const [{ target, opening }] = useState(() => {
     const preview = variant === SessionDetailVariant.Preview || typeof window === 'undefined';
     const deepLink = positionedReadTarget(transcriptId, preview ? '' : window.location.search, transcriptContentHash);
     const saved = preview ? null : readTranscriptReadState(transcriptId).activeTurn;
-    return deepLink.turn === undefined && deepLink.entry === undefined && saved !== null
+    if (deepLink.turn !== undefined || deepLink.entry !== undefined) return { target: deepLink, opening: PositionedOpening.DeepLink };
+    return saved !== null
       ? { target: { ...deepLink, turn: saved }, opening: PositionedOpening.SavedPosition }
-      : { target: deepLink, opening: PositionedOpening.DeepLink };
+      : { target: deepLink, opening: PositionedOpening.Start };
   });
   const session = useMemo(() => ({ title: shownTranscriptTitle(transcriptTitle) }), [transcriptTitle]);
-  const positioned = usePositionedTranscript({ transport, target, landing: PositionedLanding.Exact, session });
+  const positioned = usePositionedTranscript({ transport, target, landing: PositionedLanding.Exact, session, relationshipNavigation });
   return <SessionDetailV2Content {...props} positioned={positioned} opening={opening} />;
 }
 
@@ -255,6 +272,8 @@ function SessionDetailV2Content({
   sessionId,
   transcriptId,
   transcriptVisibility,
+  heldBy = [],
+  accessFailure = null,
   transcriptTitle,
   transcriptDescription,
   owner,
@@ -322,19 +341,12 @@ function SessionDetailV2Content({
   // Host-owned action dialogs, opened from the header's `more` menu.
   const [editOpen, setEditOpen] = useState(false);
   const [accessOpen, setAccessOpen] = useState(false);
-  const [contributeOpen, setContributeOpen] = useState(false);
-
-  // Who can read it, for the owner's `manage access` row and popup. Nobody
-  // else asks: the header shows the collectives to no one but the owner.
-  const ownerCollectives = useTranscriptCollectives(isOwner ? transcriptId : '');
-  const accessNames = useMemo(
-    () => ownerCollectives.data?.map((c) => c.name),
-    [ownerCollectives.data],
-  );
 
   // The pull requests this transcript is bound to that this viewer may read.
   // The preview column shows none.
   const pullRequestsQuery = useTranscriptPullRequests(transcriptId, !isPreview);
+  const pullRequestsFailure = useRequestFailure(pullRequestsQuery, transcriptId);
+  const hasPullRequests = pullRequestsFailure !== null || (pullRequestsQuery.data?.pull_requests?.length ?? 0) > 0;
 
   // The ONE wire→view projection (fairtrade's adapter). Village has no
   // personal-medians stream; the scorecard rides when the payload carries one.
@@ -642,10 +654,7 @@ function SessionDetailV2Content({
       downloadEpoch.current = { id: epoch.id + 1, abort: new AbortController() };
     };
   }, [transcriptId, positionedRevision]);
-  const [viewMode, setViewMode] = useState<TranscriptViewMode>(TranscriptViewMode.List);
-  const positionedGraph = useWholeDocumentGraph({
-    positioned: positioned !== undefined,
-    viewMode,
+  const { wholeDocument, renderFlow } = useWholeTranscript({
     revision: positionedRevision,
     transcriptId,
     storedTitle: transcriptTitle,
@@ -692,6 +701,13 @@ function SessionDetailV2Content({
     [annotationsQuery.data],
   );
 
+  // Notes are read here, not written: this server has no way to take one back.
+  // Everyone who can read the transcript is served them.
+  const notes = useMemo<TranscriptNotes | undefined>(() => {
+    const items = isPreview ? [] : notesFromAnnotations(annotationsQuery.data?.annotations, { reader: NoteReader.Readers, mine: () => false });
+    return items.length > 0 ? { items, turnHref: (turn) => `/transcripts/${transcriptId}?turn=${turn}` } : undefined;
+  }, [annotationsQuery.data, isPreview, transcriptId]);
+
   // POST a manual label; the chips refresh through the annotations query.
   async function handleLabelSave(label: TurnLabel): Promise<TurnLabel> {
     if (!transcriptId) return label;
@@ -718,7 +734,9 @@ function SessionDetailV2Content({
       );
     }
     return (
-      <div className="max-w-[1600px] mx-auto px-6 pt-6 pb-12">
+      // The page lays its children out in a column, where auto margins shrink a
+      // block with no words to nothing: the width has to be asked for.
+      <div className="w-full max-w-[1600px] mx-auto px-6 pt-6 pb-12">
         <div className="flex flex-col gap-3">
           <div className="h-4 w-1/3 animate-shimmer" />
           <div className="h-9 w-2/3 animate-shimmer" />
@@ -745,6 +763,10 @@ function SessionDetailV2Content({
         viewModel: positionedProps.viewModel!,
         initialPosition: sourcePosition != null
           ? { kind: 'tool-call' as const, ...sourcePosition, requestKey: String(sourcePosition.requestKey) }
+          // Nobody asked for a turn, so the page opens at its top: the first turn can have rows
+          // above it that say where the session came from.
+          : opening === PositionedOpening.Start
+          ? { kind: 'top' as const }
           : positionedProps.initialPosition,
         onActiveTurnChange: (turn: number) => {
           setActiveTurn(turn);
@@ -788,6 +810,7 @@ function SessionDetailV2Content({
   const project = projectName;
   const projectHref = buildProjectHref(owner, projectHash);
   const visibility = transcriptVisibility ?? 'private';
+  const unverifiedPullRequests = pullRequestsQuery.data?.unverified_pull_requests ?? [];
 
   return (
     // Bounded host: the composite's .txn-app is height:100%, so a bounded
@@ -824,38 +847,10 @@ function SessionDetailV2Content({
           the transcript changed while it was downloading, so no file was saved. download it again to save the current version.
         </p>
       )}
-      {shownOmittedImages > 0 && (
-        <p className="max-w-[1600px] w-full mx-auto px-6 pt-2 text-[length:var(--fs-body)] text-ink-3">
-          {shownOmittedImages} {shownOmittedImages === 1 ? 'image' : 'images'} omitted
-        </p>
-      )}
       {error != null && (
         <p className="max-w-[1600px] w-full mx-auto px-6 pt-2 text-[length:var(--fs-body)] text-danger shrink-0">
           connection error; showing the last loaded transcript.
         </p>
-      )}
-      {isPreview && (
-        // The preview column's own small header: title + a link to the full
-        // route. Everything else the full route's header row carries
-        // (collectives, attest, breadcrumb project link) is owner/viewer
-        // chrome that does not belong in a read-only preview.
-        <div
-          className="flex items-center justify-between gap-3 px-4 py-2 border-b border-rule shrink-0"
-          data-testid="preview-header"
-        >
-          <span className="text-sm text-ink truncate">
-            {transcriptTitle || 'untitled transcript'}
-          </span>
-          {transcriptId && (
-            <Link
-              href={`/transcripts/${transcriptId}`}
-              className="text-[length:var(--fs-body)] text-ink-3 hover:text-ink transition-colors focus-mono shrink-0"
-              data-testid="preview-open-full-link"
-            >
-              open full transcript
-            </Link>
-          )}
-        </div>
       )}
           </>}
           // The standalone route is the whole page, so its title is the page's
@@ -865,13 +860,42 @@ function SessionDetailV2Content({
           sidebarLayout={isPreview ? previewSidebarLayout : undefined}
           onSidebarLayoutChange={isPreview ? setPreviewSidebarLayout : undefined}
           theme={theme}
-          // The header row is the host's own, as in the fairtrade in-use demo:
-          // the link, an icon-only copy button and a `more` menu. The
-          // composite's share/more tail is off, and so is the outcome chip.
-          // The owner's `more` menu adds `manage access` (who can read it,
-          // which used to sit in this row as chips) and `edit title`; every
-          // reader can download the markdown. The preview column shows none
-          // of it.
+          // First in the header's row, where it stays on every tab, after
+          // scrolling and on a phone: who can read the transcript, for its
+          // owner. The preview column leads to the full page there instead.
+          headerActions={
+            isPreview ? (
+              <Link
+                href={`/transcripts/${transcriptId}`}
+                className="text-[length:var(--fs-body)] text-ink-3 hover:text-ink transition-colors focus-mono shrink-0"
+                data-testid="preview-open-full-link"
+              >
+                open full transcript
+              </Link>
+            ) : isOwner ? (
+              <TranscriptAudience
+                transcriptId={transcriptId}
+                transcriptTitle={transcriptTitle ?? null}
+                visibility={transcriptVisibility}
+                held={heldBy}
+                failure={accessFailure}
+                onManageAccess={() => setAccessOpen(true)}
+                onShareFailed={() => toast.err('it could not be shared again, and it is still private. try again.', { title: AudienceLabel.NotShared.wire })}
+              />
+            ) : undefined
+          }
+          // It scrolls away with the first turns: nobody has to act on it.
+          streamPrelude={
+            shownOmittedImages > 0 ? (
+              <p className="text-[length:var(--fs-body)] text-ink-3">
+                {shownOmittedImages} {shownOmittedImages === 1 ? 'image' : 'images'} omitted
+              </p>
+            ) : undefined
+          }
+          // The header row's other control is the host's own `more` menu: copy
+          // the link, the owner's `manage access` and `edit title`, and the
+          // downloads. The composite's share/more tail is off, and so is the
+          // outcome chip. The preview column shows none of it.
           utilityActions={
             isPreview ? undefined : (
               <span className="inline-flex items-center gap-2">
@@ -879,11 +903,10 @@ function SessionDetailV2Content({
                   <TranscriptHeaderActions
                     url={transcriptUrl}
                     onCopied={() => toast.ok('transcript link copied.', { title: 'copied' })}
+                    onCopyFailed={() => toast.err('copy it from the address bar.', { title: 'could not copy the link' })}
                     owner={
                       isOwner
                         ? {
-                            accessNames,
-                            visibility,
                             onManageAccess: () => setAccessOpen(true),
                             onEditTitle: () => setEditOpen(true),
                           }
@@ -901,18 +924,20 @@ function SessionDetailV2Content({
           showOutcome={false}
           // The footer's shortcut hint and position counter stay available.
           footer={{ hints: true, progress: true }}
+          // The viewer draws this on its one line of facts, so it is a few words or nothing.
           pullRequests={
-            !isPreview && (pullRequestsQuery.isError || (pullRequestsQuery.data?.pull_requests?.length ?? 0) > 0 || (pullRequestsQuery.data?.unverified_pull_requests?.length ?? 0) > 0) ? (
-              <>
-              <UnverifiedPullRequests pullRequests={pullRequestsQuery.data?.unverified_pull_requests ?? []} onSourceSelect={(source) => setSourcePosition((previous) => ({ ...source, requestKey: (previous?.requestKey ?? 0) + 1 }))} />
-              {(pullRequestsQuery.isError || (pullRequestsQuery.data?.pull_requests?.length ?? 0) > 0) && <TranscriptPullRequests
-                pullRequests={pullRequestsQuery.data?.pull_requests ?? []}
-                failed={pullRequestsQuery.isError}
-                onRetry={() => void pullRequestsQuery.refetch()}
-                // A pull request's page needs a session.
-                linked={!!user}
-              />}
-              </>
+            !isPreview && (hasPullRequests || unverifiedPullRequests.length > 0) ? (
+              <span className="on-facts">
+                {hasPullRequests && (
+                  <TranscriptPullRequests
+                    pullRequests={pullRequestsQuery.data?.pull_requests ?? []}
+                    failure={pullRequestsFailure}
+                    // A pull request's page needs a session.
+                    linked={!!user}
+                  />
+                )}
+                <UnverifiedPullRequests pullRequests={unverifiedPullRequests} onSourceSelect={(source) => setSourcePosition((previous) => ({ ...source, requestKey: (previous?.requestKey ?? 0) + 1 }))} />
+              </span>
             ) : undefined
           }
           // The composite tail is hidden. Header menus own downloads and
@@ -921,14 +946,10 @@ function SessionDetailV2Content({
             canLabel,
             canEdit: false,
             canChangeVisibility: false,
-            canContribute: !isPreview && !!user && !!transcriptId,
+            canContribute: false,
             canExport: false,
           }}
           callbacks={{
-            // The contribute picker stays: it is the transcript page's way to
-            // share this session to a collective, and nothing in the new header
-            // replaces it.
-            onContribute: isPreview ? undefined : () => setContributeOpen(true),
             // Village owns the route to the current source/starter target and
             // the read-state restoration on Back. The adapter only reports a
             // target the viewer is authorized to open.
@@ -965,27 +986,25 @@ function SessionDetailV2Content({
               ? `/transcripts/${transcriptId}?turn=${turnIndex}`
               : `#turn-${turnIndex}`
           }
-          // The graph toggle mounts fairtrade's @xyflow engine (graph
-          // topology/pan/zoom; node visuals are the design-system's own).
-          // The preview variant omits this render-prop entirely so the
-          // trajectory graph is never mounted there. The composite's own
-          // list/graph toggle is not conditioned on graphSlot, so it still
-          // renders in preview and shows the composite's built-in "no graph
-          // engine" empty state; hiding the toggle itself is a fairtrade
-          // follow-up.
-          // A positioned page holds only some segments, so its graph draws
-          // the whole stored copy it reads when the graph opens.
+          // The graphs' own "flow" view mounts fairtrade's @xyflow engine
+          // (graph topology/pan/zoom; node visuals are the design-system's own).
+          // The preview passes no graphs of any kind, so it has no such place.
+          // A positioned page holds only some segments, so its graphs draw
+          // the whole stored copy, which the viewer asks for when they open.
           graphSlot={
             isPreview
               ? undefined
               : positioned
-              ? positionedGraph
+              ? renderFlow
               : detail && vm
               ? () => <WholeDocumentGraph detail={detail} viewModel={vm} />
               : undefined
           }
-          viewMode={positioned ? viewMode : undefined}
-          onViewModeChange={positioned ? setViewMode : undefined}
+          wholeDocument={positioned ? wholeDocument : undefined}
+          showSearchTrigger={!isPreview}
+          showOverview={!isPreview}
+          showGraphs={!isPreview}
+          notes={notes}
           // Village's typed label model — saved chips + the single-panel
           // popover both host-owned (the composite's good/neutral/bad model
           // stays the demo's).
@@ -1031,15 +1050,6 @@ function SessionDetailV2Content({
         />
       )}
 
-      {!isPreview && transcriptId && (
-        <ContributePicker
-          open={contributeOpen}
-          onClose={() => setContributeOpen(false)}
-          transcriptId={transcriptId}
-          transcriptTitle={transcriptTitle ?? null}
-          transcriptVisibility={visibility}
-        />
-      )}
     </div>
   );
 }

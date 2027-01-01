@@ -3,7 +3,6 @@
 import { SessionListItemKind } from "@peasant-labs/schema";
 
 import { useCallback, useState, type ReactNode } from "react";
-import { RefreshCw } from "lucide-react";
 import {
   HelperGroup,
   HelperGroupListItem,
@@ -12,6 +11,8 @@ import {
 import type { HelperGroupSummary, VillageSessionListItem } from "@peasant-labs/schema";
 import { useHelperGroupMembers } from "@/lib/queries/helperGroups";
 import { listedTranscriptTitle } from "@/lib/untitledTranscript";
+import RequestFailureState from "@/components/RequestFailureState";
+import { useRequestFailure } from "@/lib/requestFailure";
 
 /**
  * The Village host for Fairtrade's canonical helper-group primitives.
@@ -69,22 +70,6 @@ function memberLoadState(raw: unknown): MemberLoadState | null {
   if (raw == null || typeof raw !== "object") return null;
   const value = (raw as { memberLoadState?: unknown }).memberLoadState;
   return value === "loading" || value === "failed" ? value : null;
-}
-
-/** The same scope and page restated, so a reader knows what a retry asks for. */
-function MemberLoadFailed({ onRetry }: { onRetry: () => void }) {
-  return (
-    <div className="helper-group-notice" role="alert" data-testid="helper-group-load-failed">
-      <p>
-        these saved helpers could not be loaded, so no members are shown. the request stayed
-        scoped to this group and nothing broader was loaded. retry to ask for the same scope
-        again, or refresh the originating list.
-      </p>
-      <button type="button" className="helper-group-action" onClick={onRetry}>
-        <RefreshCw aria-hidden="true" /> retry
-      </button>
-    </div>
-  );
 }
 
 function MemberLoadPending() {
@@ -165,7 +150,7 @@ export function ScopedHelperGroup({
   });
   const payload = members.data;
   const rows = payload?.members ?? [];
-  const refetchMembers = members.refetch;
+  const failure = useRequestFailure(members, String(page));
   // While a page is in flight the server's own total is not yet on screen; the
   // summary's saved-identity count is the honest stand-in, never a review or
   // turn total.
@@ -177,7 +162,7 @@ export function ScopedHelperGroup({
   // change and an expanded group whose request has not answered yet — all of
   // which would otherwise render as a successful empty result.
   const loadState: MemberLoadState | null =
-    members.isError && !members.refreshRequired
+    failure && !members.refreshRequired
       ? "failed"
       : members.isPending
         ? "loading"
@@ -202,7 +187,11 @@ export function ScopedHelperGroup({
     (raw: unknown): ReactNode => {
       const state = memberLoadState(raw);
       if (state === "loading") return <MemberLoadPending />;
-      if (state === "failed") return <MemberLoadFailed onRetry={() => void refetchMembers()} />;
+      if (state === "failed") {
+        return failure && (
+          <RequestFailureState title="these sessions could not be loaded" failure={failure} testId="helper-group-load-failed" />
+        );
+      }
       const member = raw as VillageSessionListItem;
       const session = itemSession(member);
       if (session == null) {
@@ -239,7 +228,7 @@ export function ScopedHelperGroup({
         </HelperThreadRow>
       );
     },
-    [refetchMembers, onRefreshOrigin, selection],
+    [failure, onRefreshOrigin, selection],
   );
 
   // Paging belongs to a loaded page. While the members are loading or have

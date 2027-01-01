@@ -8,11 +8,13 @@ import { UserCheck } from "lucide-react";
 import type { VillageCollectiveInvitation } from "@peasant-labs/schema";
 import { ConsentDialog, Toast } from "@/lib/ft-ui";
 import { isApiErrorStatus } from "@/lib/api";
-import { formatExpiresIn } from "@/lib/format";
+import InvitationExpiry from "@/components/collectives/InvitationExpiry";
 import { invitedByLabel, invitedYouParts } from "@/lib/invitationCopy";
+import { acceptInvitationLabel, declineInvitationLabel, InvitationTestId, PeopleActionLabel } from "@/lib/peopleActionLabel";
 import { useAcceptInvitation, useDeclineInvitation, useMyInvitations } from "@/lib/queries/invitations";
 import JoinConsentDialog from "@/components/group/JoinConsentDialog";
-import RetryButton from "@/components/RetryButton";
+import RequestFailureState from "@/components/RequestFailureState";
+import { useRequestFailure } from "@/lib/requestFailure";
 
 /** The query parameter an invitation email's link carries: `/collectives?invitation=<id>`. */
 export const INVITATION_PARAM = "invitation";
@@ -36,12 +38,20 @@ function messageOf(error: unknown): string {
  * one. An invitation link (`?invitation=<id>`) opens the accept dialog for that
  * invitation. Nothing is drawn when there is nothing to decide.
  */
-export default function InvitationsBlock({ discoverable }: { discoverable: boolean }) {
+export default function InvitationsBlock({
+  discoverable,
+  hideFailure = false,
+}: {
+  discoverable: boolean;
+  /** The page already shows one notice that covers these invitations too. */
+  hideFailure?: boolean;
+}) {
   const headingId = useId();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const invitations = useMyInvitations(true);
+  const failure = useRequestFailure(invitations);
   const accept = useAcceptInvitation();
   const decline = useDeclineInvitation();
   const [accepting, setAccepting] = useState<VillageCollectiveInvitation | null>(null);
@@ -107,7 +117,7 @@ export default function InvitationsBlock({ discoverable }: { discoverable: boole
     ? { ok: false, title: "invitation not open", detail: "that invitation has expired, been withdrawn, or is for another account." }
     : notice;
   const toast = shown ? (
-    <div data-testid="invitations-notice">
+    <div data-testid={InvitationTestId.Notice.wire}>
       <Toast
         variant={shown.ok ? "ok" : "err"}
         title={shown.title}
@@ -121,21 +131,14 @@ export default function InvitationsBlock({ discoverable }: { discoverable: boole
     </div>
   ) : null;
 
-  if (invitations.isError) {
+  if (failure) {
+    if (hideFailure) return null;
     return (
-      <section className="on-section on-invitations" aria-labelledby={headingId} data-testid="my-invitations">
+      <section className="on-section on-invitations" aria-labelledby={headingId} data-testid={InvitationTestId.Received.wire}>
         <h2 id={headingId} className="on-h2">
           invitations
         </h2>
-        <div className="on-notice" data-tone="danger" role="alert">
-          <p>could not read your invitations: {messageOf(invitations.error)}</p>
-          <RetryButton
-            label={invitations.isFetching ? "retrying" : "try again"}
-            busy={invitations.isFetching}
-            onRetry={() => invitations.refetch()}
-            testId="my-invitations-retry"
-          />
-        </div>
+        <RequestFailureState title="your invitations could not be loaded" failure={failure} />
       </section>
     );
   }
@@ -153,31 +156,31 @@ export default function InvitationsBlock({ discoverable }: { discoverable: boole
     <>
       {toast}
       {rows.length > 0 ? (
-        <section className="on-section on-invitations" aria-labelledby={headingId} data-testid="my-invitations">
+        <section className="on-section on-invitations" aria-labelledby={headingId} data-testid={InvitationTestId.Received.wire}>
           <h2 id={headingId} className="on-h2">
             invitations
           </h2>
-          <div className="on-tbl" tabIndex={0} role="region" aria-label="your invitations">
-            <table>
+          <div className="on-tbl on-stack" role="region" aria-label="your invitations">
+            <table role="table">
               <caption className="sr-only">your invitations</caption>
-              <thead>
-                <tr>
-                  <th scope="col">collective</th>
-                  <th scope="col">from</th>
-                  <th scope="col">expires</th>
-                  <th scope="col">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">collective</th>
+                  <th role="columnheader" scope="col">from</th>
+                  <th role="columnheader" scope="col">expires</th>
+                  <th role="columnheader" scope="col">
                     <span className="sr-only">actions</span>
                   </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {rows.map((invitation) => {
                   const busy =
                     (decline.isPending && decline.variables === invitation.id) ||
                     (accept.isPending && accept.variables === invitation.id);
                   return (
-                    <tr key={invitation.id} data-invitation-id={invitation.id}>
-                      <td>
+                    <tr role="row" key={invitation.id} data-invitation-id={invitation.id}>
+                      <td role="cell">
                         <span className="is-title normal-case">{invitation.collective.name}</span>
                         {invitation.collective.acceptance_mode === VillageCollectiveAcceptanceMode.Curated ? (
                           <>
@@ -186,17 +189,20 @@ export default function InvitationsBlock({ discoverable }: { discoverable: boole
                           </>
                         ) : null}
                       </td>
-                      <td className="normal-case">{invitedByLabel(invitation.invited_by)}</td>
-                      <td className="tnum">
-                        <time dateTime={invitation.expires_at}>{formatExpiresIn(invitation.expires_at)}</time>
+                      <td role="cell" className="normal-case">
+                        <span className="on-stack-word">from </span>
+                        {invitedByLabel(invitation.invited_by)}
                       </td>
-                      <td>
+                      <td role="cell" className="tnum">
+                        <InvitationExpiry at={invitation.expires_at} />
+                      </td>
+                      <td role="cell" className="on-stack-actions">
                         <span className="on-invitation-actions">
                           <button
                             type="button"
                             className="btn btn-primary btn-sm"
                             disabled={busy}
-                            aria-label={`accept the invitation to ${invitation.collective.name}`}
+                            aria-label={acceptInvitationLabel(invitation.collective.name)}
                             onClick={() => setAccepting(invitation)}
                           >
                             accept
@@ -205,7 +211,7 @@ export default function InvitationsBlock({ discoverable }: { discoverable: boole
                             type="button"
                             className="btn btn-ghost btn-sm"
                             disabled={busy}
-                            aria-label={`decline the invitation to ${invitation.collective.name}`}
+                            aria-label={declineInvitationLabel(invitation.collective.name)}
                             onClick={() => declineOne(invitation)}
                           >
                             decline
@@ -232,7 +238,7 @@ export default function InvitationsBlock({ discoverable }: { discoverable: boole
           }
           intro={<p>{invitedLine}</p>}
           requireConsent={false}
-          confirmLabel="join"
+          confirmLabel={PeopleActionLabel.Join.wire}
           confirmIcon={UserCheck}
           busy={accept.isPending}
           onCancel={closeAccept}

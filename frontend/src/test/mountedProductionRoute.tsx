@@ -148,8 +148,10 @@ export function installRESTFixture(
   viewer?: MountedRouteViewer,
   routes?: MountedRouteHandler,
 ): ReturnType<typeof vi.fn> {
-  const resolvedMetadata = withProjectIdentityDefaults(metadata);
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    // Resolved per request, so a test that changes what it serves is answered
+    // with the change, as the server would.
+    const resolvedMetadata = withProjectIdentityDefaults(metadata);
     const url = String(input);
     const answered = await routes?.(url, init);
     if (answered) return answered;
