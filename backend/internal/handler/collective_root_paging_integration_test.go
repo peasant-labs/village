@@ -484,7 +484,7 @@ func TestCollectiveRootPagingCost(t *testing.T) {
 	if int(stats.TotalTranscripts) != families*depth || int(stats.TotalRootTranscripts) != families {
 		t.Fatalf("stats = %d transcripts, %d roots; want %d, %d", stats.TotalTranscripts, stats.TotalRootTranscripts, families*depth, families)
 	}
-	rows, err := q.ListGroupTranscripts(ctx, sqlc.ListGroupTranscriptsParams{GroupID: group, Limit: fixture.Cost.PageSize, Offset: 0})
+	rows, err := q.ListGroupTranscripts(ctx, sqlc.ListGroupTranscriptsParams{GroupID: group, Limit: fixture.Cost.PageSize, Offset: 0, ViewerID: owner})
 	if err != nil {
 		t.Fatalf("ListGroupTranscripts over %d rows: %v", families*depth, err)
 	}
