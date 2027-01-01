@@ -162,13 +162,6 @@ func loadPullTranscriptPolicyCases(t *testing.T) []pullTranscriptPolicyCase {
 	return doc.Cases
 }
 
-// groupWithReadSetting stubs the collective read with a stored read setting.
-func groupWithReadSetting(setting schema.VillageCollectiveDataAccess) func(context.Context, pgtype.UUID) (sqlc.Group, error) {
-	return func(_ context.Context, id pgtype.UUID) (sqlc.Group, error) {
-		return sqlc.Group{ID: id, DataAccess: string(setting)}, nil
-	}
-}
-
 // shareReadFacts stubs the pull read facts: one approved share into a
 // collective with the given read setting, where the viewer has the given role.
 func shareReadFacts(setting schema.VillageCollectiveDataAccess, role schema.VillageCollectiveRole) func(context.Context, sqlc.ListApprovedShareReadFactsForViewerParams) ([]sqlc.ListApprovedShareReadFactsForViewerRow, error) {

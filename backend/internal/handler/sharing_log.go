@@ -34,3 +34,12 @@ var errSharingLogNotBuilt = errors.New("the sharing log is not built: its operat
 func sharingLogDecision(signedIn bool, group sqlc.Group, role string) collectiveaccess.Decision {
 	return collectiveaccess.Allows(collectiveaccess.ReadSharingLog(collectivePrincipal(signedIn, role), collectiveOf(group.DataAccess)))
 }
+
+// The log has no caller until its route exists. These references keep the
+// three declarations above compiled and reachable for the unused-name check;
+// delete them when the route calls sharingLogDecision.
+var (
+	_ = sharingLogDecision
+	_ = errSharingLogNotBuilt
+	_ = [...]sharingLogAudience{sharingLogAudienceUnset, sharingLogForCollectiveOwner, sharingLogForAuthor}
+)
