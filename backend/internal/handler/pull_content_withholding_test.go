@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/peasant-labs/schema"
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 )
 
@@ -68,7 +69,7 @@ func TestPullContentWithholdsAnAnonymousOwnersRepository(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
-			owner, member, tid, group := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+			owner, member, tid := uuid.New(), uuid.New(), uuid.New()
 			stored := storedPullContent(t, c.Stored)
 			q := &mockQuerier{
 				getTranscriptByID: func(context.Context, pgtype.UUID) (sqlc.Transcript, error) {
@@ -76,12 +77,7 @@ func TestPullContentWithholdsAnAnonymousOwnersRepository(t *testing.T) {
 					row.BlobSizeBytes = pgtype.Int8{}
 					return row, nil
 				},
-				listApprovedTranscriptShareGroups: func(context.Context, pgtype.UUID) ([]pgtype.UUID, error) {
-					return []pgtype.UUID{pgUUIDFrom(group)}, nil
-				},
-				getGroupMember: func(_ context.Context, arg sqlc.GetGroupMemberParams) (sqlc.GroupMember, error) {
-					return sqlc.GroupMember{GroupID: arg.GroupID, UserID: arg.UserID, Role: "member"}, nil
-				},
+				listApprovedShareReadFacts: shareReadFacts(schema.VillageCollectiveDataAccessMembersOnly, schema.VillageCollectiveRoleMember),
 				getUserByID: func(_ context.Context, id pgtype.UUID) (sqlc.User, error) {
 					return sqlc.User{ID: id, GithubUsername: "withheld-person", IsDiscoverable: false}, nil
 				},

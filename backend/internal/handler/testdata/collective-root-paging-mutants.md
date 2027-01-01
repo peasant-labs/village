@@ -13,7 +13,7 @@ with `TEST_DATABASE_URL` set to a disposable PostgreSQL.
 | UNION ALL | `family`: `UNION` to `UNION ALL` (both statements in `queries/shares.sql`) | none: the walk from a seed cannot reach a cycle, so this is a spare guard |
 | keep root in family | `members`: drop `AND f.id <> pr.id` | a row is served on two pages |
 | offset over rows | move `LIMIT $2 OFFSET $3` from `page_roots` to the final `ORDER BY` | `page-size-counts-roots-not-children` and the other family cases |
-| no public grant | `listed` in `ListGroupTranscripts`: drop the `public_grant_only` clause | `unreadable-child-is-hidden-public-grant-only` (public viewer) |
+| no public grant | `listed` in `ListGroupTranscripts`: drop the read row and the arm of the viewer's own rows (the clause that `only_through_collective_is_public` stands for in the aggregates) | `unreadable-child-is-hidden-public-grant-only` (public viewer) |
 | stats count rows | `GetGroupTranscriptStats`: `COUNT(*) FROM roots` to `FROM listed` | every case with a child (stats mismatch) |
 | wrong parent | `handler/groups.go`: serve each row's own id as `parent_transcript_id` | the HTTP parent check (`names parent_transcript_id`) |
 

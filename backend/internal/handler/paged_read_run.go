@@ -132,11 +132,15 @@ type rowShapeFacts struct {
 	Present      bool // content_state is present
 	Public       bool
 	Shared       bool
-	MemberReads  bool // someone else reads the row through a collective that approved it (readsApprovedShares)
+	MemberReads  bool // someone else reads the row through a collective that approved it (the read_transcript row)
 	PreviewOwner bool // a non-owner owns a collective where a submission of the shared row waits for a decision
-	// PublicCollective: an approved share opens the row to every reader
-	// (share_opens_to_every_reader: submitted while its collective was
-	// public, which it still is).
+	// PublicCollective: the read_transcript row allows every reader to read the
+	// transcript through an approved share. It
+	// is the read_transcript row (collective_allows_read_transcript,
+	// migration 062) for a reader with no role, asked for the visibility
+	// shared ($4), not the row's own visibility: with the row's own, a public
+	// row in a public collective would count here, and the census groups its
+	// rows by this fact.
 	PublicCollective bool
 }
 
@@ -160,13 +164,13 @@ func (f rowShapeFacts) audienceKinds() []transcriptAudienceKind {
 }
 
 // collectiveOwnerRole is the group_members role that owns a collective.
-const collectiveOwnerRole = "owner"
+const collectiveOwnerRole = schema.VillageCollectiveRoleOwner
 
 // shapeFactColumns selects the facts of rowShapeFacts for transcripts t, in
 // order. $1 is the hash syntax, $2 the present content state, $3 and $4 the
 // public and shared visibilities, $5 the approved share status, $6 the
 // collective owner role, $7 the waiting share status. It selects no hash, key, size value or content.
-var shapeFactColumns = `
+const shapeFactColumns = `
 	t.content_hash IS NULL,
 	COALESCE(t.content_hash ~ $1, false),
 	CASE WHEN t.blob_size_bytes IS NULL THEN 0 WHEN t.blob_size_bytes < 0 THEN 1 ELSE 2 END,
@@ -178,24 +182,34 @@ var shapeFactColumns = `
 	t.visibility = $3,
 	t.visibility = $4,
 	EXISTS (SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id JOIN group_members gm ON gm.group_id = ts.group_id
-		WHERE ts.transcript_id = t.id AND ts.status = $5 AND gm.user_id <> t.owner_id AND ` + approvedReaderSQL("gm", "g", "ts") + `),
+		WHERE ts.transcript_id = t.id AND ts.status = $5 AND gm.user_id <> t.owner_id
+		AND collective_allows_read_transcript(g.data_access, gm.role, $4, ts.transcript_id, ts.group_id)),
 	t.visibility = $4 AND EXISTS (SELECT 1 FROM transcript_shares ts JOIN group_members gm ON gm.group_id = ts.group_id
 		WHERE ts.transcript_id = t.id AND ts.status = $7 AND gm.role = $6 AND gm.user_id <> t.owner_id),
-	EXISTS (SELECT 1 FROM transcript_shares ts
-		WHERE ts.transcript_id = t.id AND ts.status = $5 AND share_opens_to_every_reader(ts.transcript_id, ts.group_id))`
+	EXISTS (SELECT 1 FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id
+		WHERE ts.transcript_id = t.id AND ts.status = $5
+		AND collective_allows_read_transcript(g.data_access, NULL, $4, ts.transcript_id, ts.group_id))`
 
 const shapeFactCount = 13
 
 // pagedReadCensusQuery is the one GROUP BY over the shape facts. It returns
 // counts only.
-var pagedReadCensusQuery = `SELECT ` + shapeFactColumns + `, count(*) FROM transcripts t GROUP BY 1,2,3,4,5,6,7,8,9,10,11,12,13`
+const pagedReadCensusQuery = `SELECT ` + shapeFactColumns + `, count(*) FROM transcripts t GROUP BY 1,2,3,4,5,6,7,8,9,10,11,12,13`
 
 // pagedReadSampleQuery streams the same facts per row, with the row's id, owner
 // and plaintext size for the sample bounds.
-var pagedReadSampleQuery = `SELECT t.id, t.owner_id, t.blob_size_bytes, ` + shapeFactColumns + ` FROM transcripts t ORDER BY t.id`
+const pagedReadSampleQuery = `SELECT t.id, t.owner_id, t.blob_size_bytes, ` + shapeFactColumns + ` FROM transcripts t ORDER BY t.id`
+
+// pagedReadOneReaderQuery finds one person other than the author whom the
+// read_transcript row lets read the row through an approved share. $1 is the
+// transcript, $2 the approved share status, $3 the author, $4 the shared
+// visibility.
+const pagedReadOneReaderQuery = `SELECT gm.user_id FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id JOIN group_members gm ON gm.group_id = ts.group_id
+	WHERE ts.transcript_id = $1 AND ts.status = $2 AND gm.user_id <> $3
+	AND collective_allows_read_transcript(g.data_access, gm.role, $4, ts.transcript_id, ts.group_id) ORDER BY gm.user_id LIMIT 1`
 
 func shapeFactArgs() []any {
-	return []any{storage.CanonicalContentHashPattern, string(contentstate.Present), dbVisibilityPublic, dbVisibilityShared, string(ShareStatusApproved), collectiveOwnerRole, string(ShareStatusPending)}
+	return []any{storage.CanonicalContentHashPattern, string(contentstate.Present), dbVisibilityPublic, dbVisibilityShared, string(ShareStatusApproved), string(collectiveOwnerRole), string(ShareStatusPending)}
 }
 
 func scanShapeFacts(dest []any, f *rowShapeFacts) []any {
@@ -356,9 +370,7 @@ func (h *Handler) audienceViewer(ctx context.Context, subject pagedReadSubject) 
 		viewer = &AuthUser{ID: subject.Owner}
 	case audienceCollectiveMember:
 		var reader pgtype.UUID
-		err := h.pool.QueryRow(ctx, `SELECT gm.user_id FROM transcript_shares ts JOIN groups g ON g.id = ts.group_id JOIN group_members gm ON gm.group_id = ts.group_id
-			WHERE ts.transcript_id = $1 AND ts.status = $2 AND gm.user_id <> $3 AND `+approvedReaderSQL("gm", "g", "ts")+` ORDER BY gm.user_id LIMIT 1`,
-			row.ID, string(ShareStatusApproved), row.OwnerID).Scan(&reader)
+		err := h.pool.QueryRow(ctx, pagedReadOneReaderQuery, row.ID, string(ShareStatusApproved), row.OwnerID, dbVisibilityShared).Scan(&reader)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return nil, err
 		}

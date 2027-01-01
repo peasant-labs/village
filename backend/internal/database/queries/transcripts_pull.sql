@@ -20,10 +20,20 @@ ORDER BY published_at ASC, id;
 
 -- name: ListPullableTranscripts :many
 -- The rows the requester may pull, newest first, one page at a time. The access
--- predicate is handler.canPullTranscript: the owner, or an approved share to a
--- group that lets the requester's role read (handler.approvedReaderSQL). Public
--- visibility and collective-owner preview are DELIBERATELY excluded: the pull
--- policy is narrower than canViewTranscript.
+-- predicate is handler.canPullTranscript: the owner, or an APPROVED share to a
+-- collective whose pull_transcript row allows the requester
+-- (collective_allows_pull_transcript: a join request is refused; an accepted
+-- member who holds no read grant pulls only where the read setting lets each
+-- accepted member read, or, in a public collective, a share that opens to
+-- every reader; under a read setting outside its set only an owner and a
+-- holder of the read grant pull). Public visibility and collective-owner
+-- preview are DELIBERATELY excluded: the pull policy is narrower than
+-- canViewTranscript.
+--
+-- The five pull statements test t.visibility = 'shared' themselves, outside the
+-- sub-select, and pass the constant 'shared' to the row: every alternative of
+-- the pull_transcript row needs the transcript to be shared, and the sub-select
+-- stays uncorrelated, which the speed of the list needs.
 --
 -- A transcript whose stored content is unavailable is not listed: every pull
 -- read of it answers 404, so listing it would offer a row that cannot be
@@ -58,7 +68,7 @@ WITH readable AS (
           JOIN groups g ON g.id = gm.group_id
           JOIN transcript_shares ts ON ts.group_id = gm.group_id AND ts.status = 'approved'
           WHERE gm.user_id = @user_id
-            AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND (g.data_access = 'contributors' OR (g.data_access = 'public' AND share_opens_to_every_reader(ts.transcript_id, ts.group_id)))))
+            AND collective_allows_pull_transcript(g.data_access, gm.role, 'shared', ts.transcript_id, ts.group_id)
       )
 ), page AS MATERIALIZED (
     SELECT r.id, r.owner_id, r.local_id
@@ -118,7 +128,7 @@ FROM (
           JOIN groups g ON g.id = gm.group_id
           JOIN transcript_shares ts ON ts.group_id = gm.group_id AND ts.status = 'approved'
           WHERE gm.user_id = @user_id
-            AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND (g.data_access = 'contributors' OR (g.data_access = 'public' AND share_opens_to_every_reader(ts.transcript_id, ts.group_id)))))
+            AND collective_allows_pull_transcript(g.data_access, gm.role, 'shared', ts.transcript_id, ts.group_id)
       )
 ) readable;
 
@@ -143,7 +153,7 @@ WITH page AS MATERIALIZED (
           JOIN transcript_shares ts ON ts.group_id = gm.group_id AND ts.status = 'approved'
           WHERE gm.user_id = @user_id
             AND gm.group_id = ANY(@collectives::uuid[])
-            AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND (g.data_access = 'contributors' OR (g.data_access = 'public' AND share_opens_to_every_reader(ts.transcript_id, ts.group_id)))))
+            AND collective_allows_pull_transcript(g.data_access, gm.role, 'shared', ts.transcript_id, ts.group_id)
       )
       AND t.content_state <> 'unavailable'
     ORDER BY t.published_at DESC, t.id
@@ -196,9 +206,26 @@ WHERE t.visibility = 'shared' AND t.id IN (
           JOIN transcript_shares ts ON ts.group_id = gm.group_id AND ts.status = 'approved'
           WHERE gm.user_id = @user_id
             AND gm.group_id = ANY(@collectives::uuid[])
-            AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND (g.data_access = 'contributors' OR (g.data_access = 'public' AND share_opens_to_every_reader(ts.transcript_id, ts.group_id)))))
+            AND collective_allows_pull_transcript(g.data_access, gm.role, 'shared', ts.transcript_id, ts.group_id)
       )
   AND t.content_state <> 'unavailable';
+
+-- name: ListApprovedShareReadFactsForViewer :many
+-- The facts canPullTranscript asks the collective read policy about, in one
+-- round trip: for each approved share of one transcript into a collective
+-- where the viewer has a membership row, the collective's stored read setting,
+-- the viewer's stored role, and the fact share_has_public_reading_consent, the
+-- answer of share_opens_to_every_reader (migration 058). The Go policy asks
+-- the pull_transcript row (collectiveaccess.PullTranscript) with these three
+-- facts. A collective where the viewer has no row contributes no row; the
+-- handler then refuses as for a missing id.
+SELECT g.data_access, gm.role,
+    share_opens_to_every_reader(ts.transcript_id, ts.group_id)::boolean AS share_has_public_reading_consent
+FROM transcript_shares ts
+JOIN groups g ON g.id = ts.group_id
+JOIN group_members gm ON gm.group_id = ts.group_id AND gm.user_id = @user_id
+WHERE ts.transcript_id = @transcript_id
+  AND ts.status = 'approved';
 
 -- name: CountTranscriptAnnotations :one
 -- Counts annotations for a single transcript's PullTranscriptInfo
@@ -227,7 +254,8 @@ WHERE a.type_id <> 'metadata.session_scope'
 -- name: ListPullableTranscriptsByIDs :many
 -- Pull skip-gate: of the client's requested transcript ids, the ones the caller
 -- may PULL, reusing the ListPullableTranscripts pull predicate (owner OR an
--- approved group-share) narrowed to id = ANY($2). A requested id the caller may
+-- approved share to a collective whose pull_transcript row allows) narrowed to
+-- id = ANY($2). A requested id the caller may
 -- NOT pull is simply ABSENT from the result, so the handler withholds its
 -- currency by omission rather than emitting a per-id denial oracle. Projects the
 -- id, the served-blob content_hash (nullable), and the local_id used to link
@@ -250,7 +278,7 @@ WHERE t.id = ANY(@transcript_ids::uuid[])
           JOIN groups g ON g.id = ts.group_id
           JOIN group_members gm ON gm.group_id = ts.group_id
           WHERE gm.user_id = @user_id
-            AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND (g.data_access = 'contributors' OR (g.data_access = 'public' AND share_opens_to_every_reader(ts.transcript_id, ts.group_id)))))
+            AND collective_allows_pull_transcript(g.data_access, gm.role, 'shared', ts.transcript_id, ts.group_id)
       )))
 ORDER BY t.id;
 

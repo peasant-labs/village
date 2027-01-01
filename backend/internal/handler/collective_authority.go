@@ -118,7 +118,8 @@ func (e *shareOperationRefusal) Error() string { return e.message }
 // acceptedRole reports whether a role is an accepted membership of a
 // collective, which is what offering it transcripts and reading its member-only
 // routes ask for. A pending member has asked to join and has not been accepted.
-// What an accepted member reads is readsApprovedShares's to decide.
+// What an accepted member reads is the read_transcript row's to decide
+// (collectiveaccess.ReadTranscript), with the collective's read setting.
 func acceptedRole(role string) bool {
 	switch schema.VillageGroupRole(role) {
 	case schema.VillageGroupRoleOwner, schema.VillageGroupRoleMember, schema.VillageGroupRoleContributor:

@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/peasant-labs/schema"
 	schemaRoute "github.com/peasant-labs/schema/route"
+	"github.com/peasant-labs/village/backend/internal/collectiveaccess"
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 )
 
@@ -83,7 +84,7 @@ func (h *Handler) collectiveGroupedAccess(ctx context.Context, request GroupedSc
 			return empty, role, collectiveGroupedFailure(403, "collectiveGroupedAccess", "current collective membership is required to contribute", "join the collective and refresh its contribute page")
 		}
 	case GroupedRoutePending:
-		if user == nil || role != "owner" {
+		if user == nil || schema.VillageCollectiveRole(role) != schema.VillageCollectiveRoleOwner {
 			return empty, role, collectiveGroupedFailure(403, "collectiveGroupedAccess", "current collective owner access is required to review submissions", "ask an owner to review, or refresh after your access is restored")
 		}
 	case GroupedRouteMyShares:
@@ -204,8 +205,13 @@ func (h *Handler) resolveCollectiveGroupedScope(ctx context.Context, request Gro
 	if err != nil {
 		return result, err
 	}
-	if request.Variant == GroupedRouteCollective && !canReadData(role, group.DataAccess) {
-		return result, collectiveGroupedFailure(403, "resolveCollectiveGroupedScope", "current collective data access does not permit this read", "refresh the collective page after your access is restored")
+	if request.Variant == GroupedRouteCollective {
+		page := collectivePageRequest(GetUser(ctx) != nil, group, role)
+		if !collectiveaccess.Allows(page).Allowed {
+			// RefusalMessage is TEMPORARY: replaced by village#516. Delete with it.
+			reason := strings.TrimSuffix(collectiveaccess.RefusalMessage(page), ".")
+			return result, collectiveGroupedFailure(403, "resolveCollectiveGroupedScope", reason, "refresh the collective page after your access is restored")
+		}
 	}
 	if h.pool == nil {
 		return result, collectiveGroupedFailure(500, "resolveCollectiveGroupedScope", "PostgreSQL is not configured", "configure the database through the handler constructor and retry")
@@ -220,7 +226,6 @@ func (h *Handler) resolveCollectiveGroupedScope(ctx context.Context, request Gro
 	rows, err := sqlc.New(h.pool).ListCollectiveGroupedCandidates(ctx, sqlc.ListCollectiveGroupedCandidatesParams{
 		RouteKind: route, GroupID: group.ID, ViewerID: nullableGroupedViewer(ctx),
 		ProjectHash: request.ProjectHash, Search: request.Query,
-		PublicGrantOnly: readsOnlyThroughPublicGrant(role, group.DataAccess),
 	})
 	if err != nil {
 		return result, collectiveGroupedFailure(500, "resolveCollectiveGroupedScope", "the scoped candidate query failed", "retry after checking that database migrations and query generation match this server")

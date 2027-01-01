@@ -1,0 +1,30 @@
+# Cases of StripSQLComments (TestStripSQLComments). in is the SQL text; want is
+# the text after the comments are stripped. A block comment becomes one space.
+cases:
+  - name: line-comment
+    in: "SELECT 1 -- a comment\nFROM t"
+    want: "SELECT 1 \nFROM t"
+  - name: line-comment-at-the-end
+    in: "SELECT 1 -- no newline"
+    want: "SELECT 1 "
+  - name: block-comment
+    in: "SELECT /* a comment */ 1"
+    want: "SELECT   1"
+  - name: nested-block-comment
+    in: "SELECT /* outer /* inner */ still outer */ 1"
+    want: "SELECT   1"
+  - name: line-marker-inside-a-literal
+    in: "SELECT 'a -- b' FROM t"
+    want: "SELECT 'a -- b' FROM t"
+  - name: block-marker-inside-a-literal
+    in: "SELECT '/* not a comment */' FROM t"
+    want: "SELECT '/* not a comment */' FROM t"
+  - name: doubled-quote-inside-a-literal
+    in: "SELECT 'it''s -- here' -- gone\nFROM t"
+    want: "SELECT 'it''s -- here' \nFROM t"
+  - name: unterminated-literal-keeps-the-rest
+    in: "SELECT 'open -- text"
+    want: "SELECT 'open -- text"
+  - name: unterminated-block-comment-drops-the-rest
+    in: "SELECT 1 /* open"
+    want: "SELECT 1 "

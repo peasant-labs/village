@@ -1,0 +1,41 @@
+# The expected answers of the lifecycle case of migration 062
+# (TestMigration062CollectiveAccessPolicyLifecycle). One public collective holds
+# three approved shares of three shared transcripts. The seed, in Go, gets the
+# consent of each share from the order of its statements; it never writes the
+# consent column of migration 058.
+#
+#   consented              submitted while the collective was public
+#   submitted-before-switch submitted while it was members_only; then the
+#                          collective was set to public
+#   before-consent-record  inserted with the trigger of 058 off, as a row from
+#                          before migration 058
+#
+# For each pair: collective_allows_read_transcript for a reader with no role (NULL) and
+# for the stored role 'member', which holds the read grant. The answers hold after the up step and
+# again after down and up.
+pairs:
+  - name: consented
+    no_role: true
+    member: true
+  - name: submitted-before-switch
+    no_role: false
+    member: true
+  - name: before-consent-record
+    no_role: false
+    member: true
+# consent_from_the_record: TestReadTranscriptTakesTheConsentFromTheRecord.
+# Each row function for a query must equal its function with the suffix
+# _from_facts given the answer of share_opens_to_every_reader, for each role
+# here (role absent: no row) and each visibility. opened_by is the label of
+# the principal to whom, in the public collective of that test, exactly the
+# consented shared pair opens through that row.
+consent_from_the_record:
+  roles:
+    - {label: no role}
+    - {label: member, role: member}
+    - {label: join request, role: pending}
+    - {label: self-joiner, role: contributor}
+  rows:
+    - {row: read_transcript, opened_by: no role}
+    - {row: pull_transcript, opened_by: self-joiner}
+    - {row: list_transcript_globally, opened_by: self-joiner}

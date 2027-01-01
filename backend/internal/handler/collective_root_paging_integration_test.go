@@ -249,9 +249,13 @@ func TestCollectiveRootPaging(t *testing.T) {
 
 func checkRootPagingViewer(t *testing.T, ctx context.Context, h *Handler, queries *sqlc.Queries, world rootPagingWorld, c rootPagingCase, viewer rootPagingViewer) {
 	order, roots := c.ExpectedOrder[viewer], c.ExpectedRoots[viewer]
-	publicGrantOnly := viewer == rootPagingPublic
+	onlyThroughCollectiveIsPublic := viewer == rootPagingPublic
+	var viewerID pgtype.UUID
+	if viewer == rootPagingMember {
+		viewerID = world.member
+	}
 
-	stats, err := queries.GetGroupTranscriptStats(ctx, sqlc.GetGroupTranscriptStatsParams{GroupID: world.group, PublicGrantOnly: publicGrantOnly})
+	stats, err := queries.GetGroupTranscriptStats(ctx, sqlc.GetGroupTranscriptStatsParams{GroupID: world.group, OnlyThroughCollectiveIsPublic: onlyThroughCollectiveIsPublic, ViewerID: viewerID})
 	if err != nil {
 		t.Fatalf("GetGroupTranscriptStats: %v", err)
 	}
@@ -271,7 +275,7 @@ func checkRootPagingViewer(t *testing.T, ctx context.Context, h *Handler, querie
 		seen := map[string]bool{}
 		for page, wantRows := range want {
 			offset := int32(page * size)
-			rows, err := queries.ListGroupTranscripts(ctx, sqlc.ListGroupTranscriptsParams{GroupID: world.group, Limit: int32(size), Offset: offset, PublicGrantOnly: publicGrantOnly})
+			rows, err := queries.ListGroupTranscripts(ctx, sqlc.ListGroupTranscriptsParams{GroupID: world.group, Limit: int32(size), Offset: offset, ViewerID: viewerID})
 			if err != nil {
 				t.Fatalf("ListGroupTranscripts size %d offset %d: %v", size, offset, err)
 			}
@@ -480,7 +484,7 @@ func TestCollectiveRootPagingCost(t *testing.T) {
 	if int(stats.TotalTranscripts) != families*depth || int(stats.TotalRootTranscripts) != families {
 		t.Fatalf("stats = %d transcripts, %d roots; want %d, %d", stats.TotalTranscripts, stats.TotalRootTranscripts, families*depth, families)
 	}
-	rows, err := q.ListGroupTranscripts(ctx, sqlc.ListGroupTranscriptsParams{GroupID: group, Limit: fixture.Cost.PageSize, Offset: 0})
+	rows, err := q.ListGroupTranscripts(ctx, sqlc.ListGroupTranscriptsParams{GroupID: group, Limit: fixture.Cost.PageSize, Offset: 0, ViewerID: owner})
 	if err != nil {
 		t.Fatalf("ListGroupTranscripts over %d rows: %v", families*depth, err)
 	}

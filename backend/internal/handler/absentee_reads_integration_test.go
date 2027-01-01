@@ -40,7 +40,7 @@ func testSharedRetraction(t *testing.T, w *orderingWorld, pool *pgxpool.Pool, mu
 	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), "DELETE FROM groups WHERE id=$1", group) })
 	role := "member"
 	switch name {
-	case "read-retracted-shared-role-denied-404":
+	case "read-retracted-shared-role-denied-404", "read-retracted-shared-public-collective-join-request-404":
 		role = "pending"
 	case "read-retracted-shared-contributor-404", "read-retracted-shared-contributor-410":
 		role = "contributor"
@@ -51,7 +51,8 @@ func testSharedRetraction(t *testing.T, w *orderingWorld, pool *pgxpool.Pool, mu
 	}
 	dataAccess := schema.VillageCollectiveDataAccessMembersOnly
 	switch name {
-	case "read-retracted-shared-public-collective-anonymous-404":
+	case "read-retracted-shared-public-collective-anonymous-404", "read-retracted-shared-public-collective-no-row-404",
+		"read-retracted-shared-public-collective-join-request-404", "read-retracted-shared-public-collective-member-410":
 		dataAccess = schema.VillageCollectiveDataAccessPublic
 	case "read-retracted-shared-contributor-410":
 		dataAccess = schema.VillageCollectiveDataAccessContributors
@@ -98,7 +99,13 @@ func testSharedRetraction(t *testing.T, w *orderingWorld, pool *pgxpool.Pool, mu
 		t.Fatalf("delete: %d %s", got.Code, got.Body.String())
 	}
 	switch name {
-	case "read-retracted-shared-member-410", "read-retracted-shared-contributor-410":
+	case "read-retracted-shared-public-collective-no-row-404":
+		strangerID := pullInsertUser(t, w.ctx, pool, int64(1_250_000+len(id))+int64(w.owner.ID[0])*1000, "audience-"+uuid.NewString()[:8])
+		t.Cleanup(func() { cleanupOwners(t, context.Background(), pool, strangerID) })
+		compare404("/transcripts/", meta, &AuthUser{ID: uuidFromPg(strangerID)})
+	case "read-retracted-shared-public-collective-join-request-404":
+		compare404("/transcripts/", meta, member)
+	case "read-retracted-shared-member-410", "read-retracted-shared-contributor-410", "read-retracted-shared-public-collective-member-410":
 		check410(read("/transcripts/", id, meta, member), retractedCopy)
 	case "read-retracted-shared-nonmember-404":
 		compare404("/transcripts/", meta, w.owner)
@@ -123,6 +130,9 @@ var requiredAbsenteeReads = []string{
 	"pull-list-omits-unavailable",
 	"read-retracted-shared-public-collective-anonymous-404",
 	"read-retracted-shared-members-only-anonymous-404",
+	"read-retracted-shared-public-collective-no-row-404",
+	"read-retracted-shared-public-collective-join-request-404",
+	"read-retracted-shared-public-collective-member-410",
 }
 
 func TestAbsenteeReads(t *testing.T) {

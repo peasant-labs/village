@@ -37,20 +37,26 @@ FROM transcript_shares ts
 JOIN groups g ON ts.group_id = g.id
 WHERE ts.transcript_id = $1;
 
--- The pull-share query ListApprovedTranscriptShareGroups lives in the sibling
--- source file queries/shares_pull.sql, mirroring the
--- annotations_push convention so sqlc round-trips it into shares_pull.sql.go
--- without colliding with this file's generated shares.sql.go.
+-- The pull-share queries live in the sibling source file
+-- queries/shares_pull.sql, mirroring the annotations_push convention so sqlc
+-- round-trips them into shares_pull.sql.go without colliding with this file's
+-- generated shares.sql.go.
 
 -- name: ListGroupTranscripts :many
 -- A collective's list and its aggregates (GetGroupTranscriptStats,
 -- ListGroupModelBreakdown, ListGroupContributors) count only public and shared
--- transcripts, for every viewer: a private row with an approved share cannot be
--- read through the collective, so it is neither listed nor counted.
--- public_grant_only is set for a viewer of a public collective who is not one of
--- its owners or members: they are listed and counted only the rows they can
--- open, which are the public ones, their own, and those
--- share_opens_to_every_reader opens (migration 058).
+-- transcripts, for every viewer: a private transcript with an approved share
+-- cannot be read through the collective, so it is neither listed nor counted.
+-- The list asks the read_transcript row for the viewer, with the viewer's own
+-- membership record (none for a signed-out viewer): it lists the viewer's own
+-- transcripts and exactly the transcripts that the row allows that viewer to
+-- read. A call with no viewer lists only the transcripts that the alternatives
+-- with collective_is_public allow. The aggregates take
+-- only_through_collective_is_public instead, because a viewer who cannot read
+-- the page still gets the collective's totals: it is set for a viewer whom the
+-- page allows only through the fact collective_is_public, and then they count
+-- the viewer's own transcripts and the transcripts that the row allows a
+-- reader with no role to read.
 --
 -- The page counts root sessions, not rows (limit and offset are roots). A
 -- row's direct parent is the listed row of the same owner whose local_id is
@@ -67,10 +73,12 @@ WITH RECURSIVE listed AS (
     SELECT t.id, t.owner_id, t.local_id, t.parent_session_id, ts.shared_at
     FROM transcripts t
     JOIN transcript_shares ts ON t.id = ts.transcript_id
-    WHERE ts.group_id = $1 AND ts.status = 'approved'
+    JOIN groups g ON g.id = ts.group_id
+    LEFT JOIN group_members gm ON gm.group_id = g.id AND gm.user_id = sqlc.narg(viewer_id)::uuid
+    WHERE ts.group_id = sqlc.arg(group_id) AND ts.status = 'approved'
       AND t.visibility IN ('public', 'shared')
-      AND (NOT @public_grant_only::boolean OR t.visibility = 'public' OR t.owner_id = sqlc.narg(viewer_id)::uuid
-           OR share_opens_to_every_reader(t.id, ts.group_id))
+      AND (t.owner_id = sqlc.narg(viewer_id)::uuid
+           OR collective_allows_read_transcript(g.data_access, gm.role, t.visibility, t.id, g.id))
 ), seeds AS (
     SELECT l.id, l.shared_at FROM listed l
     WHERE NOT EXISTS (SELECT 1 FROM listed p
@@ -91,7 +99,7 @@ WITH RECURSIVE listed AS (
     FROM (SELECT r.id, row_number() OVER (ORDER BY r.shared_at DESC NULLS LAST, r.id DESC) AS ord
           FROM roots r) ranked
     ORDER BY ranked.ord
-    LIMIT $2 OFFSET $3
+    LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset')
 ), members AS (
     SELECT pr.ord, pr.id AS member_id, true AS is_root FROM page_roots pr
     UNION ALL
@@ -123,7 +131,7 @@ SELECT t.id, t.owner_id, t.local_id, t.title, t.description, t.visibility,
     ts.shared_at
 FROM members m
 JOIN transcripts t ON t.id = m.member_id
-JOIN transcript_shares ts ON ts.transcript_id = t.id AND ts.group_id = $1
+JOIN transcript_shares ts ON ts.transcript_id = t.id AND ts.group_id = sqlc.arg(group_id)
 ORDER BY m.ord, m.is_root DESC, ts.shared_at DESC NULLS LAST, t.id DESC;
 
 -- name: RemoveGroupTranscript :exec
@@ -280,8 +288,9 @@ ORDER BY latest.recorded_at DESC, latest.transcript_id;
 -- Turns are the displayed count (the conversation count when measured, else
 -- the stored turn_count), as GetOwnerTranscriptTotals sums them. The column is
 -- never negative, so a negative stored turn_count counts as zero.
--- total_root_transcripts counts the roots ListGroupTranscripts pages by, over
--- the same listed set and the same root rule; keep the two in step.
+-- total_root_transcripts counts the roots ListGroupTranscripts pages by, with
+-- the same root rule; keep the two in step. The listed set takes
+-- only_through_collective_is_public, as the aggregates below do.
 -- week_starts and week_transcripts are one list in two columns: how many
 -- transcripts were contributed in each week, oldest first, weeks starting on
 -- Monday in UTC and an empty week left out. They are counted in this statement,
@@ -290,10 +299,12 @@ WITH RECURSIVE listed AS (
     SELECT t.id, t.owner_id, t.local_id, t.parent_session_id, ts.shared_at
     FROM transcripts t
     JOIN transcript_shares ts ON t.id = ts.transcript_id
+    JOIN groups g ON g.id = ts.group_id
     WHERE ts.group_id = @group_id AND ts.status = 'approved'
       AND t.visibility IN ('public', 'shared')
-      AND (NOT @public_grant_only::boolean OR t.visibility = 'public' OR t.owner_id = sqlc.narg(viewer_id)::uuid
-           OR share_opens_to_every_reader(t.id, ts.group_id))
+      AND (NOT @only_through_collective_is_public::boolean
+           OR t.owner_id = sqlc.narg(viewer_id)::uuid
+           OR collective_allows_read_transcript(g.data_access, NULL, t.visibility, t.id, g.id))
 ), seeds AS (
     SELECT l.id FROM listed l
     WHERE NOT EXISTS (SELECT 1 FROM listed p
@@ -326,19 +337,23 @@ SELECT
   ARRAY(SELECT w.transcripts FROM weeks w ORDER BY w.week_start)::int[] AS week_transcripts
 FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
+JOIN groups g ON g.id = ts.group_id
 WHERE ts.group_id = @group_id AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
-  AND (NOT @public_grant_only::boolean OR t.visibility = 'public' OR t.owner_id = sqlc.narg(viewer_id)::uuid
-       OR share_opens_to_every_reader(t.id, ts.group_id));
+  AND (NOT @only_through_collective_is_public::boolean
+       OR t.owner_id = sqlc.narg(viewer_id)::uuid
+       OR collective_allows_read_transcript(g.data_access, NULL, t.visibility, t.id, g.id));
 
 -- name: ListGroupModelBreakdown :many
 SELECT t.model_provider, COUNT(*)::int AS transcript_count
 FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
+JOIN groups g ON g.id = ts.group_id
 WHERE ts.group_id = @group_id AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
-  AND (NOT @public_grant_only::boolean OR t.visibility = 'public' OR t.owner_id = sqlc.narg(viewer_id)::uuid
-       OR share_opens_to_every_reader(t.id, ts.group_id))
+  AND (NOT @only_through_collective_is_public::boolean
+       OR t.owner_id = sqlc.narg(viewer_id)::uuid
+       OR collective_allows_read_transcript(g.data_access, NULL, t.visibility, t.id, g.id))
 GROUP BY t.model_provider
 ORDER BY transcript_count DESC;
 
@@ -346,11 +361,13 @@ ORDER BY transcript_count DESC;
 SELECT u.id, u.github_username, u.avatar_url, COUNT(*)::int AS transcript_count
 FROM transcripts t
 JOIN transcript_shares ts ON t.id = ts.transcript_id
+JOIN groups g ON g.id = ts.group_id
 JOIN users u ON t.owner_id = u.id
 WHERE ts.group_id = $1 AND ts.status = 'approved'
   AND t.visibility IN ('public', 'shared')
-  AND (NOT @public_grant_only::boolean OR t.visibility = 'public' OR t.owner_id = sqlc.narg(viewer_id)::uuid
-       OR share_opens_to_every_reader(t.id, ts.group_id))
+  AND (NOT @only_through_collective_is_public::boolean
+       OR t.owner_id = sqlc.narg(viewer_id)::uuid
+       OR collective_allows_read_transcript(g.data_access, NULL, t.visibility, t.id, g.id))
   -- Listed to the collective's owners and to the person themselves when not
   -- discoverable; a person always sees their own row.
   AND (u.is_discoverable = TRUE OR @viewer_is_owner::boolean OR u.id = sqlc.narg(viewer_id)::uuid)
@@ -408,8 +425,8 @@ WHERE live.status = 'approved';
 -- The review preview: the owner user_ids of every collective where a
 -- submission of the transcript waits for a decision, while the transcript is not
 -- private. The decision ends it, and so does the author making the transcript
--- private. An approved share is read through ListApprovedTranscriptShareGroups, by the
--- collective's owner as by every other member.
+-- private. An approved share is read through the read row of the policy
+-- table, by the collective's owner as by every other member.
 SELECT DISTINCT gm.user_id
 FROM transcript_shares ts
 JOIN transcripts t ON t.id = ts.transcript_id

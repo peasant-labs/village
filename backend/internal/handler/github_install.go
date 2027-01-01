@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/peasant-labs/schema"
 	"github.com/peasant-labs/village/backend/internal/auth"
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 )
@@ -122,7 +123,7 @@ func (h *Handler) GitHubInstallCallback(w http.ResponseWriter, r *http.Request) 
 		if preferred != "" {
 			for i := range groups {
 				g := &groups[i]
-				if g.Role == "owner" && uuid.UUID(g.ID.Bytes).String() == preferred {
+				if schema.VillageCollectiveRole(g.Role) == schema.VillageCollectiveRoleOwner && uuid.UUID(g.ID.Bytes).String() == preferred {
 					bound = g
 					break
 				}
@@ -131,7 +132,7 @@ func (h *Handler) GitHubInstallCallback(w http.ResponseWriter, r *http.Request) 
 		if bound == nil {
 			for i := range groups {
 				g := &groups[i]
-				if g.Role == "owner" && g.LinkedGithubOrg.Valid && strings.EqualFold(strings.TrimSpace(g.LinkedGithubOrg.String), account) {
+				if schema.VillageCollectiveRole(g.Role) == schema.VillageCollectiveRoleOwner && g.LinkedGithubOrg.Valid && strings.EqualFold(strings.TrimSpace(g.LinkedGithubOrg.String), account) {
 					bound = g
 					break
 				}
@@ -141,7 +142,7 @@ func (h *Handler) GitHubInstallCallback(w http.ResponseWriter, r *http.Request) 
 			unlinked := make([]*sqlc.ListUserGroupsRow, 0, 1)
 			for i := range groups {
 				g := &groups[i]
-				if g.Role == "owner" && !g.LinkedGithubOrg.Valid {
+				if schema.VillageCollectiveRole(g.Role) == schema.VillageCollectiveRoleOwner && !g.LinkedGithubOrg.Valid {
 					unlinked = append(unlinked, g)
 				}
 			}
@@ -173,7 +174,7 @@ func (h *Handler) GitHubInstallCallback(w http.ResponseWriter, r *http.Request) 
 			if !alreadyBound {
 				if err := h.inCollectiveAuthorityTx(r.Context(), nil, user.PgID(), []pgtype.UUID{bound.ID}, func(ctx context.Context, q Querier) error {
 					member, err := q.GetGroupMemberForShare(ctx, sqlc.GetGroupMemberForShareParams{GroupID: bound.ID, UserID: user.PgID()})
-					if err != nil || member.Role != "owner" {
+					if err != nil || schema.VillageCollectiveRole(member.Role) != schema.VillageCollectiveRoleOwner {
 						return fmt.Errorf("collective installation binding refused because current ownership could not be verified; reload your collectives and retry")
 					}
 					identity, err := loadViewerIdentity(ctx, q, user)

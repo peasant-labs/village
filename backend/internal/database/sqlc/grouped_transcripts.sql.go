@@ -70,9 +70,16 @@ WHERE (
         SELECT 1 FROM transcript_shares ts
         JOIN groups g ON g.id = ts.group_id
         JOIN group_members gm ON gm.group_id = ts.group_id
-        WHERE ts.transcript_id = t.id AND gm.user_id = $1::uuid
-          AND ((ts.status = 'approved' AND (gm.role IN ('owner', 'member') OR (gm.role = 'contributor' AND (g.data_access = 'contributors' OR (g.data_access = 'public' AND share_opens_to_every_reader(ts.transcript_id, ts.group_id))))))
-            OR (ts.status = 'pending' AND gm.role = 'owner'))
+        WHERE ts.transcript_id = t.id AND ts.status = 'approved'
+          AND gm.user_id = $1::uuid
+          AND collective_allows_list_transcript_globally(g.data_access, gm.role, t.visibility, ts.transcript_id, ts.group_id)
+    ))
+    OR (t.visibility = 'shared' AND EXISTS (
+        SELECT 1 FROM transcript_shares ts
+        JOIN group_members gm ON gm.group_id = ts.group_id
+        WHERE ts.transcript_id = t.id AND ts.status = 'pending'
+          AND gm.user_id = $1::uuid
+          AND gm.role = 'owner'
     ))
 )
 AND ($2::text = '' OR t.title ILIKE $3::text OR t.description ILIKE $3::text)
@@ -110,7 +117,10 @@ type ListGroupedTranscriptCandidatesParams struct {
 
 // No pagination here: group counts and top-level pages share this exact selected
 // set. EXISTS avoids duplicating identities when tags or share memberships join.
-// The shared arm is handler.sharedReadSQL; a test holds the two equal.
+// The visibility arms are those of the global lists (the
+// list_transcript_globally row and the arms outside it); the full reason for
+// the separate owner-preview arm is on ListProjectTranscriptsForViewer. This
+// site has no difference.
 // The owner, org and repository filters (project name, project hash,
 // repository) also arrive as the account ids the viewer may see as a profile
 // (resolved by the handler), so none can name an anonymous owner or match a

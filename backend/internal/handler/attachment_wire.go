@@ -247,7 +247,7 @@ func (h *Handler) isCollectiveMember(ctx context.Context, userID, groupID pgtype
 	}
 	member, err := h.queries.GetGroupMember(ctx, sqlc.GetGroupMemberParams{GroupID: groupID, UserID: userID})
 	// A pending join request is not membership: it grants no read access.
-	return err == nil && member.Role != "pending"
+	return err == nil && schema.VillageCollectiveRole(member.Role) != schema.VillageCollectiveRolePending
 }
 
 // optionalBool is a PATCH field's nullable column form: an omitted field is

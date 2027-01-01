@@ -53,7 +53,7 @@ func creatorStaysMessage(self bool) string {
 // consentedMembership reports whether a membership is one the person chose:
 // a consented origin and not a leftover join request.
 func consentedMembership(member sqlc.GroupMember) bool {
-	if member.Role == "pending" {
+	if schema.VillageCollectiveRole(member.Role) == schema.VillageCollectiveRolePending {
 		return false
 	}
 	switch member.Origin {
@@ -127,7 +127,7 @@ func (h *Handler) createGroupInvitationLocked(w http.ResponseWriter, r *http.Req
 	}
 	groupID := toPgUUID(id)
 	member, err := h.queries.GetGroupMember(r.Context(), sqlc.GetGroupMemberParams{GroupID: groupID, UserID: user.PgID()})
-	if err != nil || member.Role != "owner" {
+	if err != nil || schema.VillageCollectiveRole(member.Role) != schema.VillageCollectiveRoleOwner {
 		writeError(w, http.StatusForbidden, "Owner access required")
 		return nil
 	}
@@ -244,7 +244,7 @@ func (h *Handler) ListGroupInvitations(w http.ResponseWriter, r *http.Request) {
 	}
 	groupID := toPgUUID(id)
 	member, err := h.queries.GetGroupMember(r.Context(), sqlc.GetGroupMemberParams{GroupID: groupID, UserID: user.PgID()})
-	if err != nil || member.Role != "owner" {
+	if err != nil || schema.VillageCollectiveRole(member.Role) != schema.VillageCollectiveRoleOwner {
 		writeError(w, http.StatusForbidden, "Owner access required")
 		return
 	}
@@ -293,7 +293,7 @@ func (h *Handler) revokeGroupInvitationLocked(w http.ResponseWriter, r *http.Req
 	}
 	groupID := toPgUUID(id)
 	member, err := h.queries.GetGroupMember(r.Context(), sqlc.GetGroupMemberParams{GroupID: groupID, UserID: user.PgID()})
-	if err != nil || member.Role != "owner" {
+	if err != nil || schema.VillageCollectiveRole(member.Role) != schema.VillageCollectiveRoleOwner {
 		writeError(w, http.StatusForbidden, "Owner access required")
 		return
 	}

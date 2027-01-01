@@ -38,23 +38,22 @@ type failingAssociationQueries struct {
 
 var errAssociationLookup = errors.New("database association read unavailable")
 
-func (q failingAssociationQueries) ListApprovedTranscriptShareGroups(ctx context.Context, id pgtype.UUID) ([]pgtype.UUID, error) {
-	if q.query == "grant-groups" {
+// grant-groups and grant-collective both name the read of the approved shares
+// and their read facts: one statement now reads the collectives of the
+// approved shares and the fact share_has_public_reading_consent of each.
+// grant-member names
+// the read of the viewer's own roles in those collectives.
+func (q failingAssociationQueries) ListTranscriptShareReadFacts(ctx context.Context, id pgtype.UUID) ([]sqlc.ListTranscriptShareReadFactsRow, error) {
+	if q.query == "grant-groups" || q.query == "grant-collective" {
 		return nil, errAssociationLookup
 	}
-	return q.Querier.ListApprovedTranscriptShareGroups(ctx, id)
+	return q.Querier.ListTranscriptShareReadFacts(ctx, id)
 }
-func (q failingAssociationQueries) GetGroupMember(ctx context.Context, arg sqlc.GetGroupMemberParams) (sqlc.GroupMember, error) {
+func (q failingAssociationQueries) ListViewerCollectiveRoles(ctx context.Context, arg sqlc.ListViewerCollectiveRolesParams) ([]sqlc.ListViewerCollectiveRolesRow, error) {
 	if q.query == "grant-member" {
-		return sqlc.GroupMember{}, errAssociationLookup
+		return nil, errAssociationLookup
 	}
-	return q.Querier.GetGroupMember(ctx, arg)
-}
-func (q failingAssociationQueries) TranscriptOpenToEveryReader(ctx context.Context, id pgtype.UUID) (bool, error) {
-	if q.query == "grant-collective" {
-		return false, errAssociationLookup
-	}
-	return q.Querier.TranscriptOpenToEveryReader(ctx, id)
+	return q.Querier.ListViewerCollectiveRoles(ctx, arg)
 }
 func (q failingAssociationQueries) ListGroupOwnersForTranscript(ctx context.Context, id pgtype.UUID) ([]pgtype.UUID, error) {
 	if q.query == "grant-owners" {

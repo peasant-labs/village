@@ -137,7 +137,7 @@ func classifyTranscriptRowState(f rowIdentityFacts) (transcriptRowState, bool) {
 //
 //   - public: an anonymous viewer of a public transcript;
 //   - owner: the transcript's owner, whatever the visibility;
-//   - collective-member: someone readsApprovedShares lets read in a
+//   - collective-member: someone the read_transcript row lets read in a
 //     collective holding an approved share of a shared transcript;
 //   - collective-owner-preview: the owner of a collective where a submission of
 //     a shared transcript waits for a decision;

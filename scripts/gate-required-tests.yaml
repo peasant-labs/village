@@ -18,5 +18,32 @@
     "TestBuildAdmission/build-admission-refusal-reserves-nothing",
     "TestBuildAdmission/build-admission-release-is-idempotent"
   ],
+  "access": [
+    "TestPull_AuthorizationEquivalence_RealPostgres", "TestPullTranscriptPolicy_RealPostgres",
+    "TestReaderSurfacesThroughProductionRouter", "TestPublicCollectiveReads", "TestAbsenteeReads",
+    "TestGoBuiltPolicyStatementsInlineTheirRows", "TestEachHandlerFileAsksItsOneAction",
+    "TestGoBuiltStatementFiltersFollowTheirRows", "TestCollectiveAccessImportCheckFailsOnSamples",
+    "TestPullListsMatchTheReferenceStatements", "TestTranscriptListsFollowTheReadRule", "TestCollectiveRootPaging",
+    "TestCollectiveOwnerReadWindow"
+  ],
+  "policy-plan": ["TestPolicyStatementsInlineTheirRows"],
+  "policy-db": [
+    "TestMigration062CollectiveAccessPolicyLifecycle", "TestCollectiveAccessPolicyIsInlined",
+    "TestReadTranscriptTakesTheConsentFromTheRecord", "TestPolicyStatementsAreDeclared",
+    "TestStatementFiltersFollowTheirRows", "TestVisibilityFilterCheckFailsOnSamples"
+  ],
+  "policy-matrix": [
+    "TestReadMatrixGoAgreesWithFixture", "TestShareMatrixGoAgreesWithFixture",
+    "TestTranscriptMatrixGoAgreesWithFixture", "TestTranscriptMatrixSQLAgreesWithFixture",
+    "TestShareMatrixSQLAgreesWithFixture", "TestFactsGoAgreeWithFixture", "TestFactsSQLAgreeWithFixture",
+    "TestSQLPolicyAgreesWithAllowsOverTheContractSets", "TestReadMatrixCoversTheContractSets",
+    "TestOnlyThroughCollectiveIsPublicIsExact", "TestPolicyTableIsDocumented", "TestStubFactIsNeverHeldOrNamed",
+    "TestNotSharedIfAndOnlyIfNoAlternativeHasTheTranscriptFacts",
+    "TestPullAskedWithTheTranscriptAloneRefusesNotShared", "TestEveryDecisionHasAnAnswer",
+    "TestEveryActionHasOneRow", "TestRowOfReturnsACopy", "TestAllActionsIsComplete",
+    "TestAllFactsIsComplete", "TestAllRefusalsIsComplete", "TestZeroRequestIsNotModelled",
+    "TestRefusalMessagesAgreeWithFixture", "TestAPrincipalWhoJoinedIsNeverAnsweredAsAnOutsider",
+    "TestNoRefusalMessageNamesAStoredValue"
+  ],
   "schema": ["TestTranscriptCaptureDifferential"]
 }

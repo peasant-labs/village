@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/peasant-labs/village/backend/internal/collectiveaccess"
 	"github.com/peasant-labs/village/backend/internal/database/sqlc"
 
 	"github.com/peasant-labs/schema"
@@ -36,14 +37,19 @@ const (
 	maxPullListPageSize = 200
 )
 
-// canPullTranscript is the pull-surface authorization policy and future ABAC
-// seam. Owners may pull their own transcripts. Other callers may pull only when
-// the transcript has an approved share to a group where they hold an accepted
-// role, the same roles the transcript page reads for. Public
-// visibility, collective-owner preview, and pending or rejected shares do not
-// grant pull access even when the web viewing policy would allow a preview.
-// Group acceptance modes determine how a share reaches approved status; they do
-// not replace the approved-share membership check here.
+// canPullTranscript is the pull-surface authorization policy. Owners may pull
+// their own transcripts (outside the collective policy). Other callers may pull
+// only when the transcript has an approved share to a collective whose
+// pull_transcript row allows them (collectiveaccess.PullTranscript), and only
+// for a shared transcript: an owner of that collective; a holder of its read
+// grant; an accepted member where the read setting lets each accepted member
+// read; or an accepted member of a public collective, for a share that opens
+// to every reader. A join request is refused, and a read setting outside the
+// set admits only an owner and a holder of the read grant. Public visibility,
+// collective-owner preview, and pending or rejected shares do not allow a pull
+// even when the web viewing policy would allow a read, and a person who did
+// not join never pulls through a collective. The SQL of the pull list, the counts and the batch read ask the
+// same row through collective_allows_pull_transcript.
 //
 // AuthRequired runs upstream, so user is always non-nil here; the nil guard is
 // defensive only.
@@ -55,16 +61,38 @@ func (h *Handler) canPullTranscript(ctx context.Context, user *AuthUser, t sqlc.
 	if t.OwnerID == user.PgID() {
 		return true
 	}
-	// Group-shared with an APPROVED share to a group the requester belongs to.
-	if t.Visibility == dbVisibilityShared {
-		groupIDs, err := h.queries.ListApprovedTranscriptShareGroups(ctx, t.ID)
-		if err != nil {
-			return false
-		}
-		allowed, err := h.canReadTranscriptGroups(ctx, user, t.ID, groupIDs)
-		return err == nil && allowed
+	// The row asked with the transcript alone: not_shared ends it before a
+	// read. This relies on the order of the refusal entries of the row
+	// (TestPullAskedWithTheTranscriptAloneRefusesNotShared holds it). PUBLIC
+	// and collective-owner preview are DELIBERATELY excluded.
+	transcript := transcriptOf(t.Visibility)
+	alone := collectiveaccess.PullTranscript(collectiveaccess.Principal{}, collectiveaccess.Collective{}, transcript, collectiveaccess.Share{})
+	if collectiveaccess.Allows(alone).Refusal == collectiveaccess.RefusalNotShared {
+		return false
 	}
-	// PUBLIC and collective-owner preview are DELIBERATELY excluded (divergence).
+	// One round trip: the read setting, the viewer's role and the consent of
+	// the share for each approved share where the viewer has a row.
+	facts, err := h.queries.ListApprovedShareReadFactsForViewer(ctx, sqlc.ListApprovedShareReadFactsForViewerParams{
+		UserID:       user.PgID(),
+		TranscriptID: t.ID,
+	})
+	if err != nil {
+		// Fail closed: a database fault during the read of the facts refuses the
+		// transcript, so every pull route answers the 404 of a missing id, and
+		// the fault is logged. The log names no user and no transcript content.
+		slog.Error("pull authorization could not read the collective read facts",
+			"operation", "pull_authorization", "stage", "read_share_facts",
+			"consequence", "the transcript was refused with the answer of a missing id",
+			"remediation", "check database connectivity, then retry the pull",
+			"cause_type", fmt.Sprintf("%T", err))
+		return false
+	}
+	for _, fact := range facts {
+		req := collectiveaccess.PullTranscript(collectivePrincipal(true, fact.Role), collectiveOf(fact.DataAccess), transcript, shareOf(fact.ShareHasPublicReadingConsent))
+		if collectiveaccess.Allows(req).Allowed {
+			return true
+		}
+	}
 	return false
 }
 
